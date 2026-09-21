@@ -3,7 +3,7 @@
 .art{background-size:1706px 1559px;background-position:-1490px -650px}.phone:fullscreen{width:100%;height:100%;border-radius:0;overflow:auto}.phone:fullscreen #app{max-width:680px;margin:auto}.phone:fullscreen .camera{height:55vh}
 
 /* Chair fabric study: oatmeal weave, ink flecks, and a little warm clay. */
-:root{--ink:#302f32;--muted:#68635e;--berry:#775249;--pink:#f0ded3;--green:#e3e9df;--paper:#fffaf1;--camel:#c7a47e;--clay:#9b695e;--fleck:#383b43;--sage:#71816f}
+:root{--ink:#302f32;--muted:#68635e;--berry:#83515d;--pink:#f5e1e3;--green:#e3e9df;--paper:#fffaf1;--camel:#c7a47e;--clay:#9b695e;--fleck:#383b43;--sage:#657b68;--rose:#aa6e7b}
 body{background:#f3eadb}
 .brand{background:#f8f0e3;border-bottom-color:#ddcbb6}
 .brand a,.eyebrow,.mini-label,.journeys .active,.heart,.choice .symbol{color:var(--berry)}
@@ -11,9 +11,11 @@ body{background:#f3eadb}
 main{max-width:1260px;gap:50px}
 aside{position:relative}
 aside:before{content:"";position:absolute;z-index:-1;right:2%;top:0;width:180px;height:240px;opacity:.27;background-image:radial-gradient(ellipse 1.25px 2.3px at center,var(--fleck) 90%,transparent 100%);background-size:17px 21px;transform:rotate(-8deg);mask-image:linear-gradient(to bottom,#000,transparent)}
-h1>span{color:var(--clay)}
-.dedication{padding:16px 20px;background:#f8f0e3;border-left:3px solid var(--camel);border-radius:0 14px 14px 0;width:max-content;max-width:100%}
+h1>span{color:var(--rose)}
+.dedication{padding:16px 20px;background:#f7e5e2;border-left:3px solid var(--rose);border-radius:0 14px 14px 0;width:max-content;max-width:100%}
+.heart,.big-heart{color:var(--rose)}
 .journeys button{border-bottom-color:#ddcbb6}
+.journeys .active{border-bottom-color:var(--rose)}
 .journeys button:hover{color:var(--berry);background:#e8d9c422;padding-left:8px}
 .stage{position:relative;isolation:isolate;background:#d8bea0;overflow:hidden;border:1px solid #c8a883}
 .stage:before{content:"";position:absolute;inset:0;z-index:-1;opacity:.62;background-image:radial-gradient(ellipse 1.1px 2.5px at center,var(--fleck) 95%,transparent 100%),radial-gradient(ellipse 1.1px 2.3px at center,var(--fleck) 95%,transparent 100%);background-size:19px 25px;background-position:0 0,9px 12px}
@@ -22,21 +24,23 @@ h1>span{color:var(--clay)}
 .caption{color:#433a36;background:#f9ebd8d9;padding:7px 12px;border-radius:30px}
 .dot{background:var(--sage)}
 .primary{background:var(--berry);box-shadow:0 4px 10px #77524922}
-.primary:hover{background:#603e37}
-.secondary,.controls button,.tabs{background:#eadfce}
-.secondary:hover,.controls button:hover{background:#ddcbb4}
+.primary:hover{background:#6f3e4b}
+.secondary,.controls button,.tabs{background:var(--green);color:#354b38}
+.secondary:hover,.controls button:hover{background:#d0ddce}
 .choice{background:#f8f0e4;border-color:#dfcbb2;box-shadow:0 2px 0 #ad8c6840}
-.choice:hover{background:#f0dfca}
+.choice:nth-of-type(even){background:#f0f3eb;border-color:#cad8c7}
+.choice:hover,.choice:nth-of-type(even):hover{background:#f5e6e7;border-color:#dbb5bd}
 .story{background:#fffaf2;border-color:#e2d3bf}
 .story:hover{background:#f7ecdb}
-.thumb{background:#e6cabb;color:#65433e}
-.book{background:#e5d5b8}
-.notice{background:#f1e1d3}
+.thumb{background:#f0d6db;color:#784b58}
+.book{background:#dce6d8;color:#455c48}
+.notice{background:#f5e4e3;border-left:3px solid var(--rose)}
 .pill{background:var(--green);color:#455943}
 input:not([type=checkbox]):not([type=range]){background:#fffdfa;border-color:#d6c4ae}
-.tabs .selected{background:#fffaf2}
+.tabs .selected{background:#fffaf2;color:#674450;box-shadow:0 2px 7px #657b6826}
 .player-controls{background:#37353a}
-.player-controls input{accent-color:#d4ad8e}
+.player-controls input,.progress{accent-color:var(--rose)}
+.controls .stop{background:#f5dce0;color:#813f50}
 .camera{background:#ded1bb}
 dialog{background:var(--paper)}
 dialog::backdrop{background:#302a2a99}
