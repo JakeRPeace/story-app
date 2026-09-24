@@ -1,0 +1,44 @@
+# Pre-implementation decision register
+
+Use this list to distinguish decisions needed for the first production slice from decisions that can wait until the related feature. Statuses describe the current project conversation, not an approval to implement a vendor or policy.
+
+**Last reviewed:** 2026-09-24  
+**Companion:** [Platform and architecture recommendation](platform-recommendation.md)  
+**Product baseline:** [MVP product requirements](../product-requirements.md)
+
+## Needed before the first production vertical slice
+
+| ID | Decision | Status and proposed default | Needed by |
+|---|---|---|---|
+| A-01 | Client framework and language | **Open.** Recommend React Native + Expo + TypeScript; prove camera, durable draft, interrupted upload, retry, and idempotent submission on iOS and Android before committing to the full recorder. | Production app scaffold and recorder spike |
+| A-02 | Target platform boundary | **Direction recorded; details open.** Mobile apps are the priority and should target iOS and Android. A lightweight web surface is desirable mainly for watching/listening, not recording. Confirm whether web is in the first MVP release and which Parent/Reader actions it must support. | First app scope and API contract |
+| A-03 | Account and authorization model | **Open.** Decide sign-in methods, how the same person uses mobile and web, and how private web playback is authorized. Server-side access must follow each person's Parent/Reader membership on each Bookshelf. | Authentication and backend contract |
+| A-04 | Backend shape and ownership | **Open.** Choose managed backend/BaaS versus a custom API, and identify which service owns accounts, access checks, relational data, and notifications. Preserve an API boundary so the mobile and web clients share the same authorization rules. | First persistent data and service integration |
+| A-05 | Story and account deletion/retention | **Open; PRD conflict.** The lifecycle section says Stories remain attributed after a Reader account is deleted, while the open-decision list leaves permanent-deletion/privacy requests unresolved. Decide deletion, anonymization, retention, and removal semantics before real family data is stored. | Data model and privacy policy |
+| A-06 | Recording and upload recovery contract | **Open.** Set maximum duration/file size/quality, acceptable local retention, what “safe after interruption” promises, and what happens after force-quit or device storage loss. Run a real-device proof before choosing upload implementation. | Recorder and upload architecture |
+| A-07 | Supported devices, browsers, and accessibility baseline | **Open.** Set minimum iOS/Android versions, web browsers, playback formats, text scaling, keyboard and screen-reader expectations, and whether captions are required for the MVP. Include older or less technical family members in usability validation. | Dependency choices and release QA |
+| A-08 | Privacy and operating constraints | **Open.** Set initial operating region, data residency needs if any, video retention/backup expectations, storage cost envelope, and expected household/Story scale. These constrain cloud and media-provider choice. | Provider selection and production deployment |
+
+## Can be decided before the related feature
+
+| ID | Decision | Current status / proposed default | Needed by |
+|---|---|---|---|
+| P-01 | Invitation delivery and expiry | **Open.** Choose email, SMS, or both; token expiry; resend/cancel behavior; and how invite acceptance matches the invited contact to an account. | Reader invitations |
+| P-02 | Public-domain book source and territory | **Open.** Select a rights-cleared metadata/cover source and supported territory before presenting book search results. Manual entries must use the same eligibility rule. | Book catalog/search |
+| P-03 | Notifications | **Partly specified.** PRD requires an in-app Reader success confirmation and a Parent notification on a new Story. Decide whether Parent notification is push, email, in-app, or a staged combination, with user controls. | Notification implementation |
+| P-04 | Manual book and personal-story visuals | **Open.** Define fallback card art for missing book covers and personal stories. | Story card polish |
+| P-05 | Story deletion safeguards and copy | **Open.** Define exact Parent confirmation and whether there is a recovery window. Keep global deletion distinct from removing a Story's access on one Bookshelf. | Parent Story management |
+| P-06 | Hosting, distribution, and release operations | **Open.** Choose web hosting, API/media environment, app-store release workflow, monitoring, and backup/restore responsibilities after the first architecture spike establishes constraints. | Beta and production releases |
+
+## Decisions already reflected in the product baseline
+
+- A child has no account in MVP; the Parent's account/device is used for child viewing.
+- Roles are contextual to each Bookshelf; a person can be a Parent in one place and a Reader in another.
+- A Reader sees only their own Stories on a Bookshelf; a Parent can see all Stories there.
+- A Parent can make one Story available on more than one of their Bookshelves without duplicating the recording.
+- MVP requires internet for playback and upload; offline viewing is future scope.
+- The product does not support public feeds or public discovery.
+
+## Current recommendation and next discussion
+
+The recommendation is to use React Native + Expo + TypeScript as the working default, subject to the media-reliability proof of concept. The first architecture discussion should settle A-01 through A-06 at the level needed for a safe vertical slice; the other product questions can remain open until their feature is planned.
