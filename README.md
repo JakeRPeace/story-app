@@ -29,13 +29,35 @@ The start page presents the three journeys. Choose one to begin; you can switch 
 
 ## Run it locally
 
-You need [Node.js](https://nodejs.org/) and a modern browser. There are no package-install steps.
+### Browser prototype
+
+You need [Node.js](https://nodejs.org/) and a modern browser. No package install is needed for the prototype.
 
 ```sh
 node server.cjs
 ```
 
 Then open [http://127.0.0.1:4173](http://127.0.0.1:4173). You can also open `dist/index.html` directly.
+
+### Expo app
+
+The Expo app lives in `apps/app/`. You need [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/).
+
+```sh
+cd apps/app
+pnpm install --frozen-lockfile
+pnpm start
+```
+
+From the Expo development server, open the app with Expo Go on a device, or use the platform commands:
+
+```sh
+pnpm android
+pnpm ios
+pnpm web
+```
+
+Android emulator use requires Android Studio, the Android SDK, and a configured emulator. An Android phone can open the development server in Expo Go. For iOS, use Expo Go on a physical iPhone; running the iOS Simulator or building iOS locally requires macOS and Xcode. Web runs in a modern browser.
 
 ## What the prototype includes
 
@@ -62,6 +84,8 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 │   ├── assets/
 │   │   └── design/  # UX reference used by the prototype
 │   └── story-app-logo.png
+├── apps/
+│   └── app/          # Expo Router app (TypeScript)
 ├── scripts/         # Prototype check script
 ├── .openai/         # Hosting configuration
 └── server.cjs       # Local preview server
