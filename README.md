@@ -57,7 +57,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 ├── assets/
 │   └── brand/       # Source app logo
 ├── archives/        # Packaged prototype snapshots
-├── docs/            # Product requirements and architecture decisions
+├── docs/            # Product requirements, architecture, and project workflow
 ├── dist/            # Browser prototype and hosting output
 │   ├── assets/
 │   │   └── design/  # UX reference used by the prototype
@@ -72,6 +72,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 - [MVP product requirements](docs/product-requirements.md)
 - [Platform and architecture recommendation](docs/architecture/platform-recommendation.md)
 - [Pre-implementation decision register](docs/architecture/decision-register.md)
+- [Implementation tracking guide](docs/implementation-tracking.md)
 - [18-screen UX reference](dist/assets/design/ux-reference.png)
 - [Prototype check script](scripts/prototype-check.cjs)
 

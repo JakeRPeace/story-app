@@ -10,7 +10,7 @@ Use this list to distinguish decisions needed for the first production slice fro
 
 | ID | Decision | Status and proposed default | Needed by |
 |---|---|---|---|
-| A-01 | Client framework and language | **Open.** Recommend React Native + Expo + TypeScript; prove camera, durable draft, interrupted upload, retry, and idempotent submission on iOS and Android before committing to the full recorder. | Production app scaffold and recorder spike |
+| A-01 | Client framework and language | **Agreed as provisional direction.** React Native + Expo + TypeScript. Prove camera, durable draft, interrupted upload, retry, and idempotent submission on iOS and Android before committing to the full recorder. | Expo app scaffold and recorder spike |
 | A-02 | Target platform boundary | **Direction recorded; details open.** Mobile apps are the priority and should target iOS and Android. A lightweight web surface is desirable mainly for watching/listening, not recording. Confirm whether web is in the first MVP release and which Parent/Reader actions it must support. | First app scope and API contract |
 | A-03 | Account and authorization model | **Open.** Decide sign-in methods, how the same person uses mobile and web, and how private web playback is authorized. Server-side access must follow each person's Parent/Reader membership on each Bookshelf. | Authentication and backend contract |
 | A-04 | Backend shape and ownership | **Open.** Choose managed backend/BaaS versus a custom API, and identify which service owns accounts, access checks, relational data, and notifications. Preserve an API boundary so the mobile and web clients share the same authorization rules. | First persistent data and service integration |
@@ -41,4 +41,4 @@ Use this list to distinguish decisions needed for the first production slice fro
 
 ## Current recommendation and next discussion
 
-The recommendation is to use React Native + Expo + TypeScript as the working default, subject to the media-reliability proof of concept. The first architecture discussion should settle A-01 through A-06 at the level needed for a safe vertical slice; the other product questions can remain open until their feature is planned.
+React Native + Expo + TypeScript is the agreed provisional client direction, subject to the media-reliability proof of concept. The next architecture discussion should settle A-02 through A-06 at the level needed for a safe vertical slice; the other product questions can remain open until their feature is planned. The recommended first user-facing surface is Bookshelf → Story Player on mobile and web, paired with a small native recording/draft-recovery spike.
