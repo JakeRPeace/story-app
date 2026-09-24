@@ -1,7 +1,4 @@
-declare module '*.css' {
-  const stylesheet: string;
-  export default stylesheet;
-}
+declare module '@/global.css';
 
 declare module '*.module.css' {
   const styles: Readonly<Record<string, string>>;
