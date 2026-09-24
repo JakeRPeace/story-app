@@ -1,11 +1,80 @@
-# Family Story interactive prototype
+<p align="center">
+  <img src="assets/brand/story-app-logo.png" width="150" alt="An open storybook with pages that form a heart">
+</p>
 
-Based on `family-story-app-mvp-prd.md` and the supplied 18-screen UX reference. The PRD is treated as product context; the user's request sets the implementation scope.
+<h1 align="center">Family Story</h1>
 
-Open `dist/index.html` directly, or run `node server.cjs` and open http://127.0.0.1:4173.
+<p align="center"><em>A storytime from someone you love, whenever you need it.</em></p>
 
-The three journey links explore Grandma's invitation and recording, parent playback, and new Bookshelf setup. Includes book search/manual entry, prompts, recording countdown/pause/finish/discard, review/re-record, simulated upload failure/retry, notifications, next-story/end states, Reader management, and sharing existing Stories across Bookshelves.
+<p align="center"><strong>Interactive MVP prototype</strong> &nbsp;·&nbsp; Built around the moments families want to keep.
+</p>
 
-This is a session-only interactive UX prototype. Authentication, camera, microphone, playback, sending invitations, notifications, and upload are simulated. No real recording is captured. Refresh clears demo changes. No backend, rights-cleared catalog, durable recovery, or production authorization is implemented. The UX reference supplies the demonstration illustrations. Optional photo selection is a prototype input only.
+---
 
-Checks: `node --check dist/app.js` and `node prototype-check.cjs`.
+## Stories that travel between generations
+
+Family Story gives grandparents, relatives, and family friends a simple way to share a favorite book or a story of their own. A Parent gathers those recordings on a child's Bookshelf, ready for storytime together—nearby or far away.
+
+**Choose a book or prompt → record a Story → save it to a Bookshelf → read and watch together.**
+
+This repository contains a clickable, browser-based prototype of that experience. It is a way to explore the journeys and language before building the production app.
+
+## Explore the prototype
+
+- **Reader journey:** follow Grandma's invitation, choose a book or personal-story prompt, then step through recording, review, and upload states.
+- **Storytime journey:** see a new-Story notification, browse a Bookshelf, open a Story, and continue to the next one.
+- **Bookshelf setup:** explore the Parent flow for creating a Bookshelf and managing Readers.
+
+The start page presents the three journeys. Choose one to begin; you can switch journeys at any time.
+
+## Run it locally
+
+You need [Node.js](https://nodejs.org/) and a modern browser. There are no package-install steps.
+
+```sh
+node server.cjs
+```
+
+Then open [http://127.0.0.1:4173](http://127.0.0.1:4173). You can also open `dist/index.html` directly.
+
+## What the prototype includes
+
+- Book search and manual book entry
+- Personal-story prompts and first-time recording tips
+- Recording countdown, pause, finish, discard, and review flows
+- Re-recording and simulated upload failure with retry
+- Parent notifications, Bookshelf playback, and next-Story or end states
+- Reader management and sharing Stories between Bookshelves
+
+## What is simulated
+
+This is a session-only prototype. It does not capture or play real video. Sign-in, invitations, camera and microphone access, notifications, playback, and uploads are demonstrations only. There is no backend or durable storage, and refreshing the page clears prototype changes. Optional photo selection is a demonstration input.
+
+## Project map
+
+```text
+.
+├── assets/
+│   └── brand/       # Source app logo
+├── archives/        # Packaged prototype snapshots
+├── docs/            # Product requirements
+├── dist/            # Browser prototype and hosting output
+│   ├── assets/
+│   │   └── design/  # UX reference used by the prototype
+│   └── story-app-logo.png
+├── scripts/         # Prototype check script
+├── .openai/         # Hosting configuration
+└── server.cjs       # Local preview server
+```
+
+## Product and design references
+
+- [MVP product requirements](docs/product-requirements.md)
+- [18-screen UX reference](dist/assets/design/ux-reference.png)
+- [Prototype check script](scripts/prototype-check.cjs)
+
+<p align="center">
+  <a href="dist/assets/design/ux-reference.png">
+    <img src="dist/assets/design/ux-reference.png" width="900" alt="Family Story's 18-screen Reader and Parent storytime experience reference">
+  </a>
+</p>

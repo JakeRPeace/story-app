@@ -1,1 +1,38 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Family Story · A little closer, one story at a time</title><meta name="description" content="Stories from the people who love them. An interactive Family Story prototype."><link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23734155'/%3E%3Ctext x='5' y='25' font-size='26' fill='white'%3E♥%3C/text%3E%3C/svg%3E"><link rel="stylesheet" href="style.css"></head><body><header class="brand"><a href="#" id="home">♡ <span>family story</span></a><span>A storytime from someone you love.</span><button id="guide">Explore the prototype ↗</button></header><main><aside><span class="eyebrow">LITTLE MOMENTS. LASTING MEMORIES.</span><h1>A little closer,<br>one story<br>at a time<span>.</span></h1><p>A familiar voice. A favorite story.<br>A little piece of you, always here.</p><div class="dedication"><span class="heart">♡</span><div>Made for Bitsy<br><small>With love, from all of us</small></div></div><div class="journeys"><button data-journey="invite" class="active">01 <span>Grandma’s first Story</span> ↗</button><button data-journey="shelf">02 <span>Storytime with Bitsy</span> ↗</button><button data-journey="welcome">03 <span>Create a Bookshelf</span> ↗</button></div><small class="prototype-note">INTERACTIVE PROTOTYPE<br>Accounts, camera, and sending are simulated.<br>No messages are sent or recordings uploaded.</small></aside><section class="stage"><div class="phone"><div class="status"><b>9:41</b><span>••• ▰</span></div><div id="app"></div></div><div class="caption"><span class="dot"></span><span id="caption">An invitation to something special</span></div></section></main><dialog id="modal"></dialog><script src="app.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Family Story · A little closer, one story at a time</title>
+    <meta name="description" content="Stories from the people who love them. An interactive Family Story prototype.">
+    <link rel="icon" type="image/png" href="story-app-logo.png">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <header class="brand">
+      <a href="#" id="home"><img class="brand-mark" src="story-app-logo.png" alt=""><span>family story</span></a>
+      <span>A storytime from someone you love.</span>
+      <button id="guide">Explore the prototype ↗</button>
+    </header>
+    <main>
+      <aside>
+        <span class="eyebrow">LITTLE MOMENTS. LASTING MEMORIES.</span>
+        <h1>A little closer,<br>one story<br>at a time<span>.</span></h1>
+        <p>A familiar voice. A favorite story.<br>A little piece of you, always here.</p>
+        <div class="dedication"><span class="heart">♡</span><div>Made for Bitsy<br><small>With love, from all of us</small></div></div>
+        <div class="journeys">
+          <button data-journey="invite" class="active">01 <span>Grandma’s first Story</span> ↗</button>
+          <button data-journey="shelf">02 <span>Storytime with Bitsy</span> ↗</button>
+          <button data-journey="welcome">03 <span>Create a Bookshelf</span> ↗</button>
+        </div>
+        <small class="prototype-note">INTERACTIVE PROTOTYPE<br>Accounts, camera, and sending are simulated.<br>No messages are sent or recordings uploaded.</small>
+      </aside>
+      <section class="stage">
+        <div class="phone"><div class="status"><b>9:41</b><span>••• ▰</span></div><div id="app"></div></div>
+        <div class="caption"><span class="dot"></span><span id="caption">An invitation to something special</span></div>
+      </section>
+    </main>
+    <dialog id="modal"></dialog>
+    <script src="app.js"></script>
+  </body>
+</html>
