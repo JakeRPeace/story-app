@@ -11,7 +11,7 @@ export function BookshelfHeader({ name }: { name: string }) {
         {name}
       </ThemedText>
       <ThemedText themeColor="textSecondary" style={styles.tagline}>
-        A library from loved ones
+        Stories from loved ones
       </ThemedText>
     </View>
   );

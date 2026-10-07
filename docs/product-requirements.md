@@ -192,7 +192,7 @@ Your Library is the cross-child starting point. A Bookshelf is always a child-sp
 **Required copy:**
 
 > **Stories from the people who love them.**  
-> Create a library of video storytimes from family and friends, wherever they are.
+> Fill a Bookshelf with Stories from family and friends, wherever they are.
 
 Actions: **Create an Account**, **Log In**.
 
@@ -238,7 +238,7 @@ A Reader's count and list reflect only their own Stories. A Parent sees the Book
 Header:
 
 > **Bitsy's Bookshelf**  
-> *A library from loved ones*
+> *Stories from loved ones*
 
 The default tab is **Stories**. For a Parent, a secondary **Readers** tab is available.
 
