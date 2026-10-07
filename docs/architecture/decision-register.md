@@ -16,7 +16,7 @@ Use this list to distinguish decisions needed for the first production slice fro
 | A-04 | Backend shape and ownership | **Open.** Choose managed backend/BaaS versus a custom API, and identify which service owns accounts, access checks, relational data, and notifications. Preserve an API boundary so the mobile and web clients share the same authorization rules. | First persistent data and service integration |
 | A-05 | Story and account deletion/retention | **Open; PRD conflict.** The lifecycle section says Stories remain attributed after a Reader account is deleted, while the open-decision list leaves permanent-deletion/privacy requests unresolved. Decide deletion, anonymization, retention, and removal semantics before real family data is stored. | Data model and privacy policy |
 | A-06 | Recording and upload recovery contract | **Open.** Set maximum duration/file size/quality, acceptable local retention, what “safe after interruption” promises, and what happens after force-quit or device storage loss. Run a real-device proof before choosing upload implementation. | Recorder and upload architecture |
-| A-07 | Supported devices, browsers, and accessibility baseline | **Open.** Set minimum iOS/Android versions, web browsers, playback formats, text scaling, keyboard and screen-reader expectations, and whether captions are required for the MVP. Include older or less technical family members in usability validation. | Dependency choices and release QA |
+| A-07 | Supported devices, browsers, and accessibility baseline | **Open.** Set minimum iOS/Android versions, web browsers, playback formats, text scaling, keyboard and screen-reader expectations, and whether captions are required for the MVP. Also decide whether iPad gets a tablet layout or runs as a scaled iPhone app. Include older or less technical family members in usability validation. | Dependency choices and release QA |
 | A-08 | Privacy and operating constraints | **Open.** Set initial operating region, data residency needs if any, video retention/backup expectations, storage cost envelope, and expected household/Story scale. These constrain cloud and media-provider choice. | Provider selection and production deployment |
 
 ## Can be decided before the related feature
@@ -29,6 +29,7 @@ Use this list to distinguish decisions needed for the first production slice fro
 | P-04 | Manual book and personal-story visuals | **Open.** Define fallback card art for missing book covers and personal stories. | Story card polish |
 | P-05 | Story deletion safeguards and copy | **Open.** Define exact Parent confirmation and whether there is a recovery window. Keep global deletion distinct from removing a Story's access on one Bookshelf. | Parent Story management |
 | P-06 | Hosting, distribution, and release operations | **Open.** Choose web hosting, API/media environment, app-store release workflow, monitoring, and backup/restore responsibilities after the first architecture spike establishes constraints. | Beta and production releases |
+| P-07 | Product terminology | **Decided 2026-10-07 (Jake).** Keep the six PRD terms: Your Library, Bookshelf, Story, Reader, Parent, and Book (PRD §5). "Library" always means Your Library, the collection of Bookshelves a person can access, and never a single Bookshelf. | All product copy |
 
 ## Decisions already reflected in the product baseline
 
@@ -38,6 +39,8 @@ Use this list to distinguish decisions needed for the first production slice fro
 - A Parent can make one Story available on more than one of their Bookshelves without duplicating the recording.
 - MVP requires internet for playback and upload; offline viewing is future scope.
 - The product does not support public feeds or public discovery.
+- **Decided 2026-10-07 (Jake):** The app supports both portrait and landscape and is never locked to one orientation (PR #4). Landscape stays a recommendation for recording, never a requirement (PRD §3, §9).
+- **Decided 2026-10-07 (Jake):** Bitsy and Jack in the PRD are invented example names, not real children, and stay as-is. Fixtures and tests use invented sample data only.
 
 ## Current recommendation and next discussion
 
