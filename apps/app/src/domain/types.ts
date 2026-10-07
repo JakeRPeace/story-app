@@ -50,16 +50,8 @@ export type StoryType = 'book-reading' | 'personal';
 
 export type StorySubmissionState = 'uploading' | 'failed' | 'submitted';
 
-/** One completed recording by a Reader. */
-export type Story = {
+type StoryBase = {
   id: string;
-  type: StoryType;
-  /** Set for Book Reading Stories. */
-  bookId?: string;
-  /** Optional title for a Personal Story. */
-  personalTitle?: string;
-  /** Optional prompt chosen for a Personal Story. */
-  prompt?: string;
   readerId: string;
   /** ISO 8601 timestamp. */
   createdAt: string;
@@ -69,3 +61,19 @@ export type Story = {
   /** Playback source; added with the Story Player milestone. */
   videoUrl?: string;
 };
+
+/** A reading of one public-domain Book; the Book is required. */
+export type BookReadingStory = StoryBase & {
+  type: 'book-reading';
+  bookId: string;
+};
+
+/** A personal story; the title and prompt are both optional (PRD §13). */
+export type PersonalStory = StoryBase & {
+  type: 'personal';
+  personalTitle?: string;
+  prompt?: string;
+};
+
+/** One completed recording by a Reader, discriminated by `type`. */
+export type Story = BookReadingStory | PersonalStory;

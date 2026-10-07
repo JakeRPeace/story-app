@@ -65,7 +65,8 @@ function accessibleBookshelfIds(): string[] {
 
 function toSummary(story: Story): StorySummary {
   const reader = fixtures.people.find((person) => person.id === story.readerId);
-  const book = story.bookId ? fixtures.books.find((b) => b.id === story.bookId) : undefined;
+  const book =
+    story.type === 'book-reading' ? fixtures.books.find((b) => b.id === story.bookId) : undefined;
   const title =
     story.type === 'book-reading'
       ? (book?.title ?? 'Untitled Book')
