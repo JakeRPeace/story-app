@@ -63,3 +63,5 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
+/** Readable width for list content such as Bookshelf Story cards (web, tablet landscape). */
+export const BookshelfMaxWidth = 600;
