@@ -6,7 +6,8 @@ import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
-import { formatStoryDate, storyRepository } from '@/data/story-repository';
+import { storyRepository } from '@/data/story-repository';
+import { useStoryDate } from '@/hooks/use-story-date';
 
 /** Pre-render each fixture Story for `web.output: "static"` exports. */
 export async function generateStaticParams(): Promise<Record<string, string>[]> {
@@ -23,6 +24,11 @@ function BackToBookshelf() {
       </Pressable>
     </Link>
   );
+}
+
+function StoryDate({ isoDate }: { isoDate: string }) {
+  const date = useStoryDate(isoDate);
+  return <ThemedText themeColor="textSecondary">{date}</ThemedText>;
 }
 
 /**
@@ -57,9 +63,7 @@ export default function StoryPlayerScreen() {
                     <ReaderAvatar name={story.readerName} imageUrl={story.readerImageUrl} />
                     <ThemedText style={styles.readBy}>{`Read by ${story.readerName}`}</ThemedText>
                   </View>
-                  <ThemedText themeColor="textSecondary">
-                    {formatStoryDate(story.createdAt)}
-                  </ThemedText>
+                  <StoryDate isoDate={story.createdAt} />
                 </View>
               </>
             ) : (

@@ -113,15 +113,19 @@ export const fixtureStoryRepository: StoryRepository = {
 /** The repository the app uses today. Swap here when a backend exists. */
 export const storyRepository: StoryRepository = fixtureStoryRepository;
 
-const storyDateFormat = new Intl.DateTimeFormat('en-US', {
+const STORY_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   month: 'long',
   day: 'numeric',
   year: 'numeric',
-  // Fixed zone so server-rendered and hydrated web output match.
-  timeZone: 'UTC',
-});
+};
 
-/** e.g. "September 18, 2026" (PRD §9.16). */
-export function formatStoryDate(isoDate: string): string {
-  return storyDateFormat.format(new Date(isoDate));
+/**
+ * e.g. "September 18, 2026" (PRD §9.16). Uses the device's local time zone
+ * unless a time zone is given. In components, prefer useStoryDate, which keeps
+ * web server rendering and hydration in agreement.
+ */
+export function formatStoryDate(isoDate: string, timeZone?: string): string {
+  return new Intl.DateTimeFormat('en-US', { ...STORY_DATE_OPTIONS, timeZone }).format(
+    new Date(isoDate),
+  );
 }

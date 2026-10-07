@@ -5,7 +5,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { formatStoryDate, type StorySummary } from '@/data/story-repository';
+import { type StorySummary } from '@/data/story-repository';
+import { useStoryDate } from '@/hooks/use-story-date';
 
 /** Warm fallback treatments for Stories without a book cover (PRD §9.4, §13; P-04 open). */
 const FALLBACK = {
@@ -51,7 +52,7 @@ export function ReaderAvatar({ name, imageUrl }: { name: string; imageUrl?: stri
 }
 
 export function StoryCard({ story }: { story: StorySummary }) {
-  const date = formatStoryDate(story.createdAt);
+  const date = useStoryDate(story.createdAt);
 
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id } }} asChild>
