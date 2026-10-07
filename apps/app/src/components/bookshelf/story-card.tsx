@@ -6,7 +6,7 @@ import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { READER_FALLBACK_NAME, type StorySummary } from '@/data/story-repository';
+import { type StorySummary } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
 /** Warm fallback treatments for Stories without a book cover (PRD §9.4, §13; P-04 open). */
@@ -61,38 +61,47 @@ export function StoryCover({ story }: { story: StorySummary }) {
 
 /**
  * Reader initial for the avatar fallback: the first letter or digit of the name,
- * or undefined when the name is missing (READER_FALLBACK_NAME) or has none.
+ * or undefined when the name is missing or has none.
  */
-export function readerInitial(name: string): string | undefined {
-  if (name === READER_FALLBACK_NAME) return undefined;
+export function readerInitial(name: string, nameMissing: boolean): string | undefined {
+  if (nameMissing) return undefined;
   return name.match(LETTER_OR_DIGIT)?.[0].toUpperCase();
 }
 
-export function ReaderAvatar({ name, imageUrl }: { name: string; imageUrl?: string }) {
-  const initial = readerInitial(name);
-  const accessibilityLabel = initial
-    ? `${name}'s profile picture`
-    : 'Profile picture not available';
+/** Hides a decorative element from VoiceOver, TalkBack and web screen readers. */
+const DECORATIVE = {
+  accessible: false,
+  'aria-hidden': true,
+  accessibilityElementsHidden: true,
+  importantForAccessibility: 'no-hide-descendants',
+} as const;
 
+/**
+ * Decorative Reader avatar: it sits beside "Read by <name>", which already
+ * names the Reader, so screen readers skip it in every case.
+ */
+export function ReaderAvatar({
+  name,
+  nameMissing,
+  imageUrl,
+}: {
+  name: string;
+  nameMissing: boolean;
+  imageUrl?: string;
+}) {
   if (imageUrl) {
     return (
       <Image
         source={{ uri: imageUrl }}
         style={styles.avatar}
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={accessibilityLabel}
         accessibilityIgnoresInvertColors
+        {...DECORATIVE}
       />
     );
   }
+  const initial = readerInitial(name, nameMissing);
   return (
-    <ThemedView
-      type="backgroundSelected"
-      style={[styles.avatar, styles.avatarFallback]}
-      accessible
-      accessibilityRole="image"
-      accessibilityLabel={accessibilityLabel}>
+    <ThemedView type="backgroundSelected" style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
       <ThemedText type="smallBold" style={!initial && styles.avatarGlyph}>
         {initial ?? NEUTRAL_AVATAR_GLYPH}
       </ThemedText>
@@ -117,7 +126,11 @@ export function StoryCard({ story }: { story: StorySummary }) {
               {story.title}
             </ThemedText>
             <View style={styles.readerRow}>
-              <ReaderAvatar name={story.readerName} imageUrl={story.readerImageUrl} />
+              <ReaderAvatar
+                name={story.readerName}
+                nameMissing={story.readerNameMissing}
+                imageUrl={story.readerImageUrl}
+              />
               <ThemedText type="small">{`Read by ${story.readerName}`}</ThemedText>
             </View>
             <StoryDate isoDate={story.createdAt} type="small" />

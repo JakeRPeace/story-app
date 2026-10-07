@@ -53,7 +53,11 @@ export default function StoryPlayerScreen() {
                     {story.title}
                   </ThemedText>
                   <View style={styles.readerRow}>
-                    <ReaderAvatar name={story.readerName} imageUrl={story.readerImageUrl} />
+                    <ReaderAvatar
+                      name={story.readerName}
+                      nameMissing={story.readerNameMissing}
+                      imageUrl={story.readerImageUrl}
+                    />
                     <ThemedText style={styles.readBy}>{`Read by ${story.readerName}`}</ThemedText>
                   </View>
                   <StoryDate isoDate={story.createdAt} />

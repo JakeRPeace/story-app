@@ -15,7 +15,7 @@ import { sampleMediaByStoryId } from '@/fixtures/sample-media';
  * Where a Story plays from: a bundled sample asset (a require() module id) or
  * a URL. Kept SDK-neutral; both forms are accepted by expo-video as a source.
  */
-export type StoryPlaybackSource = number | string;
+type StoryPlaybackSource = number | string;
 
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
@@ -34,7 +34,10 @@ export type StorySummary = {
   title: string;
   author?: string;
   coverUrl?: string;
+  /** The Reader's display name, or READER_FALLBACK_NAME when it is missing or blank. */
   readerName: string;
+  /** True when readerName is the fallback, so UI never has to match on its text. */
+  readerNameMissing: boolean;
   readerImageUrl?: string;
   /** ISO 8601 timestamp. */
   createdAt: string;
@@ -88,6 +91,7 @@ function accessibleBookshelfIds(): string[] {
 
 function toSummary(story: Story): StorySummary {
   const reader = fixtures.people.find((person) => person.id === story.readerId);
+  const readerDisplayName = reader?.displayName.trim();
   const book =
     story.type === 'book-reading' ? fixtures.books.find((b) => b.id === story.bookId) : undefined;
   const title =
@@ -101,7 +105,8 @@ function toSummary(story: Story): StorySummary {
     title,
     author: book?.author,
     coverUrl: book?.coverUrl,
-    readerName: reader?.displayName.trim() || READER_FALLBACK_NAME,
+    readerName: readerDisplayName || READER_FALLBACK_NAME,
+    readerNameMissing: !readerDisplayName,
     readerImageUrl: reader?.profileImageUrl,
     createdAt: story.createdAt,
     playbackSource: sampleMediaByStoryId[story.id] ?? story.videoUrl,

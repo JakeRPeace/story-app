@@ -1,7 +1,7 @@
-import { useEvent, useEventListener } from 'expo';
+import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
-import { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
   BackToBookshelf,
@@ -10,6 +10,14 @@ import {
   PlayerLinkButton,
 } from '@/components/player/player-buttons';
 import { consumeAutoplay, requestAutoplay } from '@/components/player/autoplay-intent';
+import {
+  hasMediaError,
+  playMedia,
+  reloadMedia,
+  restartMedia,
+  setMediaFocusable,
+  subscribeToMediaElement,
+} from '@/components/player/media-element';
 import { Spacing } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 
@@ -32,9 +40,39 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
   const viewRef = useRef<VideoView>(null);
   const isFullscreen = useRef(false);
   const [phase, setPhase] = useState<Phase>('ready');
+  // The element around the VideoView (a DOM node on web), for the media helpers.
+  const [container, setContainer] = useState<View | null>(null);
+  // Set when starting playback is refused. Never logged or shown: no source,
+  // URL or raw error message leaves this component (Freya's privacy rule).
+  const [playRefused, setPlayRefused] = useState(false);
 
-  const { status } = useEvent(player, 'statusChange', { status: player.status });
-  const failed = source === null || status === 'error';
+  // Read the current failure state on subscribe as well as on change, so an
+  // error that happened before any listener attached (immediate 404/abort)
+  // still shows the error card before the first tap. The server render and
+  // hydration use `false`, so the card appears after hydration with no mismatch.
+  const subscribeToLoad = useCallback(
+    (onChange: () => void) => {
+      const status = player.addListener('statusChange', onChange);
+      const unsubscribeElement = subscribeToMediaElement(container, onChange);
+      return () => {
+        status.remove();
+        unsubscribeElement();
+      };
+    },
+    [player, container],
+  );
+  const loadFailed = useSyncExternalStore(
+    subscribeToLoad,
+    () => player.status === 'error' || hasMediaError(container),
+    () => false,
+  );
+
+  const hasClip = source !== null;
+  const failed = !hasClip || loadFailed || playRefused;
+  // Native controls exist only while no card covers the player, so keyboard and
+  // screen-reader users can't reach hidden controls behind Play/Up Next/The End/error.
+  const showControls = phase === 'playing' && !failed;
+  const videoLabel = `${story.title}, read by ${story.readerName}`;
 
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     if (isPlaying) setPhase('playing');
@@ -45,57 +83,83 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
     if (isFullscreen.current) viewRef.current?.exitFullscreen().catch(() => {});
   });
 
+  useEffect(() => {
+    setMediaFocusable(container, showControls);
+  }, [container, showControls]);
+
   // Start right away only when the person tapped "Play Next Story" on the previous Story.
   useEffect(() => {
-    if (source !== null && consumeAutoplay(story.id)) player.play();
-  }, [player, source, story.id]);
+    if (hasClip && container && consumeAutoplay(story.id)) {
+      playMedia(player, container).catch(() => setPlayRefused(true));
+    }
+  }, [player, hasClip, container, story.id]);
 
+  // Rejections only set the error state; nothing is logged or rethrown.
   const play = () => {
     setPhase('playing');
-    player.play();
+    playMedia(player, container).catch(() => setPlayRefused(true));
   };
   const watchAgain = () => {
     setPhase('playing');
-    player.replay();
-    player.play();
+    restartMedia(player, container).catch(() => setPlayRefused(true));
   };
   const tryAgain = () => {
-    if (source === null) return;
+    if (!hasClip) return;
     setPhase('playing');
-    player
-      .replaceAsync(source)
-      .then(() => player.play())
-      .catch(() => {});
+    setPlayRefused(false);
+    reloadMedia(player, container, source).catch(() => setPlayRefused(true));
   };
 
   return (
     <View style={styles.stage}>
-      <VideoView
-        ref={viewRef}
-        player={player}
-        style={StyleSheet.absoluteFill}
-        nativeControls
-        fullscreenOptions={{ enable: true }}
-        contentFit="contain"
-        playsInline
-        accessibilityLabel={`${story.title}, read by ${story.readerName}`}
-        onFullscreenEnter={() => {
-          isFullscreen.current = true;
-        }}
-        onFullscreenExit={() => {
-          isFullscreen.current = false;
-        }}
-      />
+      {/*
+        expo-video's web <video> drops accessibility props, so on web the name
+        sits on a labelled group around it; native keeps it on the VideoView.
+      */}
+      <View
+        ref={setContainer}
+        style={styles.videoFrame}
+        {...(Platform.OS === 'web' ? { role: 'group' as const, 'aria-label': videoLabel } : null)}>
+        <VideoView
+          ref={viewRef}
+          player={player}
+          // Explicit 100% size: absoluteFill doesn't stretch the web <video>,
+          // which then renders at the clip's 1280x720 and gets clipped.
+          style={styles.video}
+          nativeControls={showControls}
+          fullscreenOptions={{ enable: true }}
+          contentFit="contain"
+          playsInline
+          accessibilityLabel={Platform.OS === 'web' ? undefined : videoLabel}
+          onFullscreenEnter={() => {
+            isFullscreen.current = true;
+          }}
+          onFullscreenExit={() => {
+            isFullscreen.current = false;
+          }}
+        />
+      </View>
 
       {failed ? (
         <Overlay>
           <Text style={styles.overlayTitle} accessibilityRole="header">
             We couldn&apos;t play this Story right now.
           </Text>
-          <Text style={styles.overlayBody}>Check your connection and try again.</Text>
-          <PlayerButtonRow center>
-            <PlayerButton label="Try Again" variant="onMediaPrimary" onPress={tryAgain} />
-          </PlayerButtonRow>
+          {hasClip ? (
+            <>
+              <Text style={styles.overlayBody}>Check your connection and try again.</Text>
+              <PlayerButtonRow center>
+                <PlayerButton label="Try Again" variant="onMediaPrimary" onPress={tryAgain} />
+              </PlayerButtonRow>
+            </>
+          ) : (
+            // No clip: nothing to retry, so no retry hint (Garnet); offer the way back instead.
+            <View style={styles.noClipActions}>
+              <PlayerButtonRow center>
+                <BackToBookshelf variant="onMediaPrimary" />
+              </PlayerButtonRow>
+            </View>
+          )}
         </Overlay>
       ) : phase === 'ready' ? (
         <Pressable
@@ -133,7 +197,7 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
             </>
           ) : (
             <>
-              <Text style={styles.theEnd} accessibilityRole="header">
+              <Text style={styles.theEnd} accessibilityRole="header" accessibilityLabel="The End">
                 The End ❤️
               </Text>
               <PlayerButtonRow center>
@@ -149,7 +213,7 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
 }
 
 /** Dark scrim over the player; scrolls instead of clipping if text is enlarged. */
-function Overlay({ children }: { children: React.ReactNode }) {
+function Overlay({ children }: { children: ReactNode }) {
   return (
     <View style={styles.scrim}>
       <ScrollView contentContainerStyle={styles.overlayContent}>{children}</ScrollView>
@@ -164,6 +228,18 @@ const styles = StyleSheet.create({
     borderRadius: Spacing.three,
     overflow: 'hidden',
     backgroundColor: '#000000',
+  },
+  videoFrame: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    overflow: 'hidden',
+  },
+  video: {
+    width: '100%',
+    height: '100%',
   },
   scrim: {
     position: 'absolute',
@@ -196,6 +272,9 @@ const styles = StyleSheet.create({
     fontWeight: 700,
     fontStyle: 'italic',
     textAlign: 'center',
+  },
+  noClipActions: {
+    marginTop: Spacing.two,
   },
   overlayBody: {
     color: '#FFFFFF',

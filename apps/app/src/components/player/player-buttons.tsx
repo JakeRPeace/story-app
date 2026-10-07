@@ -1,4 +1,5 @@
 import { Link, type Href } from 'expo-router';
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
@@ -67,7 +68,7 @@ export function BackToBookshelf({ variant }: { variant?: PlayerButtonVariant }) 
 }
 
 /** Lays out a set of PlayerButtons, wrapping onto a new line when narrow. */
-export function PlayerButtonRow({ children, center }: { children: React.ReactNode; center?: boolean }) {
+export function PlayerButtonRow({ children, center }: { children: ReactNode; center?: boolean }) {
   return <View style={[styles.row, center && styles.rowCenter]}>{children}</View>;
 }
 
