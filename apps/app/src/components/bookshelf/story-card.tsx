@@ -6,7 +6,7 @@ import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
-import { type StorySummary } from '@/data/story-repository';
+import { READER_FALLBACK_NAME, type StorySummary } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
 /** Warm fallback treatments for Stories without a book cover (PRD §9.4, §13; P-04 open). */
@@ -18,6 +18,8 @@ const FALLBACK = {
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 /** Shown when a title has no letter or digit at all. */
 const NEUTRAL_COVER_GLYPH = '📖';
+/** Shown instead of an initial when the Reader's name is missing (not "S" from "someone special"). */
+const NEUTRAL_AVATAR_GLYPH = '👤';
 
 /**
  * Fallback cover initial (P-04 still open): the first letter or digit after a
@@ -57,13 +59,43 @@ export function StoryCover({ story }: { story: StorySummary }) {
   );
 }
 
+/**
+ * Reader initial for the avatar fallback: the first letter or digit of the name,
+ * or undefined when the name is missing (READER_FALLBACK_NAME) or has none.
+ */
+export function readerInitial(name: string): string | undefined {
+  if (name === READER_FALLBACK_NAME) return undefined;
+  return name.match(LETTER_OR_DIGIT)?.[0].toUpperCase();
+}
+
 export function ReaderAvatar({ name, imageUrl }: { name: string; imageUrl?: string }) {
+  const initial = readerInitial(name);
+  const accessibilityLabel = initial
+    ? `${name}'s profile picture`
+    : 'Profile picture not available';
+
   if (imageUrl) {
-    return <Image source={{ uri: imageUrl }} style={styles.avatar} accessibilityIgnoresInvertColors />;
+    return (
+      <Image
+        source={{ uri: imageUrl }}
+        style={styles.avatar}
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityIgnoresInvertColors
+      />
+    );
   }
   return (
-    <ThemedView type="backgroundSelected" style={[styles.avatar, styles.avatarFallback]}>
-      <ThemedText type="smallBold">{name.charAt(0).toUpperCase()}</ThemedText>
+    <ThemedView
+      type="backgroundSelected"
+      style={[styles.avatar, styles.avatarFallback]}
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={accessibilityLabel}>
+      <ThemedText type="smallBold" style={!initial && styles.avatarGlyph}>
+        {initial ?? NEUTRAL_AVATAR_GLYPH}
+      </ThemedText>
     </ThemedView>
   );
 }
@@ -148,5 +180,9 @@ const styles = StyleSheet.create({
   avatarFallback: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarGlyph: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });
