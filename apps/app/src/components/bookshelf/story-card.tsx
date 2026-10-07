@@ -14,6 +14,12 @@ const FALLBACK = {
   personal: { background: '#F9D9DC', foreground: '#7A2E3A', badge: 'Personal Story' },
 } as const;
 
+/** First letter of a title, skipping a leading "The ", "A " or "An " (fallback art only; P-04). */
+export function coverInitial(title: string): string {
+  const significant = title.trim().replace(/^(the|an|a)\s+/i, '');
+  return (significant || title).charAt(0).toUpperCase();
+}
+
 export function StoryCover({ story }: { story: StorySummary }) {
   const fallback = FALLBACK[story.type];
 
@@ -31,7 +37,7 @@ export function StoryCover({ story }: { story: StorySummary }) {
   return (
     <View style={[styles.cover, styles.fallback, { backgroundColor: fallback.background }]}>
       <ThemedText style={[styles.fallbackGlyph, { color: fallback.foreground }]}>
-        {story.type === 'personal' ? '❤️' : story.title.charAt(0)}
+        {story.type === 'personal' ? '❤️' : coverInitial(story.title)}
       </ThemedText>
       <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]}>
         {fallback.badge}
