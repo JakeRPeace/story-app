@@ -15,10 +15,20 @@ const FALLBACK = {
   personal: { background: '#F9D9DC', foreground: '#7A2E3A', badge: 'Personal Story' },
 } as const;
 
-/** First letter of a title, skipping a leading "The ", "A " or "An " (fallback art only; P-04). */
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** Shown when a title has no letter or digit at all. */
+const NEUTRAL_COVER_GLYPH = '📖';
+
+/**
+ * Fallback cover initial (P-04 still open): the first letter or digit after a
+ * leading "The ", "A " or "An ", so "The Velveteen Rabbit" gives V and "'Twas"
+ * gives T. Falls back to the first letter or digit anywhere, then a neutral glyph.
+ */
 export function coverInitial(title: string): string {
-  const significant = title.trim().replace(/^(the|an|a)\s+/i, '');
-  return (significant || title).charAt(0).toUpperCase();
+  const trimmed = title.trim();
+  const withoutArticle = trimmed.replace(/^(the|an|a)\s+/i, '');
+  const match = withoutArticle.match(LETTER_OR_DIGIT) ?? trimmed.match(LETTER_OR_DIGIT);
+  return match ? match[0].toLocaleUpperCase() : NEUTRAL_COVER_GLYPH;
 }
 
 export function StoryCover({ story }: { story: StorySummary }) {
