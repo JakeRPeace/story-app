@@ -34,14 +34,32 @@ export type StorySummary = {
 
 export interface StoryRepository {
   getBookshelf(bookshelfId: string): BookshelfSummary | undefined;
-  /** Submitted Stories available on the Bookshelf, newest first. */
+  /** Visible Stories on the Bookshelf (see isStoryVisible), newest first. */
   listStories(bookshelfId: string): StorySummary[];
+  /** A visible Story on any accessible Bookshelf; undefined otherwise (e.g. still uploading). */
   getStory(storyId: string): StorySummary | undefined;
-  /** Every Story id, used to pre-render Player routes for static web output. */
+  /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): string[];
 }
 
 export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
+
+/**
+ * The single visibility rule for Stories: only finalized ('submitted') Stories
+ * that are available on one of the given Bookshelves can be listed or opened.
+ * Uploading or failed Stories stay hidden, including by direct URL.
+ */
+export function isStoryVisible(story: Story, bookshelfIds: readonly string[]): boolean {
+  return (
+    story.submissionState === 'submitted' &&
+    story.bookshelfIds.some((bookshelfId) => bookshelfIds.includes(bookshelfId))
+  );
+}
+
+/** Bookshelves the current (fixture) person can access. Server-enforced once a backend exists. */
+function accessibleBookshelfIds(): string[] {
+  return fixtures.bookshelves.map((bookshelf) => bookshelf.id);
+}
 
 function toSummary(story: Story): StorySummary {
   const reader = fixtures.people.find((person) => person.id === story.readerId);
@@ -74,21 +92,21 @@ export const fixtureStoryRepository: StoryRepository = {
 
   listStories(bookshelfId) {
     return fixtures.stories
-      .filter(
-        (story) =>
-          story.submissionState === 'submitted' && story.bookshelfIds.includes(bookshelfId),
-      )
+      .filter((story) => isStoryVisible(story, [bookshelfId]))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .map(toSummary);
   },
 
   getStory(storyId) {
     const story = fixtures.stories.find((s) => s.id === storyId);
-    return story ? toSummary(story) : undefined;
+    return story && isStoryVisible(story, accessibleBookshelfIds()) ? toSummary(story) : undefined;
   },
 
   listStoryIds() {
-    return fixtures.stories.map((story) => story.id);
+    const bookshelfIds = accessibleBookshelfIds();
+    return fixtures.stories
+      .filter((story) => isStoryVisible(story, bookshelfIds))
+      .map((story) => story.id);
   },
 };
 
