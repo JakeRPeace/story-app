@@ -8,11 +8,10 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
-import { DEFAULT_BOOKSHELF_ID } from '@/fixtures/family';
 
 export default function BookshelfScreen() {
-  const bookshelf = storyRepository.getBookshelf(DEFAULT_BOOKSHELF_ID);
-  const stories = storyRepository.listStories(DEFAULT_BOOKSHELF_ID);
+  const bookshelf = storyRepository.getDefaultBookshelf();
+  const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
 
   return (
     <ThemedView style={styles.screen}>

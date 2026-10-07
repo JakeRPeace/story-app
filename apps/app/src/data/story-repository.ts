@@ -33,6 +33,8 @@ export type StorySummary = {
 };
 
 export interface StoryRepository {
+  /** The Bookshelf the app opens to until Your Library exists. */
+  getDefaultBookshelf(): BookshelfSummary | undefined;
   getBookshelf(bookshelfId: string): BookshelfSummary | undefined;
   /** Visible Stories on the Bookshelf (see isStoryVisible), newest first. */
   listStories(bookshelfId: string): StorySummary[];
@@ -82,6 +84,10 @@ function toSummary(story: Story): StorySummary {
 }
 
 export const fixtureStoryRepository: StoryRepository = {
+  getDefaultBookshelf() {
+    return fixtureStoryRepository.getBookshelf(fixtures.DEFAULT_BOOKSHELF_ID);
+  },
+
   getBookshelf(bookshelfId) {
     const bookshelf = fixtures.bookshelves.find((b) => b.id === bookshelfId);
     if (!bookshelf) return undefined;
