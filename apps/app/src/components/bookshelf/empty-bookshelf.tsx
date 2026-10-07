@@ -5,23 +5,37 @@ import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 
 type EmptyBookshelfProps = {
-  childName: string;
+  /** e.g. "Bitsy's Bookshelf" or "Your Bookshelf". */
+  bookshelfName: string;
+  /** Undefined when the child's name is missing; copy then says "your child". */
+  childName?: string;
   onAddStory?: () => void;
   onInvite?: () => void;
 };
 
 /**
- * Empty Bookshelf state with the approved copy from PRD §9.4.
- * Actions stay disabled until the recording and invitation flows exist.
+ * Empty Bookshelf state with the approved copy from PRD §9.4, plus a fallback
+ * for a missing child name. Actions stay disabled until the recording and
+ * invitation flows exist.
  */
-export function EmptyBookshelf({ childName, onAddStory, onInvite }: EmptyBookshelfProps) {
+export function EmptyBookshelf({
+  bookshelfName,
+  childName,
+  onAddStory,
+  onInvite,
+}: EmptyBookshelfProps) {
+  const readTo = childName ?? 'your child';
+  const inviteLabel = childName
+    ? `Invite Someone to Read to ${childName}`
+    : 'Invite Someone to Read to Your Child';
+
   return (
     <ThemedView type="backgroundElement" style={styles.container}>
       <ThemedText type="default" style={styles.heading}>
-        {`${childName}'s Bookshelf is waiting for its first Story. ❤️`}
+        {`${bookshelfName} is waiting for its first Story. ❤️`}
       </ThemedText>
       <ThemedText themeColor="textSecondary" style={styles.centered}>
-        {`Start with a Story of your own, or invite someone special to read to ${childName}.`}
+        {`Start with a Story of your own, or invite someone special to read to ${readTo}.`}
       </ThemedText>
       <Pressable
         accessibilityRole="button"
@@ -40,7 +54,7 @@ export function EmptyBookshelf({ childName, onAddStory, onInvite }: EmptyBookshe
         onPress={onInvite}
         style={({ pressed }) => [pressed && styles.pressed, !onInvite && styles.disabled]}>
         <ThemedText type="small" style={styles.secondary}>
-          {`Invite Someone to Read to ${childName}`}
+          {inviteLabel}
         </ThemedText>
       </Pressable>
     </ThemedView>

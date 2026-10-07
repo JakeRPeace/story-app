@@ -22,7 +22,7 @@ export default function BookshelfScreen() {
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {stories.length === 0 ? (
-                  <EmptyBookshelf childName={bookshelf.childName} />
+                  <EmptyBookshelf bookshelfName={bookshelf.name} childName={bookshelf.childName} />
                 ) : (
                   <View style={styles.list}>
                     {stories.map((story) => (
