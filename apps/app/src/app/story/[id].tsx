@@ -3,11 +3,11 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
+import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
-import { useStoryDate } from '@/hooks/use-story-date';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -35,11 +35,6 @@ function BackToBookshelf() {
       </Pressable>
     </Link>
   );
-}
-
-function StoryDate({ isoDate }: { isoDate: string }) {
-  const date = useStoryDate(isoDate);
-  return <ThemedText themeColor="textSecondary">{date}</ThemedText>;
 }
 
 /**

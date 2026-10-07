@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { Link } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
@@ -63,7 +64,9 @@ export function StoryCard({ story }: { story: StorySummary }) {
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id } }} asChild>
       <Pressable
-        accessibilityLabel={`${story.title}, read by ${story.readerName}, ${date}`}
+        accessibilityLabel={[story.title, `read by ${story.readerName}`, date]
+          .filter(Boolean)
+          .join(', ')}
         style={({ pressed }) => pressed && styles.pressed}>
         <ThemedView type="backgroundElement" style={styles.container}>
           <StoryCover story={story} />
@@ -75,9 +78,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
               <ReaderAvatar name={story.readerName} imageUrl={story.readerImageUrl} />
               <ThemedText type="small">{`Read by ${story.readerName}`}</ThemedText>
             </View>
-            <ThemedText type="small" themeColor="textSecondary">
-              {date}
-            </ThemedText>
+            <StoryDate isoDate={story.createdAt} type="small" />
           </View>
         </ThemedView>
       </Pressable>
