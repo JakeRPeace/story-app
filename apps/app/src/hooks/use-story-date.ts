@@ -1,24 +1,13 @@
-import { useEffect, useState } from 'react';
-import { Platform } from 'react-native';
-
 import { formatStoryDate } from '@/data/story-repository';
+import { useIsHydrated } from '@/hooks/use-is-hydrated';
 
 /**
- * A Story date in the device's local time zone.
- *
- * Web pages are rendered on the server first, where the viewer's time zone is
- * unknown. To keep hydration consistent, web renders the UTC date on the server
- * and during hydration, then switches to the local date after mount. Native has
- * no server render and formats in local time immediately.
+ * A Story date in the device's local time zone, or undefined while web content
+ * is server-rendered or hydrating (the viewer's time zone is unknown on the
+ * server). Native never hydrates, so it gets the local date immediately.
+ * Render it with StoryDate, which reserves the space until the date is known.
  */
-export function useStoryDate(isoDate: string): string {
-  const [date, setDate] = useState(() =>
-    Platform.OS === 'web' ? formatStoryDate(isoDate, 'UTC') : formatStoryDate(isoDate),
-  );
-
-  useEffect(() => {
-    setDate(formatStoryDate(isoDate));
-  }, [isoDate]);
-
-  return date;
+export function useStoryDate(isoDate: string): string | undefined {
+  const hydrated = useIsHydrated();
+  return hydrated ? formatStoryDate(isoDate) : undefined;
 }

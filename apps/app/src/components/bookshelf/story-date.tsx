@@ -1,0 +1,46 @@
+import { StyleSheet } from 'react-native';
+
+import { ThemedText, type ThemedTextProps } from '@/components/themed-text';
+import { formatStoryDate } from '@/data/story-repository';
+import { useStoryDate } from '@/hooks/use-story-date';
+
+type StoryDateProps = {
+  isoDate: string;
+  type?: ThemedTextProps['type'];
+};
+
+/**
+ * A Story date in the viewer's local time zone. Until web hydration completes,
+ * it renders an invisible, screen-reader-hidden placeholder of the same text
+ * style (the UTC date), so the line keeps its height and nothing shifts, and
+ * a wrong date is never shown.
+ */
+export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
+  const date = useStoryDate(isoDate);
+
+  if (date === undefined) {
+    return (
+      <ThemedText
+        type={type}
+        themeColor="textSecondary"
+        style={styles.placeholder}
+        aria-hidden
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants">
+        {formatStoryDate(isoDate, 'UTC')}
+      </ThemedText>
+    );
+  }
+
+  return (
+    <ThemedText type={type} themeColor="textSecondary">
+      {date}
+    </ThemedText>
+  );
+}
+
+const styles = StyleSheet.create({
+  placeholder: {
+    opacity: 0,
+  },
+});

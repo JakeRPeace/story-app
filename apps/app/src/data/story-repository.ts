@@ -13,8 +13,9 @@ import * as fixtures from '@/fixtures/family';
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
   id: string;
-  childName: string;
-  /** e.g. "Bitsy's Bookshelf" */
+  /** Undefined when the child's name is missing. */
+  childName?: string;
+  /** e.g. "Bitsy's Bookshelf", or "Your Bookshelf" without a child name. */
   name: string;
 };
 
@@ -45,6 +46,11 @@ export interface StoryRepository {
 }
 
 export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
+
+/** "Bitsy's Bookshelf", or "Your Bookshelf" when the child's name is missing. */
+export function bookshelfName(childName?: string): string {
+  return childName ? `${childName}'s Bookshelf` : 'Your Bookshelf';
+}
 
 /**
  * The single visibility rule for Stories: only finalized ('submitted') Stories
@@ -93,8 +99,8 @@ export const fixtureStoryRepository: StoryRepository = {
     const bookshelf = fixtures.bookshelves.find((b) => b.id === bookshelfId);
     if (!bookshelf) return undefined;
     const child = fixtures.children.find((c) => c.id === bookshelf.childId);
-    const childName = child?.name ?? 'Your';
-    return { id: bookshelf.id, childName, name: `${childName}'s Bookshelf` };
+    const childName = child?.name.trim() || undefined;
+    return { id: bookshelf.id, childName, name: bookshelfName(childName) };
   },
 
   listStories(bookshelfId) {

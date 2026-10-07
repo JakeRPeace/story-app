@@ -3,36 +3,22 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
+import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
-import { useHydratedWindowDimensions } from '@/hooks/use-hydrated-window-dimensions';
-import { useStoryDate } from '@/hooks/use-story-date';
-
-/** Player width before window size is known (web server render): 560 x 315. */
-const DEFAULT_PLAYER_MAX_WIDTH = 560;
-/** Portrait: the player takes at most this share of the window height. */
-const PORTRAIT_PLAYER_HEIGHT_SHARE = 0.45;
-/** Landscape needs at least this width to lay out side by side. */
-const LANDSCAPE_MIN_WIDTH = 568;
 
 /**
- * Keeps the title, Reader, date and Back to Bookshelf above the fold: in landscape
- * the player sits beside the details; in portrait its height is capped.
+ * Layout without window measurements, so web server render, hydration and native
+ * all agree: the player and details share a wrapping row. When the content area
+ * is at least PLAYER_BASIS + DETAILS_BASIS + gap (564px) wide, as in landscape
+ * phones, tablets and desktop, they sit side by side and the 16:9 player stays
+ * short enough to keep the details above the fold; narrower (portrait phones)
+ * the row wraps and they stack.
  */
-function usePlayerLayout() {
-  const window = useHydratedWindowDimensions();
-  if (!window) {
-    return { landscape: false, playerMaxWidth: DEFAULT_PLAYER_MAX_WIDTH };
-  }
-  const landscape = window.width > window.height && window.width >= LANDSCAPE_MIN_WIDTH;
-  const verticalChrome = Spacing.five * 2;
-  const playerMaxHeight = landscape
-    ? window.height - verticalChrome
-    : window.height * PORTRAIT_PLAYER_HEIGHT_SHARE;
-  return { landscape, playerMaxWidth: Math.max(0, playerMaxHeight) * (16 / 9) };
-}
+const PLAYER_BASIS = 320;
+const DETAILS_BASIS = 220;
 
 /** Pre-render each fixture Story for `web.output: "static"` exports. */
 export async function generateStaticParams(): Promise<Record<string, string>[]> {
@@ -51,11 +37,6 @@ function BackToBookshelf() {
   );
 }
 
-function StoryDate({ isoDate }: { isoDate: string }) {
-  const date = useStoryDate(isoDate);
-  return <ThemedText themeColor="textSecondary">{date}</ThemedText>;
-}
-
 /**
  * Placeholder Story Player (PRD §9.16). Playback with expo-video and the
  * Up Next / The End states arrive in the next milestone PR.
@@ -63,7 +44,6 @@ function StoryDate({ isoDate }: { isoDate: string }) {
 export default function StoryPlayerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const story = id ? storyRepository.getStory(id) : undefined;
-  const { landscape, playerMaxWidth } = usePlayerLayout();
 
   return (
     <ThemedView style={styles.screen}>
@@ -71,14 +51,10 @@ export default function StoryPlayerScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
             {story ? (
-              <View style={[styles.storyLayout, landscape && styles.storyLayoutLandscape]}>
+              <View style={styles.storyLayout}>
                 <ThemedView
                   type="backgroundElement"
-                  style={[
-                    styles.player,
-                    landscape && styles.playerLandscape,
-                    { maxWidth: playerMaxWidth },
-                  ]}
+                  style={styles.player}
                   accessible
                   accessibilityRole="image"
                   accessibilityLabel="Story playback is coming soon">
@@ -94,7 +70,7 @@ export default function StoryPlayerScreen() {
                     Playback is coming soon
                   </ThemedText>
                 </ThemedView>
-                <View style={[styles.meta, landscape && styles.metaLandscape]}>
+                <View style={[styles.meta, styles.details]}>
                   <ThemedText type="subtitle" accessibilityRole="header">
                     {story.title}
                   </ThemedText>
@@ -142,15 +118,15 @@ const styles = StyleSheet.create({
     maxWidth: MaxContentWidth,
   },
   storyLayout: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
     gap: Spacing.four,
   },
-  storyLayoutLandscape: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
   player: {
-    width: '100%',
-    alignSelf: 'center',
+    flexGrow: 3,
+    flexShrink: 1,
+    flexBasis: PLAYER_BASIS,
     aspectRatio: 16 / 9,
     borderRadius: Spacing.three,
     alignItems: 'center',
@@ -162,15 +138,13 @@ const styles = StyleSheet.create({
     lineHeight: 40,
     opacity: 0.6,
   },
-  playerLandscape: {
-    width: 'auto',
-    flex: 3,
-  },
   meta: {
     gap: Spacing.two,
   },
-  metaLandscape: {
-    flex: 2,
+  details: {
+    flexGrow: 2,
+    flexShrink: 1,
+    flexBasis: DETAILS_BASIS,
   },
   actions: {
     alignItems: 'flex-start',

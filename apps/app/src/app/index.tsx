@@ -6,11 +6,8 @@ import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { StoryCard } from '@/components/bookshelf/story-card';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { BookshelfMaxWidth, Spacing } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
-
-/** Keeps Story cards readable on wide screens (web, tablet landscape). */
-const BookshelfMaxWidth = 600;
 
 export default function BookshelfScreen() {
   const bookshelf = storyRepository.getDefaultBookshelf();
@@ -25,7 +22,7 @@ export default function BookshelfScreen() {
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {stories.length === 0 ? (
-                  <EmptyBookshelf childName={bookshelf.childName} />
+                  <EmptyBookshelf bookshelfName={bookshelf.name} childName={bookshelf.childName} />
                 ) : (
                   <View style={styles.list}>
                     {stories.map((story) => (
