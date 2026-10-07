@@ -1,9 +1,11 @@
-import { Link, useLocalSearchParams } from 'expo-router';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
+import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
+import { BackToBookshelf } from '@/components/player/player-buttons';
+import { StoryPlayer } from '@/components/player/story-player';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
@@ -25,25 +27,16 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
   return storyRepository.listStoryIds().map((id) => ({ id }));
 }
 
-function BackToBookshelf() {
-  return (
-    <Link href="/" dismissTo asChild>
-      <Pressable style={({ pressed }) => pressed && styles.pressed}>
-        <ThemedView type="backgroundSelected" style={styles.button}>
-          <ThemedText type="smallBold">Back to Bookshelf</ThemedText>
-        </ThemedView>
-      </Pressable>
-    </Link>
-  );
-}
-
 /**
- * Placeholder Story Player (PRD §9.16). Playback with expo-video and the
- * Up Next / The End states arrive in the next milestone PR.
+ * Story Player (PRD §9.16). "Up Next" follows the default Bookshelf's order
+ * (newest first) until Your Library lets a person arrive from another Bookshelf.
  */
 export default function StoryPlayerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const story = id ? storyRepository.getStory(id) : undefined;
+  const bookshelf = storyRepository.getDefaultBookshelf();
+  const nextStory =
+    story && bookshelf ? storyRepository.getNextStory(bookshelf.id, story.id) : undefined;
 
   return (
     <ThemedView style={styles.screen}>
@@ -52,24 +45,9 @@ export default function StoryPlayerScreen() {
           <View style={styles.content}>
             {story ? (
               <View style={styles.storyLayout}>
-                <ThemedView
-                  type="backgroundElement"
-                  style={styles.player}
-                  accessible
-                  accessibilityRole="image"
-                  accessibilityLabel="Story playback is coming soon">
-                  {/* Decorative only: playback is not available yet, so nothing here is pressable. */}
-                  <ThemedText
-                    style={styles.placeholderGlyph}
-                    aria-hidden
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants">
-                    🎬
-                  </ThemedText>
-                  <ThemedText type="small" themeColor="textSecondary">
-                    Playback is coming soon
-                  </ThemedText>
-                </ThemedView>
+                <View style={styles.player}>
+                  <StoryPlayer story={story} nextStory={nextStory} />
+                </View>
                 <View style={[styles.meta, styles.details]}>
                   <ThemedText type="subtitle" accessibilityRole="header">
                     {story.title}
@@ -127,16 +105,6 @@ const styles = StyleSheet.create({
     flexGrow: 3,
     flexShrink: 1,
     flexBasis: PLAYER_BASIS,
-    aspectRatio: 16 / 9,
-    borderRadius: Spacing.three,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-  },
-  placeholderGlyph: {
-    fontSize: 32,
-    lineHeight: 40,
-    opacity: 0.6,
   },
   meta: {
     gap: Spacing.two,
@@ -157,13 +125,5 @@ const styles = StyleSheet.create({
   },
   readBy: {
     fontWeight: 700,
-  },
-  pressed: {
-    opacity: 0.7,
-  },
-  button: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.four,
-    borderRadius: Spacing.four,
   },
 });
