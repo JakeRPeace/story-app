@@ -106,8 +106,8 @@ const styles = StyleSheet.create({
     fontWeight: 700,
   },
   fallbackBadge: {
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 12,
+    lineHeight: 16,
     textAlign: 'center',
   },
   details: {

@@ -79,8 +79,17 @@ export default function StoryPlayerScreen() {
                     landscape && styles.playerLandscape,
                     { maxWidth: playerMaxWidth },
                   ]}
+                  accessible
+                  accessibilityRole="image"
                   accessibilityLabel="Story playback is coming soon">
-                  <ThemedText style={styles.playGlyph}>▶</ThemedText>
+                  {/* Decorative only: playback is not available yet, so nothing here is pressable. */}
+                  <ThemedText
+                    style={styles.placeholderGlyph}
+                    aria-hidden
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants">
+                    🎬
+                  </ThemedText>
                   <ThemedText type="small" themeColor="textSecondary">
                     Playback is coming soon
                   </ThemedText>
@@ -148,9 +157,10 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.two,
   },
-  playGlyph: {
-    fontSize: 48,
-    lineHeight: 56,
+  placeholderGlyph: {
+    fontSize: 32,
+    lineHeight: 40,
+    opacity: 0.6,
   },
   playerLandscape: {
     width: 'auto',
