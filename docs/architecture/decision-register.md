@@ -29,6 +29,7 @@ Use this list to distinguish decisions needed for the first production slice fro
 | P-04 | Manual book and personal-story visuals | **Open.** Define fallback card art for missing book covers and personal stories. | Story card polish |
 | P-05 | Story deletion safeguards and copy | **Open.** Define exact Parent confirmation and whether there is a recovery window. Keep global deletion distinct from removing a Story's access on one Bookshelf. | Parent Story management |
 | P-06 | Hosting, distribution, and release operations | **Open.** Choose web hosting, API/media environment, app-store release workflow, monitoring, and backup/restore responsibilities after the first architecture spike establishes constraints. | Beta and production releases |
+| P-07 | Product terminology | **Decided 2026-10-07 (Jake).** Keep the six PRD terms: Your Library, Bookshelf, Story, Reader, Parent, and Book (PRD §5). "Library" always means Your Library, the collection of Bookshelves a person can access, and never a single Bookshelf. | All product copy |
 
 ## Decisions already reflected in the product baseline
 
