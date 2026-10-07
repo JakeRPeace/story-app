@@ -9,6 +9,13 @@
  */
 import type { Story, StoryType } from '@/domain/types';
 import * as fixtures from '@/fixtures/family';
+import { sampleMediaByStoryId } from '@/fixtures/sample-media';
+
+/**
+ * Where a Story plays from: a bundled sample asset (a require() module id) or
+ * a URL. Kept SDK-neutral; both forms are accepted by expo-video as a source.
+ */
+export type StoryPlaybackSource = number | string;
 
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
@@ -31,6 +38,8 @@ export type StorySummary = {
   readerImageUrl?: string;
   /** ISO 8601 timestamp. */
   createdAt: string;
+  /** Undefined when the Story has nothing playable; the Player shows its error state. */
+  playbackSource?: StoryPlaybackSource;
 };
 
 export interface StoryRepository {
@@ -43,6 +52,12 @@ export interface StoryRepository {
   getStory(storyId: string): StorySummary | undefined;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): string[];
+  /**
+   * The Story after `storyId` in the Bookshelf's listStories order, for the
+   * Player's "Up Next". Undefined at the final Story or if `storyId` is not on
+   * that Bookshelf.
+   */
+  getNextStory(bookshelfId: string, storyId: string): StorySummary | undefined;
 }
 
 export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
@@ -89,6 +104,7 @@ function toSummary(story: Story): StorySummary {
     readerName: reader?.displayName.trim() || READER_FALLBACK_NAME,
     readerImageUrl: reader?.profileImageUrl,
     createdAt: story.createdAt,
+    playbackSource: sampleMediaByStoryId[story.id] ?? story.videoUrl,
   };
 }
 
@@ -122,6 +138,12 @@ export const fixtureStoryRepository: StoryRepository = {
     return fixtures.stories
       .filter((story) => isStoryVisible(story, bookshelfIds))
       .map((story) => story.id);
+  },
+
+  getNextStory(bookshelfId, storyId) {
+    const stories = fixtureStoryRepository.listStories(bookshelfId);
+    const index = stories.findIndex((story) => story.id === storyId);
+    return index === -1 ? undefined : stories[index + 1];
   },
 };
 
