@@ -105,3 +105,5 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
     <img src="dist/assets/design/ux-reference.png" width="900" alt="Family Story's 18-screen Reader and Parent storytime experience reference">
   </a>
 </p>
+
+> **Note:** This image is an early visual reference, and parts of its copy are out of date. Where it differs from the [PRD](docs/product-requirements.md), the PRD wins. Screen 15 still shows the old Bookshelf tagline, which is now "Stories from loved ones" (P-07 in the decision register). Screen 12's "You can close the app" isn't promised until A-06 is decided (issue #11).
