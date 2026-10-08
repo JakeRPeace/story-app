@@ -24,9 +24,11 @@ export function EmptyBookshelf({
   onAddStory,
   onInvite,
 }: EmptyBookshelfProps) {
-  const readTo = childName ?? 'your child';
-  const inviteLabel = childName
-    ? `Invite Someone to Read to ${childName}`
+  // One name check for both fallbacks, so an empty or blank name can't produce "read to ."
+  const name = childName?.trim() || undefined;
+  const readTo = name ?? 'your child';
+  const inviteLabel = name
+    ? `Invite Someone to Read to ${name}`
     : 'Invite Someone to Read to Your Child';
 
   return (

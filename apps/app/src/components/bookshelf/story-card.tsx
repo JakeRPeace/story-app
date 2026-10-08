@@ -28,7 +28,7 @@ export function coverInitial(title: string): string {
   const trimmed = title.trim();
   const withoutArticle = trimmed.replace(/^(the|an|a)\s+/i, '');
   const match = withoutArticle.match(LETTER_OR_DIGIT) ?? trimmed.match(LETTER_OR_DIGIT);
-  return match ? match[0].toLocaleUpperCase() : NEUTRAL_COVER_GLYPH;
+  return match ? match[0].toUpperCase() : NEUTRAL_COVER_GLYPH;
 }
 
 export function StoryCover({ story }: { story: StorySummary }) {
