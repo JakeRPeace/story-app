@@ -1,9 +1,11 @@
+import { useEffect } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { StoryCard } from '@/components/bookshelf/story-card';
+import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BookshelfMaxWidth, Spacing } from '@/constants/theme';
@@ -12,6 +14,11 @@ import { storyRepository } from '@/data/story-repository';
 export default function BookshelfScreen() {
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
+
+  // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
+  useEffect(() => {
+    clearAutoplayRequest();
+  }, []);
 
   return (
     <ThemedView style={styles.screen}>

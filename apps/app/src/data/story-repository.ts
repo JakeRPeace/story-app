@@ -9,6 +9,13 @@
  */
 import type { Story, StoryType } from '@/domain/types';
 import * as fixtures from '@/fixtures/family';
+import { sampleMediaByStoryId } from '@/fixtures/sample-media';
+
+/**
+ * Where a Story plays from: a bundled sample asset (a require() module id) or
+ * a URL. Kept SDK-neutral; both forms are accepted by expo-video as a source.
+ */
+type StoryPlaybackSource = number | string;
 
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
@@ -27,10 +34,15 @@ export type StorySummary = {
   title: string;
   author?: string;
   coverUrl?: string;
+  /** The Reader's display name, or READER_FALLBACK_NAME when it is missing or blank. */
   readerName: string;
+  /** True when readerName is the fallback, so UI never has to match on its text. */
+  readerNameMissing: boolean;
   readerImageUrl?: string;
   /** ISO 8601 timestamp. */
   createdAt: string;
+  /** Undefined when the Story has nothing playable; the Player shows its error state. */
+  playbackSource?: StoryPlaybackSource;
 };
 
 export interface StoryRepository {
@@ -43,6 +55,12 @@ export interface StoryRepository {
   getStory(storyId: string): StorySummary | undefined;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): string[];
+  /**
+   * The Story after `storyId` in the Bookshelf's listStories order, for the
+   * Player's "Up Next". Undefined at the final Story or if `storyId` is not on
+   * that Bookshelf.
+   */
+  getNextStory(bookshelfId: string, storyId: string): StorySummary | undefined;
 }
 
 export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
@@ -73,6 +91,7 @@ function accessibleBookshelfIds(): string[] {
 
 function toSummary(story: Story): StorySummary {
   const reader = fixtures.people.find((person) => person.id === story.readerId);
+  const readerDisplayName = reader?.displayName.trim();
   const book =
     story.type === 'book-reading' ? fixtures.books.find((b) => b.id === story.bookId) : undefined;
   const title =
@@ -86,9 +105,11 @@ function toSummary(story: Story): StorySummary {
     title,
     author: book?.author,
     coverUrl: book?.coverUrl,
-    readerName: reader?.displayName.trim() || READER_FALLBACK_NAME,
+    readerName: readerDisplayName || READER_FALLBACK_NAME,
+    readerNameMissing: !readerDisplayName,
     readerImageUrl: reader?.profileImageUrl,
     createdAt: story.createdAt,
+    playbackSource: sampleMediaByStoryId[story.id] ?? story.videoUrl,
   };
 }
 
@@ -122,6 +143,12 @@ export const fixtureStoryRepository: StoryRepository = {
     return fixtures.stories
       .filter((story) => isStoryVisible(story, bookshelfIds))
       .map((story) => story.id);
+  },
+
+  getNextStory(bookshelfId, storyId) {
+    const stories = fixtureStoryRepository.listStories(bookshelfId);
+    const index = stories.findIndex((story) => story.id === storyId);
+    return index === -1 ? undefined : stories[index + 1];
   },
 };
 

@@ -18,6 +18,8 @@ const FALLBACK = {
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 /** Shown when a title has no letter or digit at all. */
 const NEUTRAL_COVER_GLYPH = '📖';
+/** Shown instead of an initial when the Reader's name is missing (not "S" from "someone special"). */
+const NEUTRAL_AVATAR_GLYPH = '👤';
 
 /**
  * Fallback cover initial (P-04 still open): the first letter or digit after a
@@ -57,13 +59,52 @@ export function StoryCover({ story }: { story: StorySummary }) {
   );
 }
 
-export function ReaderAvatar({ name, imageUrl }: { name: string; imageUrl?: string }) {
+/**
+ * Reader initial for the avatar fallback: the first letter or digit of the name,
+ * or undefined when the name is missing or has none.
+ */
+export function readerInitial(name: string, nameMissing: boolean): string | undefined {
+  if (nameMissing) return undefined;
+  return name.match(LETTER_OR_DIGIT)?.[0].toUpperCase();
+}
+
+/** Hides a decorative element from VoiceOver, TalkBack and web screen readers. */
+const DECORATIVE = {
+  accessible: false,
+  'aria-hidden': true,
+  accessibilityElementsHidden: true,
+  importantForAccessibility: 'no-hide-descendants',
+} as const;
+
+/**
+ * Decorative Reader avatar: it sits beside "Read by <name>", which already
+ * names the Reader, so screen readers skip it in every case.
+ */
+export function ReaderAvatar({
+  name,
+  nameMissing,
+  imageUrl,
+}: {
+  name: string;
+  nameMissing: boolean;
+  imageUrl?: string;
+}) {
   if (imageUrl) {
-    return <Image source={{ uri: imageUrl }} style={styles.avatar} accessibilityIgnoresInvertColors />;
+    return (
+      <Image
+        source={{ uri: imageUrl }}
+        style={styles.avatar}
+        accessibilityIgnoresInvertColors
+        {...DECORATIVE}
+      />
+    );
   }
+  const initial = readerInitial(name, nameMissing);
   return (
-    <ThemedView type="backgroundSelected" style={[styles.avatar, styles.avatarFallback]}>
-      <ThemedText type="smallBold">{name.charAt(0).toUpperCase()}</ThemedText>
+    <ThemedView type="backgroundSelected" style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
+      <ThemedText type="smallBold" style={!initial && styles.avatarGlyph}>
+        {initial ?? NEUTRAL_AVATAR_GLYPH}
+      </ThemedText>
     </ThemedView>
   );
 }
@@ -85,7 +126,11 @@ export function StoryCard({ story }: { story: StorySummary }) {
               {story.title}
             </ThemedText>
             <View style={styles.readerRow}>
-              <ReaderAvatar name={story.readerName} imageUrl={story.readerImageUrl} />
+              <ReaderAvatar
+                name={story.readerName}
+                nameMissing={story.readerNameMissing}
+                imageUrl={story.readerImageUrl}
+              />
               <ThemedText type="small">{`Read by ${story.readerName}`}</ThemedText>
             </View>
             <StoryDate isoDate={story.createdAt} type="small" />
@@ -148,5 +193,9 @@ const styles = StyleSheet.create({
   avatarFallback: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarGlyph: {
+    fontSize: 12,
+    lineHeight: 16,
   },
 });
