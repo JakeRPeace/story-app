@@ -4,6 +4,7 @@ import type { RestoreResult } from './local-manifest-core';
 export interface RecordingRepository {
   restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
+  repairProtection(): Promise<void>;
   assignRecoveredRecordingReader(id: string, readerId: string): Promise<void>;
   keepRecoveredRecording(id: string, readerId: string): Promise<void>;
   createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord>;

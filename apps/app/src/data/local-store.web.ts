@@ -1,4 +1,7 @@
+import { checkProtection, pruneTombstones, type ProtectionList } from './local-manifest-core';
+
 const key = 'familystory.localStories.v1';
+const checkKey = `${key}.protection-needs-check`;
 let lastSeen: string | null | undefined;
 
 function readList(name: string): string[] | null {
@@ -11,6 +14,13 @@ function readList(name: string): string[] | null {
 const protectionExpected = () => typeof window !== 'undefined' && ['protected-clips', 'protected-clips-expected']
   .some((name) => window.localStorage.getItem(`${key}.${name}`) !== null);
 
+function pendingProtectionLists(): ProtectionList[] {
+  if (typeof window === 'undefined' || window.localStorage.getItem(checkKey) === null) return [];
+  const names = readList('protection-needs-check');
+  if (names?.length && names.every((name) => name === 'protected-clips' || name === 'tombstones')) return names as ProtectionList[];
+  return ['protected-clips', 'tombstones'];
+}
+
 export const localStore = {
   get mergeBeforeWrite() {
     return typeof window !== 'undefined' && window.localStorage.getItem(key) !== lastSeen;
@@ -18,7 +28,7 @@ export const localStore = {
   subscribe(listener: () => void) {
     if (typeof window === 'undefined') return;
     window.addEventListener('storage', (event) => {
-      if (event.key === key || event.key === null) listener();
+      if (event.key === key || event.key?.startsWith(`${key}.`) || event.key === null) listener();
     });
   },
   async readManifest(): Promise<string | null> {
@@ -47,7 +57,39 @@ export const localStore = {
     const unresolved = this.unresolvedBackupNames();
     const resolved = this.unresolvedBackupNames(true).filter((name) => !unresolved.includes(name));
     window.localStorage.setItem(`${key}.backups-resolved`, JSON.stringify([...new Set([...resolved, ...names])]));
-    if (enableSweep && !this.corruptBackupExists()) window.localStorage.removeItem(`${key}.sweep-disabled`);
+    if (enableSweep && !this.needsCheck() && !this.corruptBackupExists()) window.localStorage.removeItem(`${key}.sweep-disabled`);
+  },
+  needsCheck(): boolean {
+    return typeof window !== 'undefined' && window.localStorage.getItem(checkKey) !== null;
+  },
+  async quarantineProtection(names: ProtectionList[]): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const json = JSON.stringify([...new Set([...pendingProtectionLists(), ...names])]);
+    window.localStorage.setItem(checkKey, json);
+    if (window.localStorage.getItem(checkKey) !== json) throw new Error('Protection check verification failed');
+    for (const name of names) {
+      const original = `${key}.${name}`;
+      const contents = window.localStorage.getItem(original);
+      if (contents === null) continue;
+      let timestamp = Date.now();
+      while (window.localStorage.getItem(`${original}.bad-${timestamp}`) !== null) timestamp++;
+      const backup = `${original}.bad-${timestamp}`;
+      window.localStorage.setItem(backup, contents);
+      if (window.localStorage.getItem(backup) !== contents) throw new Error('Protection quarantine failed');
+      window.localStorage.removeItem(original);
+    }
+  },
+  async repairProtection(referenced: Set<string>): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const pending = pendingProtectionLists();
+    if (pending.length) await this.quarantineProtection(pending);
+    await this.writeProtectedClips(this.listClipPaths().filter((path) => !referenced.has(path)));
+    if (pending.includes('tombstones')) {
+      window.localStorage.setItem(`${key}.tombstones`, '[]');
+      if (window.localStorage.getItem(`${key}.tombstones`) !== '[]') throw new Error('Tombstone verification failed');
+    }
+    this.tombstones();
+    window.localStorage.removeItem(checkKey);
   },
   protectedClipPaths(): string[] {
     const paths = readList('protected-clips');
@@ -63,7 +105,7 @@ export const localStore = {
   async writeProtectedClips(paths: string[]): Promise<void> {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(`${key}.protected-clips-expected`, '1');
-    const json = JSON.stringify(paths.filter((path) => this.resolveClipUri(path)));
+    const json = JSON.stringify([...new Set(paths.filter((path) => this.resolveClipUri(path)))]);
     window.localStorage.setItem(`${key}.protected-clips`, json);
     if (window.localStorage.getItem(`${key}.protected-clips`) !== json) throw new Error('Clip protection verification failed');
   },
@@ -72,18 +114,23 @@ export const localStore = {
     if (!Array.isArray(values) || values.some((value) => typeof value !== 'string')) throw new Error('Invalid tombstones');
     return values;
   },
-  async appendTombstones(values: string[]): Promise<void> {
-    if (typeof window === 'undefined' || !values.length) return;
-    const json = JSON.stringify([...new Set([...this.tombstones(), ...values])]);
-    window.localStorage.setItem(`${key}.tombstones`, json);
-    if (window.localStorage.getItem(`${key}.tombstones`) !== json) throw new Error('Tombstone verification failed');
+  async appendTombstones(values: string[]): Promise<boolean> {
+    const protection = await checkProtection(this);
+    if (protection.needsCheck) return false;
+    if (typeof window !== 'undefined' && values.length) {
+      const entries = new Set([...protection.tombstones, ...values]);
+      const json = JSON.stringify(pruneTombstones([...entries], this.listClipPaths(), await this.listCorruptBackups(true)));
+      window.localStorage.setItem(`${key}.tombstones`, json);
+      if (window.localStorage.getItem(`${key}.tombstones`) !== json) throw new Error('Tombstone verification failed');
+    }
+    return true;
   },
   olderRecordingsBytes(_referenced: Set<string>): number { return 0; },
   corruptBackupExists(includeResolved = false): boolean {
     return this.unresolvedBackupNames(includeResolved).length > 0;
   },
   sweepDisabled(): boolean {
-    return this.protectionMissing() || (typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null);
+    return this.needsCheck() || this.protectionMissing() || (typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null);
   },
   async disableSweep(fingerprint: string): Promise<void> {
     if (typeof window !== 'undefined') window.localStorage.setItem(`${key}.sweep-disabled`, fingerprint);
