@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -16,9 +17,11 @@ export default function BookshelfScreen() {
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
 
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
-  useEffect(() => {
-    clearAutoplayRequest();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      clearAutoplayRequest();
+    }, []),
+  );
 
   return (
     <ThemedView style={styles.screen}>
