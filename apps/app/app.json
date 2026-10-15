@@ -14,7 +14,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "allowBackup": false
+      "allowBackup": false,
+      "permissions": ["CAMERA", "RECORD_AUDIO"]
     },
     "web": {
       "output": "static",
@@ -31,7 +32,15 @@
         }
       ],
       "expo-video",
-      "expo-font"
+      "expo-font",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Family Story uses your camera so you can record a Story for your family.",
+          "microphonePermission": "Family Story uses your microphone so your family can hear your voice in the Story.",
+          "recordAudioAndroid": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
