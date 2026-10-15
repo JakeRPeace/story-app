@@ -30,7 +30,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #32 docs: A-06 recording and upload recovery recommendation | Done | [PR #32](https://github.com/ali-peace/story-app/pull/32) | Added recovery and upload recommendations. |
 | #33 App icon, splash and favicon; Reader badge border; strict lint | Done | [PR #33](https://github.com/ali-peace/story-app/pull/33) | Added branding and strict lint cleanup. |
 | #34 Brand housekeeping (Eiko's #33 nits) | Done | [PR #34](https://github.com/ali-peace/story-app/pull/34) | Completed the brand follow-up. |
-| docs: record A-06 draft expiry decision | In progress | PR_LINK (draft) | Recorded Jake's 2026-10-15 A-06 decision: 14-day expiry, 3-day warning copy, protections. Docs only. |
+| docs: record A-06 draft expiry decision | In progress | [PR #46](https://github.com/ali-peace/story-app/pull/46) (draft) | Recorded Jake's 2026-10-15 A-06 decision: 14-day expiry, 3-day warning copy, protections. Docs only. |
 | #35 On-device Story storage + drafts (B1, local-only POC) | Done | [PR #35](https://github.com/ali-peace/story-app/pull/35) | Added on-device Story storage and drafts. |
 | #36 Recovery follow-ups: restore / start fresh, expiry under flags, .tmp promotion (B2a) | Done | [PR #36](https://github.com/ali-peace/story-app/pull/36) | Added restore, protected recovery, and temp-file promotion. |
 | #37 On-device camera recording (B2b) | Done | [PR #37](https://github.com/ali-peace/story-app/pull/37) | Added camera capture, interruption handling, and pending-take recovery. |
