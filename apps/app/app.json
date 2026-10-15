@@ -9,7 +9,7 @@
     "userInterfaceStyle": "light",
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#f5e1e3",
+        "backgroundColor": "#faf6eb",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -27,7 +27,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#fffaf1",
+          "backgroundColor": "#faf6eb",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200
         }

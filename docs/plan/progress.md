@@ -36,14 +36,15 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #38 Native stack headers instead of in-screen Back links | Done | [PR #38](https://github.com/ali-peace/story-app/pull/38) | Added native stack headers/back behavior, deep-link stack anchor, light-mode lock, and haptics. Full Your Library and multi-Bookshelf navigation remain future work. |
 | #39 Draft review: take playback + optional note to listener | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) | Merged 2026-10-15. Draft review playback and optional listener note are in product; PRD requirement added in the plan follow-up. |
 | #40 Project plan (docs/plan) + backend decisions | Done | [PR #40](https://github.com/ali-peace/story-app/pull/40) | Merged 2026-10-15. Docs-only project plan and related backend decision docs. |
+| #42 UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) | Merged 2026-10-15. Watercolor Garden tokens/fonts/restyle; icon/splash deferred to Roadmap 2b. |
 
 ## Roadmap work
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
 | Roadmap 1: Your Library → Bookshelf → Story navigation | Not started | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged) | PR #38 supplies stack headers for current fixture routes; add real Your Library and multi-Bookshelf routes, preserve the originating Bookshelf in Player navigation, and keep Reader visibility scoped. |
-| Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | In progress | [PR #42](https://github.com/ali-peace/story-app/pull/42) (draft) | Follow docs/design/design-language.md and docs/design/design-tokens.json. Replace PR #28 Lora/DM Sans with Cormorant Garamond/Lora, then restyle. Acceptance: light-only first; contrast validation. Refs: docs/plan/assets/watercolor-garden/. Icon/splash deferred to Roadmap 2b. |
-| Roadmap 2b: App icon and splash (Jake option 1) | Not started | — (no PR yet) | Replace app icon and splash with Jake's 2026-10-15 pick: book with blossoms (`docs/plan/assets/v1.png`). |
+| Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
+| Roadmap 2b: App icon and splash (Jake option 1) | In progress | [PR #PRNUM](https://github.com/ali-peace/story-app/pull/PRNUM) (draft) | Replace app icon/splash/favicon with Jake's book-with-blossoms mark from `docs/plan/assets/v1.png`; splash/adaptive paper `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
 | Roadmap 4: Supabase + Mux free-tier milestone | Not started | — (no PR yet) | After restyle, icon, and navigation as needed. Use synthetic data, keep local providers behind seams, and complete the privacy/free-tier prerequisites before family media. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
