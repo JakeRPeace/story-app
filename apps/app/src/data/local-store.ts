@@ -77,6 +77,22 @@ export const localStore = {
     if (main.exists || temporary.exists) throw new Error('Pending take unreadable');
     return null;
   },
+  async quarantinePendingTake(): Promise<void> {
+    // The unreadable marker may be the only reference to an unfinished recording.
+    cameraCacheSwept = true;
+    const dir = directory();
+    for (const name of ['pending-take.json', 'pending-take.json.tmp']) {
+      const file = new File(dir, name);
+      if (!file.exists) continue;
+      let timestamp = Date.now();
+      while (new File(dir, `${name}.bad-${timestamp}`).exists) timestamp++;
+      await file.move(new File(dir, `${name}.bad-${timestamp}`));
+    }
+  },
+  pendingTakeFilesExist(take: PendingTake): boolean {
+    return this.sourceExists(this.pendingTakeUri(take)) || !!(take.importPath &&
+      [take.importPath, `${take.importPath}.tmp`].some((path) => clip(path)?.exists));
+  },
   async writePendingTake(take: PendingTake): Promise<void> {
     if (!validPendingTake(take)) throw new Error('Invalid pending take');
     directory().create({ intermediates: true, idempotent: true });
@@ -107,6 +123,7 @@ export const localStore = {
     if (cameraCacheSwept || this.needsCheck()) return;
     const pending = this.readPendingTake(); // Fail closed if the marker cannot be read.
     cameraCacheSwept = true;
+    const cutoff = Date.now() - 10 * 60 * 1000;
     let count = 0;
     const visit = (dir: Directory) => {
       if (!dir.exists) return;
@@ -114,6 +131,8 @@ export const localStore = {
         try {
           if (entry instanceof Directory) visit(entry);
           else if (/\.(mp4|mov)$/i.test(entry.name) && cacheFilename(entry.uri) !== pending?.cacheFileName) {
+            const modifiedAt = entry.lastModified ?? entry.modificationTime;
+            if (modifiedAt == null || !Number.isFinite(modifiedAt) || modifiedAt >= cutoff) continue;
             entry.delete();
             count++;
           }

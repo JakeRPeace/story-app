@@ -37,6 +37,7 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
 
 export const DRAFT_RETENTION_DAYS = 14;
 export const PROTECTION_CHECK_MESSAGE = 'We need to check older recordings before deleting anything.';
+export const PENDING_TAKE_CHECK_MESSAGE = 'A recording needs a check. Nothing was deleted.';
 export type ProtectionList = 'protected-clips' | 'tombstones';
 
 export type PendingTake = {

@@ -113,7 +113,6 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
       setMessage('');
     }
     try {
-      await rememberPendingRecording(take.draftId, take.uri, take.durationMs);
       await retryPendingTake();
       if (mountedRef.current) {
         setPendingTake(null);
@@ -131,6 +130,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
     operationRef.current = true;
     onBusyChange(true);
     try {
+      await rememberPendingRecording(pendingTake.draftId, pendingTake.uri, pendingTake.durationMs);
       await saveTake(pendingTake);
     } catch {
       if (mountedRef.current) setMessage(SAVE_ERROR);
@@ -196,18 +196,30 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
       began = true;
 
       const result = await camera.recordAsync({ maxDuration: limit, maxFileSize: maxRecordingFileSize(limit), codec: 'avc1' });
-      recordingRef.current = false;
       const durationMs = Math.max(1, Math.min(Date.now() - startedAtRef.current, limit * 1000));
+      const take = result?.uri ? { draftId: draft.id, uri: result.uri, durationMs, interrupted: interruptedRef.current } : null;
+      if (take) {
+        // Persist the cache reference before React can update or the screen can leave.
+        try {
+          await rememberPendingRecording(draft.id, take.uri, durationMs);
+        } catch {
+          if (mountedRef.current) {
+            setPendingTake(take);
+            setMessage(SAVE_ERROR);
+          }
+          return;
+        }
+      }
+      recordingRef.current = false;
       if (mountedRef.current) {
         setRecording(false);
         setElapsedMs(durationMs);
       }
-      if (!result?.uri) {
+      if (!take) {
         if (mountedRef.current) setMessage(TAKE_ERROR);
         return;
       }
 
-      const take = { draftId: draft.id, uri: result.uri, durationMs, interrupted: interruptedRef.current };
       if (mountedRef.current) setPendingTake(take);
       await saveTake(take);
     } catch {

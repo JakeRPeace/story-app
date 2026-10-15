@@ -16,7 +16,7 @@ export {
 } from './local-story-repository';
 export type { RecordingRepository } from './recording-repository';
 export type { PendingTake, RestoreResult } from './local-manifest-core';
-export { PROTECTION_CHECK_MESSAGE } from './local-manifest-core';
+export { PENDING_TAKE_CHECK_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core';
 
 export const recordingRepository: RecordingRepository = { createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles, repairProtection, retryPendingTake, discardPendingTake, assignRecoveredRecordingReader, keepRecoveredRecording };
 export const useRecordingRepository = () => recordingRepository;

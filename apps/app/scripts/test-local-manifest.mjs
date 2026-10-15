@@ -37,15 +37,18 @@ export const files = new Map();
 export const events = [];
 export const moveFaults = {};
 export const readFaults = new Set();
+export const modificationTimes = new Map();
+export const lastModifiedTimes = new Map();
 export let wrongSize = false;
-export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
+export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); modificationTimes.clear(); lastModifiedTimes.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
 export class File {
   constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
   get name() { return this.uri.split('/').at(-1); }
   get exists() { return files.has(this.uri); }
   get size() { events.push('size:' + this.name); return Buffer.byteLength(files.get(this.uri) ?? ''); }
-  get modificationTime() { return 1770000000000; }
+  get modificationTime() { return modificationTimes.has(this.uri) ? modificationTimes.get(this.uri) : 1770000000000; }
+  get lastModified() { return lastModifiedTimes.has(this.uri) ? lastModifiedTimes.get(this.uri) : this.modificationTime; }
   textSync() { events.push('read:' + this.name); if (readFaults.has(this.uri)) throw new Error('File unreadable'); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
   async text() { return this.textSync(); }
   write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
@@ -80,7 +83,7 @@ export class Directory {
   const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
-  const { files, events, moveFaults, readFaults, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
+  const { files, events, moveFaults, readFaults, modificationTimes, lastModifiedTimes, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
   const tombstones = 'document/stories/tombstones.json';
@@ -575,6 +578,91 @@ export class Directory {
     assert.equal(store.listClipPaths().length, 0);
     assert.ok(store.tombstones().includes(valid.id));
   }
+  // Discarding a failed Record Again take keeps the previously saved draft and clip.
+  for (const stage of ['cache', 'temporary', 'imported']) {
+    const draft = { ...valid, state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    const next = await launch();
+    await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true });
+    files.set(uri, 'new clip');
+    await next.rememberPendingRecording(valid.id, uri, pending.durationMs);
+    if (stage === 'temporary') moveFaults.clipPromotion = true;
+    if (stage === 'imported') moveFaults.manifestWrite = true;
+    if (stage !== 'cache') await assert.rejects(next.retryPendingTake());
+    delete moveFaults.manifestWrite;
+    const take = store.readPendingTake();
+    // A failed move can leave both source and destination candidates behind.
+    files.set(uri, 'new clip');
+    if (take.importPath) {
+      files.set('document/' + take.importPath, 'new clip');
+      files.set('document/' + take.importPath + '.tmp', 'new clip');
+    }
+    events.length = 0;
+    await next.discardPendingTake();
+    assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [draft]);
+    assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
+    assert.equal(events.includes('delete:local-test-take.mp4'), false);
+    assert.deepEqual(store.tombstones(), take.importPath ? [take.importPath] : []);
+    assert.equal(files.has(uri), false);
+    assert.equal(files.has(marker), false);
+    assert.equal(next.useLocalStories().pendingTake, null);
+    if (take.importPath) {
+      assert.equal(files.has('document/' + take.importPath), false);
+      assert.equal(files.has('document/' + take.importPath + '.tmp'), false);
+    }
+    const relaunched = await launch();
+    assert.deepEqual(relaunched.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
+    assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
+  }
+  // Missing cache and import candidates must not leave recording blocked on launch.
+  for (const importPath of [undefined, 'stories/local-test-lost.mp4']) for (const saved of [false, true]) {
+    const draft = { ...valid, state: 'draft', media: saved ? valid.media : null };
+    fresh(saved ? [valid.media.relativePath] : [], [], JSON.stringify({ version: 1, stories: [draft] }));
+    await store.writePendingTake({ ...pending, importPath });
+    const messages = [], previousInfo = console.info;
+    let next;
+    try {
+      globalThis.__DEV__ = true;
+      console.info = (...args) => messages.push(args);
+      next = await launch();
+    } finally {
+      console.info = previousInfo;
+      globalThis.__DEV__ = false;
+    }
+    assert.equal(next.useLocalStories().hydrated, true);
+    assert.equal(next.useLocalStories().loadError, false);
+    assert.equal(next.useLocalStories().pendingTake, null);
+    assert.equal(files.has(marker), false);
+    assert.equal(files.has(marker + '.tmp'), false);
+    assert.ok(messages.some(args => args.length === 2 && args[0] === '[local-stories] pending dropped' && args[1] === valid.id));
+    await assert.doesNotReject(next.createDraft(valid.readerId, valid.bookshelfId, saved ? { reuseExistingDraft: true } : undefined));
+  }
+  // An unreadable marker is moved aside without deleting the launch's camera cache.
+  for (const names of [[marker], [marker + '.tmp'], [marker, marker + '.tmp']]) {
+    fresh();
+    const cache = ['cache/Camera/old.mov', 'cache/Camera/nested/old.mp4'];
+    for (const path of cache) files.set(path, 'camera clip');
+    for (const name of names) files.set(name, '{broken:' + name);
+    events.length = 0;
+    const next = await launch();
+    const snapshot = next.useLocalStories();
+    assert.equal(snapshot.hydrated, true);
+    assert.equal(snapshot.loadError, false);
+    assert.equal(snapshot.pendingTake, null);
+    assert.equal(snapshot.pendingTakeNeedsCheck, true);
+    for (const name of names) {
+      assert.equal(files.has(name), false);
+      const aside = [...files.keys()].find(path => path.startsWith(name + '.bad-'));
+      assert.ok(aside);
+      assert.equal(files.get(aside), '{broken:' + name);
+    }
+    await next.retryLoad();
+    assert.equal(next.useLocalStories().pendingTakeNeedsCheck, true);
+    assert.equal(events.some(event => /^delete:.*\.(mov|mp4)$/.test(event)), false);
+    for (const path of cache) assert.equal(files.get(path), 'camera clip');
+    await assert.doesNotReject(next.createDraft(valid.readerId, valid.bookshelfId));
+  }
   {
     fresh();
     files.set(uri, 'synthetic-clip');
@@ -602,6 +690,27 @@ export class Directory {
     assert.equal(store.sweepCameraCache(), undefined);
     assert.equal(files.has('cache/Camera/later.mp4'), true);
     store.clearPendingTake();
+  }
+  {
+    const { localStore: store } = await import(`${pathToFileURL(join(directory, 'local-store.mjs'))}?young-camera-cache`);
+    reset();
+    const now = Date.now();
+    const ages = [0, 599000, 601000, -1000];
+    for (const age of ages) {
+      const path = `cache/Camera/age-${age}.mov`;
+      files.set(path, 'camera clip');
+      modificationTimes.set(path, now - age);
+    }
+    const modern = 'cache/Camera/last-modified.mp4', fallback = 'cache/Camera/fallback.mp4';
+    files.set(modern, 'camera clip');
+    lastModifiedTimes.set(modern, now);
+    files.set(fallback, 'camera clip');
+    lastModifiedTimes.set(fallback, null);
+    modificationTimes.set(fallback, now);
+    assert.equal(store.sweepCameraCache(), 1);
+    for (const age of ages) assert.equal(files.has(`cache/Camera/age-${age}.mov`), age < 600000);
+    assert.equal(files.has(modern), true);
+    assert.equal(files.has(fallback), true);
   }
 
   // Pending camera takes obey the same protection block as ordinary drafts,
@@ -650,8 +759,13 @@ export class Directory {
       assert.equal(next.useLocalStories().pendingTake, null);
       assert.equal(files.has(uri), false);
       assert.equal(files.has(marker), false);
+      assert.equal(files.get(manifest), beforeManifest);
+      const saved = JSON.parse(beforeManifest).stories[0];
+      assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), saved);
+      assert.ok(files.has('document/' + saved.media.relativePath));
+      assert.equal(store.tombstones().includes(valid.id), false);
       if (take.importPath) {
-        assert.equal(files.has('document/' + take.importPath), false);
+        assert.equal(files.has('document/' + take.importPath), stage === 'committed');
         assert.equal(files.has('document/' + take.importPath + '.tmp'), false);
       }
     }

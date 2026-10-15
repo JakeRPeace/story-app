@@ -34,6 +34,8 @@ export const localStore = {
   cacheFileName(_uri: string): string | undefined { return undefined; },
   pendingTakeUri(_take: PendingTake): string { return ''; },
   readPendingTake(): PendingTake | null { return null; },
+  async quarantinePendingTake(): Promise<void> {},
+  pendingTakeFilesExist(_take: PendingTake): boolean { return false; },
   async writePendingTake(_take: PendingTake): Promise<void> {},
   clearPendingTake(): void {},
   deletePendingTakeFiles(_take: PendingTake): void {},

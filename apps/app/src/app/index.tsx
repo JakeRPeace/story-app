@@ -19,6 +19,7 @@ import {
   discardDraft,
   assignRecoveredRecordingReader,
   keepRecoveredRecording,
+  PENDING_TAKE_CHECK_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
@@ -31,7 +32,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -44,6 +45,7 @@ export default function BookshelfScreen() {
   const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
 
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
+  const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const recovered = reader ? listRecoveredRecordings() : [];
   const olderSize = olderRecordingsBytes >= 1e9 ? `${(olderRecordingsBytes / 1e9).toFixed(1)} GB` : `${Math.round(olderRecordingsBytes / 1e6)} MB`;
@@ -90,7 +92,7 @@ export default function BookshelfScreen() {
   }
 
   async function handlePending(discard: boolean) {
-    if (finishing.current || (discard && needsCheck)) return;
+    if (!readerPendingTake || finishing.current || (discard && needsCheck)) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
@@ -133,6 +135,11 @@ export default function BookshelfScreen() {
                   setError(false);
                   void repairProtection().then(() => setRestoreMessage('')).catch(() => setError(true)).finally(() => setBusy(false));
                 }} />
+              </View>
+            )}
+            {pendingTakeNeedsCheck && (
+              <View testID="pending-take-needs-check" style={styles.protectionCard}>
+                <ThemedText>{PENDING_TAKE_CHECK_MESSAGE}</ThemedText>
               </View>
             )}
             {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (
@@ -181,10 +188,9 @@ export default function BookshelfScreen() {
                   />
                 )}
                 {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
-                {reader && pendingTake && (
+                {readerPendingTake && (
                   <View style={styles.list}>
                     <ThemedText>A recording is waiting to be saved.</ThemedText>
-                    <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
                     <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
                     <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
                   </View>
@@ -207,7 +213,7 @@ export default function BookshelfScreen() {
                     ))}
                   </View>
                 )}
-                {draft?.media && !pendingTake && (
+                {draft?.media && !readerPendingTake && (
                   <View style={styles.list}>
                     <ThemedText>Your Story is still here.</ThemedText>
                     <PlayerButton

@@ -22,6 +22,7 @@ let recoveryNotice = false;
 let recoveryPending = false;
 let protectionUnreadable = false;
 let pendingTake: PendingTake | null = null;
+let pendingTakeNeedsCheck = false;
 let needsCheck = false;
 
 export type LocalStoriesSnapshot = {
@@ -35,6 +36,7 @@ export type LocalStoriesSnapshot = {
   recoveryPending: boolean;
   protectionUnreadable: boolean;
   pendingTake: PendingTake | null;
+  pendingTakeNeedsCheck: boolean;
   retryPendingTake(): Promise<void>;
   discardPendingTake(): Promise<void>;
   needsCheck: boolean;
@@ -72,8 +74,8 @@ function notify(hydrated = snapshot.hydrated) {
 }
 
 /** A-06: log action labels and ids only, never paths or Story content. */
-const log = (action: string, value?: string | number) => {
-  if (__DEV__) console.info(`[local-stories] ${action}`, ...(value === undefined ? [] : [value]));
+const log = (action: string, id?: string) => {
+  if (__DEV__) console.info(`[local-stories] ${action}`, ...(id === undefined ? [] : [id]));
 };
 
 async function deleteMedia(record: LocalStoryRecord, includeId = true) {
@@ -146,20 +148,31 @@ export function hydrateLocalStories(): Promise<void> {
   return hydration ??= (async () => {
     loadError = false;
     try {
-      pendingTake = localStore.readPendingTake();
+      try {
+        pendingTake = localStore.readPendingTake();
+      } catch {
+        pendingTakeNeedsCheck = true;
+        pendingTake = null;
+        await localStore.quarantinePendingTake();
+      }
+      if (pendingTake && !localStore.pendingTakeFilesExist(pendingTake)) {
+        localStore.clearPendingTake();
+        log('pending dropped', pendingTake.draftId);
+        pendingTake = null;
+      }
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
-      if (!needsCheck) {
+      if (!needsCheck && !pendingTakeNeedsCheck) {
         const swept = localStore.sweepCameraCache();
-        if (swept !== undefined) log('camera cache swept', swept);
+        if (swept !== undefined) log('camera cache swept');
       }
       if (!needsCheck && pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
         localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`))) {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
       if (!needsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
-      await cleanupExpiredDrafts();
+      if (!pendingTakeNeedsCheck) await cleanupExpiredDrafts();
     } catch {
       loadError = true;
       log('load failed');
@@ -353,13 +366,16 @@ async function removePendingTake() {
   if (needsCheck) return;
   const take = localStore.readPendingTake();
   if (!take) return;
-  await persist(stories.filter((record) => record.id !== take.draftId));
-  if (!await localStore.appendTombstones([take.draftId, ...(take.importPath ? [take.importPath, `${take.importPath}.tmp`] : [])])) {
+  const savedTake = stories.find((record) => record.id === take.draftId)?.media;
+  if (!savedTake) await persist(stories.filter((record) => record.id !== take.draftId));
+  // A marker can outlive a successful commit; its saved clip must also stay.
+  const importPath = take.importPath && !fileReferences([...stories, ...unknownRecords]).has(take.importPath) ? take.importPath : undefined;
+  if (!await localStore.appendTombstones([...(savedTake ? [] : [take.draftId]), ...(importPath ? [importPath] : [])])) {
     await refreshProtection();
     notify();
     return;
   }
-  localStore.deletePendingTakeFiles(take);
+  localStore.deletePendingTakeFiles({ ...take, importPath });
   localStore.clearPendingTake();
   pendingTake = null;
   notify();
@@ -490,6 +506,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     recoveryPending,
     protectionUnreadable,
     pendingTake,
+    pendingTakeNeedsCheck,
     retryPendingTake,
     discardPendingTake,
     needsCheck,

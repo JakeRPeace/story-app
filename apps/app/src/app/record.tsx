@@ -23,6 +23,7 @@ export default function RecordScreen() {
   const { repository: storyRepository, getActiveDraft, pendingTake, needsCheck } = useLocalStories();
   const { session } = useAuth();
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
+  const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const bookshelf = storyRepository.getDefaultBookshelf();
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const [busy, setBusy] = useState(false);
@@ -106,7 +107,7 @@ export default function RecordScreen() {
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
             {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
-            {pendingTake && !cameraBusy ? (
+            {readerPendingTake && !cameraBusy ? (
               <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
             ) : draft?.media && !newTake && !cameraBusy ? (
               review
