@@ -83,6 +83,7 @@ export class Directory {
   const { files, events, moveFaults, readFaults, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
+  const tombstones = 'document/stories/tombstones.json';
   const seed = (json, bad = false) => {
     reset(bad);
     if (json !== null) files.set(manifest, json);
@@ -423,12 +424,19 @@ export class Directory {
     assert.equal(snapshot.hydrated, true);
     assert.equal(snapshot.loadError, false);
     assert.equal(snapshot.protectionUnreadable, true);
+    assert.equal(snapshot.needsCheck, true);
     assert.equal(snapshot.recoveryPending, true);
     assert.equal(snapshot.repository.getStory(valid.id).id, valid.id);
     assert.equal(snapshot.getActiveDraft(valid.readerId, valid.bookshelfId).id, expiredRecord.id);
     assert.equal(files.get(manifest), json);
     assert.equal(store.listClipPaths().length, 3);
-    assert.equal(events.some(event => /^(write|move|delete):/.test(event)), false);
+    assert.equal(events.some(event => /^delete:.*\.mp4$/.test(event)), false);
+    for (const path of [protection, protection + '.tmp']) {
+      assert.equal(files.has(path), false);
+      const aside = [...files.keys()].find(name => name.startsWith(path + '.bad-'));
+      assert.ok(aside);
+      assert.equal(files.get(aside), bad === 'unreadable' ? '[]' : bad);
+    }
   }
   {
     const mock = fresh([valid.media.relativePath, 'stories/orphan.mp4']);
@@ -440,7 +448,7 @@ export class Directory {
     assert.deepEqual(await cleanupManifest(mock, [expired], [], now), [expired]);
     assert.deepEqual(JSON.parse(files.get(manifest)).stories, [expired]);
     assert.equal(mock.listClipPaths().length, 2);
-    assert.equal(events.some(event => /^(write|move|delete):/.test(event)), false);
+    assert.equal(events.some(event => /^(write|move|delete):manifest|^delete:.*\.mp4$/.test(event)), false);
   }
   {
     const mock = fresh(['stories/protected.mp4']);
@@ -596,13 +604,72 @@ export class Directory {
     store.clearPendingTake();
   }
 
+  // Pending camera takes obey the same protection block as ordinary drafts,
+  // including a relaunch halfway through importing a take.
+  for (const corruptAfterLoad of [false, true]) for (const path of [protection, tombstones]) {
+    for (const stage of ['cache', 'temporary', 'imported', 'committed']) {
+      const draft = { ...valid, state: 'draft' };
+      fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+      let next = corruptAfterLoad ? await launch() : undefined;
+      files.set(uri, 'pending clip');
+      files.set('cache/Camera/stray.mov', 'stray clip');
+      if (next) await next.rememberPendingRecording(valid.id, uri, pending.durationMs);
+      else await store.writePendingTake(pending);
+      if (stage === 'temporary') {
+        moveFaults.clipPromotion = true;
+        await assert.rejects(store.moveClipIn(uri, valid.id), /Clip move interrupted/);
+      } else if (stage !== 'cache') {
+        const imported = await store.moveClipIn(uri, valid.id);
+        if (stage === 'committed') await store.writeManifest(JSON.stringify({ version: 1, stories: [
+          { ...draft, durationMs: pending.durationMs, media: { kind: 'file', relativePath: imported } },
+        ] }));
+      }
+      const take = store.readPendingTake();
+      const beforeManifest = files.get(manifest), beforeMarker = files.get(marker);
+      const clips = [...files].filter(([name]) => /\.(mov|mp4)(\.tmp)?$/.test(name));
+      files.set(path, '{broken');
+      events.length = 0;
+      next ??= await launch();
+      await assert.doesNotReject(next.discardPendingTake());
+      await assert.doesNotReject(next.retryPendingTake());
+      store.deletePendingTakeFiles(take);
+      store.deleteSource(uri);
+      store.sweepCameraCache();
+      await next.retryLoad();
+      assert.equal(next.useLocalStories().loadError, false);
+      assert.equal(next.useLocalStories().needsCheck, true);
+      assert.deepEqual(next.useLocalStories().pendingTake, take);
+      assert.equal(files.get(manifest), beforeManifest);
+      assert.equal(files.get(marker), beforeMarker);
+      for (const [name, contents] of clips) assert.equal(files.get(name), contents);
+      assert.equal(events.some(event => /^delete:.*\.(mov|mp4)(\.tmp)?$/.test(event)), false);
+      await next.repairProtection();
+      assert.equal(next.useLocalStories().needsCheck, false);
+      assert.equal(files.get(marker), beforeMarker);
+      await next.discardPendingTake();
+      assert.equal(next.useLocalStories().pendingTake, null);
+      assert.equal(files.has(uri), false);
+      assert.equal(files.has(marker), false);
+      if (take.importPath) {
+        assert.equal(files.has('document/' + take.importPath), false);
+        assert.equal(files.has('document/' + take.importPath + '.tmp'), false);
+      }
+    }
+  }
+
   // Native and web both retain resolved backups for future recovery.
   const { localStore: web } = await import(pathToFileURL(join(directory, 'local-store.web.mjs')));
+  const webRepository = join(directory, 'local-story-repository.web.mjs');
+  await writeFile(webRepository, (await readFile(join(directory, 'local-story-repository.mjs'), 'utf8'))
+    .replaceAll("'./local-store.mjs'", "'./local-store.web.mjs'"));
+  const webRepo = await import(pathToFileURL(webRepository));
   const key = 'familystory.localStories.v1';
+  const webWriteFaults = new Set();
   const webFresh = () => {
+    webWriteFaults.clear();
     const storage = Object.defineProperties({}, {
       getItem: { value(name) { return this[name] ?? null; } },
-      setItem: { value(name, json) { this[name] = json; } },
+      setItem: { value(name, json) { this[name] = webWriteFaults.has(name) ? '{broken' : json; } },
       removeItem: { value(name) { delete this[name]; } },
     });
     globalThis.window = { localStorage: storage };
@@ -644,6 +711,51 @@ export class Directory {
     await web.appendTombstones([valid.id]);
     storage[`${key}.corrupt-123`] = backupJson([{ ...valid, media: null }]);
     assert.equal((await restoreFromNewestBackup(web, [], now, 'bookshelf-test')).restored, 0);
+  }
+  {
+    const storage = webFresh();
+    const backedUp = 'stories/local-backup-take.mp4';
+    storage[`${key}.corrupt-123`] = backupJson([{ id: 'local-backup', media: { relativePath: backedUp } }]);
+    storage[`${key}.backups-resolved`] = JSON.stringify([`${key}.corrupt-123`]);
+    await web.appendTombstones(['local-backup', backedUp, backedUp, 'local-gone', 'stories/local-gone-take.mp4', 'local-id-only', 'local-id-only']);
+    assert.deepEqual(web.tombstones(), ['local-backup', backedUp, 'local-id-only']);
+  }
+  for (const name of ['tombstones', 'protected-clips']) {
+    const storage = webFresh();
+    const sample = { ...valid, state: 'draft', media: { kind: 'sample', sampleKey: 'sample-recording' } };
+    const json = JSON.stringify({ version: 1, stories: [sample] });
+    storage[key] = json;
+    storage[`${key}.tombstones`] = '["local-previous"]';
+    await webRepo.retryLoad();
+    const badKey = `${key}.${name}`;
+    storage[badKey] = '{broken'; // Corruption after hydration must also block actions.
+    await assert.doesNotReject(webRepo.discardDraft(valid.id));
+    await assert.doesNotReject(webRepo.saveDraftClip(valid.id, { sampleKey: 'sample-recording' }, 1000));
+    await assert.doesNotReject(webRepo.restoreOlderStories(valid.bookshelfId));
+    await assert.doesNotReject(webRepo.startFreshKeepingFiles());
+    assert.equal(storage[key], json);
+    assert.equal(webRepo.useLocalStories().needsCheck, true);
+    assert.equal(webRepo.useLocalStories().loadError, false);
+    assert.equal(web.sweepDisabled(), true);
+    assert.equal(storage[badKey], undefined);
+    const aside = Object.keys(storage).find(name => name.startsWith(badKey + '.bad-'));
+    assert.ok(aside);
+    assert.equal(storage[aside], '{broken');
+    await webRepo.retryLoad();
+    assert.equal(webRepo.useLocalStories().needsCheck, true);
+    webWriteFaults.add(`${key}.protected-clips`);
+    await assert.rejects(webRepo.repairProtection(), /Clip protection verification failed/);
+    assert.equal(webRepo.useLocalStories().needsCheck, true);
+    assert.equal(storage[key], json);
+    webWriteFaults.clear();
+    await webRepo.repairProtection();
+    assert.equal(webRepo.useLocalStories().needsCheck, false);
+    assert.deepEqual(web.protectedClipPaths(), []);
+    assert.deepEqual(web.tombstones(), name === 'tombstones' ? [] : ['local-previous']);
+    assert.equal(storage[aside], '{broken');
+    await webRepo.discardDraft(valid.id);
+    assert.deepEqual(JSON.parse(storage[key]).stories, []);
+    assert.ok(web.tombstones().includes(valid.id));
   }
   delete globalThis.window;
   for (const backupRecord of [
@@ -766,6 +878,141 @@ export class Directory {
     await repo.saveDraftClip(valid.id, { sampleKey: 'sample-recording' }, 1000);
     assert.ok(store.tombstones().includes(valid.media.relativePath));
     assert.equal(store.tombstones().includes(valid.id), false); // Replace-take retains the Story id.
+    assert.equal(files.has('document/' + valid.media.relativePath), false);
+  }
+  {
+    const gone = 'stories/local-gone-take.mp4';
+    const backedUp = 'stories/local-backup-take.mp4';
+    const oldTake = 'stories/local-multiple-old.mp4';
+    const newTake = 'stories/local-multiple-new.mp4';
+    fresh([valid.media.relativePath, newTake], [[backupName, backupJson([{ id: 'local-backup', media: { relativePath: backedUp } }])]]);
+    // Resolved backups must still retain their tombstones.
+    files.set('document/stories/backups-resolved.json', JSON.stringify([backupName]));
+    files.set(tombstones, JSON.stringify([
+      valid.id, valid.id, valid.media.relativePath, valid.media.relativePath,
+      'local-gone', gone, 'local-backup', backedUp,
+      'local-multiple', oldTake, newTake, 'local-id-only',
+    ]));
+    await store.appendTombstones([valid.id, 'local-id-only', 'local-id-only']);
+    assert.deepEqual(store.tombstones(), [valid.id, valid.media.relativePath, 'local-backup', backedUp, 'local-multiple', newTake, 'local-id-only']);
+    files.delete('document/' + valid.media.relativePath);
+    await store.appendTombstones(['local-id-only']);
+    assert.deepEqual(store.tombstones(), ['local-backup', backedUp, 'local-multiple', newTake, 'local-id-only']);
+    files.delete(backupPath);
+    await store.appendTombstones(['local-id-only']);
+    assert.deepEqual(store.tombstones(), ['local-multiple', newTake, 'local-id-only']);
+  }
+  for (const badBackup of ['{broken', 'unreadable']) {
+    fresh([], [[backupName, badBackup === 'unreadable' ? backupJson([]) : badBackup]]);
+    if (badBackup === 'unreadable') readFaults.add(backupPath);
+    const entries = [valid.id, valid.media.relativePath];
+    files.set(tombstones, JSON.stringify([...entries, ...entries]));
+    await store.appendTombstones([valid.id]);
+    assert.deepEqual(store.tombstones(), entries); // Unknown backup contents prevent pruning.
+  }
+  // Corruption is detected during hydration and also immediately before an action.
+  for (const corruptAfterLoad of [false, true]) for (const path of [tombstones, tombstones + '.tmp']) {
+    const draft = { ...valid, state: 'draft' };
+    const json = JSON.stringify({ version: 1, stories: [draft] });
+    const orphan = 'stories/older-orphan.mp4';
+    fresh([valid.media.relativePath], [], json);
+    if (corruptAfterLoad) await repo.retryLoad();
+    files.set('document/' + orphan, 'older clip');
+    files.set(path, '{broken');
+    if (!corruptAfterLoad) await repo.retryLoad();
+    await assert.doesNotReject(repo.discardDraft(valid.id));
+    await assert.doesNotReject(repo.saveDraftClip(valid.id, { sampleKey: 'sample-recording' }, 1000));
+    await assert.doesNotReject(repo.restoreOlderStories(valid.bookshelfId));
+    await assert.doesNotReject(repo.startFreshKeepingFiles());
+    assert.equal(files.get(manifest), json);
+    assert.deepEqual(new Set(store.listClipPaths()), new Set([valid.media.relativePath, orphan]));
+    assert.equal(events.some(event => /^delete:.*\.mp4(?:\.tmp)?$/.test(event)), false);
+    assert.equal(repo.useLocalStories().loadError, false);
+    assert.equal(repo.useLocalStories().needsCheck, true);
+    assert.equal(store.sweepDisabled(), true);
+    assert.equal(files.has(path), false);
+    const aside = [...files.keys()].find(name => name.startsWith(path + '.bad-'));
+    assert.ok(aside);
+    assert.equal(files.get(aside), '{broken');
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().needsCheck, true); // The block survives missing originals.
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false);
+    assert.equal(repo.useLocalStories().protectionUnreadable, false);
+    assert.deepEqual(store.protectedClipPaths(), [orphan]);
+    assert.deepEqual(store.tombstones(), []);
+    assert.ok(files.has(aside));
+    assert.equal(files.get(manifest), json);
+    await repo.discardDraft(valid.id);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, []);
+    assert.equal(files.has('document/' + valid.media.relativePath), false);
+    assert.ok(files.has('document/' + orphan));
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().needsCheck, false);
+    assert.ok(files.has('document/' + orphan));
+  }
+  for (const bad of ['{broken', 'unreadable']) {
+    const draft = { ...valid, state: 'draft' };
+    const older = 'stories/local-older-take.mp4';
+    const unknownPath = 'stories/future-schema.mp4';
+    const unknown = { id: 'future-record', media: { relativePath: unknownPath } };
+    const records = [draft, unknown];
+    const currentJson = JSON.stringify({ version: 1, stories: records });
+    fresh([valid.media.relativePath, older, unknownPath], [[backupName, backupJson([valid])]], currentJson);
+    await store.appendTombstones(['local-discarded']);
+    for (const path of [protection, protection + '.tmp']) {
+      files.set(path, bad === 'unreadable' ? '[]' : bad);
+      if (bad === 'unreadable') readFaults.add(path);
+    }
+    await repo.retryLoad();
+    await assert.doesNotReject(repo.restoreOlderStories(valid.bookshelfId));
+    await assert.doesNotReject(repo.startFreshKeepingFiles());
+    await assert.doesNotReject(repo.discardDraft(valid.id));
+    assert.equal(repo.useLocalStories().needsCheck, true);
+    assert.equal(files.get(manifest), currentJson);
+    assert.equal(store.listClipPaths().length, 3);
+    assert.equal(store.corruptBackupExists(), true);
+    assert.equal(events.some(event => /^delete:.*\.mp4(?:\.tmp)?$/.test(event)), false);
+    readFaults.clear(); // Renaming the unreadable file allows a readable replacement.
+    // Failed verified writes keep repair pending and all recordings intact.
+    moveFaults.interrupted = true;
+    await assert.rejects(repo.repairProtection(), /Move interrupted/);
+    assert.equal(repo.useLocalStories().needsCheck, true);
+    assert.equal(store.sweepDisabled(), true);
+    assert.equal(store.listClipPaths().length, 3);
+    delete moveFaults.interrupted;
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false);
+    assert.deepEqual(store.protectedClipPaths(), [older]); // Unknown manifest records retain ownership.
+    assert.deepEqual(store.tombstones(), ['local-discarded']);
+    assert.equal(files.get(manifest), currentJson);
+    await repo.discardDraft(valid.id);
+    assert.equal(files.has('document/' + valid.media.relativePath), false);
+    assert.ok(files.has('document/' + older) && files.has('document/' + unknownPath));
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [unknown]);
+  }
+  for (const path of [tombstones, protection]) {
+    const json = JSON.stringify({ version: 1, stories: [{ ...valid, state: 'draft' }] });
+    fresh([valid.media.relativePath], [], json);
+    await repo.retryLoad();
+    files.set(path, '{broken');
+    moveFaults.interrupted = true;
+    await assert.doesNotReject(repo.discardDraft(valid.id));
+    assert.equal(repo.useLocalStories().needsCheck, true);
+    assert.equal(files.get(manifest), json);
+    assert.equal(files.get(path), '{broken');
+    // Repair must finish quarantining the original before overwriting its list.
+    await assert.rejects(repo.repairProtection(), /Move interrupted/);
+    assert.equal(files.get(path), '{broken');
+    assert.ok(files.has('document/' + valid.media.relativePath));
+    assert.equal(events.some(event => /^delete:.*\.mp4(?:\.tmp)?$/.test(event)), false);
+    delete moveFaults.interrupted;
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false);
+    const aside = [...files.keys()].find(name => name.startsWith(path + '.bad-'));
+    assert.ok(aside);
+    assert.equal(files.get(aside), '{broken');
+    await repo.discardDraft(valid.id);
     assert.equal(files.has('document/' + valid.media.relativePath), false);
   }
   {

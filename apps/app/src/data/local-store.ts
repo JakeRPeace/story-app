@@ -6,7 +6,7 @@
  * NSURLIsExcludedFromBackupKey on stories/.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { validPendingTake, type PendingTake } from './local-manifest-core';
+import { checkProtection, pruneTombstones, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
@@ -21,6 +21,17 @@ let cameraCacheSwept = false;
 
 const protectionExpected = () => ['protected-clips.json', 'protected-clips.json.tmp', 'protected-clips-expected.json']
   .some((name) => new File(directory(), name).exists);
+const checkMarker = () => new File(directory(), 'protection-needs-check.json');
+
+function pendingProtectionLists(): ProtectionList[] {
+  const marker = checkMarker();
+  if (!marker.exists) return [];
+  try {
+    const names: unknown = JSON.parse(marker.textSync());
+    if (Array.isArray(names) && names.length && names.every((name) => name === 'protected-clips' || name === 'tombstones')) return names;
+  } catch { /* An unreadable marker requires both lists to be repaired. */ }
+  return ['protected-clips', 'tombstones'];
+}
 
 function readList(name: string): string[] | null {
   const main = new File(directory(), `${name}.json`), temporary = new File(directory(), `${name}.json.tmp`);
@@ -85,6 +96,7 @@ export const localStore = {
     }
   },
   deletePendingTakeFiles(take: PendingTake): void {
+    if (this.needsCheck()) return;
     this.deleteSource(this.pendingTakeUri(take));
     if (take.importPath) for (const path of [take.importPath, `${take.importPath}.tmp`]) {
       const file = clip(path);
@@ -92,7 +104,7 @@ export const localStore = {
     }
   },
   sweepCameraCache(): number | undefined {
-    if (cameraCacheSwept) return;
+    if (cameraCacheSwept || this.needsCheck()) return;
     const pending = this.readPendingTake(); // Fail closed if the marker cannot be read.
     cameraCacheSwept = true;
     let count = 0;
@@ -164,7 +176,44 @@ export const localStore = {
     const resolved = this.unresolvedBackups(true).filter((file) => !unresolved.has(file.name)).map((file) => file.name);
     new File(directory(), 'backups-resolved.json').write(JSON.stringify([...new Set([...resolved, ...names])]));
     const marker = new File(directory(), 'sweep-disabled.json');
-    if (enableSweep && !this.corruptBackupExists() && marker.exists) marker.delete();
+    if (enableSweep && !this.needsCheck() && !this.corruptBackupExists() && marker.exists) marker.delete();
+  },
+
+  needsCheck(): boolean {
+    return checkMarker().exists;
+  },
+
+  async quarantineProtection(names: ProtectionList[]): Promise<void> {
+    const dir = directory();
+    dir.create({ intermediates: true, idempotent: true });
+    // Persist the block before moving anything, so a relaunch cannot enable deletion.
+    const marker = checkMarker();
+    const json = JSON.stringify([...new Set([...pendingProtectionLists(), ...names])]);
+    marker.write(json);
+    if (marker.textSync() !== json) throw new Error('Protection check verification failed');
+    for (const name of names) for (const suffix of ['.json', '.json.tmp']) {
+      const file = new File(dir, `${name}${suffix}`);
+      if (!file.exists) continue;
+      let timestamp = Date.now();
+      while (new File(dir, `${file.name}.bad-${timestamp}`).exists) timestamp++;
+      const backup = new File(dir, `${file.name}.bad-${timestamp}`);
+      const original = new File(file.uri);
+      await file.move(backup);
+      if (!backup.exists || original.exists) throw new Error('Protection quarantine failed');
+    }
+  },
+
+  async repairProtection(referenced: Set<string>): Promise<void> {
+    const pending = pendingProtectionLists();
+    // Retry an interrupted quarantine before replacing any remaining bad file.
+    if (pending.length) await this.quarantineProtection(pending);
+    await this.writeProtectedClips(this.listClipPaths().filter((path) => !referenced.has(path)));
+    if (pending.includes('tombstones')) await writeList('tombstones', []);
+    this.tombstones();
+    const protectedPaths = new Set(this.protectedClipPaths());
+    if (this.listClipPaths().some((path) => !referenced.has(path) && !protectedPaths.has(path))) throw new Error('Clip protection verification failed');
+    const marker = checkMarker();
+    if (marker.exists) marker.delete();
   },
 
   protectedClipPaths(): string[] {
@@ -192,8 +241,14 @@ export const localStore = {
     return values ?? [];
   },
 
-  async appendTombstones(values: string[]): Promise<void> {
-    if (values.length) await writeList('tombstones', [...this.tombstones(), ...values]);
+  async appendTombstones(values: string[]): Promise<boolean> {
+    const protection = await checkProtection(this);
+    if (protection.needsCheck) return false;
+    if (values.length) {
+      const entries = new Set([...protection.tombstones, ...values]);
+      await writeList('tombstones', pruneTombstones([...entries], this.listClipPaths(), await this.listCorruptBackups(true)));
+    }
+    return true;
   },
 
   olderRecordingsBytes(referenced: Set<string>): number {
@@ -206,7 +261,7 @@ export const localStore = {
   },
 
   sweepDisabled(): boolean {
-    return this.protectionMissing() || new File(directory(), 'sweep-disabled.json').exists;
+    return this.needsCheck() || this.protectionMissing() || new File(directory(), 'sweep-disabled.json').exists;
   },
 
   async disableSweep(fingerprint: string): Promise<void> {
@@ -280,6 +335,7 @@ export const localStore = {
   sourceExists(sourceUri: string): boolean { return new File(sourceUri).exists; },
 
   deleteSource(sourceUri: string): void {
+    if (this.needsCheck()) return;
     const source = new File(sourceUri);
     if (source.exists) source.delete();
   },
@@ -300,7 +356,11 @@ export const localStore = {
   },
 
   deleteClip(relativePath: string): void {
-    if (this.protectedClipPaths().includes(relativePath)) return;
+    if (this.needsCheck()) return;
+    try {
+      this.tombstones();
+      if (this.protectedClipPaths().includes(relativePath)) return;
+    } catch { return; }
     const file = clip(relativePath);
     if (file?.exists) file.delete();
   },

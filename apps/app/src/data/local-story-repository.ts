@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -22,6 +22,7 @@ let recoveryNotice = false;
 let recoveryPending = false;
 let protectionUnreadable = false;
 let pendingTake: PendingTake | null = null;
+let needsCheck = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -36,8 +37,10 @@ export type LocalStoriesSnapshot = {
   pendingTake: PendingTake | null;
   retryPendingTake(): Promise<void>;
   discardPendingTake(): Promise<void>;
+  needsCheck: boolean;
   restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
+  repairProtection(): Promise<void>;
   dismissRecoveryNotice(): Promise<void>;
   retryLoad(): Promise<void>;
 };
@@ -74,9 +77,19 @@ const log = (action: string, value?: string | number) => {
 };
 
 async function deleteMedia(record: LocalStoryRecord, includeId = true) {
-  await localStore.appendTombstones([...(includeId ? [record.id] : []), ...fileReferences([record])]);
-  if (record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
+  const allowed = await localStore.appendTombstones([...(includeId ? [record.id] : []), ...fileReferences([record])]);
+  if (allowed && record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
+  await refreshProtection();
   notify();
+}
+
+async function refreshProtection() {
+  const protection = await checkProtection(localStore);
+  const changed = needsCheck !== protection.needsCheck;
+  needsCheck = protection.needsCheck;
+  protectionUnreadable = protection.needsCheck;
+  if (needsCheck) recoveryPending = true;
+  return changed;
 }
 
 /** A-06: publish changes only after the atomic manifest write succeeds. */
@@ -112,6 +125,7 @@ function mutate<T>(operation: () => Promise<T>): Promise<T> {
       unknownRecords = loaded.unknown;
       notify();
     }
+    if (await refreshProtection()) notify();
     return operation();
   });
 }
@@ -123,6 +137,7 @@ async function readRecords() {
   recoveryNotice = loaded.recoveryNotice;
   recoveryPending = loaded.recoveryPending;
   protectionUnreadable = loaded.protectionUnreadable;
+  needsCheck = loaded.needsCheck;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -132,16 +147,18 @@ export function hydrateLocalStories(): Promise<void> {
     loadError = false;
     try {
       pendingTake = localStore.readPendingTake();
-      const swept = localStore.sweepCameraCache();
-      if (swept !== undefined) log('camera cache swept', swept);
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
-      if (pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
+      if (!needsCheck) {
+        const swept = localStore.sweepCameraCache();
+        if (swept !== undefined) log('camera cache swept', swept);
+      }
+      if (!needsCheck && pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
         localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`))) {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
-      if (pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
+      if (!needsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
       await cleanupExpiredDrafts();
     } catch {
       loadError = true;
@@ -171,6 +188,7 @@ export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
     if (!kept.includes(record)) log(record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
   }
   stories = kept;
+  await refreshProtection();
 }
 
 export async function dismissRecoveryNotice(): Promise<void> {
@@ -197,6 +215,18 @@ export function startFreshKeepingFiles() {
     await startFresh(localStore, [...stories, ...unknownRecords]);
     await readRecords();
     await cleanupExpiredDrafts();
+    notify();
+  });
+}
+
+/** Rebuild protection without changing Stories or deleting any recording. */
+export function repairProtection(): Promise<void> {
+  return mutate(async () => {
+    const loaded = await readRecords();
+    await localStore.repairProtection(fileReferences([...loaded.records, ...loaded.unknown]));
+    stories = loaded.records;
+    unknownRecords = loaded.unknown;
+    await readRecords();
     notify();
   });
 }
@@ -235,7 +265,7 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
       updatedAt: now,
       media: null,
     };
-    const replaced = stories.filter((s) => s.state === 'draft' && !s.recovered &&
+    const replaced = stories.filter((s) => !needsCheck && s.state === 'draft' && !s.recovered &&
       s.readerId === readerId && s.bookshelfId === bookshelfId);
     await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
     for (const record of replaced) await deleteMedia(record);
@@ -257,6 +287,7 @@ export function saveDraftClip(
   durationMs: number,
 ) {
   return mutate(async () => {
+    if (needsCheck) return;
     const draft = draftById(id);
     if (!Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 1800000) {
       throw new Error('Invalid duration');
@@ -294,6 +325,7 @@ export const rememberPendingRecording = (id: string, sourceUri: string, duration
   mutate(() => rememberTake(id, sourceUri, durationMs));
 
 async function importPendingTake() {
+  if (needsCheck) return;
   const take = localStore.readPendingTake();
   if (!take) return;
   try {
@@ -318,10 +350,15 @@ async function importPendingTake() {
 export function retryPendingTake() { return mutate(importPendingTake); }
 
 async function removePendingTake() {
+  if (needsCheck) return;
   const take = localStore.readPendingTake();
   if (!take) return;
   await persist(stories.filter((record) => record.id !== take.draftId));
-  await localStore.appendTombstones([take.draftId, ...(take.importPath ? [take.importPath] : [])]);
+  if (!await localStore.appendTombstones([take.draftId, ...(take.importPath ? [take.importPath, `${take.importPath}.tmp`] : [])])) {
+    await refreshProtection();
+    notify();
+    return;
+  }
   localStore.deletePendingTakeFiles(take);
   localStore.clearPendingTake();
   pendingTake = null;
@@ -384,6 +421,7 @@ export function finishDraft(id: string, readerId?: string): Promise<void> {
 /** A-06: remove the draft atomically before deleting its media; log ids only. */
 export function discardDraft(id: string): Promise<void> {
   return mutate(async () => {
+    if (needsCheck) return;
     const draft = draftById(id);
     await persist(stories.filter((s) => s !== draft));
     await deleteMedia(draft);
@@ -436,11 +474,16 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     },
   };
 
+  let olderRecordingsBytes = 0;
+  if (hydrated && !needsCheck) {
+    try { olderRecordingsBytes = localStore.olderRecordingsBytes(fileReferences([...records, ...unknownRecords])); }
+    catch { needsCheck = protectionUnreadable = recoveryPending = true; }
+  }
   return {
     repository,
     getActiveDraft: (readerId, bookshelfId) => newestDraft(records, readerId, bookshelfId),
     listRecoveredRecordings: () => records.filter((s) => s.state === 'draft' && s.recovered),
-    olderRecordingsBytes: hydrated && !protectionUnreadable ? localStore.olderRecordingsBytes(fileReferences([...records, ...unknownRecords])) : 0,
+    olderRecordingsBytes,
     hydrated,
     loadError,
     recoveryNotice,
@@ -449,8 +492,10 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     pendingTake,
     retryPendingTake,
     discardPendingTake,
+    needsCheck,
     restoreOlderStories,
     startFreshKeepingFiles,
+    repairProtection,
     dismissRecoveryNotice,
     retryLoad,
   };

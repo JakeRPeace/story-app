@@ -11,7 +11,7 @@ import { StoryCard } from '@/components/bookshelf/story-card';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
+import { BookshelfMaxWidth, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
@@ -19,6 +19,7 @@ import {
   discardDraft,
   assignRecoveredRecordingReader,
   keepRecoveredRecording,
+  PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
 
@@ -30,7 +31,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, protectionUnreadable, restoreOlderStories, startFreshKeepingFiles, pendingTake, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -55,7 +56,7 @@ export default function BookshelfScreen() {
   );
 
   async function handleDraft(discard: boolean) {
-    if (!draft || finishing.current) return;
+    if (!draft || finishing.current || (discard && needsCheck)) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
@@ -75,7 +76,7 @@ export default function BookshelfScreen() {
   }
 
   async function handleRecovered(id: string, discard: boolean) {
-    if (!reader || finishing.current) return;
+    if (!reader || finishing.current || (discard && needsCheck)) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
@@ -89,7 +90,7 @@ export default function BookshelfScreen() {
   }
 
   async function handlePending(discard: boolean) {
-    if (finishing.current) return;
+    if (finishing.current || (discard && needsCheck)) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
@@ -123,18 +124,26 @@ export default function BookshelfScreen() {
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
-            {protectionUnreadable && (
-              <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>
+            {needsCheck && (
+              <View style={styles.protectionCard}>
+                <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>
+                <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>
+                <PlayerButton label="Repair" testID="repair-protection" disabled={busy} onPress={() => {
+                  setBusy(true);
+                  setError(false);
+                  void repairProtection().then(() => setRestoreMessage('')).catch(() => setError(true)).finally(() => setBusy(false));
+                }} />
+              </View>
             )}
-            {recoveryPending && !recoveryNotice && !showRecovery && (
+            {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (
               <Pressable testID="older-stories" onPress={() => setShowRecovery(true)}>
                 <ThemedText type="link">Older Stories</ThemedText>
-                {olderRecordingsBytes > 0 && <ThemedText>{`Older recordings use about ${olderSize}`}</ThemedText>}
+                {Platform.OS !== 'web' && olderRecordingsBytes > 0 && <ThemedText>{`Older recordings use about ${olderSize}`}</ThemedText>}
               </Pressable>
             )}
-            {(recoveryNotice || (recoveryPending && showRecovery)) && (
+            {!needsCheck && (recoveryNotice || (recoveryPending && showRecovery)) && (
               <View style={styles.list}>
-                {!protectionUnreadable && <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>}
+                <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>
                 <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
                   if (!bookshelf) return;
                   setBusy(true);
@@ -177,7 +186,7 @@ export default function BookshelfScreen() {
                     <ThemedText>A recording is waiting to be saved.</ThemedText>
                     <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
                     <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
-                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy} onPress={() => void handlePending(true)} />
+                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
                   </View>
                 )}
                 {recovered.length > 0 && (
@@ -190,6 +199,7 @@ export default function BookshelfScreen() {
                         number={index + 1}
                         signedInReaderId={reader?.id}
                         busy={busy}
+                        discardBlocked={needsCheck}
                         onAssignReader={(readerId) => void handleAssignReader(record.id, readerId)}
                         onAdd={() => void handleRecovered(record.id, false)}
                         onDiscard={() => void handleRecovered(record.id, true)}
@@ -210,7 +220,7 @@ export default function BookshelfScreen() {
                     <PlayerButton
                       label="Discard"
                       testID="draft-discard"
-                      disabled={busy}
+                      disabled={busy || needsCheck}
                       onPress={() => void handleDraft(true)}
                     />
                   </View>
@@ -252,5 +262,13 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: SpacingScale.md,
+  },
+  protectionCard: {
+    gap: SpacingScale.md,
+    padding: SpacingScale.lg,
+    backgroundColor: Palette.notice,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
   },
 });

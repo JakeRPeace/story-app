@@ -36,6 +36,8 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
 }
 
 export const DRAFT_RETENTION_DAYS = 14;
+export const PROTECTION_CHECK_MESSAGE = 'We need to check older recordings before deleting anything.';
+export type ProtectionList = 'protected-clips' | 'tombstones';
 
 export type PendingTake = {
   draftId: string;
@@ -65,7 +67,10 @@ export interface ManifestStore {
   protectedClipPaths(): string[];
   writeProtectedClips(paths: string[]): Promise<void>;
   tombstones(): string[];
-  appendTombstones(values: string[]): Promise<void>;
+  appendTombstones(values: string[]): Promise<boolean>;
+  needsCheck(): boolean;
+  quarantineProtection(names: ProtectionList[]): Promise<void>;
+  repairProtection(referenced: Set<string>): Promise<void>;
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
@@ -90,16 +95,52 @@ export function fileReferences(records: unknown[]) {
   }));
 }
 
+/** Only forget deleted paths after every retained backup can be checked. */
+export function pruneTombstones(values: string[], clipPaths: string[], backups: { json: string }[]) {
+  const entries = new Set(values);
+  const backupPaths = new Set<string>();
+  const backupIds = new Set<string>();
+  for (const backup of backups) {
+    try {
+      const parsed = JSON.parse(backup.json);
+      const records: unknown[] = Array.isArray(parsed) ? parsed : parsed?.stories;
+      if (!Array.isArray(records)) return [...entries];
+      for (const path of fileReferences(records)) backupPaths.add(path);
+      for (const record of records) {
+        const id = recordInfo(record)?.id;
+        if (typeof id === 'string') backupIds.add(id);
+      }
+    } catch { return [...entries]; }
+  }
+  const onDisk = new Set(clipPaths);
+  const removedPaths = new Set([...entries].filter((value) => value.startsWith('stories/') && !onDisk.has(value) && !backupPaths.has(value)));
+  const pathsById = new Map<string, string[]>();
+  for (const path of entries) {
+    const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4(?:\.tmp)?$/.exec(path)?.[1];
+    if (id) pathsById.set(id, [...(pathsById.get(id) ?? []), path]);
+  }
+  return [...entries].filter((value) => {
+    if (removedPaths.has(value)) return false;
+    const paths = pathsById.get(value);
+    return backupIds.has(value) || !paths?.length || paths.some((path) => !removedPaths.has(path));
+  });
+}
+
 export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = []) {
   await store.writeManifest(JSON.stringify({ version: 1, stories: [...stories, ...unknownRecords] }));
 }
 
-function readClipProtection(store: ManifestStore) {
-  try {
-    return { paths: new Set(store.protectedClipPaths()), unreadable: false };
-  } catch {
-    return { paths: new Set<string>(), unreadable: true };
+export async function checkProtection(store: ManifestStore) {
+  let paths = new Set<string>(), tombstones = new Set<string>();
+  const bad: ProtectionList[] = [];
+  try { paths = new Set(store.protectedClipPaths()); } catch { bad.push('protected-clips'); }
+  try { tombstones = new Set(store.tombstones()); } catch { bad.push('tombstones'); }
+  if (bad.length) {
+    // A failed quarantine still blocks this action; keep the original for a retry.
+    try { await store.quarantineProtection(bad); } catch { /* Fail closed. */ }
   }
+  const needsCheck = bad.length > 0 || store.needsCheck();
+  return { paths, tombstones, needsCheck };
 }
 
 export async function loadManifest(store: ManifestStore) {
@@ -120,15 +161,15 @@ export async function loadManifest(store: ManifestStore) {
     if (clips.length) await store.disableSweep(`missing-${clips.length}`);
     await persistManifest(store, []);
   }
-  const protection = readClipProtection(store);
-  const incident = protection.unreadable ? 'protection missing' : await store.recoveryIncident();
-  return { records, protectionUnreadable: protection.unreadable, recoveryPending: protection.unreadable || store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0, recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
+  const protection = await checkProtection(store);
+  const incident = protection.needsCheck ? 'protection needs check' : await store.recoveryIncident();
+  return { records, needsCheck: protection.needsCheck, protectionUnreadable: protection.needsCheck, recoveryPending: protection.needsCheck || store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0, recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
 }
 
 export async function cleanupManifest(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number, sweep = true) {
-  const protection = readClipProtection(store);
+  const protection = await checkProtection(store);
   // Unreadable protection must preserve loaded Stories as well as every clip.
-  if (protection.unreadable) return stories;
+  if (protection.needsCheck) return stories;
   const clipPaths = store.listClipPaths();
   const protectedPaths = protection.paths;
   const pending = store.readPendingTake();
@@ -157,7 +198,7 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   // Unknown records may belong to a newer schema; retain their referenced files too.
   const referenced = fileReferences([...kept, ...unknownRecords]);
   const deleted = [...new Set([...fileReferences(removed), ...orphanClips(clipPaths, referenced, allowed, protectedPaths)])].filter((path) => !referenced.has(path));
-  await store.appendTombstones([...removed.map((record) => record.id), ...deleted]);
+  if (!await store.appendTombstones([...removed.map((record) => record.id), ...deleted])) return kept;
   // Deleting expired-draft clips while recovery flags are set is intentional:
   // they were referenced only by the removed expired record, never protected or unreferenced.
   for (const path of deleted) if (!protectedPaths.has(path)) store.deleteClip(path);
@@ -165,11 +206,16 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
 }
 
 export async function restoreFromNewestBackup(store: ManifestStore, current: unknown[], now: number, bookshelfId: string): Promise<RestoreResult> {
+  const previousProtection = await checkProtection(store);
+  if (previousProtection.needsCheck) {
+    const referenced = fileReferences(current);
+    return { restored: 0, carried: 0, unresolvedClips: store.listClipPaths().filter((path) => !referenced.has(path)).length, cleared: false };
+  }
   // A failed write or empty recovery must leave sweeping disabled across launches.
   await store.disableSweep('restore');
   const merged = [...current];
   const ids = new Set(current.map((record) => recordInfo(record)?.id));
-  const tombstones = new Set(store.tombstones());
+  const tombstones = previousProtection.tombstones;
   const usedNames: string[] = [];
   const backupReaderIds = new Map<string, string>();
   const restoredAt = new Date(now).toISOString();
@@ -212,22 +258,22 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     mergedIds.add(id); referenced.add(path); restored++;
   }
   if (restored || carried) await persistManifest(store, merged);
-  const previousProtection = readClipProtection(store);
-  // Recovery may restore records, but must not replace protection it cannot read.
-  if (!previousProtection.unreadable) await store.writeProtectedClips([...previousProtection.paths].filter((path) => !referenced.has(path)));
+  await store.writeProtectedClips([...previousProtection.paths].filter((path) => !referenced.has(path)));
   const unresolved = store.listClipPaths().filter((path) => !referenced.has(path));
-  const protection = readClipProtection(store);
-  if (restored > 0 && !parseFailed && !protection.unreadable && unresolved.every((path) => protection.paths.has(path))) {
+  const protection = await checkProtection(store);
+  if (restored > 0 && !parseFailed && !protection.needsCheck && unresolved.every((path) => protection.paths.has(path))) {
     await store.clearRecoveryFlags(usedNames, true);
   }
   return { restored, carried, unresolvedClips: unresolved.length, cleared: !store.corruptBackupExists() && !store.sweepDisabled() };
 }
 
 export async function startFresh(store: ManifestStore, current: unknown[]) {
+  const previousProtection = await checkProtection(store);
+  if (previousProtection.needsCheck) return;
   const referenced = fileReferences(current);
-  await store.writeProtectedClips([...new Set([...store.protectedClipPaths(), ...store.listClipPaths().filter((path) => !referenced.has(path))])]);
+  await store.writeProtectedClips([...new Set([...previousProtection.paths, ...store.listClipPaths().filter((path) => !referenced.has(path))])]);
   const names = (await store.listCorruptBackups(true)).map((backup) => backup.name);
-  const protection = readClipProtection(store);
-  const enableSweep = !protection.unreadable && store.listClipPaths().every((path) => referenced.has(path) || protection.paths.has(path));
+  const protection = await checkProtection(store);
+  const enableSweep = !protection.needsCheck && store.listClipPaths().every((path) => referenced.has(path) || protection.paths.has(path));
   await store.clearRecoveryFlags(names, enableSweep);
 }

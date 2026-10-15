@@ -8,7 +8,7 @@ import { confirmDiscard } from '@/components/confirm';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { createDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake } from '@/data';
+import { createDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
 import { maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
 
@@ -26,6 +26,7 @@ type CameraRecorderProps = {
 };
 
 export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBusyChange, onSaved }: CameraRecorderProps) {
+  const { needsCheck } = useLocalStories();
   const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -140,7 +141,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
   }
 
   async function discardTake() {
-    if (operationRef.current || !pendingTake || !mountedRef.current) return;
+    if (operationRef.current || !pendingTake || !mountedRef.current || needsCheck) return;
     operationRef.current = true;
     onBusyChange(true);
     try {
@@ -160,7 +161,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
   }
 
   async function startRecording() {
-    if (operationRef.current || recordingRef.current || saving || pendingTake || !mountedRef.current) return;
+    if (operationRef.current || recordingRef.current || saving || pendingTake || !mountedRef.current || needsCheck) return;
     operationRef.current = true;
     onBusyChange(true);
     setMessage('');
@@ -268,15 +269,15 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
         {!pendingTake && <PlayerButton
           label={recording ? 'Stop' : 'Start recording'}
           variant="onMediaPrimary"
-          disabled={!cameraReady || saving}
+          disabled={!cameraReady || saving || (!recording && needsCheck)}
           onPress={recording ? confirmStop : () => void startRecording()}
         />}
       </PermissionGate>
       {saving && <ThemedText>Saving your Story…</ThemedText>}
       {!!message && <ThemedText style={styles.error}>{message}</ThemedText>}
       {pendingTake && !saving && <>
-        <PlayerButton label="Try saving again" testID="retry-save" variant="onMediaPrimary" onPress={() => void retrySave()} />
-        <PlayerButton label="Discard" onPress={() => void discardTake()} />
+        <PlayerButton label="Try saving again" testID="retry-save" variant="onMediaPrimary" disabled={needsCheck} onPress={() => void retrySave()} />
+        <PlayerButton label="Discard" disabled={needsCheck} onPress={() => void discardTake()} />
       </>}
     </View>
   );

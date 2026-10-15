@@ -14,12 +14,13 @@ import {
   saveDraftClip,
   finishDraft,
   discardDraft,
+  PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository: storyRepository, getActiveDraft, pendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, pendingTake, needsCheck } = useLocalStories();
   const { session } = useAuth();
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
@@ -73,9 +74,9 @@ export default function RecordScreen() {
       <PlayerButton
         label="Record Again"
         testID="record-again"
-        disabled={busy || !bookshelf}
+        disabled={busy || !bookshelf || needsCheck}
         onPress={() => void act(async () => {
-          if (!bookshelf) return;
+          if (!bookshelf || needsCheck) return;
           if (await confirmRecordAgain() && mountedRef.current) {
             setInterruptedReview(false);
             setNewTake(true);
@@ -85,9 +86,9 @@ export default function RecordScreen() {
       <PlayerButton
         label="Discard"
         testID="discard-story"
-        disabled={busy}
+        disabled={busy || needsCheck}
         onPress={() => void act(async () => {
-          if (!await confirmDiscard() || !mountedRef.current) return;
+          if (needsCheck || !await confirmDiscard() || !mountedRef.current) return;
           await discardDraft(draft.id);
           if (mountedRef.current) router.replace('/');
         })}
@@ -104,6 +105,7 @@ export default function RecordScreen() {
           <>
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
+            {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
             {pendingTake && !cameraBusy ? (
               <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
             ) : draft?.media && !newTake && !cameraBusy ? (
@@ -138,9 +140,9 @@ export default function RecordScreen() {
                     label="Use sample clip"
                     testID="use-sample-clip"
                     variant={Platform.OS === 'web' ? 'onMediaPrimary' : 'themed'}
-                    disabled={busy || cameraBusy || !bookshelf}
+                    disabled={busy || cameraBusy || !bookshelf || needsCheck}
                     onPress={() => void act(async () => {
-                      if (!bookshelf) return;
+                      if (!bookshelf || needsCheck) return;
                       const created = await createDraft(
                         reader.id,
                         bookshelf.id,

@@ -13,12 +13,13 @@ type Props = {
   number: number;
   signedInReaderId?: string;
   busy: boolean;
+  discardBlocked: boolean;
   onAssignReader(readerId: string): void;
   onAdd(): void;
   onDiscard(): void;
 };
 
-export function RecoveredRecordingCard({ record, number, signedInReaderId, busy, onAssignReader, onAdd, onDiscard }: Props) {
+export function RecoveredRecordingCard({ record, number, signedInReaderId, busy, discardBlocked, onAssignReader, onAdd, onDiscard }: Props) {
   const [choosingReader, setChoosingReader] = useState(false);
   const unassigned = record.readerId === 'unknown-reader';
   const readerName = people.find((person) => person.id === record.readerId)?.displayName.trim() || READER_FALLBACK_NAME;
@@ -57,7 +58,7 @@ export function RecoveredRecordingCard({ record, number, signedInReaderId, busy,
       ) : (
         <ThemedText>{`Waiting for ${readerName} to add this.`}</ThemedText>
       )}
-      <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} disabled={busy} onPress={onDiscard} />
+      <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} disabled={busy || discardBlocked} onPress={onDiscard} />
     </View>
   );
 }
