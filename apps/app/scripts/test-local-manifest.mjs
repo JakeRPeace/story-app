@@ -107,12 +107,14 @@ export class Directory {
   assert.equal(store.corruptBackupExists(), true);
   const backup = [...files.keys()].find(path => path.includes('manifest.corrupt-'));
   assert.equal(files.get(backup), '{broken');
-  const verified = events.indexOf('size:' + backup.split('/').at(-1));
+  const verified = events.indexOf('read:' + backup.split('/').at(-1));
   assert.ok(verified >= 0 && verified < events.indexOf('delete:manifest.json'));
   assert.deepEqual(JSON.parse(files.get(manifest)), { version: 2, stories: [] });
   const backupsBefore = await store.listCorruptBackups();
   assert.equal((await loadManifest(store)).recoveryNotice, true);
-  assert.deepEqual(await store.listCorruptBackups(), backupsBefore);
+  const quarantinedBackups = await store.listCorruptBackups();
+  assert.deepEqual(quarantinedBackups.map(backup => backup.json), backupsBefore.map(backup => backup.json));
+  assert.ok(quarantinedBackups[0].name.startsWith(backupsBefore[0].name + '.bad-'));
   await cleanupManifest(store, [], [], Date.now());
   assert.equal(events.some(event => /delete:.*mp4/.test(event)), false);
   const record = { id: 'local-test', state: 'finished', media: null };

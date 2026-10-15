@@ -41,7 +41,11 @@ class Disk {
     this.dead = false;
     this.killAt = Infinity;
     this.before = this.readableStories();
-    this.notesBefore = [...this.data.values()].flatMap(text => this.records(text)).filter(story => story.note !== undefined && !this.removed.has(story.id));
+    this.manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
+    const live = this.data.get(this.manifest);
+    let liveVersion;
+    try { liveVersion = realParse(live).version; } catch { /* No readable live manifest. */ }
+    this.notesBefore = [1, 2].includes(liveVersion) ? this.records(live).filter(story => story.note !== undefined && !this.removed.has(story.id)) : [];
     this.violations = [];
   }
   records(text) {
@@ -140,7 +144,20 @@ class Disk {
   assertSafe(label) {
     assert.deepEqual(this.violations, [], label);
     for (const id of this.before.keys()) if (!this.removed.has(id)) assert.ok(this.readableStories().has(id), `${label}: ${id} readable`);
-    for (const before of this.notesBefore) assert.ok([...this.data.values()].some(text => this.records(text).some(story => story.id === before.id && story.note === before.note)), `${label}: unrelated note for ${before.id} retained`);
+    for (const before of this.notesBefore) assert.ok([this.manifest, this.manifest + '.tmp'].some(path =>
+      this.records(this.data.get(path)).some(story => story.id === before.id && story.note === before.note)), `${label}: live note for ${before.id} retained`);
+  }
+  assertBackupsNoteFree(label) {
+    for (const [path, text] of this.data) {
+      if (path === this.manifest) continue;
+      assert.ok(!text.includes(privateNote), `${label}: private note outside live manifest at ${path}`);
+      let parsed;
+      try { parsed = realParse(text); } catch { continue; }
+      const records = Array.isArray(parsed) ? parsed : parsed?.stories;
+      if (Array.isArray(records)) for (const story of records) if (story && typeof story === 'object') {
+        assert.equal(Object.hasOwn(story, 'note'), false, `${label}: note in ${path}`);
+      }
+    }
   }
 }
 
@@ -251,7 +268,7 @@ function boot(disk) {
 function scenarios(platform) {
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
   const backup = platform === 'native' ? 'document/stories/manifest.corrupt-123.json' : `${key}.corrupt-123`;
-  const stage = platform === 'native' ? backup.replace(/\.json$/, '.note-erasure.json') : `${backup}.note-erasure.json`;
+  const stage = backup + '.tmp';
   const path = name => platform === 'native' ? `document/stories/${name}.json` : `${key}.${name}`;
   const one = record('one', platform, { note: 'Keep this unrelated note' });
   const two = record('two', platform);
@@ -287,35 +304,67 @@ function scenarios(platform) {
       run: world => world.core.persistManifest(world.store, [one, two]),
       final: (world, disk) => final(world, disk, [one.id, two.id]),
     },
+    ...['envelope', 'array', 'resolved', 'stage only', 'unique stage', 'duplicate stage', 'malformed stage'].map(kind => ({
+      name: `backup migration ${kind}`,
+      seed: seed([one, two], [[kind === 'stage only' ? stage : backup, kind === 'array' ? JSON.stringify([removed, older, unknown]) : json([removed, older, unknown])],
+        ...(kind === 'resolved' ? [[path('backups-resolved'), JSON.stringify([backup.split('/').at(-1)])]] : []),
+        ...(kind.endsWith('stage') ? [[stage, kind === 'malformed stage' ? '{broken' : json(kind === 'unique stage' ? [unique] : [removed, older, unknown])]] : []),
+      ]),
+      run: world => world.core.loadManifest(world.store),
+      final: async (world, disk) => {
+        await final(world, disk, [one.id, two.id]);
+        const copies = [...disk.data.values()].flatMap(text => disk.records(text));
+        assert.ok(copies.some(story => story.id === removed.id && story.note === undefined));
+        assert.ok(copies.some(story => story.id === older.id && story.note === undefined));
+        assert.equal(realParse(disk.data.get(manifest)).stories.find(story => story.id === one.id).note, one.note);
+      },
+    })),
     {
-      name: 'scrub', seed: seed([one, two], [[backup, json([{ ...removed, state: 'finished' }, older, unknown])],
-        [manifest, JSON.stringify({ version: 2, stories: [one, two], pendingNoteScrubs: [removed.id] })]]), removed: [removed.id],
-      run: world => world.core.retryPendingStoryNoteScrubs(world.store),
-      final: async (world, disk) => { await final(world, disk, [one.id, two.id]); assert.ok(![...disk.data.values()].join('').includes(privateNote)); assert.deepEqual(realParse(disk.data.get(manifest)).pendingNoteScrubs ?? [], []); },
+      name: 'backup migration with only a live manifest stage',
+      seed: seed([one, two], [[backup, json([older])], [manifest + '.tmp', json([one, two])]]).filter(([name]) => name !== manifest),
+      run: world => world.core.loadManifest(world.store),
+      final: (world, disk) => final(world, disk, [one.id, two.id]),
+    },
+    {
+      name: 'unreadable backup quarantine', seed: seed([one, two], [[backup, '{broken']]),
+      run: world => world.core.loadManifest(world.store),
+      final: async (world, disk) => {
+        await final(world, disk, [one.id, two.id]);
+        assert.equal(disk.data.has(backup), false);
+        assert.ok([...disk.data].some(([name, text]) => name.startsWith(backup + '.bad-') && text === '{broken'));
+        assert.equal(world.repo.useLocalStories().needsCheck, false);
+      },
     },
     {
       name: 'restore', seed: seed([one], [[backup, json([older, unique, unknown])]]),
       run: async world => { const loaded = await world.core.loadManifest(world.store); await world.core.restoreFromNewestBackup(world.store, loaded.records, now, one.bookshelfId); },
-      final: async (world, disk) => { await final(world, disk, [one.id, older.id, unique.id]); assert.ok(realParse(disk.data.get(manifest)).stories.some(story => story.id === unknown.id)); assert.equal(world.store.corruptBackupExists(), false); assert.equal(world.store.sweepDisabled(), false); },
+      final: async (world, disk) => { await final(world, disk, [one.id, older.id, unique.id]); assert.ok(realParse(disk.data.get(manifest)).stories.some(story => story.id === unknown.id)); assert.equal(world.store.corruptBackupExists(), false); assert.equal(world.store.sweepDisabled(), false); assert.equal(realParse(disk.data.get(manifest)).stories.find(story => story.id === older.id).note, undefined); },
     },
     {
       name: 'Repair protection', seed: seed([one, two], [[path('tombstones'), '{broken'], [path('protected-clips'), '{broken'], [backup, json([older])]]),
       run: async world => { const loaded = await world.core.loadManifest(world.store); await world.store.repairProtection(loaded.records); },
       final: async (world, disk) => { await final(world, disk, [one.id, two.id]); assert.equal(world.store.needsCheck(), false); assert.ok(world.store.tombstones().includes(older.id)); },
     },
-    ...['missing', 'unreadable', 'divergent', 'duplicate', 'different-note', 'quarantined'].map(kind => ({
-      name: `erasure cleanup ${kind}`, seed: seed([one, two], [[kind === 'quarantined' ? stage + '.bad-1' : stage, json(kind === 'divergent' ? [unique] : kind === 'different-note' ? [{ ...older, note: 'Unique note in interrupted stage' }] : [older])],
-        ...(['missing', 'quarantined'].includes(kind) ? [] : [[backup, kind === 'unreadable' ? '{broken' : json([older])]])]),
-      run: world => world.store.cleanupNoteErasureFiles(),
-      final: async (world, disk) => { await final(world, disk, [one.id, two.id]); assert.equal(disk.data.has(stage), false); },
-    })),
+    {
+      name: 'removal journal replay without notes',
+      seed: seed([one, two], [[backup, json([{ ...removed, note: undefined }, { ...older, note: undefined }])],
+        [manifest, JSON.stringify({ version: 2, stories: [one, two], pendingStoryRemovals: [{ id: removed.id, paths: platform === 'native' ? [removed.media.relativePath] : [] }] })],
+      ]), removed: [removed.id],
+      run: world => world.core.loadManifest(world.store),
+      final: async (world, disk) => {
+        await final(world, disk, [one.id, two.id], [removed.id]);
+        assert.ok(world.store.tombstones().includes(removed.id));
+        assert.equal(Object.hasOwn(realParse(disk.data.get(manifest)), 'pendingStoryRemovals'), false);
+        if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
+      },
+    },
     ...['discard', 'delete'].map(kind => ({
       name: kind, seed: seed([one, two, { ...removed, state: kind === 'discard' ? 'draft' : 'finished' }], [[backup, json([removed, older])]]), removed: [removed.id],
       run: async world => {
         await world.repo.hydrateLocalStories();
         if (kind === 'discard' && world.repo.getActiveDraft(removed.readerId, removed.bookshelfId)) await world.repo.discardDraft(removed.id);
         else if (kind === 'delete' && world.repo.localStoryRepository.getStory(removed.id)) await world.repo.deleteStory(removed.id);
-        else await world.core.retryPendingStoryNoteScrubs(world.store);
+        else await world.core.loadManifest(world.store);
       },
       final: async (world, disk) => { await final(world, disk, [one.id, two.id], [removed.id]); assert.ok(![...disk.data.values()].join('').includes(privateNote)); assert.ok(world.store.tombstones().includes(removed.id)); if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false); },
     })),
@@ -363,6 +412,7 @@ for (const platform of ['native', 'web']) {
     const operations = complete.count;
     complete.assertSafe(`${platform} ${flow.name}: complete`);
     await flow.final(initial, complete);
+    complete.assertBackupsNoteFree(`${platform} ${flow.name}: complete`);
     for (let nth = 1; nth <= operations; nth++) {
       const disk = new Disk(platform, flow.seed, flow.removed);
       const world = boot(disk);
@@ -389,6 +439,7 @@ for (const platform of ['native', 'web']) {
         await flow.final(fresh, disk);
       } catch (error) { throw new Error(`${label}: retry/final; keys: ${[...disk.data.keys()].join(', ')}`, { cause: error }); }
       disk.assertSafe(`${label}: retry`);
+      disk.assertBackupsNoteFree(`${label}: retry`);
       assert.ok(![...world.logs, ...fresh.logs].some(log => log.includes(privateNote)), 'Private notes must not be logged');
       crashCount++;
     }
@@ -396,14 +447,14 @@ for (const platform of ['native', 'web']) {
   }
   // Persistent unreadable inputs must be flagged or quarantined, including
   // corrupt JSON with a valid temporary manifest and invalid marker envelopes.
-  for (const name of ['manifest', 'manifest-temp', 'erasure', 'protection', 'tombstones', 'backup', 'notice', 'sweep', 'camera', 'pending']) {
+  for (const name of ['manifest', 'manifest-temp', 'protection', 'tombstones', 'backup', 'notice', 'sweep', 'camera', 'pending']) {
     if (['camera', 'pending'].includes(name) && platform !== 'native') continue;
     const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
     const path = name === 'manifest' ? manifest : name === 'manifest-temp' ? manifest + '.tmp' : platform === 'native' ? `document/stories/${{
-      erasure: 'manifest.corrupt-123.note-erasure.json', protection: 'protected-clips.json', tombstones: 'tombstones.json', backup: 'manifest.corrupt-123.json', notice: 'notice-dismissed.json', sweep: 'sweep-disabled.json', camera: 'camera-cache-needs-check.json', pending: 'pending-take.json',
-    }[name]}` : `${key}.${{ erasure: 'corrupt-123.note-erasure.json', protection: 'protected-clips', tombstones: 'tombstones', backup: 'corrupt-123', notice: 'notice-dismissed', sweep: 'sweep-disabled' }[name]}`;
+      protection: 'protected-clips.json', tombstones: 'tombstones.json', backup: 'manifest.corrupt-123.json', notice: 'notice-dismissed.json', sweep: 'sweep-disabled.json', camera: 'camera-cache-needs-check.json', pending: 'pending-take.json',
+    }[name]}` : `${key}.${{ protection: 'protected-clips', tombstones: 'tombstones', backup: 'corrupt-123', notice: 'notice-dismissed', sweep: 'sweep-disabled' }[name]}`;
     const story = record('one', platform);
-    const disk = new Disk(platform, [[manifest, json([story])], [path, ['manifest', 'manifest-temp', 'erasure', 'backup'].includes(name) ? json([story]) : '[]'],
+    const disk = new Disk(platform, [[manifest, json([story])], [path, ['manifest', 'manifest-temp', 'backup'].includes(name) ? json([story]) : '[]'],
       ...(platform === 'native' ? [[`document/${story.media.relativePath}`, 'video']] : [])]);
     disk.faults.add(path);
     const world = boot(disk);
@@ -411,11 +462,10 @@ for (const platform of ['native', 'web']) {
     assert.equal(world.repo.useLocalStories().loadError, false, `${platform}: unreadable ${name}`);
     if (['manifest', 'protection', 'tombstones'].includes(name)) assert.equal(world.repo.useLocalStories().needsCheck, true);
     if (['camera', 'pending'].includes(name)) assert.equal(world.repo.useLocalStories().pendingTakeNeedsCheck, true);
-    if (name === 'erasure') assert.equal(world.repo.useLocalStories().noteScrubNeedsCheck, true);
   }
-  if (platform === 'native') for (const kind of ['manifest', 'erasure']) {
+  if (platform === 'native') {
     const manifest = 'document/stories/manifest.json';
-    const stage = kind === 'manifest' ? manifest + '.tmp' : 'document/stories/manifest.corrupt-123.note-erasure.json';
+    const stage = manifest + '.tmp';
     const one = record('one', platform), unique = record('unreadable', platform, { note: 'Retain the unreadable stage note' });
     const disk = new Disk(platform, [[manifest, json([one])], [stage, json([unique])],
       [`document/${one.media.relativePath}`, 'one-video'], [`document/${unique.media.relativePath}`, 'unique-video']]);
@@ -423,7 +473,7 @@ for (const platform of ['native', 'web']) {
     const world = boot(disk);
     await assert.doesNotReject(world.repo.hydrateLocalStories());
     assert.equal(world.repo.useLocalStories().loadError, false);
-    disk.assertSafe(`Native unreadable ${kind} stage preserves its unique Story and media`);
+    disk.assertSafe('Native unreadable manifest stage preserves its unique Story and media');
     assert.equal(world.store.corruptBackupExists(true), true);
     assert.equal(world.store.sweepDisabled(), true);
   }
@@ -439,6 +489,20 @@ for (const platform of ['native', 'web']) {
   disk.assertSafe(`${platform}: invalid read-back`);
   await assert.rejects(world.store.writeManifest('{broken'));
   assert.equal(disk.data.get(manifest), json([story]));
+  // A parseable but incorrect migration stage cannot replace the old backup.
+  const backup = platform === 'native' ? 'document/stories/manifest.corrupt-123.json' : `${key}.corrupt-123`;
+  const legacy = json([{ ...story, note: privateNote }]);
+  const migration = new Disk(platform, [...seed, [backup, legacy]]);
+  const migrating = boot(migration);
+  migration.rewrite.set(backup + '.tmp', json([]));
+  await migrating.store.migrateBackups();
+  assert.equal(migration.data.get(backup), legacy);
+  migration.assertSafe(`${platform}: invalid migration read-back`);
+  migration.rewrite.clear();
+  await migrating.repo.hydrateLocalStories();
+  assert.equal(migrating.repo.useLocalStories().loadError, false);
+  migration.assertSafe(`${platform}: retried migration read-back`);
+  migration.assertBackupsNoteFree(`${platform}: retried migration read-back`);
   for (const invalid of [null, {}, 1, 'unexpected']) {
     const marker = platform === 'native' ? 'document/stories/backups-resolved.json' : `${key}.backups-resolved`;
     const badMarkers = new Disk(platform, [...seed, [marker, JSON.stringify(invalid)]]);

@@ -37,7 +37,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, noteScrubNeedsCheck, repairStoryNotes, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -182,17 +182,6 @@ export default function BookshelfScreen() {
                   setBusy(true);
                   setError(false);
                   void repairProtection().then(() => setRestoreMessage('')).catch(() => setError(true)).finally(() => setBusy(false));
-                }} />
-              </View>
-            )}
-            {noteScrubNeedsCheck && (
-              <View testID="story-notes-needs-check" style={styles.protectionCard}>
-                <ThemedText>A Story backup needs a check. Repair will retry removing notes from discarded or deleted Stories.</ThemedText>
-                <PlayerButton label="Repair" testID="repair-story-notes" disabled={busy} onPress={() => {
-                  setBusy(true);
-                  setError(false);
-                  // An unreadable backup keeps this warning and its retry action.
-                  void repairStoryNotes().catch(() => {}).finally(() => setBusy(false));
                 }} />
               </View>
             )}

@@ -1,11 +1,9 @@
-import { backupCovers, capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, removeStoryNotesFromBackup, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
-const isNoteErasureFile = (name: string) => /\.note-erasure(?:\.json)?(?:\.bad-.*)?$/.test(name);
 let lastSeen: string | null | undefined;
 let manifestNeedsCheck = false;
-let erasureNeedsCheck = false;
 const unreadableLists = new Set<string>();
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const raw = (_json: string) => {};
@@ -17,8 +15,9 @@ function verify(name: string, json: string, validate: (json: string) => void, me
 }
 
 function quarantine(name: string, backup: string): void {
-  const contents = window.localStorage.getItem(name);
+  let contents = window.localStorage.getItem(name);
   if (contents === null) return;
+  try { contents = backupWithoutNotes(contents); } catch { /* Preserve malformed quarantine bytes. */ }
   // Quarantines may intentionally contain unparseable JSON. Verify exact bytes.
   window.localStorage.setItem(backup, contents);
   let validate = raw;
@@ -38,7 +37,7 @@ function writeVerified(name: string, json: string, validate: (json: string) => v
       readable = true;
       if ((name === key || name.startsWith(`${key}.corrupt-`)) && previous !== null) {
         verify(name, previous, validateBackupJson, message);
-        covered = backupCovers(previous, staged);
+        covered = backupCovers(previous, staged, name === key);
       }
     } catch { /* Preserve malformed bytes outside backup discovery. */ }
     const backup = (name === key || name.startsWith(`${key}.corrupt-`)) && readable ? `${key}.corrupt-${unique()}` : `${temporary}.bad-${unique()}`;
@@ -138,7 +137,7 @@ export const localStore = {
           if (staged !== null) {
             let valid = true;
             try { validateManifestJson(staged); } catch { valid = false; }
-            if (valid && backupCovers(json, staged)) {
+            if (valid && backupCovers(json, staged, true)) {
               verify(key, json, validateManifestJson, 'Manifest verification failed');
               window.localStorage.removeItem(`${key}.tmp`);
             } else quarantine(`${key}.tmp`, valid ? `${key}.corrupt-${unique()}` : `${key}.tmp.bad-${unique()}`);
@@ -171,7 +170,38 @@ export const localStore = {
     if (typeof window === 'undefined') return [];
     let resolved: string[] = [];
     resolved = readList('backups-resolved') ?? [];
-    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && !isNoteErasureFile(name) && (includeResolved || !resolved.includes(name))).sort().reverse();
+    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && !name.includes('.tmp.bad-') && (includeResolved || !resolved.includes(name))).sort().reverse();
+  },
+  async migrateBackups(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    for (const name of this.unresolvedBackupNames(true)) {
+      const main = name.endsWith('.tmp') ? name.slice(0, -4) : name;
+      let json: string | null, next: string;
+      try {
+        if (main !== name && window.localStorage.getItem(main) !== null) continue;
+        json = window.localStorage.getItem(name);
+        if (json === null) continue;
+        next = backupWithoutNotes(json);
+      } catch {
+        if (name.includes('.bad-')) continue;
+        try {
+          await this.disableSweep('unreadable-backup');
+          quarantine(name, `${name}.bad-${unique()}`);
+        } catch { /* Quarantine failure must not block startup. */ }
+        continue;
+      }
+      try {
+        if (next !== json || window.localStorage.getItem(`${name}.tmp`) !== null) {
+          writeVerified(name, next, validateBackupJson, 'Backup verification failed');
+        }
+        if (main !== name) {
+          verify(name, next, validateBackupJson, 'Backup verification failed');
+          window.localStorage.setItem(main, next);
+          verify(main, next, validateBackupJson, 'Backup verification failed');
+          window.localStorage.removeItem(name);
+        }
+      } catch { /* The original or verified stage remains; no startup lock or queue. */ }
+    }
   },
   async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
     return this.unresolvedBackupNames(includeResolved).map((name) => {
@@ -266,7 +296,7 @@ export const localStore = {
     return this.unresolvedBackupNames(includeResolved).length > 0;
   },
   sweepDisabled(): boolean {
-    return this.needsCheck() || erasureNeedsCheck || this.protectionMissing() || (typeof window !== 'undefined' && ['', '.tmp'].some((suffix) => window.localStorage.getItem(`${key}.sweep-disabled${suffix}`) !== null));
+    return this.needsCheck() || this.protectionMissing() || (typeof window !== 'undefined' && ['', '.tmp'].some((suffix) => window.localStorage.getItem(`${key}.sweep-disabled${suffix}`) !== null));
   },
   async disableSweep(fingerprint: string): Promise<void> {
     if (typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) === null) writeVerified(`${key}.sweep-disabled`, fingerprint, raw, 'Sweep marker verification failed');
@@ -292,68 +322,6 @@ export const localStore = {
       lastSeen = json;
       manifestNeedsCheck = false;
     }
-  },
-  cleanupNoteErasureFiles(): void {
-    erasureNeedsCheck = false;
-    if (typeof window === 'undefined') return;
-    for (const name of Object.keys(window.localStorage)) {
-      if (name.startsWith(`${key}.corrupt-`) && isNoteErasureFile(name)) {
-        try {
-          const json = window.localStorage.getItem(name);
-          if (json === null) continue;
-          try { validateBackupJson(json); }
-          catch {
-            if (!/\.bad-/.test(name)) quarantine(name, `${name}.bad-${unique()}`);
-            erasureNeedsCheck = true;
-            continue;
-          }
-          const original = name.replace(/\.bad-.*$/, '').replace(/\.note-erasure(?:\.json)?$/, '');
-          const originalJson = window.localStorage.getItem(original);
-          if (originalJson !== null) {
-            let readable = true;
-            try { validateBackupJson(originalJson); } catch { readable = false; }
-            if (readable) {
-              if (backupCovers(originalJson, json)) {
-                verify(original, originalJson, validateBackupJson, 'Backup verification failed');
-                window.localStorage.removeItem(name);
-              } else quarantine(name, `${key}.corrupt-${unique()}`);
-              continue;
-            }
-            quarantine(original, `${key}.corrupt-${unique()}`);
-          }
-          verify(name, json, validateBackupJson, 'Backup verification failed');
-          window.localStorage.setItem(original, json);
-          verify(original, json, validateBackupJson, 'Backup verification failed');
-          window.localStorage.removeItem(name);
-        } catch { erasureNeedsCheck = true; }
-      }
-    }
-  },
-  noteErasureNeedsCheck(): boolean { return erasureNeedsCheck; },
-  async removeStoryNotes(ids: string[]): Promise<string[]> {
-    if (typeof window === 'undefined') return ids;
-    const pending = new Set<string>();
-    this.cleanupNoteErasureFiles();
-    for (const name of Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && isNoteErasureFile(name))) try {
-      const result = removeStoryNotesFromBackup(window.localStorage.getItem(name) ?? '', ids);
-      for (const id of [...result.pendingIds, ...result.scrubbedIds]) pending.add(id);
-    } catch { for (const id of ids) pending.add(id); }
-    for (const name of this.unresolvedBackupNames(true)) {
-      let affected = ids;
-      try {
-        const json = window.localStorage.getItem(name);
-        if (json === null) continue;
-        const result = removeStoryNotesFromBackup(json, ids);
-        for (const id of result.pendingIds) pending.add(id);
-        if (result.json === json) continue;
-        affected = result.scrubbedIds;
-        const temporary = `${name}.note-erasure.json`;
-        writeVerified(name, result.json, validateBackupJson, 'Story note erasure failed', temporary);
-      } catch {
-        for (const id of affected) pending.add(id);
-      }
-    }
-    return [...pending];
   },
   async moveClipIn(_sourceUri: string, _storyId: string): Promise<string> {
     throw new Error('Clips are not stored on web');

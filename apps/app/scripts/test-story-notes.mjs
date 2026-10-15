@@ -55,7 +55,7 @@ export class File {
   }
   async move(target, options = {}) {
     if (target.exists && !options.overwrite) throw new Error('Destination exists');
-    target.write(this.textSync());
+    target.write(files.get(this.uri));
     files.delete(this.uri);
     this.uri = target.uri;
   }
@@ -129,7 +129,6 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     ['components/player/story-player.tsx', 'ui-story-player.mjs'],
     ['app/record.tsx', 'ui-record.mjs'],
     ['app/story/[id].tsx', 'ui-details.mjs'],
-    ['app/index.tsx', 'ui-bookshelf.mjs'],
   ]) {
     const source = await readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
@@ -143,7 +142,6 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
   const { ui } = await import(pathToFileURL(join(directory, 'ui-host.mjs')));
   const { default: Record } = await import(pathToFileURL(join(directory, 'ui-record.mjs')));
   const { default: Details } = await import(pathToFileURL(join(directory, 'ui-details.mjs')));
-  const { default: Bookshelf } = await import(pathToFileURL(join(directory, 'ui-bookshelf.mjs')));
   const { DraftReview } = await import(pathToFileURL(join(directory, 'ui-draft-review.mjs')));
   const { StoryPlayer } = await import(pathToFileURL(join(directory, 'ui-story-player.mjs')));
   const { StoryNote } = await import(pathToFileURL(join(directory, 'ui-story-note.mjs')));
@@ -158,7 +156,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     consoles.set(name, console[name]);
     console[name] = (...args) => logs.push(formatWithOptions({ depth: null }, ...args));
   }
-  const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, removeStoryNotesFromBackup, sanitizeStoryNote } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, sanitizeStoryNote } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { files, writeFaults, readFaults, deleteFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { stories: fixtureStories } = await import(pathToFileURL(join(directory, 'family.mjs')));
@@ -214,8 +212,20 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(repo.useLocalStories().loadError, false);
       return repo;
     };
-    const queued = () => JSON.parse(persisted()).pendingNoteScrubs ?? [];
     const backupText = () => platform === 'native' ? files.get(backupPath) : storage[backupPath];
+    const assertBackupsNoteFree = () => {
+      const entries = platform === 'native' ? [...files] : Object.entries(storage);
+      for (const [name, text] of entries) {
+        if (name === (platform === 'native' ? manifestPath : key)) continue;
+        assert.equal(text.includes(privateNote), false, `${platform}: private note outside live manifest at ${name}`);
+        let parsed;
+        try { parsed = JSON.parse(text); } catch { continue; }
+        const records = Array.isArray(parsed) ? parsed : parsed?.stories;
+        if (Array.isArray(records)) for (const record of records) {
+          if (record && typeof record === 'object') assert.equal(Object.hasOwn(record, 'note'), false, `${platform}: note in ${name}`);
+        }
+      }
+    };
 
     // Previous-version manifests migrate without adding fields or losing unknown data.
     const old = { version: MANIFEST_VERSION - 1, stories: [base, unknown, null] };
@@ -243,23 +253,39 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     fault(false);
     await repo.finishDraft(draft.id, base.readerId, { note: ` \n${privateNote}\n ` });
     assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
+    assertBackupsNoteFree();
     const cold = await launch();
     assert.equal(cold.localStoryRepository.getStory(draft.id).note, privateNote);
     assert.equal(cold.useLocalStories().repository.listStories(base.bookshelfId).find(story => story.id === draft.id).note, privateNote);
 
-    // Delete both the live note and copies in retained recovery backups.
+    // Old array/envelope backups, including resolved copies and future records,
+    // migrate once without touching the live note or unrelated metadata.
     const saved = JSON.parse(persisted()).stories[0];
     const other = { ...base, id: 'local-other-note', note: 'Keep this other note' };
-    put(backupPath, JSON.stringify({ version: 1, stories: [saved, other, unknown] }));
-    await cold.localStoryRepository.deleteStory(draft.id);
+    const future = { ...unknown, note: privateNote };
+    put(backupPath, JSON.stringify({ version: 99, stories: [saved, other, future], metadata: { keep: true } }));
+    await store.clearRecoveryFlags([backupName], false);
+    const migrated = await launch();
+    assert.equal(migrated.localStoryRepository.getStory(draft.id).note, privateNote);
+    assert.deepEqual(JSON.parse(backupText()), {
+      version: 99, stories: [JSON.parse(JSON.stringify({ ...saved, note: undefined })), { ...base, id: other.id }, unknown], metadata: { keep: true },
+    });
+    assertBackupsNoteFree();
+    const afterMigration = allPersisted();
+    fault(true, backupPath + '.tmp');
+    await loadManifest(store); // A migrated backup never needs another write.
+    assert.equal(allPersisted(), afterMigration);
+    fault(false, backupPath + '.tmp');
+
+    // Deletion removes the live note; retained backups already contain none.
+    await migrated.localStoryRepository.deleteStory(draft.id);
     assert.equal(allPersisted().includes(privateNote), false);
-    assert.deepEqual((await store.listCorruptBackups(true)).map(backup => JSON.parse(backup.json).stories), [
-      [{ ...saved, note: undefined }, other, unknown].map(record => JSON.parse(JSON.stringify(record))),
-    ]);
+    assertBackupsNoteFree();
     assert.equal((await launch()).localStoryRepository.getStory(draft.id), undefined);
-    await cold.restoreOlderStories(base.bookshelfId);
-    assert.equal(cold.localStoryRepository.getStory(draft.id), undefined); // Tombstones prevent resurrection.
-    assert.equal(cold.localStoryRepository.getStory(other.id).note, other.note);
+    await migrated.restoreOlderStories(base.bookshelfId);
+    assert.equal(migrated.localStoryRepository.getStory(draft.id), undefined); // Tombstones prevent resurrection.
+    assert.equal(migrated.localStoryRepository.getStory(other.id).note, undefined);
+    assertBackupsNoteFree();
 
     // Bad optional values never quarantine or drop an otherwise valid Story.
     const cases = [
@@ -305,7 +331,19 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(Object.hasOwn(JSON.parse(persisted()).stories[0], 'note'), false);
     }
 
-    // A saved draft's note is erased on discard, including resolved backups.
+    // Restoring any old backup brings back Stories without notes, including
+    // future records, while keeping the notes of current live Stories.
+    reset([{ ...base, note: privateNote }]);
+    put(backupPath, JSON.stringify([{ ...other, note: privateNote }, { ...unknown, note: privateNote }]));
+    const restoring = await launch();
+    assertBackupsNoteFree();
+    await restoring.restoreOlderStories(base.bookshelfId);
+    assert.equal(restoring.localStoryRepository.getStory(base.id).note, privateNote);
+    assert.equal(restoring.localStoryRepository.getStory(other.id).note, undefined);
+    assert.deepEqual(JSON.parse(persisted()).stories.find(record => record.id === unknown.id), unknown);
+    assertBackupsNoteFree();
+
+    // A saved draft's note disappears on discard, including resolved backups.
     reset([{ ...base, state: 'draft', note: privateNote }]);
     put(backupPath, JSON.stringify([{ ...base, note: privateNote }, other]));
     await store.clearRecoveryFlags([backupName], false);
@@ -313,54 +351,20 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     await discarding.discardDraft(base.id);
     assert.equal(allPersisted().includes(privateNote), false);
     assert.equal(discarding.getActiveDraft(base.readerId, base.bookshelfId), undefined);
+    assertBackupsNoteFree();
 
-    // Erase-all manifest writes also scrub notes from backups, retaining media metadata.
+    // Erase-all writes remove live notes without any per-Story backup work.
     reset([{ ...base, note: privateNote }, other]);
     put(backupPath, JSON.stringify({ version: 1, stories: [{ ...base, note: privateNote }, other, unknown] }));
+    await loadManifest(store);
     await persistManifest(store, []);
-    assert.deepEqual(JSON.parse(persisted()).stories, []);
+    assert.deepEqual(JSON.parse(persisted()), { version: MANIFEST_VERSION, stories: [] });
     assert.equal(allPersisted().includes(privateNote), false);
     assert.equal(allPersisted().includes(other.note), false);
-    assert.deepEqual(JSON.parse((await store.listCorruptBackups(true))[0].json).stories, [base, { ...base, id: other.id }, unknown]);
+    assert.deepEqual(JSON.parse(backupText()).stories, [base, { ...base, id: other.id }, unknown]);
+    assertBackupsNoteFree();
 
-    // If clearing completed work fails, the committed queue survives for the next load.
-    reset([{ ...base, note: privateNote }]);
-    put(backupPath, JSON.stringify([{ ...base, note: privateNote }, other]));
-    let manifestWrites = 0;
-    const interruptedClear = {
-      ...store,
-      async writeManifest(json) {
-        if (++manifestWrites === 2) throw new Error('Queue clear interrupted');
-        await store.writeManifest(json);
-      },
-    };
-    await persistManifest(interruptedClear, []);
-    assert.deepEqual(JSON.parse(persisted()).stories, []);
-    assert.deepEqual(queued(), [base.id]);
-    assert.deepEqual(JSON.parse(backupText()), [base, other]);
-    assert.equal((await launch()).useLocalStories().noteScrubNeedsCheck, false);
-    assert.deepEqual(queued(), []);
-
-    // Complete ids independently, preserving unfinished ids across later writes.
-    reset([{ ...base, note: privateNote }, other]);
-    put(backupPath, JSON.stringify([{ ...base, note: privateNote }]));
-    const secondBackupPath = platform === 'native' ? backupPath.replace('123', '456') : `${key}.corrupt-456`;
-    const brokenOther = JSON.stringify([other]).slice(0, -1);
-    put(secondBackupPath, brokenOther);
-    await persistManifest(store, []);
-    assert.deepEqual(queued(), [other.id]);
-    assert.deepEqual(JSON.parse(backupText()), [base]);
-    await persistManifest(store, [base]);
-    assert.deepEqual(queued(), [other.id]);
-    const partiallyRepaired = await launch();
-    assert.equal(partiallyRepaired.useLocalStories().noteScrubNeedsCheck, true);
-    put(secondBackupPath, JSON.stringify([other]));
-    await partiallyRepaired.repairStoryNotes();
-    assert.deepEqual(queued(), []);
-    const secondBackup = (await store.listCorruptBackups(true)).find(backup => backup.name.includes('456'));
-    assert.deepEqual(JSON.parse(secondBackup.json), [{ ...base, id: other.id }]);
-
-    // A failed manifest write must not change backups or publish the deletion.
+    // Live commits must still fail before publishing deletion or deleting media.
     const failingRecord = {
       ...base, note: privateNote,
       ...(platform === 'native' ? { media: { kind: 'file', relativePath: 'stories/local-note-test-take.mp4' } } : {}),
@@ -375,149 +379,85 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
     assert.equal(failing.localStoryRepository.getStory(base.id).note, privateNote);
     assert.equal(backupText(), originalBackup);
-    assert.deepEqual(queued(), []);
     if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), true);
     fault(false);
-
-    // Backup write failures defer erasure after committing removal and its queue.
-    fault(true, backupPath);
     await failing.localStoryRepository.deleteStory(base.id);
-    assert.deepEqual(JSON.parse(persisted()).stories, []);
-    assert.equal(failing.localStoryRepository.getStory(base.id), undefined);
-    assert.deepEqual(queued(), [base.id]);
-    assert.equal(failing.useLocalStories().noteScrubNeedsCheck, true);
-    assert.equal(backupText(), originalBackup);
-    assert.equal((await store.listCorruptBackups(true)).length, 1);
-    const temporaryPath = platform === 'native' ? backupPath.replace(/\.json$/, '.note-erasure.json') : `${backupPath}.note-erasure.json`;
-    assert.ok(platform === 'native' ? files.has(temporaryPath) : Object.hasOwn(storage, temporaryPath));
-    if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), false);
-    const deferred = await launch();
-    assert.equal(deferred.useLocalStories().noteScrubNeedsCheck, true);
-    fault(false, backupPath);
-    await deferred.repairStoryNotes();
-    assert.equal(platform === 'native' ? files.has(temporaryPath) : Object.hasOwn(storage, temporaryPath), false);
-    assert.deepEqual(queued(), []);
-    assert.equal(deferred.useLocalStories().noteScrubNeedsCheck, false);
     assert.equal(allPersisted().includes(privateNote), false);
+    assertBackupsNoteFree();
 
-    // Expiry, dedupe, Discard and Delete all succeed with a matching unreadable backup.
-    const broken = JSON.stringify({ stories: [{ ...base, note: privateNote }] }).slice(0, -1);
+    // Migration write failures keep the original and its Stories. They never
+    // block startup, require a Repair action, or affect the live note.
+    reset([{ ...base, note: privateNote }]);
+    put(backupPath, JSON.stringify([other]));
+    fault(true, backupPath + '.tmp');
+    const migrationFailure = await launch();
+    assert.equal(migrationFailure.useLocalStories().needsCheck, false);
+    assert.equal(migrationFailure.localStoryRepository.getStory(base.id).note, privateNote);
+    assert.equal(JSON.parse(backupText())[0].note, other.note);
+    fault(false, backupPath + '.tmp');
+    await launch();
+    assertBackupsNoteFree();
+
+    // Malformed and IO-unreadable backups are quarantined without a startup lock.
+    // Removal, expiry and duplicate cleanup remain available.
     for (const action of ['expiry', 'dedupe', 'discard', 'delete']) {
       const expiring = { ...base, state: 'draft', createdAt: new Date(Date.now() - 15 * 86400000).toISOString(), note: privateNote };
       const duplicate = { ...base, state: 'draft', note: privateNote };
       const newest = { ...duplicate, id: 'local-newer-draft', updatedAt: new Date(Date.now() + 1000).toISOString(), note: undefined };
       reset(action === 'expiry' ? [expiring] : action === 'dedupe' ? [duplicate, newest] : [{ ...base, state: action === 'discard' ? 'draft' : 'finished', note: privateNote }]);
-      put(backupPath, broken);
+      put(backupPath, '{broken');
       const removing = await launch();
       if (action === 'discard') await removing.discardDraft(base.id);
       if (action === 'delete') await removing.localStoryRepository.deleteStory(base.id);
       assert.equal(JSON.parse(persisted()).stories.some(record => record.id === base.id), false);
-      assert.deepEqual(queued(), [base.id]);
-      assert.equal(backupText(), broken);
-      assert.equal(removing.useLocalStories().loadError, false);
-      assert.equal(removing.useLocalStories().needsCheck, false); // Does not block other removals.
-      assert.equal(removing.useLocalStories().noteScrubNeedsCheck, true);
-      const relaunched = await launch();
-      assert.deepEqual(queued(), [base.id]);
-      assert.equal(relaunched.useLocalStories().noteScrubNeedsCheck, true);
-
-      // The actual Bookshelf offers Repair and keeps the needs-a-check state on retry.
-      ui.repo = relaunched; ui.hooks = [];
-      let shelf = render(Bookshelf);
-      assert.ok(byId(shelf, 'story-notes-needs-check'));
-      assert.equal(byId(shelf, 'repair-story-notes').props.label, 'Repair');
-      byId(shelf, 'repair-story-notes').props.onPress();
-      await settle();
-      shelf = render(Bookshelf);
-      assert.ok(byId(shelf, 'story-notes-needs-check'));
-      assert.equal(nodes(shelf).some(node => node.props?.children === 'Something went wrong. Please try again.'), false);
-
-      put(backupPath, JSON.stringify({ version: 1, stories: [{ ...base, note: privateNote }, other, unknown] }));
-      if (action === 'expiry' || action === 'dedupe') {
-        // A successful read on the next load completes the persisted work.
-        const repaired = await launch();
-        assert.equal(repaired.useLocalStories().noteScrubNeedsCheck, false);
-      } else {
-        byId(shelf, 'repair-story-notes').props.onPress();
-        await settle();
-        assert.equal(byId(render(Bookshelf), 'story-notes-needs-check'), undefined);
-      }
-      assert.deepEqual(queued(), []);
-      assert.deepEqual(JSON.parse(backupText()).stories, [base, other, unknown]);
+      assert.equal(backupText(), undefined);
+      const entries = platform === 'native' ? [...files] : Object.entries(storage);
+      assert.ok(entries.some(([name, text]) => name.startsWith(backupPath + '.bad-') && text === '{broken'));
+      assert.equal(removing.useLocalStories().needsCheck, false);
+      assertBackupsNoteFree();
+      assert.equal((await launch()).useLocalStories().needsCheck, false);
     }
-
-    // A backup that cannot even be read also defers, including during expiry.
-    for (const action of ['expiry', 'discard', 'delete']) {
-      reset([{ ...base, state: action === 'delete' ? 'finished' : 'draft', note: privateNote,
-        ...(action === 'expiry' ? { createdAt: new Date(Date.now() - 15 * 86400000).toISOString() } : {}) }]);
-      put(backupPath, JSON.stringify([base, { ...other, note: privateNote }]));
-      const faults = platform === 'native' ? readFaults : webReadFaults;
-      faults.add(backupPath);
-      const unreadable = await launch();
-      if (action === 'discard') await unreadable.discardDraft(base.id);
-      if (action === 'delete') await unreadable.deleteStory(base.id);
-      assert.deepEqual(queued(), [base.id]);
-      assert.equal(unreadable.useLocalStories().noteScrubNeedsCheck, true);
-      faults.delete(backupPath);
-      await unreadable.repairStoryNotes();
-      assert.deepEqual(queued(), []);
-      assert.equal(JSON.parse(backupText())[1].note, privateNote); // Unrelated note stays.
-    }
-
-    // Leftover erasure files are never backups, even when their cleanup fails once.
-    reset([base]);
-    put(temporaryPath, broken);
-    const deletionFaults = platform === 'native' ? deleteFaults : webDeleteFaults;
-    deletionFaults.add(temporaryPath);
-    assert.equal(store.corruptBackupExists(true), false);
-    assert.deepEqual(await store.listCorruptBackups(true), []);
+    reset([{ ...base, note: privateNote }]);
+    put(backupPath, JSON.stringify([other.id]));
+    const readingFaults = platform === 'native' ? readFaults : webReadFaults;
+    readingFaults.add(backupPath);
+    const unreadable = await launch();
+    assert.equal(unreadable.useLocalStories().needsCheck, false);
+    assert.equal(unreadable.localStoryRepository.getStory(base.id).note, privateNote);
+    readingFaults.delete(backupPath);
     await launch();
-    assert.equal(store.corruptBackupExists(true), false);
-    deletionFaults.delete(temporaryPath);
-    await launch();
-    assert.equal(platform === 'native' ? files.has(temporaryPath) : Object.hasOwn(storage, temporaryPath), false);
-    if (platform === 'web') {
-      const legacy = `${backupPath}.note-erasure`;
-      put(legacy, broken);
-      assert.equal(store.corruptBackupExists(true), false);
-      await launch();
-      assert.equal(Object.hasOwn(storage, legacy), false);
-    }
+    assertBackupsNoteFree();
 
-    // Exact parsed ids and raw tokens avoid matching a longer Story id.
-    const short = { ...base, id: 'local-abc', note: privateNote };
-    const longer = { ...base, id: 'local-abcd', note: 'Keep the longer id note' };
-    for (const json of [JSON.stringify([longer]), JSON.stringify([longer]).slice(0, -1), '{"id":"abcd" broken']) {
-      reset([short]); put(backupPath, json);
-      const exact = await launch();
-      await exact.deleteStory(short.id);
-      assert.deepEqual(queued(), []);
-      assert.equal(backupText(), json);
-      assert.equal(exact.useLocalStories().noteScrubNeedsCheck, false);
-    }
-    assert.deepEqual(removeStoryNotesFromBackup('{"id":"abcd" broken', ['abc']).pendingIds, []);
-    assert.deepEqual(removeStoryNotesFromBackup('{"id":"local-\\u0061bc" broken', [short.id]).pendingIds, [short.id]);
-
-    // Invalid records keep their notes and all unknown fields on load, save and repair.
+    // Quarantine and rotation archive note-free copies of even future records.
     const invalid = { ...base, state: 'future', note: ` \u0000${privateNote} `, future: { keep: true } };
     reset([other, invalid]);
     const invalidLoaded = await loadManifest(store);
-    assert.deepEqual(invalidLoaded.records[1], invalid);
+    assert.deepEqual(invalidLoaded.records[1], invalid); // Live validation stays lossless.
     await persistManifest(store, invalidLoaded.records);
     assert.deepEqual(JSON.parse(persisted()).stories[1], invalid);
-    reset([{ ...base, note: privateNote }]);
-    const invalidBackup = JSON.stringify({ version: 99, stories: [invalid, other, unknown] });
-    put(backupPath, invalidBackup);
-    const preserving = await launch();
-    await preserving.deleteStory(base.id);
-    assert.equal(backupText(), invalidBackup);
-    assert.deepEqual(queued(), [base.id]);
-    await preserving.repairStoryNotes();
-    assert.equal(backupText(), invalidBackup);
-    assert.deepEqual(queued(), [base.id]);
-    const mixed = removeStoryNotesFromBackup(JSON.stringify([invalid, { ...base, note: privateNote }, other]), [base.id]);
-    assert.deepEqual(JSON.parse(mixed.json), [invalid, base, other]);
-    assert.deepEqual(mixed.pendingIds, [base.id]);
+    reset([{ ...base, note: privateNote }, invalid], 99);
+    const quarantined = await launch();
+    assert.deepEqual(JSON.parse(persisted()).stories, []);
+    assertBackupsNoteFree();
+    await quarantined.restoreOlderStories(base.bookshelfId);
+    assert.equal(quarantined.localStoryRepository.getStory(base.id).note, undefined);
+    assertBackupsNoteFree();
+
+    for (const method of ['load', 'save']) {
+      reset([{ ...base, note: privateNote }]);
+      put(platform === 'native' ? manifestPath + '.tmp' : key + '.tmp',
+        JSON.stringify({ version: MANIFEST_VERSION, stories: [other, invalid] }));
+      if (method === 'load') await loadManifest(store);
+      else await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: [{ ...base, note: privateNote }] }));
+      assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
+      assertBackupsNoteFree();
+      const rotated = (await store.listCorruptBackups(true)).flatMap(backup => {
+        const parsed = JSON.parse(backup.json);
+        return Array.isArray(parsed) ? parsed : parsed.stories;
+      });
+      assert.ok(rotated.some(record => record.id === other.id));
+      assert.ok(rotated.some(record => record.future?.keep));
+    }
 
     // Native saved file takes also resolve for review, with no storage paths in logs.
     if (platform === 'native') {
@@ -580,6 +520,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       await settle();
       const story = ui.repo.localStoryRepository.getStory(base.id);
       assert.equal(story.note, privateNote);
+      assertBackupsNoteFree();
       assert.equal(nodes(StoryNote({ story })).some(node => Object.hasOwn(node.props ?? {}, 'selectable')), false);
       ui.storyId = base.id; ui.hooks = [];
       assert.equal(nodes(render(Details)).filter(node => node.props?.testID === 'story-note').length, 1);
@@ -593,7 +534,6 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(byId(fallback, 'story-note-input').props.editable, false);
     }
   }
-  assert.deepEqual(removeStoryNotesFromBackup('{unrelated broken data', [base.id]), { json: '{unrelated broken data', pendingIds: [], scrubbedIds: [] });
   assert.ok(logs.length > 0, 'Development diagnostics must actually run');
   assert.equal(logs.some(log => log.includes('PRIVATE_FAMILY_NOTE_7a93f2')), false, 'Private family notes must never be logged');
 } finally {
@@ -602,4 +542,4 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
   if (originalDev === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = originalDev;
   await rm(directory, { recursive: true, force: true });
 }
-console.info('Story note migration, persistence, erasure, no-log and review UI tests passed (native + web)');
+console.info('Story note migration, live-only persistence, backup exclusion, no-log and review UI tests passed (native + web)');
