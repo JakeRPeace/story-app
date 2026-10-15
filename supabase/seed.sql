@@ -44,6 +44,7 @@ values
 on conflict (id) do nothing;
 
 insert into auth.identities (
+  id,
   provider_id,
   user_id,
   identity_data,
@@ -55,12 +56,14 @@ values
   (
     '00000000-0000-4000-8000-000000000001',
     '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000001',
     '{"sub":"00000000-0000-4000-8000-000000000001","email":"parent@example.com"}',
     'email',
     now(),
     now()
   ),
   (
+    '00000000-0000-4000-8000-000000000002',
     '00000000-0000-4000-8000-000000000002',
     '00000000-0000-4000-8000-000000000002',
     '{"sub":"00000000-0000-4000-8000-000000000002","email":"reader@example.com"}',
@@ -71,11 +74,17 @@ values
 on conflict (provider_id, provider) do nothing;
 
 insert into public.bookshelves (id, owner_id, child_name)
-values (
-  '00000000-0000-4000-8000-000000000010',
-  '00000000-0000-4000-8000-000000000001',
-  'Sample Child'
-)
+values
+  (
+    '00000000-0000-4000-8000-000000000010',
+    '00000000-0000-4000-8000-000000000001',
+    'Sample Child'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000011',
+    '00000000-0000-4000-8000-000000000001',
+    'Test Child B'
+  )
 on conflict (id) do nothing;
 
 insert into public.bookshelf_members (bookshelf_id, user_id, role, status)
@@ -94,17 +103,30 @@ values
   )
 on conflict (bookshelf_id, user_id) do nothing;
 
-insert into public.stories (id, created_by, story_type)
-values (
-  '00000000-0000-4000-8000-000000000020',
-  '00000000-0000-4000-8000-000000000002',
-  'personal'
-)
+insert into public.stories (id, created_by, story_type, title)
+values
+  (
+    '00000000-0000-4000-8000-000000000020',
+    '00000000-0000-4000-8000-000000000002',
+    'personal',
+    null
+  ),
+  (
+    '00000000-0000-4000-8000-000000000021',
+    '00000000-0000-4000-8000-000000000001',
+    'personal',
+    'Synthetic Private Test Story'
+  )
 on conflict (id) do nothing;
 
 insert into public.story_bookshelves (story_id, bookshelf_id)
-values (
-  '00000000-0000-4000-8000-000000000020',
-  '00000000-0000-4000-8000-000000000010'
-)
+values
+  (
+    '00000000-0000-4000-8000-000000000020',
+    '00000000-0000-4000-8000-000000000010'
+  ),
+  (
+    '00000000-0000-4000-8000-000000000021',
+    '00000000-0000-4000-8000-000000000011'
+  )
 on conflict (story_id, bookshelf_id) do nothing;

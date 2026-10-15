@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -182,8 +182,12 @@ export function hydrateLocalStories(): Promise<void> {
         const swept = localStore.sweepCameraCache();
         if (swept !== undefined) log('camera cache swept');
       }
-      if (!needsCheck && !pendingTakeNeedsCheck && pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
-        localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`))) {
+      const hasDurablePendingTake = !localStore.pendingWriteFailed() || localStore.pendingTakeMarkerExists();
+      if (!needsCheck && !pendingTakeNeedsCheck && hasDurablePendingTake && pendingTake && (
+        localStore.sourceExists(localStore.pendingTakeUri(pendingTake)) ||
+        (pendingTake.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
+          localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`)))
+      )) {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
       if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
@@ -213,7 +217,7 @@ export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   const now = Date.now();
   const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
   for (const record of stories) {
-    if (!kept.includes(record)) log(record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
+    if (!kept.includes(record)) log('dropped', record.id);
   }
   stories = kept;
   await refreshProtection();
@@ -428,6 +432,9 @@ async function importPendingTake() {
       }
     }
     localStore.deleteSource(localStore.pendingTakeUri(take));
+    if (take.importPath && fileReferences([...stories, ...unknownRecords]).has(take.importPath)) {
+      localStore.deletePendingTakeTemporary(take);
+    }
     localStore.clearPendingTake();
   } finally {
     pendingTake = localStore.readPendingTake();

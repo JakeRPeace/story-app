@@ -1,9 +1,8 @@
 /**
- * Media stays in durable Paths.document/stories, not cache. In Expo Go on iOS,
- * stories/ is included in iCloud device backup: SDK 57 exposes neither Application
- * Support nor NSURLIsExcludedFromBackupKey, and Expo Go cannot add native modules.
- * TODO(A-06): a dev build should add a small native module or config plugin to set
- * NSURLIsExcludedFromBackupKey on stories/.
+ * Media stays in durable Paths.document/stories, not cache. The current Expo
+ * FileSystem API has no supported per-directory iCloud backup exclusion.
+ * TODO(Roadmap 5): add a native module/config plugin for stories/ and verify the
+ * exclusion on a physical iPhone before using real family media.
  */
 import { File, Directory, Paths } from 'expo-file-system';
 import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
@@ -370,6 +369,14 @@ export const localStore = {
     if (main.exists || temporary.exists) throw new Error('Pending take unreadable');
     return null;
   },
+  pendingTakeMarkerExists(): boolean {
+    for (const file of [new File(directory(), 'pending-take.json'), new File(directory(), 'pending-take.json.tmp')]) {
+      try {
+        if (validPendingTake(JSON.parse(file.textSync()))) return true;
+      } catch { /* Only a verified marker makes automatic recovery safe. */ }
+    }
+    return false;
+  },
   async quarantinePendingTake(): Promise<void> {
     // The unreadable marker may be the only reference to an unfinished recording.
     const dir = directory();
@@ -407,6 +414,11 @@ export const localStore = {
       const file = clip(path);
       if (file?.exists) file.delete();
     }
+  },
+  deletePendingTakeTemporary(take: PendingTake): void {
+    if (!validPendingTake(take) || !take.importPath || this.needsCheck()) return;
+    const temporary = clip(`${take.importPath}.tmp`);
+    if (temporary?.exists) temporary.delete();
   },
   sweepCameraCache(): number | undefined {
     if (cameraCacheSwept || this.needsCheck() || this.pendingTakeNeedsCheck() || this.pendingWriteFailed()) return;

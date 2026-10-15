@@ -17,6 +17,7 @@ export type ManifestRecord = {
 
 export const MANIFEST_VERSION = 2;
 export const STORY_NOTE_MAX_LENGTH = 280;
+export const RECENT_DRAFT_GUARD_MS = 10 * 60 * 1000;
 
 /** Optional family content must never make an otherwise readable Story fail to load. */
 export function sanitizeStoryNote(value: unknown): string | undefined {
@@ -530,6 +531,11 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     if (record.id === pending?.draftId) { kept.push(record); continue; }
+    const updatedAt = Date.parse(record.updatedAt);
+    if (record.state === 'draft' && updatedAt >= now - RECENT_DRAFT_GUARD_MS && updatedAt <= now) {
+      kept.push(record);
+      continue;
+    }
     let reason;
     if (record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < cutoff) reason = 'expired';
     else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
@@ -540,14 +546,15 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
       removed.push(record);
     } else kept.push(record);
   }
-  // Persist before deleting anything, so failed cleanup retains loaded records and files.
-  if (removed.length) await persistManifest(store, kept, unknownRecords);
   // Unknown records may belong to a newer schema; retain their referenced files too.
   const referenced = fileReferences([...kept, ...unknownRecords]);
   const deleted = [...new Set([...fileReferences(removed), ...orphanClips(clipPaths, referenced, allowed, protectedPaths)])].filter((path) => !referenced.has(path));
-  if (!await store.appendTombstones([...removed.map((record) => record.id), ...deleted])) return kept;
-  // Deleting expired-draft clips while recovery flags are set is intentional:
-  // they were referenced only by the removed expired record, never protected or unreferenced.
+  // Commit deletion history first. Manifest promotion may replay removals itself,
+  // and orphan clips are deleted below only after their tombstones are durable.
+  if (!await store.appendTombstones([...removed.map((record) => record.id), ...deleted])) return stories;
+  if (removed.length) await persistManifest(store, kept, unknownRecords);
+  // Explicitly removed draft clips can be deleted during recovery; they were
+  // tombstoned above and are not protected or merely unreferenced files.
   for (const path of deleted) if (!protectedPaths.has(path) && !await store.manifestReferences?.(path)) store.deleteClip(path);
   return kept;
 }

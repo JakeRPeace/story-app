@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
 import { Script, createContext } from 'node:vm';
 import ts from 'typescript';
@@ -276,6 +277,24 @@ function scenarios(platform) {
   const older = record('older', platform, { note: 'Keep older note' });
   const unique = record('unique', platform);
   const removed = record('remove', platform, { state: 'draft', note: privateNote });
+  const oldTakeAt = new Date(now - 30 * 86400000).toISOString();
+  const pendingDraft = record('pending-marker', 'native', {
+    state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt, media: null,
+  });
+  const pendingTake = {
+    draftId: pendingDraft.id, readerId: pendingDraft.readerId, bookshelfId: pendingDraft.bookshelfId,
+    cacheFileName: 'pending-marker.mov', durationMs: 60000, createdAt: oldTakeAt,
+  };
+  const alreadyImportedPath = `stories/local-pending-already-imported-take.mp4`;
+  const alreadyImportedDraft = record('pending-already-imported', 'native', {
+    state: 'draft', createdAt: oldTakeAt, updatedAt: new Date(now).toISOString(),
+    media: { kind: 'file', relativePath: alreadyImportedPath },
+  });
+  const alreadyImportedTake = {
+    draftId: alreadyImportedDraft.id, readerId: alreadyImportedDraft.readerId, bookshelfId: alreadyImportedDraft.bookshelfId,
+    cacheFileName: 'pending-already-imported.mov', importPath: alreadyImportedPath,
+    durationMs: 60000, createdAt: oldTakeAt,
+  };
   const unknown = { id: 'future-record', media: { relativePath: 'stories/future.mp4' }, unknown: { keep: true } };
   const seed = (stories = [one, two], extras = []) => {
     const entries = [[manifest, json(stories)], ...extras];
@@ -422,13 +441,70 @@ function scenarios(platform) {
     })),
     {
       name: 'expiry and dedupe', seed: seed([one, two,
-        { ...removed, createdAt: new Date(now - 30 * 86400000).toISOString() },
-        { ...older, state: 'draft', readerId: two.readerId, updatedAt: new Date(now - 1000).toISOString() },
-        { ...unique, state: 'draft', readerId: two.readerId },
+        { ...removed, createdAt: oldTakeAt, updatedAt: oldTakeAt },
+        { ...older, state: 'draft', readerId: two.readerId, updatedAt: new Date(now - 20 * 60 * 1000).toISOString() },
+        { ...unique, state: 'draft', readerId: two.readerId, updatedAt: new Date(now - 15 * 60 * 1000).toISOString() },
       ], [[backup, json([removed, older])]]), removed: [removed.id, older.id],
       run: async world => { const loaded = await world.core.loadManifest(world.store); await world.core.cleanupManifest(world.store, loaded.records.filter(world.core.validManifestRecord), [], now); },
-      final: (world, disk) => final(world, disk, [one.id, two.id, unique.id], [removed.id, older.id]),
+      final: async (world, disk) => {
+        await final(world, disk, [one.id, two.id, unique.id], [removed.id, older.id]);
+        assert.ok(world.store.tombstones().includes(removed.id));
+        if (platform === 'native') {
+          assert.ok(world.store.tombstones().includes(removed.media.relativePath));
+          assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
+          assert.ok(world.store.tombstones().includes(older.media.relativePath));
+          assert.equal(disk.data.has(`document/${older.media.relativePath}`), false);
+        }
+        assert.ok(world.store.tombstones().includes(older.id));
+      },
     },
+    ...(platform === 'native' ? [
+      {
+        name: 'pending take marker startup import',
+        seed: [
+          [manifest, json([pendingDraft])],
+          ['document/stories/pending-take.json', JSON.stringify(pendingTake)],
+          [`cache/Camera/${pendingTake.cacheFileName}`, 'pending-video'],
+        ],
+        run: world => world.repo.hydrateLocalStories(),
+        final: async (world, disk) => {
+          await final(world, disk, [pendingDraft.id]);
+          const stored = realParse(disk.data.get(manifest)).stories;
+          const saved = stored.filter(story => story.id === pendingDraft.id);
+          assert.equal(saved.length, 1, 'Startup imports one Story for the pending take');
+          assert.equal(saved[0].state, 'draft');
+          assert.equal(saved[0].createdAt, oldTakeAt, 'The original take date survives recovery');
+          assert.equal(saved[0].media?.kind, 'file');
+          assert.match(saved[0].media.relativePath, /^stories\/local-pending-marker-.+\.mp4$/);
+          assert.equal(disk.data.get(`document/${saved[0].media.relativePath}`), 'pending-video');
+          assert.equal(disk.data.has(`cache/Camera/${pendingTake.cacheFileName}`), false);
+          assert.equal(disk.data.has('document/stories/pending-take.json'), false);
+          assert.equal(disk.data.has('document/stories/pending-take.json.tmp'), false);
+          assert.equal(disk.data.has(`document/${saved[0].media.relativePath}.tmp`), false);
+        },
+      },
+      {
+        name: 'pending take already imported cleanup',
+        seed: [
+          [manifest, json([alreadyImportedDraft])],
+          [`document/${alreadyImportedPath}`, 'already-imported-video'],
+          [`document/${alreadyImportedPath}.tmp`, 'stale-temporary-video'],
+          ['document/stories/pending-take.json', JSON.stringify(alreadyImportedTake)],
+          ['document/stories/pending-take.json.tmp', JSON.stringify(alreadyImportedTake)],
+        ],
+        run: world => world.repo.hydrateLocalStories(),
+        final: async (world, disk) => {
+          await final(world, disk, [alreadyImportedDraft.id]);
+          const stored = realParse(disk.data.get(manifest)).stories;
+          assert.equal(stored.filter(story => story.id === alreadyImportedDraft.id).length, 1,
+            'Startup does not duplicate a take already in the manifest');
+          assert.equal(disk.data.get(`document/${alreadyImportedPath}`), 'already-imported-video');
+          assert.equal(disk.data.has(`document/${alreadyImportedPath}.tmp`), false);
+          assert.equal(disk.data.has('document/stories/pending-take.json'), false);
+          assert.equal(disk.data.has('document/stories/pending-take.json.tmp'), false);
+        },
+      },
+    ] : []),
     {
       name: 'start fresh keeping files', seed: seed([one, two], [[backup, json([older, unique])]]),
       run: world => world.core.startFresh(world.store, [one, two]),

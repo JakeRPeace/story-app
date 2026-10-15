@@ -1,0 +1,363 @@
+\set ON_ERROR_STOP on
+
+BEGIN;
+
+DO $$
+DECLARE
+  expected_tables text[] := ARRAY[
+    'bookshelves',
+    'bookshelf_members',
+    'stories',
+    'story_bookshelves',
+    'recordings'
+  ];
+  table_count integer;
+  public_table_count integer;
+  enabled_count integer;
+  forced_count integer;
+  definer_count integer;
+  bypass_owner_count integer;
+  expected_definer_count integer;
+BEGIN
+  IF NOT EXISTS (
+       SELECT 1 FROM auth.users
+       WHERE id = '00000000-0000-4000-8000-000000000001'
+         AND email = 'parent@example.com'
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM auth.users
+       WHERE id = '00000000-0000-4000-8000-000000000002'
+         AND email = 'reader@example.com'
+     ) THEN
+    RAISE EXCEPTION 'Expected the synthetic Parent and Reader seed accounts';
+  END IF;
+
+  SELECT count(*),
+         count(*) FILTER (WHERE c.relrowsecurity),
+         count(*) FILTER (WHERE c.relforcerowsecurity)
+    INTO table_count, enabled_count, forced_count
+  FROM pg_class AS c
+  JOIN pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relkind = 'r'
+    AND c.relname = ANY (expected_tables);
+
+  SELECT count(*) INTO public_table_count
+  FROM pg_class AS c
+  JOIN pg_namespace AS n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relkind = 'r';
+
+  IF public_table_count <> 5
+     OR table_count <> 5
+     OR enabled_count <> 5
+     OR forced_count <> 5 THEN
+    RAISE EXCEPTION 'Expected all five public tables to have enabled and forced RLS';
+  END IF;
+
+  SELECT count(*),
+         count(*) FILTER (WHERE r.rolbypassrls),
+         count(*) FILTER (
+           WHERE f.proname IN (
+             'is_current_user_bookshelf_member',
+             'can_current_user_access_story'
+           )
+         )
+    INTO definer_count, bypass_owner_count, expected_definer_count
+  FROM pg_proc AS f
+  JOIN pg_namespace AS n ON n.oid = f.pronamespace
+  JOIN pg_roles AS r ON r.oid = f.proowner
+  WHERE n.nspname = 'private'
+    AND f.prosecdef;
+
+  IF definer_count <> 2
+     OR expected_definer_count <> 2
+     OR bypass_owner_count <> definer_count THEN
+    RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.bookshelves', 'SELECT')
+     OR has_table_privilege('anon', 'public.bookshelf_members', 'SELECT')
+     OR has_table_privilege('anon', 'public.stories', 'SELECT')
+     OR has_table_privilege('anon', 'public.story_bookshelves', 'SELECT')
+     OR has_table_privilege('anon', 'public.recordings', 'SELECT') THEN
+    RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN
+    RAISE EXCEPTION 'Expected authenticated to have no recordings SELECT grant';
+  END IF;
+END
+$$;
+
+-- These inactive and non-member accounts are scoped to this rolled-back test.
+insert into auth.users (
+  id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
+  raw_app_meta_data, raw_user_meta_data, created_at, updated_at
+)
+values
+  (
+    '00000000-0000-4000-8000-000000000003',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated', 'nonmember@example.com', '', now(),
+    '{"provider":"email","providers":["email"]}', '{}', now(), now()
+  ),
+  (
+    '00000000-0000-4000-8000-000000000004',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated', 'pending@example.com', '', now(),
+    '{"provider":"email","providers":["email"]}', '{}', now(), now()
+  ),
+  (
+    '00000000-0000-4000-8000-000000000005',
+    '00000000-0000-0000-0000-000000000000',
+    'authenticated', 'authenticated', 'removed@example.com', '', now(),
+    '{"provider":"email","providers":["email"]}', '{}', now(), now()
+  )
+on conflict (id) do nothing;
+
+insert into public.bookshelf_members (bookshelf_id, user_id, role, status)
+values
+  ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000004', 'reader', 'pending'),
+  ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000005', 'reader', 'removed')
+on conflict (bookshelf_id, user_id) do nothing;
+
+insert into public.recordings (id, story_id, mux_upload_id, mux_asset_id)
+values (
+  '00000000-0000-4000-8000-000000000030',
+  '00000000-0000-4000-8000-000000000020',
+  'synthetic-upload-id',
+  'synthetic-asset-id'
+)
+on conflict (id) do nothing;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+SET LOCAL request.jwt.claim.role = 'authenticated';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.bookshelves) <> 2 THEN
+    RAISE EXCEPTION 'Parent Bookshelf visibility mismatch';
+  END IF;
+  IF (SELECT count(*) FROM public.bookshelf_members) <> 1 THEN
+    RAISE EXCEPTION 'Parent membership visibility mismatch';
+  END IF;
+  IF (SELECT count(*) FROM public.stories) <> 2 THEN
+    RAISE EXCEPTION 'Parent Story visibility mismatch';
+  END IF;
+  IF (SELECT count(*) FROM public.story_bookshelves) <> 2 THEN
+    RAISE EXCEPTION 'Parent Story link visibility mismatch';
+  END IF;
+  IF (SELECT array_agg(id ORDER BY id) FROM public.bookshelves) <> ARRAY[
+       '00000000-0000-4000-8000-000000000010'::uuid,
+       '00000000-0000-4000-8000-000000000011'::uuid
+     ] THEN
+    RAISE EXCEPTION 'Parent must see exactly Bookshelves ...010 and ...011';
+  END IF;
+  IF (SELECT array_agg(id ORDER BY id) FROM public.stories) <> ARRAY[
+       '00000000-0000-4000-8000-000000000020'::uuid,
+       '00000000-0000-4000-8000-000000000021'::uuid
+     ] THEN
+    RAISE EXCEPTION 'Parent must see exactly Stories ...020 and ...021';
+  END IF;
+END
+$$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.bookshelves) <> 1 THEN
+    RAISE EXCEPTION 'Reader must see only their active Bookshelf';
+  END IF;
+  IF (SELECT count(*) FROM public.bookshelf_members) <> 2 THEN
+    RAISE EXCEPTION 'Reader membership visibility mismatch';
+  END IF;
+  IF (SELECT count(*) FROM public.stories) <> 1 THEN
+    RAISE EXCEPTION 'Reader must not see the Parent-only Story';
+  END IF;
+  IF (SELECT count(*) FROM public.story_bookshelves) <> 1 THEN
+    RAISE EXCEPTION 'Reader must not see the Parent-only Story link';
+  END IF;
+  IF (SELECT array_agg(id ORDER BY id) FROM public.bookshelves) <> ARRAY[
+       '00000000-0000-4000-8000-000000000010'::uuid
+     ] THEN
+    RAISE EXCEPTION 'Reader must see Bookshelf ...010 and never ...011';
+  END IF;
+  IF (SELECT array_agg(bookshelf_id::text || '/' || user_id::text ORDER BY bookshelf_id, user_id)
+      FROM public.bookshelf_members) <> ARRAY[
+       '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000001',
+       '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000002'
+     ]::text[] THEN
+    RAISE EXCEPTION 'Reader must see exactly their own and Parent membership rows on Bookshelf ...010';
+  END IF;
+  IF (SELECT array_agg(id ORDER BY id) FROM public.stories) <> ARRAY[
+       '00000000-0000-4000-8000-000000000020'::uuid
+     ] THEN
+    RAISE EXCEPTION 'Reader must see Story ...020 and never ...021';
+  END IF;
+  IF (SELECT array_agg(story_id::text || '/' || bookshelf_id::text ORDER BY story_id, bookshelf_id)
+      FROM public.story_bookshelves) <> ARRAY[
+       '00000000-0000-4000-8000-000000000020/00000000-0000-4000-8000-000000000010'
+     ]::text[] THEN
+    RAISE EXCEPTION 'Reader must see only the ...020 to ...010 Story link';
+  END IF;
+END
+$$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000003","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.bookshelves) <> 0
+     OR (SELECT count(*) FROM public.bookshelf_members) <> 0
+     OR (SELECT count(*) FROM public.stories) <> 0
+     OR (SELECT count(*) FROM public.story_bookshelves) <> 0 THEN
+    RAISE EXCEPTION 'Non-member must see zero Bookshelf, membership, Story, and Story link rows';
+  END IF;
+END
+$$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000004';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.bookshelves) <> 0
+     OR (SELECT count(*) FROM public.bookshelf_members) <> 1
+     OR (SELECT count(*) FROM public.stories) <> 0
+     OR (SELECT count(*) FROM public.story_bookshelves) <> 0
+     OR NOT EXISTS (
+       SELECT 1 FROM public.bookshelf_members
+       WHERE bookshelf_id = '00000000-0000-4000-8000-000000000010'
+         AND user_id = '00000000-0000-4000-8000-000000000004'
+         AND status = 'pending'
+     ) THEN
+    RAISE EXCEPTION 'Pending Reader may see only their pending membership row';
+  END IF;
+END
+$$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000005","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000005';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.bookshelves) <> 0
+     OR (SELECT count(*) FROM public.bookshelf_members) <> 1
+     OR (SELECT count(*) FROM public.stories) <> 0
+     OR (SELECT count(*) FROM public.story_bookshelves) <> 0
+     OR NOT EXISTS (
+       SELECT 1 FROM public.bookshelf_members
+       WHERE bookshelf_id = '00000000-0000-4000-8000-000000000010'
+         AND user_id = '00000000-0000-4000-8000-000000000005'
+         AND status = 'removed'
+     ) THEN
+    RAISE EXCEPTION 'Removed Reader may see only their removed membership row';
+  END IF;
+END
+$$;
+
+DO $$
+DECLARE
+  actor_id uuid;
+  write_test record;
+  denied boolean;
+BEGIN
+  FOR actor_id IN SELECT unnest(ARRAY[
+    '00000000-0000-4000-8000-000000000001'::uuid,
+    '00000000-0000-4000-8000-000000000002'::uuid,
+    '00000000-0000-4000-8000-000000000003'::uuid
+  ]) LOOP
+    PERFORM set_config('request.jwt.claims', json_build_object('sub', actor_id::text, 'role', 'authenticated')::text, true);
+    PERFORM set_config('request.jwt.claim.sub', actor_id::text, true);
+    FOR write_test IN
+      SELECT * FROM (VALUES
+        ('insert bookshelves', format('INSERT INTO public.bookshelves (owner_id, child_name) VALUES (%L::uuid, %L)', actor_id, 'Unauthorized')),
+        ('update bookshelves', 'UPDATE public.bookshelves SET child_name = ''Unauthorized'' WHERE id = ''00000000-0000-4000-8000-000000000010'''),
+        ('delete bookshelves', 'DELETE FROM public.bookshelves WHERE id = ''00000000-0000-4000-8000-000000000010'''),
+        ('insert bookshelf_members', format('INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status) VALUES (%L::uuid, %L::uuid, ''reader'', ''active'')', '00000000-0000-4000-8000-000000000011', actor_id)),
+        ('update bookshelf_members', format('UPDATE public.bookshelf_members SET status = ''removed'' WHERE bookshelf_id = ''00000000-0000-4000-8000-000000000010'' AND user_id = %L::uuid', actor_id)),
+        ('delete bookshelf_members', format('DELETE FROM public.bookshelf_members WHERE bookshelf_id = ''00000000-0000-4000-8000-000000000010'' AND user_id = %L::uuid', actor_id)),
+        ('insert stories', format('INSERT INTO public.stories (created_by, story_type, title) VALUES (%L::uuid, ''personal'', ''Unauthorized'')', actor_id)),
+        ('update stories', 'UPDATE public.stories SET title = ''Unauthorized'' WHERE id = ''00000000-0000-4000-8000-000000000020'''),
+        ('delete stories', 'DELETE FROM public.stories WHERE id = ''00000000-0000-4000-8000-000000000020'''),
+        ('insert story_bookshelves', 'INSERT INTO public.story_bookshelves (story_id, bookshelf_id) VALUES (''00000000-0000-4000-8000-000000000020'', ''00000000-0000-4000-8000-000000000011'')'),
+        ('update story_bookshelves', 'UPDATE public.story_bookshelves SET created_at = now() WHERE story_id = ''00000000-0000-4000-8000-000000000020'' AND bookshelf_id = ''00000000-0000-4000-8000-000000000010'''),
+        ('delete story_bookshelves', 'DELETE FROM public.story_bookshelves WHERE story_id = ''00000000-0000-4000-8000-000000000020'' AND bookshelf_id = ''00000000-0000-4000-8000-000000000010'''),
+        ('insert recordings', 'INSERT INTO public.recordings (story_id, mux_upload_id) VALUES (''00000000-0000-4000-8000-000000000021'', ''unauthorized'')'),
+        ('update recordings', 'UPDATE public.recordings SET mux_asset_id = ''unauthorized'' WHERE story_id = ''00000000-0000-4000-8000-000000000020'''),
+        ('delete recordings', 'DELETE FROM public.recordings WHERE story_id = ''00000000-0000-4000-8000-000000000020''')
+      ) AS writes(label, statement)
+    LOOP
+      denied := false;
+      BEGIN
+        EXECUTE write_test.statement;
+      EXCEPTION WHEN insufficient_privilege THEN
+        denied := true;
+      END;
+      IF NOT denied THEN
+        RAISE EXCEPTION 'Authenticated user % was allowed to %', actor_id, write_test.label;
+      END IF;
+    END LOOP;
+  END LOOP;
+END
+$$;
+
+RESET ROLE;
+GRANT SELECT ON public.recordings TO authenticated;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.recordings) <> 0 THEN
+    RAISE EXCEPTION 'Parent must not see recordings without a read policy';
+  END IF;
+END
+$$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.recordings) <> 0 THEN
+    RAISE EXCEPTION 'Reader must not see recordings without a read policy';
+  END IF;
+END
+$$;
+
+RESET ROLE;
+GRANT SELECT ON public.bookshelves, public.bookshelf_members, public.stories,
+  public.story_bookshelves, public.recordings TO anon;
+SET LOCAL ROLE anon;
+SET LOCAL request.jwt.claims = '{"role":"anon"}';
+SET LOCAL request.jwt.claim.role = 'anon';
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.bookshelves) <> 0 THEN
+    RAISE EXCEPTION 'Anon must see zero Bookshelves';
+  END IF;
+  IF (SELECT count(*) FROM public.bookshelf_members) <> 0 THEN
+    RAISE EXCEPTION 'Anon must see zero memberships';
+  END IF;
+  IF (SELECT count(*) FROM public.stories) <> 0 THEN
+    RAISE EXCEPTION 'Anon must see zero Stories';
+  END IF;
+  IF (SELECT count(*) FROM public.story_bookshelves) <> 0 THEN
+    RAISE EXCEPTION 'Anon must see zero Story links';
+  END IF;
+  IF (SELECT count(*) FROM public.recordings) <> 0 THEN
+    RAISE EXCEPTION 'Anon must see zero recordings';
+  END IF;
+END
+$$;
+
+ROLLBACK;

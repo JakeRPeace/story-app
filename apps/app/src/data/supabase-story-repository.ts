@@ -1,41 +1,87 @@
 import type { StoryRepository, StorySummary, BookshelfSummary } from '@/data/story-repository';
 import { getSupabaseClient } from '@/data/supabase-client';
+import {
+  mapBookshelfRecord,
+  mapStoryLinkRecord,
+  mapStoryRecord,
+  type SupabaseStoryLinkRecord,
+} from '@/data/supabase-story-mappers';
 
-/**
- * First-PR adapter scaffold. It intentionally has no fixture fallback: reads
- * remain unavailable until the schema queries and authorization behavior land.
- */
-async function pendingCloudOperation<T>(): Promise<T> {
-  await getSupabaseClient();
-  throw new Error('Supabase story repository is not implemented yet');
-}
+const STORY_COLUMNS = 'id, story_type, title, author, prompt, created_at';
+const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
 
 export const supabaseStoryRepository: StoryRepository = {
-  getDefaultBookshelf(): Promise<BookshelfSummary | undefined> {
-    return pendingCloudOperation<BookshelfSummary | undefined>();
+  async getDefaultBookshelf(): Promise<BookshelfSummary | undefined> {
+    const client = await getSupabaseClient();
+    const { data, error } = await client
+      .from('bookshelves')
+      .select('id, child_name')
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(1)
+      .maybeSingle();
+
+    if (error) throw new Error('Could not load your Bookshelf');
+    return data ? mapBookshelfRecord(data) : undefined;
   },
 
-  getBookshelf(_bookshelfId: string): Promise<BookshelfSummary | undefined> {
-    return pendingCloudOperation<BookshelfSummary | undefined>();
+  async getBookshelf(bookshelfId: string): Promise<BookshelfSummary | undefined> {
+    const client = await getSupabaseClient();
+    const { data, error } = await client
+      .from('bookshelves')
+      .select('id, child_name')
+      .eq('id', bookshelfId)
+      .maybeSingle();
+
+    if (error) throw new Error('Could not load this Bookshelf');
+    return data ? mapBookshelfRecord(data) : undefined;
   },
 
-  listStories(_bookshelfId: string): Promise<StorySummary[]> {
-    return pendingCloudOperation<StorySummary[]>();
+  async listStories(bookshelfId: string): Promise<StorySummary[]> {
+    const client = await getSupabaseClient();
+    const { data, error } = await client
+      .from('story_bookshelves')
+      .select(`stories(${STORY_COLUMNS})`)
+      .eq('bookshelf_id', bookshelfId);
+
+    if (error) throw new Error('Could not load Stories for this Bookshelf');
+
+    return (data ?? [])
+      .map((row) => mapStoryLinkRecord(row as SupabaseStoryLinkRecord))
+      .filter((story): story is StorySummary => story !== undefined)
+      .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   },
 
-  getStory(_storyId: string): Promise<StorySummary | undefined> {
-    return pendingCloudOperation<StorySummary | undefined>();
+  async getStory(storyId: string): Promise<StorySummary | undefined> {
+    const client = await getSupabaseClient();
+    const { data, error } = await client
+      .from('stories')
+      .select(STORY_COLUMNS)
+      .eq('id', storyId)
+      .maybeSingle();
+
+    if (error) throw new Error('Could not load this Story');
+    return data ? mapStoryRecord(data) : undefined;
   },
 
-  deleteStory(_storyId: string): Promise<void> {
-    return pendingCloudOperation<void>();
+  async deleteStory(): Promise<void> {
+    throw new Error(WRITE_UNAVAILABLE);
   },
 
-  listStoryIds(): Promise<string[]> {
-    return pendingCloudOperation<string[]>();
+  async listStoryIds(): Promise<string[]> {
+    const client = await getSupabaseClient();
+    const { data, error } = await client.from('stories').select('id');
+
+    if (error) throw new Error('Could not load Stories');
+    return (data ?? []).map((story) => story.id);
   },
 
-  getNextStory(_bookshelfId: string, _storyId: string): Promise<StorySummary | undefined> {
-    return pendingCloudOperation<StorySummary | undefined>();
+  async getNextStory(
+    bookshelfId: string,
+    storyId: string,
+  ): Promise<StorySummary | undefined> {
+    const stories = await supabaseStoryRepository.listStories(bookshelfId);
+    const currentIndex = stories.findIndex((story) => story.id === storyId);
+    return currentIndex < 0 ? undefined : stories[currentIndex + 1];
   },
 };

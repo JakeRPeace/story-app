@@ -413,11 +413,12 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     assertBackupsNoteFree();
 
     // Malformed and IO-unreadable backups are quarantined without a startup lock.
-    // Removal, expiry and duplicate cleanup remain available.
+    // Old drafts beyond the race guard plus explicit discard/delete remain available.
     for (const action of ['expiry', 'dedupe', 'discard', 'delete']) {
-      const expiring = { ...base, state: 'draft', createdAt: new Date(Date.now() - 15 * 86400000).toISOString(), note: privateNote };
-      const duplicate = { ...base, state: 'draft', note: privateNote };
-      const newest = { ...duplicate, id: 'local-newer-draft', updatedAt: new Date(Date.now() + 1000).toISOString(), note: undefined };
+      const expiring = { ...base, state: 'draft', media: null, createdAt: new Date(Date.now() - 15 * 86400000).toISOString(),
+        updatedAt: new Date(Date.now() - 15 * 86400000).toISOString(), note: privateNote };
+      const duplicate = { ...base, state: 'draft', media: null, updatedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(), note: privateNote };
+      const newest = { ...duplicate, id: 'local-newer-draft', updatedAt: new Date(Date.now() - 15 * 60 * 1000).toISOString(), note: undefined };
       reset(action === 'expiry' ? [expiring] : action === 'dedupe' ? [duplicate, newest] : [{ ...base, state: action === 'discard' ? 'draft' : 'finished', note: privateNote }]);
       put(backupPath, '{broken');
       const removing = await launch();

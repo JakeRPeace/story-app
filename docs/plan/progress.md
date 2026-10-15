@@ -39,6 +39,31 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #40 Project plan (docs/plan) + backend decisions | Done | [PR #40](https://github.com/ali-peace/story-app/pull/40) | Merged 2026-10-15. Docs-only project plan and related backend decision docs. |
 | #42 UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) | Merged 2026-10-15. Watercolor Garden tokens/fonts/restyle; icon/splash deferred to Roadmap 2b. |
 | #43 App icon and splash (Roadmap 2b) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) | Merged 2026-10-15. Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
+| #44 Supabase + Mux free-tier milestone | Done | [PR #44](https://github.com/ali-peace/story-app/pull/44) | Merged at `939f5e7`. Added the async AuthProvider contract and development-only Supabase scaffold; local auth/repository remain default. |
+
+## Current fold — PR #45 hosted Supabase follow-up
+
+Status: **In progress** on `vivi/supabase-hosted-r4`.
+
+This fold adds exact RLS visibility and write-denial coverage, safer development
+auth redirects and callback URL cleanup, 14-day draft expiry (incl. drafts with media, via tombstones; narrow race guard), startup
+recovery for pending takes, and one shared recording-size budget that fails
+closed when free space is unknown. The RLS script is documented as a local
+Docker/Supabase CLI check and has not been run live.
+
+Deferred items:
+
+- Explicit Bookshelf pick after Supabase writes land.
+- SecureStore; deferred and required by the hosted-project gate.
+- Screens still use `useLocalStories`; the Supabase repository flag stays off
+  until async screen wiring lands.
+- iOS backup exclusion: the current Expo FileSystem API has no supported
+  per-directory exclusion. Tracked under Roadmap 5; it needs a native
+  module/config plugin and physical-iPhone verification.
+
+**Hosted-project gate (Freya):** before real users on a hosted project — RLS
+script passes in a live run, SecureStore in, verified Universal Links / App
+Links set up. Gate stands; **NOT met.**
 
 ## Roadmap work
 
@@ -48,7 +73,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Supabase + Mux free-tier milestone | In progress | [PR #44](https://github.com/ali-peace/story-app/pull/44) (draft) | Async AuthProvider contract and Supabase magic-link/session-restore scaffold; local auth and repository remain default. Use synthetic data and complete privacy/free-tier prerequisites before family media. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #45](https://github.com/ali-peace/story-app/pull/45) | #44 merged at `939f5e7`; #45 adds RLS access/write coverage, callback cleanup and development redirect validation, and recording recovery/budget fixes. Local remains default; remote selection stays development-only. Deferred: explicit Bookshelf pick after writes; SecureStore; async screen wiring (do not set `EXPO_PUBLIC_STORY_REPOSITORY=supabase` until screens await reads); Mux; verified Universal Links/App Links; live RLS run. Hosted-project gate below is not met. Use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | Not started | — (no PR yet) | Day-7 reminder kept alongside the 3-day expiry warning (decided by Jake, 2026-10-15). Define the key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |

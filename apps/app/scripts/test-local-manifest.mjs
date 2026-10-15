@@ -170,6 +170,51 @@ export class Directory {
   const backupPath = 'document/stories/manifest.corrupt-123.json';
   const backupName = backupPath.split('/').at(-1);
   const backupJson = records => JSON.stringify({ version: 99, stories: records });
+  {
+    const oldDate = new Date(now - 30 * 86400000).toISOString();
+    const recentDate = new Date(now - 5 * 60 * 1000).toISOString();
+    const pastGuardDate = new Date(now - 11 * 60 * 1000).toISOString();
+    const recentMediaDraft = { ...valid, id: 'local-recent-old-media-draft', state: 'draft', createdAt: oldDate, updatedAt: recentDate,
+      media: { kind: 'file', relativePath: 'stories/local-recent-old-media-draft-take.mp4' } };
+    const expiredMediaDraft = { ...valid, id: 'local-expired-media-draft', state: 'draft', createdAt: oldDate, updatedAt: pastGuardDate,
+      media: { kind: 'file', relativePath: 'stories/local-expired-media-draft-take.mp4' } };
+    assert.equal(validManifestRecord(expiredMediaDraft), true);
+    const mock = fresh([recentMediaDraft.media.relativePath, expiredMediaDraft.media.relativePath], [],
+      JSON.stringify({ version: 2, stories: [recentMediaDraft, expiredMediaDraft] }));
+    const kept = await clean(mock);
+    assert.deepEqual(kept.map(record => record.id), [recentMediaDraft.id]);
+    assert.ok(files.has(`document/${recentMediaDraft.media.relativePath}`), 'An old draft updated within ten minutes is kept');
+    assert.equal(files.has(`document/${expiredMediaDraft.media.relativePath}`), false, 'An old draft beyond the guard expires');
+    assert.ok(mock.tombstones().includes(expiredMediaDraft.id));
+    assert.ok(mock.tombstones().includes(expiredMediaDraft.media.relativePath));
+    assert.equal(mock.tombstones().includes(recentMediaDraft.id), false);
+    assert.equal(mock.tombstones().includes(recentMediaDraft.media.relativePath), false);
+  }
+  {
+    const newer = { ...valid, id: 'local-newer-media-draft', state: 'draft', createdAt: new Date(now - 86400000).toISOString(),
+      updatedAt: new Date(now - 12 * 60 * 1000).toISOString(), media: { kind: 'file', relativePath: 'stories/local-newer-media-draft-take.mp4' } };
+    const older = { ...newer, id: 'local-older-media-draft', updatedAt: new Date(now - 20 * 60 * 1000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-older-media-draft-take.mp4' } };
+    const mock = fresh([newer.media.relativePath, older.media.relativePath], [], JSON.stringify({ version: 2, stories: [older, newer] }));
+    const kept = await clean(mock);
+    assert.deepEqual(kept.map(record => record.id), [newer.id]);
+    assert.ok(files.has(`document/${newer.media.relativePath}`));
+    assert.equal(files.has(`document/${older.media.relativePath}`), false);
+    assert.ok(mock.tombstones().includes(older.id));
+    assert.ok(mock.tombstones().includes(older.media.relativePath));
+  }
+  {
+    const missingDraft = { ...valid, id: 'local-missing-file-draft', state: 'draft', readerId: 'reader-missing',
+      createdAt: new Date(now - 86400000).toISOString(), updatedAt: new Date(now - 11 * 60 * 1000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-missing-file-draft-take.mp4' } };
+    const recentMissingDraft = { ...missingDraft, id: 'local-recent-missing-file-draft', readerId: 'reader-recent-missing',
+      createdAt: new Date(now - 30 * 86400000).toISOString(), updatedAt: new Date(now - 5 * 60 * 1000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-recent-missing-file-draft-take.mp4' } };
+    const mock = fresh([], [], JSON.stringify({ version: 2, stories: [missingDraft, recentMissingDraft] }));
+    const kept = await clean(mock);
+    assert.deepEqual(kept.map(record => record.id), [recentMissingDraft.id]);
+    assert.equal(mock.tombstones().includes(recentMissingDraft.id), false);
+  }
   for (const malformed of [
     { label: 'non-array', raw: '{ "not": "an array" }', validCount: 0 },
     { label: 'one invalid entry', raw: '[ { "id": "local-removed", "paths": ["stories/local-removed-take.mp4"] }, { "id": 7, "paths": [] } ]', validCount: 1 },
@@ -390,7 +435,7 @@ export class Directory {
   seed(JSON.stringify({ version: 1, stories: [] }));
   files.set(backupPath, '{broken');
   await store.disableSweep('test');
-  const expired = { ...valid, state: 'draft', createdAt: new Date(now - 15 * 86400000).toISOString() };
+  const expired = { ...valid, state: 'draft', createdAt: new Date(now - 15 * 86400000).toISOString(), updatedAt: new Date(now - 15 * 86400000).toISOString() };
   files.set('document/' + valid.media.relativePath, 'clip');
   assert.deepEqual(await cleanupManifest(store, [expired], [], now), []);
   assert.equal(files.has('document/' + valid.media.relativePath), false);
@@ -623,13 +668,17 @@ export class Directory {
     const snapshot = next.useLocalStories();
     assert.equal(snapshot.loadError, false);
     assert.equal(events.some(event => /^delete:.*\.(mov|mp4)(\.tmp)?$/.test(event)), false);
-    if (stage === 'cache' || stage === 'commit-fails') {
+    if (stage === 'commit-fails') {
       assert.deepEqual(snapshot.pendingTake, store.readPendingTake());
       assert.equal(snapshot.pendingTake.draftId, valid.id);
       assert.ok(files.has(marker));
-      assert.equal(stage === 'cache' ? files.has('cache-relaunch/Camera/take.mov') : files.has('document/' + imported), true);
+      assert.equal(files.has('document/' + imported), true);
       delete moveFaults.manifestWrite;
       await snapshot.retryPendingTake();
+    } else {
+      assert.equal(snapshot.pendingTake, null, `${stage}: startup imports the committed take and clears its marker`);
+      assert.equal(files.has(marker), false);
+      assert.equal(files.has(marker + '.tmp'), false);
     }
     const saved = next.getActiveDraft(valid.readerId, valid.bookshelfId);
     assert.equal(saved.id, valid.id);
@@ -1048,8 +1097,8 @@ export class Directory {
     assert.equal(cleanLaunch.useLocalStories().pendingTakeWriteFailed, false);
     assert.equal(files.has('cache/Camera/stray.mp4'), false);
   }
-  // A failed marker pauses only camera-cache sweeping. Draft expiry, duplicate
-  // cleanup and unreferenced Story cleanup still run on this launch and the next.
+  // A failed pending marker pauses camera-cache sweeping. Draft expiry,
+  // duplicate cleanup and orphan cleanup still run on this launch and the next.
   {
     fresh();
     const next = await launch();
@@ -1059,10 +1108,11 @@ export class Directory {
     moveFaults.pendingWrite = true;
     await assert.rejects(next.rememberPendingRecording(draft.id, uri, pending.durationMs));
     const expired = { ...valid, id: 'local-expired', state: 'draft', readerId: 'reader-other',
-      createdAt: new Date(now - 30 * 86400000).toISOString(), media: { kind: 'file', relativePath: 'stories/local-expired-take.mp4' } };
+      createdAt: new Date(now - 30 * 86400000).toISOString(), updatedAt: new Date(now - 30 * 86400000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-expired-take.mp4' } };
     const newer = { ...valid, id: 'local-newer', state: 'draft', readerId: 'reader-duplicate',
-      media: { kind: 'file', relativePath: 'stories/local-newer-take.mp4' } };
-    const duplicate = { ...newer, id: 'local-duplicate', updatedAt: new Date(now - 1000).toISOString(),
+      updatedAt: new Date(now - 15 * 60 * 1000).toISOString(), media: { kind: 'file', relativePath: 'stories/local-newer-take.mp4' } };
+    const duplicate = { ...newer, id: 'local-duplicate', updatedAt: new Date(now - 20 * 60 * 1000).toISOString(),
       media: { kind: 'file', relativePath: 'stories/local-duplicate-take.mp4' } };
     files.set(manifest, JSON.stringify({ version: 1, stories: [draft, expired, duplicate, newer] }));
     for (const record of [expired, newer, duplicate]) files.set('document/' + record.media.relativePath, 'clip');
@@ -1075,6 +1125,10 @@ export class Directory {
       assert.deepEqual(new Set(JSON.parse(files.get(manifest)).stories.map(record => record.id)), new Set([draft.id, newer.id]));
       assert.equal(files.has('document/' + expired.media.relativePath), false);
       assert.equal(files.has('document/' + duplicate.media.relativePath), false);
+      assert.ok(store.tombstones().includes(expired.id));
+      assert.ok(store.tombstones().includes(expired.media.relativePath));
+      assert.ok(store.tombstones().includes(duplicate.id));
+      assert.ok(store.tombstones().includes(duplicate.media.relativePath));
       assert.equal(files.has('document/stories/orphan.mp4'), false);
       assert.ok(files.has('document/' + newer.media.relativePath));
       assert.equal(files.get(uri), 'unsaved take');
@@ -1124,9 +1178,12 @@ export class Directory {
     assert.ok(files.has(marker + '.tmp'));
     delete moveFaults.interrupted;
     const next = await launch();
-    assert.deepEqual(next.useLocalStories().pendingTake, pending);
-    assert.equal(files.get(uri), 'synthetic-clip');
-    await next.discardPendingTake();
+    assert.equal(next.useLocalStories().pendingTake, null);
+    const recovered = next.getActiveDraft(pending.readerId, pending.bookshelfId);
+    assert.equal(recovered.id, pending.draftId);
+    assert.equal(recovered.media.kind, 'file');
+    assert.equal(files.get('document/' + recovered.media.relativePath), 'synthetic-clip');
+    assert.equal(files.has(uri), false);
     assert.equal(files.has(marker + '.tmp'), false);
   }
   {
