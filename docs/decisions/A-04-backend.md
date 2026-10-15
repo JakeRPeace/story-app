@@ -1,5 +1,7 @@
 # A-04 Backend shape and ownership: recommendation memo
 
+> **Status note:** Decided 2026-10-14 (Jake): local-only for the proof of concept; Supabase + Mux is the planned swap if it ever launches. See the [decision register](../architecture/decision-register.md).
+
 **Date:** 2026-10-14  
 **Status:** Recommendation for Jake. Not approved; nothing here is built yet.  
 **Register entry:** [A-04](../architecture/decision-register.md) ("Needed before the first production vertical slice"), issue #10  

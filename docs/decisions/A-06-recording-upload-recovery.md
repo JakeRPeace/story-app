@@ -1,5 +1,7 @@
 # A-06 Recording and upload recovery: recommendation memo
 
+> **Status note:** 2026-10-14 (Jake): on-device parts apply to the local-only proof of concept; upload parts are deferred until a launch. See the [decision register](../architecture/decision-register.md).
+
 **Status:** Proposal for Jake's review (Freya). Not decided until Jake approves. Numbers are starting values, **tunable after the real-device spike**.
 **Issue:** #11. **Related:** A-05 (#8, approved 2026-10-14, gated on legal review with A-08), A-07 (#13), A-08 (#12). Complements Garnet's [A-04](A-04-backend.md) and [A-08](A-08-region-residency-storage.md) memos (PR #31).
 **Source:** [Recording-recovery spike checklist](../testing/recording-recovery-spike.md) (scenario numbers below refer to it).

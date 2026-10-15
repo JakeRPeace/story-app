@@ -1,5 +1,7 @@
 # A-08 Region, data residency, backups, and storage: recommendation memo
 
+> **Status note:** Deferred 2026-10-14 (Jake) until a launch; not needed for the local-only proof of concept. See the [decision register](../architecture/decision-register.md).
+
 **Date:** 2026-10-14  
 **Status:** Recommendation for Jake. Privacy points reviewed by Freya on 2026-10-14 (see 'Privacy confirmations'). Legal points are marked **Counsel** and need legal review; not legal advice.  
 **Register entry:** [A-08](../architecture/decision-register.md) ("Needed before the first production vertical slice")  
