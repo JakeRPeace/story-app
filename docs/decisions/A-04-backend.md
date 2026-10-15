@@ -54,6 +54,10 @@ Cost figures are **not** given: no pricing pages were fetched for this memo. Tre
 | Lock-in | Moderate; Postgres is portable | Higher | Lowest |
 | Running cost | Estimate needed: per-minute encode/store/stream + DB tier | Estimate needed: per-minute store/deliver + usage | Estimate needed: lower unit cost, higher ops time |
 
+## Media storage region (Freya, 2026-10-14)
+
+Mux says it processes personal data in the US and uses the EU-US Data Privacy Framework for EU data; its EU ingest option (Germany) covers Mux Data viewer analytics, not stored video, and public docs show no selectable media storage region. **Assume Mux stores media in the US**, which fits A-08's US-only launch, and confirm the region and each subprocessor's region in writing. If EU residency is ever required, Mux may not fit (re-check, or use alternative 2 or an EU-capable provider). **Do not enable the Mux Data player SDK**; if it is ever enabled, send only opaque IDs, never titles, names, or Story metadata.
+
 ## What it unblocks
 
 - The persistent vertical slice: Reader signs in, records, uploads with retry-safe finalization, Parent watches on mobile and web (Platform rec, "First milestone").
@@ -62,7 +66,7 @@ Cost figures are **not** given: no pricing pages were fetched for this memo. Tre
 
 ## Open questions
 
-1. Does Mux (or the chosen video service) store media in a region acceptable under A-08? Freya to confirm.
+1. Get Mux's media storage region, and each Mux subprocessor's region, in writing (see the storage note above).
 2. Can the video service's backups and deleted-asset retention meet A-05's 30-day erasure? Needs vendor confirmation.
 3. Web auth sub-questions from #10 remain open: how one person uses mobile and web, and how private web playback is authorized (Register A-03).
 4. Maximum Story length and size (A-06) set the cost envelope.
