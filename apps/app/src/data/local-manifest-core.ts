@@ -115,7 +115,7 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     let reason;
-    if (record.state === 'draft' && Date.parse(record.restoredAt ?? record.createdAt) < cutoff) reason = 'expired';
+    if (record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < cutoff) reason = 'expired';
     else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
     else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath)) reason = 'missing file';
     else if (record.state === 'draft' && !record.recovered && kept.some((s) => s.state === 'draft' && !s.recovered &&
@@ -136,7 +136,7 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   return kept;
 }
 
-export async function restoreFromNewestBackup(store: ManifestStore, current: unknown[], now: number, bookshelfId: string, readerId?: string): Promise<RestoreResult> {
+export async function restoreFromNewestBackup(store: ManifestStore, current: unknown[], now: number, bookshelfId: string): Promise<RestoreResult> {
   // A failed write or empty recovery must leave sweeping disabled across launches.
   await store.disableSweep('restore');
   const merged = [...current];
@@ -180,7 +180,7 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4$/.exec(path)?.[1];
     if (!id || tombstones.has(id) || tombstones.has(path) || referenced.has(path) || mergedIds.has(id) || !store.resolveClipUri(path)) continue;
     const timestamp = new Date(store.clipModificationTime?.(path) ?? now).toISOString();
-    merged.push({ id, readerId: backupReaderIds.get(id) ?? readerId ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
+    merged.push({ id, readerId: backupReaderIds.get(id) ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
     mergedIds.add(id); referenced.add(path); restored++;
   }
   if (restored || carried) await persistManifest(store, merged);

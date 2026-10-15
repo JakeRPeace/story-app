@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { people } from '@/fixtures/family';
+import { people, readerRelationships } from '@/fixtures/family';
 import { sampleClipByKey } from '@/fixtures/sample-media';
 import {
   fixtureStoryRepository,
@@ -32,7 +32,7 @@ export type LocalStoriesSnapshot = {
   recoveryNotice: boolean;
   recoveryPending: boolean;
   protectionUnreadable: boolean;
-  restoreOlderStories(bookshelfId: string, readerId?: string): Promise<RestoreResult>;
+  restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   dismissRecoveryNotice(): Promise<void>;
   retryLoad(): Promise<void>;
@@ -150,13 +150,13 @@ localStore.subscribe(() => {
   void retryLoad();
 });
 
-/** Expire from creation or latest restore, drop unusable drafts, dedupe, then sweep unreferenced takes. */
+/** Expire ordinary drafts from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
 export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   if (loadError) return;
   const now = Date.now();
   const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
   for (const record of stories) {
-    if (!kept.includes(record)) log(record.state === 'draft' && Date.parse(record.restoredAt ?? record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
+    if (!kept.includes(record)) log(record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
   }
   stories = kept;
 }
@@ -168,9 +168,9 @@ export async function dismissRecoveryNotice(): Promise<void> {
   notify();
 }
 
-export function restoreOlderStories(bookshelfId: string, readerId?: string) {
+export function restoreOlderStories(bookshelfId: string) {
   return mutate(async () => {
-    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now(), bookshelfId, readerId);
+    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now(), bookshelfId);
     const loaded = await readRecords();
     stories = loaded.records;
     unknownRecords = loaded.unknown;
@@ -272,25 +272,55 @@ export function saveDraftClip(
   });
 }
 
-/** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string, readerId?: string): Promise<void> {
+function recoveredRecordingById(id: string) {
+  const draft = draftById(id);
+  if (!draft.recovered) throw new Error('Recovered recording unavailable');
+  return draft;
+}
+
+/** Assign an unowned recovered clip without making it a finished Story. */
+export function assignRecoveredRecordingReader(id: string, readerId: string): Promise<void> {
   return mutate(async () => {
-    const draft = draftById(id);
-    const keptReaderId = draft.readerId === 'unknown-reader' ? readerId : draft.readerId;
-    if (!keptReaderId) throw new Error('Reader required');
-    if (
-      !draft.media ||
-      (draft.media.kind === 'file' && !localStore.resolveClipUri(draft.media.relativePath))
-    ) {
-      throw new Error('Clip unavailable');
+    const draft = recoveredRecordingById(id);
+    if (draft.readerId !== 'unknown-reader') throw new Error('Recording already has a Reader');
+    if (!people.some((person) => person.id === readerId) || !readerRelationships.some((relationship) =>
+      relationship.personId === readerId && relationship.bookshelfId === draft.bookshelfId && relationship.status === 'active',
+    )) {
+      throw new Error('Reader unavailable on this Bookshelf');
     }
     await persist(
       stories.map((s) =>
-        s === draft ? { ...s, readerId: keptReaderId, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
+        s === draft ? { ...s, readerId, updatedAt: new Date().toISOString() } : s,
       ),
     );
-    log('finished', id);
+    log('assigned', id);
   });
+}
+
+async function finishRecording(draft: LocalStoryRecord, readerId?: string): Promise<void> {
+  if ((draft.recovered || draft.readerId === 'unknown-reader') &&
+    (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
+    throw new Error('Only the assigned Reader can add this recording');
+  }
+  if (!draft.media || (draft.media.kind === 'file' && !localStore.resolveClipUri(draft.media.relativePath))) {
+    throw new Error('Clip unavailable');
+  }
+  await persist(
+    stories.map((s) =>
+      s === draft ? { ...s, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
+    ),
+  );
+  log('finished', draft.id);
+}
+
+/** Only the assigned Reader may add a recovered recording to the Bookshelf. */
+export function keepRecoveredRecording(id: string, readerId: string): Promise<void> {
+  return mutate(() => finishRecording(recoveredRecordingById(id), readerId));
+}
+
+/** A-06: finish via an atomic manifest write before publishing; log ids only. */
+export function finishDraft(id: string, readerId?: string): Promise<void> {
+  return mutate(() => finishRecording(draftById(id), readerId));
 }
 
 /** A-06: remove the draft atomically before deleting its media; log ids only. */

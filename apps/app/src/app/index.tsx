@@ -6,6 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { confirmDiscard, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
+import { RecoveredRecordingCard } from '@/components/bookshelf/recovered-recording-card';
 import { StoryCard } from '@/components/bookshelf/story-card';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
@@ -16,6 +17,8 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import {
   finishDraft,
   discardDraft,
+  assignRecoveredRecordingReader,
+  keepRecoveredRecording,
   useLocalStories,
 } from '@/data';
 
@@ -79,8 +82,19 @@ export default function BookshelfScreen() {
     try {
       if (discard ? await confirmDiscard() : await confirmKeepRecovered()) {
         if (discard) await discardDraft(id);
-        else await finishDraft(id, reader.id);
+        else await keepRecoveredRecording(id, reader.id);
       }
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  async function handleAssignReader(id: string, readerId: string) {
+    if (!reader || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      await assignRecoveredRecordingReader(id, readerId);
     } catch { setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
@@ -112,7 +126,7 @@ export default function BookshelfScreen() {
                 <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
                   if (!bookshelf) return;
                   setBusy(true);
-                  void restoreOlderStories(bookshelf.id, reader?.id).then(({ restored, unresolvedClips }) => {
+                  void restoreOlderStories(bookshelf.id).then(({ restored, unresolvedClips }) => {
                     setRestoreMessage(restored > 0
                       ? `We brought back ${restored} ${restored === 1 ? 'recording' : 'recordings'}.${unresolvedClips ? ` Some older recordings are still saved ${savedLocation}.` : ''}`
                       : restoreFailed);
@@ -149,11 +163,16 @@ export default function BookshelfScreen() {
                   <View testID="recovered-recordings" style={styles.list}>
                     <ThemedText>Recovered recordings</ThemedText>
                     {recovered.map((record, index) => (
-                      <View key={record.id} style={styles.list}>
-                        <ThemedText>{`Recording ${index + 1}`}</ThemedText>
-                        <PlayerButton label="Keep" testID={`recovered-keep-${record.id}`} disabled={busy} onPress={() => void handleRecovered(record.id, false)} />
-                        <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} disabled={busy} onPress={() => void handleRecovered(record.id, true)} />
-                      </View>
+                      <RecoveredRecordingCard
+                        key={record.id}
+                        record={record}
+                        number={index + 1}
+                        signedInReaderId={reader?.id}
+                        busy={busy}
+                        onAssignReader={(readerId) => void handleAssignReader(record.id, readerId)}
+                        onAdd={() => void handleRecovered(record.id, false)}
+                        onDiscard={() => void handleRecovered(record.id, true)}
+                      />
                     ))}
                   </View>
                 )}
