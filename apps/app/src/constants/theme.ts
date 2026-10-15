@@ -103,7 +103,7 @@ export const SpacingScale = {
   xxl: 32,
   xxxl: 48,
   gutter: 24,
-  touchTarget: 44,
+  touchTarget: Platform.select({ android: 48, default: 44 }) ?? 44,
 } as const;
 
 export const Radii = { sm: 8, md: 12, lg: 14, xl: 20, pill: 24 } as const;

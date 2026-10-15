@@ -7,6 +7,7 @@ import * as ScreenOrientation from 'expo-screen-orientation';
 import { confirmDiscard } from '@/components/confirm';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
+import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { createDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
@@ -114,6 +115,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
     }
     try {
       await retryPendingTake();
+      hapticSuccess();
       if (mountedRef.current) {
         setPendingTake(null);
         onSaved({ interrupted: take.interrupted });
@@ -149,6 +151,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
         // A failed marker write can leave this take only in the recorder's memory.
         await rememberPendingRecording(pendingTake.draftId, pendingTake.uri, pendingTake.durationMs);
         await discardPendingTake();
+        hapticLightImpact();
         if (mountedRef.current) {
           setPendingTake(null);
           setMessage('');
@@ -261,6 +264,8 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
             videoQuality="720p"
             videoBitrate={10_000_000}
             style={styles.camera}
+            accessibilityRole="image"
+            accessibilityLabel="Camera preview"
             onCameraReady={() => { if (mountedRef.current) setCameraReady(true); }}
             onMountError={() => { if (mountedRef.current) setMessage('We could not open the camera. Please try again.'); }}
           />

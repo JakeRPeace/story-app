@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
 import { PlayerButton } from '@/components/player/player-buttons';
@@ -71,6 +72,7 @@ export default function RecordScreen() {
         disabled={busy}
         onPress={() => void act(async () => {
           await finishDraft(draft.id);
+          hapticSuccess();
           if (mountedRef.current) router.replace(`/story/${draft.id}`);
         })}
       />
@@ -93,6 +95,7 @@ export default function RecordScreen() {
         onPress={() => void act(async () => {
           if (needsCheck || !await confirmDiscard() || !mountedRef.current) return;
           await discardDraft(draft.id);
+          hapticLightImpact();
           if (mountedRef.current) router.replace('/');
         })}
       />
@@ -114,9 +117,15 @@ export default function RecordScreen() {
                 <ThemedText testID="pending-take-unsaved">{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
                 {!cameraBusy && (
                   <>
-                    <PlayerButton label="Try saving again" disabled={busy || needsCheck || !bookshelf} onPress={() => void act(() => retryPendingTake(bookshelf?.id))} />
+                    <PlayerButton label="Try saving again" disabled={busy || needsCheck || !bookshelf} onPress={() => void act(async () => {
+                      await retryPendingTake(bookshelf?.id);
+                      hapticSuccess();
+                    })} />
                     <PlayerButton label="Discard" disabled={busy || needsCheck} onPress={() => void act(async () => {
-                      if (await confirmDiscard()) await discardPendingTake();
+                      if (await confirmDiscard()) {
+                        await discardPendingTake();
+                        hapticLightImpact();
+                      }
                     })} />
                   </>
                 )}

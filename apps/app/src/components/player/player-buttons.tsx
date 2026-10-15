@@ -16,13 +16,14 @@ type PlayerButtonProps = Omit<PressableProps, 'children' | 'style'> & {
   variant?: PlayerButtonVariant;
 };
 
-export function PlayerButton({ label, variant = 'themed', ...pressableProps }: PlayerButtonProps) {
+export function PlayerButton({ label, variant = 'themed', accessibilityLabel, ...pressableProps }: PlayerButtonProps) {
   const face = variant === 'onMediaPrimary' ? styles.onMediaPrimary : undefined;
   const textColor = variant === 'onMediaPrimary' ? Palette.white : Palette.muted;
 
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
       {...pressableProps}
       style={({ pressed }) => [styles.button, face, pressed && styles.pressed]}>
       <Text style={[styles.label, variant === 'themed' && styles.textLabel, { color: textColor }]}>
