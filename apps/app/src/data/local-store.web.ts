@@ -1,8 +1,11 @@
-import { checkProtection, pruneTombstones, type ProtectionList } from './local-manifest-core';
+import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
 let lastSeen: string | null | undefined;
+
+const quarantinedKeys = (name: ProtectionList) => typeof window === 'undefined' ? [] :
+  Object.keys(window.localStorage).filter((storedKey) => storedKey.startsWith(`${key}.${name}.bad-`));
 
 function readList(name: string): string[] | null {
   try {
@@ -31,6 +34,23 @@ export const localStore = {
       if (event.key === key || event.key?.startsWith(`${key}.`) || event.key === null) listener();
     });
   },
+  cacheFileName(_uri: string): string | undefined { return undefined; },
+  pendingTakeRecoveries(_bookshelfId: string): PendingTake[] { return []; },
+  async recoverCameraTake(_take: PendingTake): Promise<string> { throw new Error('Clips are not stored on web'); },
+  pendingTakeNeedsCheck(): boolean { return false; },
+  async checkCameraCache(): Promise<void> {},
+  async clearPendingTakeCheck(_recoveredFileNames?: string[]): Promise<void> {},
+  pendingWriteFailed(): boolean { return false; },
+  markPendingWriteFailed(_take?: PendingTake): void {},
+  clearPendingWriteFailed(): void {},
+  pendingTakeUri(_take: PendingTake): string { return ''; },
+  readPendingTake(): PendingTake | null { return null; },
+  async quarantinePendingTake(): Promise<void> {},
+  pendingTakeFilesExist(_take: PendingTake): boolean { return false; },
+  async writePendingTake(_take: PendingTake): Promise<void> {},
+  clearPendingTake(): void {},
+  deletePendingTakeFiles(_take: PendingTake): void {},
+  sweepCameraCache(): number | undefined { return undefined; },
   async readManifest(): Promise<string | null> {
     lastSeen = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
     return lastSeen;
@@ -79,16 +99,17 @@ export const localStore = {
       window.localStorage.removeItem(original);
     }
   },
-  async repairProtection(referenced: Set<string>): Promise<void> {
+  async repairProtection(current: unknown[]): Promise<void> {
     if (typeof window === 'undefined') return;
+    const referenced = fileReferences(current);
     const pending = pendingProtectionLists();
-    if (pending.length) await this.quarantineProtection(pending);
+    // Keep the readable skip list until both replacement lists are verified.
+    await this.quarantineProtection([...new Set<ProtectionList>([...pending, 'tombstones'])]);
     await this.writeProtectedClips(this.listClipPaths().filter((path) => !referenced.has(path)));
-    if (pending.includes('tombstones')) {
-      window.localStorage.setItem(`${key}.tombstones`, '[]');
-      if (window.localStorage.getItem(`${key}.tombstones`) !== '[]') throw new Error('Tombstone verification failed');
-    }
+    const quarantined = quarantinedKeys('tombstones').map((name) => ({ json: window.localStorage.getItem(name) ?? '' }));
+    await this.writeTombstones(rebuildTombstones(current, this.tombstones(), quarantined, await this.listCorruptBackups(true)), false, current);
     this.tombstones();
+    for (const name of ['tombstones', 'protected-clips'] as const) for (const storedKey of quarantinedKeys(name)) window.localStorage.removeItem(storedKey);
     window.localStorage.removeItem(checkKey);
   },
   protectedClipPaths(): string[] {
@@ -114,14 +135,25 @@ export const localStore = {
     if (!Array.isArray(values) || values.some((value) => typeof value !== 'string')) throw new Error('Invalid tombstones');
     return values;
   },
+
+  async writeTombstones(values: string[], prune = false, current: unknown[] = []): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const stored = window.localStorage.getItem(key);
+    const manifest = stored === null ? null : JSON.parse(stored);
+    if (manifest !== null && !Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
+    const records = [...current, ...(manifest?.stories ?? [])];
+    const pending = this.readPendingTake();
+    const paths = this.listClipPaths();
+    const entries = prune ? pruneTombstones(values, paths, await this.listCorruptBackups(true), records, pending) : values;
+    const json = JSON.stringify(capTombstones(entries, paths, records, pending));
+    window.localStorage.setItem(`${key}.tombstones`, json);
+    if (window.localStorage.getItem(`${key}.tombstones`) !== json) throw new Error('Tombstone verification failed');
+  },
   async appendTombstones(values: string[]): Promise<boolean> {
     const protection = await checkProtection(this);
     if (protection.needsCheck) return false;
     if (typeof window !== 'undefined' && values.length) {
-      const entries = new Set([...protection.tombstones, ...values]);
-      const json = JSON.stringify(pruneTombstones([...entries], this.listClipPaths(), await this.listCorruptBackups(true)));
-      window.localStorage.setItem(`${key}.tombstones`, json);
-      if (window.localStorage.getItem(`${key}.tombstones`) !== json) throw new Error('Tombstone verification failed');
+      await this.writeTombstones([...protection.tombstones, ...values], true);
     }
     return true;
   },
@@ -156,9 +188,10 @@ export const localStore = {
       lastSeen = json;
     }
   },
-  async copyClipIn(_sourceUri: string, _storyId: string): Promise<string> {
+  async moveClipIn(_sourceUri: string, _storyId: string): Promise<string> {
     throw new Error('Clips are not stored on web');
   },
+  sourceExists(_sourceUri: string): boolean { return false; },
   deleteSource(_sourceUri: string): void {},
   listClipPaths(): string[] { return []; },
   resolveClipUri(_relativePath: string): string | undefined { return undefined; },
