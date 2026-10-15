@@ -10,7 +10,7 @@
 
 - **Idempotency:** one submission = exactly one Story, one success screen, one Parent notification. The client creates a submission ID when the draft is made; the server dedupes on it (#18).
 - **Interim copy rule:** the app never says "You can close the app" until A-06 is decided.
-- **Local storage:** recordings live in app-private storage, encrypted at rest, until the server confirms the upload; then the local copy is deleted.
+- **Local storage:** recordings live in app-private storage until the server confirms the upload; then the local copy is deleted. The Expo proof of concept has no app-level media encryption. Platform-managed file protection is an **Assumption (logged)** pending physical-device verification; do not claim that current local media is encrypted at rest until verified. App-level encryption is separate roadmap work.
 - **Expiry:** unsent drafts expire on a fixed schedule, on the device and on the server (abandoned uploads are purged; ties into A-05 item 9).
 - **Logs:** IDs only. Never media URLs, file names, Story titles, or people's names.
 - **Deletion (A-05):** deleting removes every copy, including thumbnails, renditions, CDN and offline copies; backup restores reapply deletions.
@@ -29,7 +29,7 @@ Each item: **default**, alternatives, tradeoffs (R = reliability, P = privacy, B
 - **Default:** Finished drafts (after review) always survive and reopen on relaunch with **Your Story is still here.** Mid-recording: record in short segments (about 10 s) written to app storage; on relaunch, if usable segments exist, offer them as a draft ("We saved part of your Story") with **Keep** / **Record Again**. No promise of mid-recording recovery in any copy.
 - **Alt A:** Mid-recording force-quit loses the recording; say nothing. Simpler, but a dead battery on a long reading loses everything.
 - **Alt B:** Promise recovery of mid-recording work. Rejected: the OS can't guarantee it.
-- **Tradeoffs:** Default is best R/T for little cost; segmenting adds C (stitch on upload or server). P neutral (same encrypted storage). Segments must be cleaned up with the draft.
+- **Tradeoffs:** Default is best R/T for little cost; segmenting adds C (stitch on upload or server). Segments use the same local storage and protection policy as the draft. Segments must be cleaned up with the draft.
 
 ### 2. Interruption: background, lock, call, alarm (#2, #3, #4)
 - **Default:** Recording **stops** when the app leaves the foreground (no background recording). What was captured becomes a **reviewable draft**. On return: **Your Story is still here.** with **Keep going** (start a new segment appended to the same Story), **Review**, and **Record Again**.
@@ -47,13 +47,13 @@ Each item: **default**, alternatives, tradeoffs (R = reliability, P = privacy, B
 - **Alt:** Allow rotation mid-recording with rotation metadata. More C, odd playback.
 
 ### 5. Limits (#22)
-- **Default:** Max **30 minutes** per Story; 720p, about 2-3 Mbps (about 0.5-0.7 GB at 30 min). Warning at 25 min ("5 minutes left"), auto-finish at 30 min into review (nothing lost). Reader copy: "Stories can be up to 30 minutes."
+- **Default:** Max **30 minutes** per Story; 720p. The current recorder requests **10 Mbps**, which is about 75 MB/min of video and about 2.25 GB for 30 min; its size guard allows about 2.51 GB including audio and 10% headroom. These are **Assumption (logged)** estimates until physical-device output is measured. Warn at 25 min ("5 minutes left") and auto-finish at 30 min into review. Reader copy: "Stories can be up to 30 minutes."
 - **Alt A:** 60 min at 720p (more storage/upload time, more failed uploads on cellular).
 - **Alt B:** 15 min at 1080p.
 - **Tradeoffs:** 30 min covers a picture book or chapter reading with room; keeps B and upload R reasonable. Easy to raise later; hard to lower once promised. Tune after #22 numbers.
 
 ### 6. Low storage (#12)
-- **Default:** Before recording, check free space. Need room for the max length plus a copy margin (about 1.5 GB for 30 min). If short, show "Your phone is almost full. You can record about N minutes." and allow recording with that cap. If space runs out mid-recording, stop, keep what was captured as a draft, and say so. Never delete other drafts automatically.
+- **Default:** Before recording, check free space. At the current 10 Mbps request, reserve about 2.25 GB for a 30-minute video plus 200 MB free-space reserve (about 2.45 GB total); calculate a shorter cap when space is lower. This estimate is **Assumption (logged)** pending device measurement. If space runs out mid-recording, stop, keep what was captured as a draft, and say so. Never delete other drafts automatically.
 - **Alt:** Block recording below the threshold. Simpler, but frustrating for a short reading.
 - **Tradeoffs:** Default best T; moderate C (estimate minutes from bitrate).
 
@@ -113,7 +113,7 @@ Each item: **default**, alternatives, tradeoffs (R = reliability, P = privacy, B
 | 2 Interruption | Stop on background; partial = reviewable draft; Keep going/Review/Record Again | Yes |
 | 3 Mic change | Keep recording, small note | Yes |
 | 4 Pause/rotate | One Story; orientation locked at start | Yes |
-| 5 Limits | 30 min, 720p ~2-3 Mbps, warn at 25 | Raise yes, lower no |
+| 5 Limits | 30 min, 720p, requested 10 Mbps (~75 MB/min video), warn at 25 | Raise yes, lower no |
 | 6 Low storage | Pre-check, cap minutes, never auto-delete drafts | Yes |
 | 7 Low power | No special handling | Yes |
 | 8 Upload | Resumable, 8 MB chunks, 5 retries backoff, checksum | Medium (provider choice) |

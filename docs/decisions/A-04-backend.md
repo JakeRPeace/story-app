@@ -1,6 +1,6 @@
 # A-04 Backend shape and ownership: recommendation memo
 
-> **Status note:** Decision 2026-10-15 (Jake): the next milestone after navigation, UI, and draft note/playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
+> **Status note:** Decision 2026-10-15 (Jake): the next milestone after navigation, UI, and draft status/review playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14  
 **Status:** Provider pair selected by Jake for the next milestone. No cloud service is built yet; A-08 and Freya/counsel privacy gates still apply before family media.
@@ -34,7 +34,7 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 - **Upload:** the API creates an upload session keyed by the client's idempotency key and returns a Mux direct-upload URL (resumable). A Mux webhook finalizes the Story once; duplicate keys return the existing Story (Platform rec item 6).
 - **Playback:** the API issues short-lived signed playback tokens only after a membership check; HLS works on iOS, Android, and web (A-02).
 - **Deletion:** one server-side deletion job removes the Mux asset (renditions and thumbnails), database rows, and records a tombstone so restores reapply it (A-05).
-- **Notifications:** API layer sends Parent notifications after finalization, deduplicated by Story ID (P-03 still decides the channel).
+- **Notifications:** API layer sends one Parent in-app notification after finalization, deduplicated by Story ID. In-app delivery and Story tap-through are **Assumption (logged)**; no push or email channel is planned for MVP.
 
 ## Alternatives
 
@@ -57,7 +57,7 @@ Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; b
 
 1. Get Mux's media storage region, and each Mux subprocessor's region, in writing (see the storage note above).
 2. Can the video service's backups and deleted-asset retention meet A-05's 30-day erasure? Needs vendor confirmation.
-3. Web auth will use the same Supabase account on mobile and web, with a magic-link callback to the requesting client and short-lived Mux playback tokens after membership checks (**Assumption (logged)**; validate redirects before beta, see Register A-03).
+3. Web auth will use the same Supabase account on mobile and web, with a magic-link callback to the requesting client and short-lived Mux playback tokens after membership checks. Wrong-client links are rejected, a different signed-in account must be confirmed before replacement, only allow-listed callback URLs are accepted, and unsafe return routes fall back to Your Library (**Assumption (logged)**; validate redirects before beta, see Register A-03).
 4. Maximum Story length and size (A-06) set the cost envelope.
 5. Who owns operations, monitoring, and backups (P-06)?
 

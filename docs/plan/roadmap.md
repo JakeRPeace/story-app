@@ -2,7 +2,7 @@
 
 This roadmap specifies cold-startable work. The PRD is the source of truth for product behavior and copy. Current status is in [progress](progress.md); dated choices are in [decisions](decisions.md) and the [decision register](../architecture/decision-register.md).
 
-The next milestone after navigation, the Watercolor Garden UI pass, and draft note/playback work is Supabase Auth and database plus Mux video on free tiers. The current local repository remains available behind the StoryRepository and AuthProvider seams. The cloud milestone may use synthetic data for integration work; real family media remains blocked by the privacy and retention gates below.
+The next milestone after navigation, the Watercolor Garden UI pass, and draft status/review playback work is Supabase Auth and database plus Mux video on free tiers. The current local repository remains available behind the StoryRepository and AuthProvider seams. The cloud milestone may use synthetic data for integration work; real family media remains blocked by the privacy and retention gates below. Full Parent setup, invitations, book selection, sharing, and notification journeys are sequenced in items 9–12.
 
 All app verification commands below run from apps/app. The app package scripts checked for this plan are lint, test:sweep, and check:dev-login. The repository prototype checker is at ../../scripts/prototype-check.cjs relative to apps/app; there is no apps/app/scripts/prototype-check.cjs.
 
@@ -132,11 +132,11 @@ node ../../scripts/prototype-check.cjs
 
 Run pnpm inside apps/app. This is visual work; if an implementation adds a custom native module, Expo Go cannot load it and a development build is required. Do not use real family media or real child names. Never edit dist/.
 
-## 3. Draft note and playback
+## 3. Draft status and review playback
 
 ### Context
 
-The Bookshelf can show a saved local draft with Finish and Discard actions, but it does not give the draft a descriptive state note or a separate playback/review route. Submitted Stories are resolved through StoryRepository; unfinished and recovered recordings live in the local manifest and RecordingRepository. Keep those states separate.
+The Bookshelf can show a saved local draft with Finish and Discard actions, but it does not yet give the draft a clear status or a separate playback/review route. Submitted Stories are resolved through StoryRepository; unfinished and recovered recordings live in the local manifest and RecordingRepository. Keep those states separate. A Reader-written note to the child is not in the PRD data model or the merged Story type, so it remains outside MVP scope pending a PRD change and separate approval (**Assumption (logged)**).
 
 ### Exact files and modules
 
@@ -167,6 +167,7 @@ New app file: apps/app/src/app/draft.tsx. Use a query parameter for the local dr
 - An unknown Reader stays unassigned until “Choose Reader”; only the assigned/original Reader can add that recovered recording. A Parent cannot change the original Reader attribution by opening the review route.
 - Existing manifest backups, tombstones, protection flags, and expiry cleanup remain effective.
 - Sample clip and UI tests use bundled synthetic media only.
+- There is no listener-facing note field or note card in this milestone; adding one requires an approved PRD requirement (**Assumption (logged)**).
 
 ### Behavior spec
 
@@ -197,7 +198,7 @@ Run pnpm inside apps/app. Expo Go cannot load custom native media modules; use a
 
 ### Context
 
-Jake decided on 2026-10-15 that this is the next milestone after the navigation, UI, and draft note/playback work. Use Supabase for email magic-link Auth and relational data, and Mux for video. Keep the local StoryRepository and AuthProvider implementations available behind their seams. This replaces local-only as the next step; the checked-in app remains local until the milestone is built.
+Jake decided on 2026-10-15 that this is the next milestone after navigation, UI, and draft status/review playback work. Use Supabase for email magic-link Auth and relational data, and Mux for video. Keep the local StoryRepository and AuthProvider implementations available behind their seams. This replaces local-only as the next step; the checked-in app remains local until the milestone is built.
 
 The pricing comparison at /workspace/story-app-docs/backend-pricing.md gives these constraints:
 
@@ -214,6 +215,7 @@ The pricing comparison at /workspace/story-app-docs/backend-pricing.md gives the
 
 - Freya's privacy sign-off on cloud family media, and written processor terms for Supabase, Mux, and the email provider. Confirm region, subprocessors, per-asset deletion/backups, and deletion windows in writing.
 - A-08 review: US-only beta and backup/storage settings are recommendations, not yet approved for real family data. Counsel items in A-08 remain for counsel.
+- Counsel must confirm COPPA applicability, the verifiable-consent method and notice, consent withdrawal, and associated erasure behavior. The A-08 proposal is a gate, not approval to collect real data or ship the consent flow.
 - Compare free-tier limits with expected pilot size before creating real accounts. Use synthetic data and no more than 10 Mux stored assets for the first proof.
 - Keep Supabase URL and client publishable key in managed environment configuration; keep Mux API, signing, service-role, and webhook secrets only in server-function environment secrets. Never commit keys.
 - Verify the app's local recording privacy gates before holding real family media on-device, including iOS iCloud backup exclusion.
@@ -249,36 +251,48 @@ New backend files at the repository root:
 - supabase/functions/mux-webhook/index.ts
 - supabase/functions/create-playback-token/index.ts
 - supabase/functions/delete-story/index.ts, only after the A-05 legal/privacy gate clears.
+- supabase/seed.sql with synthetic Parent, Reader, Bookshelf, membership, Book, and Story records.
+- supabase/tests/rls/ with the synthetic-account access matrix below.
+- apps/app/.env.example with placeholders only, plus a documented gitignored local secrets file.
+
+### Local development and migration procedure
+
+1. Pin and document the Supabase CLI and Docker prerequisites. Start local services with `supabase start`; reset with `supabase db reset` to apply migrations and reload only synthetic fixtures from seed.sql.
+2. Serve Edge Functions against local Supabase. Keep the Mux test token, webhook secret, and service-role key in an ignored local secrets file or Supabase function secrets. Commit only an .env.example with variable names and placeholders. The app receives only the local/public Supabase URL and publishable key.
+3. Include a repeatable RLS test matrix for Parent access to owned Bookshelves, Reader access to own Stories, denial of another Reader's Story by list/ID/playback token, removed Reader denial, multi-Bookshelf availability without media duplication, and deletion tombstone behavior. Replay Mux webhooks to verify idempotency.
+4. Document local reset and data disposal, development deployment and function deployment, and environment promotion. Production migrations use forward fixes; rollback instructions identify the verified backup restore and corrective-migration path. Never use synthetic reset commands against a real family-data project.
 
 ### Milestone steps and acceptance criteria
 
 1. **Supabase AuthProvider.** Make the AuthProvider contract asynchronous; implement magic-link sign-in and session restore on web and native. Add the Supabase provider behind the existing seam and keep the development/local provider available for synthetic local mode. Auth claims resolve a user identity; Bookshelf roles remain contextual memberships, not a permanent global role. Deep links return to the app safely. Never put a service-role or Mux key in the client.
-   - Acceptance: sign-in link request, link callback, expired link, sign-out, and session restore work with synthetic accounts on web and development builds. The AuthProvider exposes loading, signed-in, and signed-out states. Production auth copy matches the exact strings below.
+   - Acceptance: sign-in link request, requesting-client callback, expired link, wrong-client link, different signed-in account, rejected redirect, sign-out, and session restore work with synthetic accounts on web and development builds. The AuthProvider exposes loading, signed-in, and signed-out states. Only allow-listed redirect URLs are accepted; unsafe return paths go to Your Library. These edge rules are **Assumption (logged)**. Production auth copy matches the exact strings below.
 2. **SupabaseStoryRepository.** Make StoryRepository asynchronous and implement an adapter for Bookshelves, Stories, Reader relationships, and Story-to-Bookshelf availability. Keep the local adapter selectable. Use Postgres row-level security and server checks; do not trust client-only filtering.
-   - Acceptance: Parent sees all Stories and Reader counts for their Bookshelf; Reader sees only their own Stories; a Reader cannot retrieve another Reader's Story by ID or playback token; one Story can be linked to multiple Bookshelves without duplicating media; unknown IDs return unavailable. Cloud errors never silently fall back to local fixtures. Assumption (logged).
+   - Acceptance: Parent sees all Stories and Reader counts for their Bookshelf; Reader sees only their own Stories; a Reader cannot retrieve another Reader's Story by ID or playback token; one Story can be linked to multiple Bookshelves without duplicating media; unknown IDs return unavailable. Cloud errors never silently fall back to local fixtures (**Assumption (logged)**).
 3. **Mux direct upload and playback.** A server function creates one direct-upload session per submission ID; the client uploads directly to Mux using the returned short-lived URL. Webhook finalization is idempotent, verifies expected media/checksum state, links one Story to its Bookshelf, and emits at most one Parent notification event. Playback authorization checks membership and returns a short-lived signed token. Delete the Mux asset and derived renditions only through the A-05 deletion path after its gate clears.
-   - Acceptance: retry and webhook replay create exactly one Story and one notification event; failed uploads retain the local file and offer Try Again; incomplete Mux sessions expire 7 days after the last chunk; authorized URLs expire quickly; no public permanent URL, Mux Data SDK, title/name analytics, or duplicate asset is exposed.
+   - Acceptance: Book Reading and Personal Story type, book/title/author/prompt fields, original Reader attribution, and selected recipient Bookshelf survive review, submission, card display, and authorized playback. Retry and webhook replay create exactly one Story and one in-app Parent notification; failed uploads retain the local file and offer Try Again. The 7-day incomplete-session expiry is a cloud milestone target, not current behavior. Authorized URLs expire quickly; no public permanent URL, Mux Data SDK, title/name analytics, or duplicate asset is exposed.
 4. **Web playback.** Use the existing Story Player and web media boundary with authorized Mux playback, no recording on web. Support the signed-in person's allowed Bookshelves and Stories only.
-   - Acceptance: web magic-link sign-in returns to the requested route, Parent/Reader access checks match mobile, Safari and the A-07 browser baseline play HLS with keyboard-operable controls, and an expired token can be retried without exposing a permanent asset URL.
+   - Acceptance: web magic-link sign-in returns safely to an allow-listed route, Parent/Reader access checks match mobile, and HLS playback has keyboard-operable controls. Browser/version and playback-format acceptance is **blocked until A-07 selects a support matrix**; earlier Safari/browser checks are observations only, not a support promise. An expired token can be retried without exposing a permanent asset URL.
 
 ### Acceptance criteria for the milestone
 
 - Supabase owns Auth and relational metadata; Mux owns private media. The local repository and AuthProvider remain selectable behind their seams.
 - All Parent/Reader membership checks are enforced server-side with row-level security and function-level checks.
+- The notification event appears in the in-app notification center, can be marked read, and opens the submitted Story when tapped (**Assumption (logged)**).
 - Client code contains no provider secret. All keys are injected from environment configuration and absent from Git.
 - Each upload is retry-safe and idempotent, uses private short-lived URLs, retains the local copy until finalization, and does not promise background completion.
-- A-05 deletion, A-06 recovery, and A-08 retention/backup rules are implemented only after their sign-off gates; backup restore reapplies tombstones before data is served.
+- A-05 deletion, A-06 recovery, and A-08 retention/backup rules are implemented only after their sign-off gates; backup restore reapplies tombstones before data is served. No real-data implementation or use begins until consent and withdrawal behavior is approved by counsel and reflected in the product flow.
 - Synthetic accounts and sample media only; no real family media or real child names during the proof.
 
 ### Behavior spec
 
-- **Deletion, recovery, expiry, retention:** Follow A-05: remove access immediately; allow a 30-day recovery window for ordinary user deletion; complete formal erasure within 30 days; keep encrypted daily database backups no more than 30 days and reapply tombstones before a restore serves data. A Story on no Bookshelf is retained only through that recovery window. Reader account deletion keeps existing Stories attributed by name unless they choose “Also delete my Stories” or request erasure through support; Parent account deletion removes that Parent's Library, Bookshelves, and child data. Either Parent or Reader may trigger full Story erasure. Mux is the only cloud media copy; delete the local copy only after checksum-confirmed server finalization, then remove the asset, renditions, and thumbnails through the A-05 path. No offline copies persist beyond next sync. Incomplete server/vendor uploads expire 7 days after last chunk; local unsent draft expires after 14 days with a day-7 reminder; restored/recovered drafts never auto-expire. Vendor deletion windows must be confirmed before real family media.
-- **Permissions:** Parent can see all Stories on owned Bookshelves, manage Readers, share an existing Story among their Bookshelves, and remove availability there. Reader sees and plays only their own Stories on each active Reader Bookshelf and can add a Story there. The child has no account. RLS and server functions enforce these rules, including direct Story URLs and playback-token issuance.
+- **Deletion, recovery, expiry, retention:** Follow A-05: remove live access immediately; ordinary user deletion has a 30-day recovery window; formal erasure completes within 30 days; keep encrypted daily database backups no more than 30 days and reapply tombstones before a restore serves data. The exact user restore control remains P-05. Reader account deletion preserves attribution unless the Reader chooses “Also delete my Stories” or requests formal erasure; Parent account deletion removes that Parent's Library, Bookshelves, and child data. Either Parent or Reader may trigger full Story erasure. Mux is the only cloud media copy; delete the local copy only after checksum-confirmed server finalization, then remove the asset, renditions, and thumbnails through the A-05 path. No offline copies persist beyond next sync. The 7-day incomplete server/vendor upload expiry and 14-day ordinary local draft expiry with day-7 reminder are roadmap targets, not current cloud behavior. Recovered/restored drafts never auto-expire. Vendor deletion windows must be confirmed before real family media.
+- **Permissions:** Parent can see all Stories on owned Bookshelves, manage Readers, share an existing Story among their Bookshelves, and remove availability there. Reader sees and plays only their own Stories on each active Reader Bookshelf and can add a Story there. Removal blocks that Reader from past Stories as well as new ones; re-invitation restores access to their own past Stories on that Bookshelf (**Assumption (logged)**). The child has no account. RLS and server functions enforce these rules, including direct Story URLs and playback-token issuance.
 - **Reader attribution:** Store a stable readerId and a display-name snapshot on each submitted Story so A-05 attribution survives account deletion; **Assumption (logged)** as the implementation mechanism. A Reader account deletion preserves existing attribution by name where available. Use “Read by [Reader name]”; if unavailable, “Read by someone special”. Never replace the original Reader with the Parent, current account, or recovery operator.
 - **Offline and failure states:** Upload and playback require internet. Offline upload leaves the local draft intact; retry uses the same submission ID and may create a fresh session if Mux's 7-day session expired. On relaunch, resume an unfinished upload once when the Reader opens the app on a working network; if it fails, show Try Again. Background transfer continues only where the OS allows; keep the app open and make no “You can close the app” promise. Playback failure does not delete or unlink a Story. Do not auto-fallback to fixtures on network or authorization errors.
 - **Exact PRD copy:** Welcome actions “Create an Account” and “Log In”; upload progress “Adding your Story — [progress]%”; failure “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again”; success “Your Story is on Bitsy's Bookshelf! ❤️” / “Bitsy can watch it whenever she wants.” / “Done”; playback failure “We couldn't play this Story right now.” / “Check your connection and try again.” / “Try Again”; Parent notification body “Grandma just added a new Story to Bitsy's Bookshelf!” with the Story title. Use the PRD's child-specific copy with synthetic names in test data.
-- **Assumption (logged): Cloud Auth and web session.** Use the same Supabase account on mobile and web; the magic-link callback establishes a session on the requesting client and returns to its requested route. Field “Email address”; action “Send sign-in link”; success “Check your email for a sign-in link.”; expired link “This sign-in link has expired. Request a new one.” with action “Send a new link”; send error “We couldn't send your sign-in link. Try again.” with action “Try Again”; unavailable Bookshelf “This Bookshelf isn't available to your account.” with “Back to Your Library”; offline Library load “We couldn't load Your Library. Check your connection and try again.” with “Try Again”.
-- **Notification edge:** PRD requires a Parent notification after successful finalization, but P-03 has not chosen push, email, or in-app delivery. This milestone records one idempotent notification event; do not add an unapproved delivery channel.
+- **Assumption (logged): Cloud Auth and web session.** Use the same Supabase account on mobile and web; the magic-link callback establishes a session on the requesting client and returns only to an allow-listed route. A link opened on another client is rejected with a request-new-link path; require confirmation before replacing another signed-in account. Use field “Email address”; action “Send sign-in link”; success “Check your email for a sign-in link.”; expired link “This sign-in link has expired. Request a new one.” with “Send a new link”; send error “We couldn't send your sign-in link. Try again.” with “Try Again”; unavailable Bookshelf “This Bookshelf isn't available to your account.” with “Back to Your Library”; offline Library load “We couldn't load Your Library. Check your connection and try again.” with “Try Again”.
+- **Assumption (logged): Invitation behavior.** Use email-only invitations with seven-day expiry. Resend replaces the pending token; cancellation invalidates it. Acceptance must use the invited email account, matched case-insensitively; never infer identity across distinct addresses. Existing PRD duplicate, pending, expired, declined, cancel, and corrected-invite states remain required.
+- **Assumption (logged): Parent notification.** Deliver one in-app notification per successfully finalized Story. It names the Reader, child, and Story title when known; mark-read is available; tap-through opens the Story. No push or email notification in MVP.
 
 ### Exact verification commands
 
@@ -357,7 +371,7 @@ Run pnpm inside apps/app. This changes native configuration; Expo Go cannot veri
 
 ### Context
 
-The recorder currently saves one camera take as a pending take and then moves it to app-managed storage. The manifest stores one media path and no checksum. A-06 proposes roughly 10-second durable segments; the selected working values are an assumption until device evidence and review.
+The recorder currently saves one camera take as a pending take and then moves it to app-managed storage. The manifest stores one media path and no checksum. It requests 10 Mbps at 720p; plan around 75 MB/min of video and a 2.51 GB 30-minute file guard until physical-device output is measured (**Assumption (logged)**). A-06 proposes roughly 10-second durable segments; the selected working values are an assumption until device evidence and review.
 
 ### Exact files and modules
 
@@ -383,17 +397,20 @@ New file: apps/app/src/data/manifest-migrations.ts only if the old manifest cann
 - Record durable segments and associate each with one draft, Bookshelf, and original Reader. Record the selected segment duration in docs/plan/decisions.md before implementation.
 - Persist SHA-256 for each durable media segment. Verify checksums before playback, continuation, or upload. Do not load a full long recording into memory just to hash it.
 - Migrate the current manifest without losing valid drafts, backups, protected clips, tombstones, or .tmp promotion behavior.
-- A checksum mismatch quarantines the affected segment and explains the issue. Healthy or unaccounted media is never swept because another segment failed.
+- A checksum mismatch quarantines only the affected segment. If other verified segments remain playable, offer that partial Story for review with “Part of this Story couldn't be saved.” If no segment is playable, show “This recording couldn't be saved. Please record again.” and remove only that draft's accounted media after writing its tombstone. Never sweep healthy or unaccounted media because another segment failed. These A-06 outcomes are **Assumption (logged)** until physical-device validation.
+- Before capture, show a three-second countdown. During one Story, Pause resumes the same take, Switch camera changes the active camera, and the recording indicator and elapsed timer stay visible.
+- Stop opens “Finish your Story?” with “Keep Recording” and “Finish Story”. Leaving during capture first shows “You're still recording” with “Keep Recording” and “Leave Recording”; Leave Recording then requires a second “Discard this Story?” confirmation before removing the in-progress take.
+- Support recording started in both portrait and landscape. Lock the device orientation at the starting orientation for one take and restore normal orientation when capture ends (**Assumption (logged)** from A-06); test both starting orientations on devices.
 - After backgrounding, calls, or permission loss, stop capture and offer completed durable segments for Review or Record Again. “Keep going” is available only after append/stitching passes device validation. A force-quit before a segment is durable carries no recovery promise.
 - Physical iOS and Android scenarios use synthetic media and are recorded in the recovery checklist.
 
 ### Behavior spec
 
-- **Deletion, recovery, expiry, retention:** Discard and Record Again delete only segments referenced by that draft after a tombstone succeeds. A tombstone/write failure keeps the media. Ordinary unsent drafts expire 14 days from creation with reminder from day 7; restored/recovered drafts never auto-expire. Segments follow their draft's retention. Cloud upload keeps the local draft until checksum-confirmed finalization; incomplete server media expires 7 days after last chunk. A-05 global erasure removes every Story copy and reapplies tombstones on restore.
+- **Deletion, recovery, expiry, retention:** Discard and Record Again delete only segments referenced by that draft after a tombstone succeeds. A tombstone/write failure keeps the media. Ordinary unsent drafts expire 14 days from creation with a reminder from day 7; restored/recovered drafts never auto-expire. Segments follow their draft's retention. Cloud upload keeps the local draft until checksum-confirmed finalization; the cloud target expires incomplete server media 7 days after the last chunk (**Assumption (logged)**, not current behavior). A-05 global erasure removes every Story copy and reapplies tombstones on restore.
 - **Permissions:** A Reader can record, review, continue, and add only their own draft. A Parent does not take ownership of a Reader's draft. Unassigned recovered files require “Choose Reader”; the assigned Reader is the only person who can Add.
 - **Reader attribution:** Segment records carry the draft's original Reader ID and display attribution. Unknown origin remains unknown; do not infer a Reader from the last signed-in account. Submitted card copy remains “Read by [Reader name]” or “Read by someone special”.
 - **Offline and failure states:** Segment capture and local review work without network. Upload requires internet; retain the local copy and offer “Try Again”. Checksum or stitching failure cannot delete an intact segment. Use “Your Story is still here.” after interruption; A-06 copy for a partial recording is “We saved part of your Story.”
-- **Interruption and edge cases:** Stop capture on leaving the foreground, lock, call, or permission loss; keep the last durable segments as a reviewable draft. Never record in the background. Follow the OS microphone route and show “Microphone changed” non-blockingly. Keep camera-switch/pause/rotation behavior within one Story; do not promise stitched continuation until device-tested. At 25 minutes show “5 minutes left”; auto-finish at 30 minutes. If storage is low, cap the take; if storage runs out, keep the captured portion and never auto-delete another draft. If permission is revoked, keep saved work and offer the existing Settings route. A force-quit before a segment is durable has no recovery promise. These detailed A-06 values are **Assumption (logged)** until physical-device validation.
+- **Interruption and edge cases:** Stop capture on leaving the foreground, lock, call, low storage, or permission loss; keep only completed durable segments as a reviewable draft. Never record in the background. Follow the OS microphone route and show “Microphone changed” non-blockingly. Pause/resume and camera switching remain within one Story; orientation locks to the starting orientation for each take, and portrait and landscape starts are both supported (**Assumption (logged)**). Do not promise stitched continuation until device-tested. At 25 minutes show “5 minutes left”; auto-finish at 30 minutes. If storage is low, cap the take; if storage runs out, preserve the captured portion and never auto-delete another draft. If permission is revoked, keep saved work and offer the existing Settings route. An app kill or battery loss before a segment is durable carries no recovery promise; a durable segment remains available after relaunch. On app update, migrate every draft and pending upload without changing attribution or deleting media. Partial corruption follows the checksum behavior above; unreadable manifests/backups remain protected for repair. These A-06 targets remain **Assumption (logged)** until physical-device validation.
 - **Exact UI copy:** “Stories can be up to 30 minutes.”; “Your Story is still here.”; “We saved part of your Story.”; “Microphone changed”; “5 minutes left”; “Your phone is almost full. You can record about [N] minutes.”; “Part of this Story couldn't be saved.”; “This recording couldn't be saved. Please record again.”; permission state “Camera or microphone is turned off” / “You can turn them on in Settings, then come back here.” / “Open Settings” / “Try again”. These A-06 values are **Assumption (logged)** until physical-device validation.
 
 ### Exact verification commands
@@ -421,7 +438,7 @@ Run pnpm inside apps/app. Expo Go cannot load custom native modules; use develop
 
 ### Context
 
-Ordinary local drafts currently expire after 14 days from creation; restored/recovered drafts never auto-expire. The day-7 reminder and additional encryption beyond the current OS-managed protection are not implemented. A-06 requires a documented key lifecycle and tested restart, update, restore, and key-loss behavior before this is safe.
+Ordinary local drafts currently expire after 14 days from creation; restored/recovered drafts never auto-expire. The day-7 reminder and app-level encryption are not implemented. Platform-managed file protection is an **Assumption (logged)** and needs physical-device verification. A-06 requires a documented app-key lifecycle and tested restart, update, restore, and key-loss behavior before app-level encryption is safe.
 
 ### Exact files and modules
 
@@ -444,21 +461,25 @@ New files, if the chosen implementation needs separate modules:
 - apps/app/src/components/bookshelf/draft-reminder.tsx for the non-destructive day-7 reminder.
 - apps/app/src/data/draft-key-store.ts for platform secure key storage.
 - apps/app/src/data/encrypted-media.ts for streaming media encryption/decryption.
+- Backward-compatible local manifest migration for a per-draft reminder dismissal timestamp.
 
 ### Acceptance criteria
 
-- At day 7, an eligible unsent ordinary draft shows a non-destructive Bookshelf reminder; it never implies recovery is guaranteed or that data has already been uploaded.
+- At 168 hours after createdAt, an eligible unsent ordinary draft shows a non-destructive Bookshelf reminder on the next Bookshelf visit; do not round to the start of a calendar date.
+- Persist a reminderDismissedAt value by draft ID and migrate existing manifests without losing drafts, backups, tombstones, or protected clips.
+- Dismissal persists per draft and the reminder does not recur. Review opens that draft; Finish begins the add flow; Discard uses the existing destructive confirmation. There is no snooze action (**Assumption (logged)**).
+- Recovered/restored drafts, active recovery checks, submitting drafts, and submitted Stories never receive the reminder (**Assumption (logged)**).
 - Ordinary drafts keep the existing day-14 expiry from createdAt. Recovered/restored drafts and any draft under a recovery check do not silently expire.
 - Encrypt media at rest with a documented per-install key lifecycle backed by platform secure storage. Media remains readable after restart and app update. Key loss or invalidation never silently deletes the only copy.
 - Define rotation, migration, failed decrypt, device restore, discard, and expiry behavior before implementation. Verify all with synthetic media on physical devices.
 
 ### Behavior spec
 
-- **Deletion, recovery, expiry, retention:** Reminder is non-destructive. Discard and expiry remove only the draft's own accounted media after the protection/tombstone write succeeds. Ordinary unsent drafts expire at 14 days; the reminder appears from day 7; recovered/restored drafts never auto-expire. If decryption or key access fails, retain the ciphertext and block automatic cleanup until recovery is possible. Cloud A-05 deletion remains a separate 30-day erasure path.
+- **Deletion, recovery, expiry, retention:** Reminder is non-destructive. Dismissal is stored against the ordinary draft and suppresses future reminders; it never alters expiry. Discard and expiry remove only the draft's own accounted media after the protection/tombstone write succeeds. Ordinary unsent drafts expire 14 days after createdAt; reminder eligibility begins at 168 elapsed hours; recovered/restored drafts never auto-expire and are excluded from reminders. If decryption or key access fails, retain ciphertext and block automatic cleanup until recovery is possible. Cloud A-05 deletion remains a separate 30-day erasure path. The 168-hour threshold, per-draft permanent dismissal, and exclusions are **Assumption (logged)**.
 - **Permissions:** Reminder appears only to the Reader who owns that draft. A Parent sees no private local draft belonging to a Reader. Any Reader may have a separate role on another Bookshelf, but that does not grant access to this draft.
-- **Reader attribution:** Keep original readerId and Bookshelf ID inside the encrypted manifest; never relabel on restore. Keep “Read by [Reader name]” when the draft becomes a submitted Story.
+- **Reader attribution:** Keep original readerId and Bookshelf ID in the manifest alongside encrypted media; never relabel on restore. Keep “Read by [Reader name]” when the draft becomes a submitted Story.
 - **Offline and failure states:** Reminder and local playback work offline. If encryption/decryption fails, do not delete the ciphertext or present the recording as lost; preserve it and offer a retry or restore path. Cloud upload still needs internet and retains local media until confirmation.
-- **Exact UI copy:** Reminder “You have a Story waiting to be added”; actions “Finish”, “Review”, and “Discard”. Keep “Your Story is still here.” after recovery. For failed save use “We couldn't save your Story yet.” For a protected recovery state use “We need to check older recordings before deleting anything.” For a saved-record load failure use “We couldn't open your saved Stories.” with “Try again”. Do not claim the Story is lost. The 7-day and 14-day values are **Assumption (logged)** as A-06 working targets.
+- **Exact UI copy:** Reminder “You have a Story waiting to be added”; actions “Finish”, “Review”, “Discard”, and “Dismiss”. Keep “Your Story is still here.” after recovery. For failed save use “We couldn't save your Story yet.” For a protected recovery state use “We need to check older recordings before deleting anything.” For a saved-record load failure use “We couldn't open your saved Stories.” with “Try again”. Do not claim the Story is lost. The 7-day threshold, dismissal rule, recovered/restored exclusions, and 14-day expiry are **Assumption (logged)** as A-06 working targets.
 
 ### Exact verification commands
 
@@ -536,3 +557,136 @@ Run the device checks on physical development builds. Add the actual browser/dev
 ### Gotchas
 
 Run pnpm inside apps/app. Expo Go cannot load custom native modules; camera, storage plugins, or other native configuration require development builds. Use only synthetic media and names; never real family media or real child names.
+
+## 9. Parent setup and Your Library
+
+### Context
+
+The current app has one synthetic Bookshelf. The PRD includes account/profile setup, Parent creation of children and Bookshelves, Your Library across multiple Bookshelves, and reuse of existing Stories when a Parent adds a child. Build this on the cloud identity and repository from item 4. PR #38 stack headers do not implement these product journeys.
+
+### Exact files and modules
+
+- apps/app/src/app/index.tsx and apps/app/src/app/_layout.tsx
+- apps/app/src/domain/types.ts and the asynchronous StoryRepository contract introduced in item 4
+- New Your Library and Bookshelf routes/components, named in the implementation PR
+- docs/product-requirements.md §§8.1, 8.5, 9.2–9.4, and 10.1
+
+### Acceptance criteria
+
+- A signed-in Parent can complete basic profile setup, create a Child and Bookshelf, and return to Your Library.
+- Your Library lists every Bookshelf the person may access and no other Bookshelf. The selected Bookshelf remains the route context when opening a Story or returning from the Player.
+- A Parent can add a second Child and choose to reuse eligible Stories, invite Readers later, or defer; reusing a Story creates availability links without duplicate Story/media records.
+- Creating a Bookshelf does not automatically grant its Readers from another Bookshelf access. Unknown Bookshelf/Story IDs show unavailable states and never resolve to fixtures.
+- Load, authorization, and network errors retain the current identity and offer retry where applicable; they do not fall back to local sample data.
+
+### Behavior spec
+
+- **Permissions:** A Parent sees only owned Bookshelves and their Stories. A Reader sees only Bookshelves where they have an active relationship and only their own Stories there. A child has no account.
+- **Deletion and retention:** Deleting a Bookshelf removes its access links for that Parent; a Story shared elsewhere remains available there. Account and global Story deletion follow A-05 and item 12.
+- **Offline and failure states:** Cloud Library requires a network. Keep the last route context when retrying; unknown IDs use the unavailable copy in item 1.
+
+## 10. Reader invitations and management
+
+### Context
+
+The PRD includes Reader invitations, pending/accepted/expired/declined states, cancellation, duplicate prevention, and removal/re-invitation. Depend on item 4 Auth and item 9 Bookshelf ownership. Initial email delivery, seven-day expiry, token replacement, and invited-account matching are **Assumption (logged)**.
+
+### Exact files and modules
+
+- apps/app/src/domain/types.ts and Supabase invitation/membership migrations from item 4
+- New Parent Readers and invitation routes/components, named in the implementation PR
+- Supabase RLS and Edge Function authorization from item 4
+- docs/product-requirements.md §§8.2, 9.5, and 10.3–10.4
+
+### Acceptance criteria
+
+- A Parent selects one or more owned Bookshelves, enters an email, and sends an invitation. The invitation expires seven days after issue. Resend creates a new token and invalidates the previous token; cancellation invalidates it.
+- Acceptance requires authentication with the invited email (case-insensitive match). A different signed-in account receives no access until it uses the invited address. Do not merge identities based on similar or different contact details.
+- Duplicate active and pending invitations show the PRD copy. Expired and declined invitations grant no access; a Parent can send a corrected/new invitation after cancellation, expiry, or decline.
+- Removing a Reader immediately blocks their Bookshelf access, including their own past Stories. Re-inviting restores access to their own existing Stories there (**Assumption (logged)**); Parent and child access to the Stories remains.
+- RLS denies direct access to the same Bookshelf and Stories after removal, not only the Library listing.
+
+### Behavior spec
+
+- **Invitation lifetime:** Seven days from creation; store expiry server-side. Resend replaces the token; cancellation revokes the token and pending relationship. These details are **Assumption (logged)**.
+- **Permissions and attribution:** Relationship status is per Bookshelf. Removal changes access, not Story ownership or Reader attribution. Re-invitation restores only the removed Reader's relationship; it never exposes another Reader's Stories.
+- **Failure states:** Expired links offer a request-new-invitation path. Network or authorization failures do not activate the relationship; retry is idempotent.
+
+## 11. Book catalog and Personal Story prompts
+
+### Context
+
+The PRD includes public-domain book search, manual entry when a book is unavailable, and optional Personal Story prompts. No rights-cleared catalog source or territory has been selected. Search and manual entry are blocked until P-02 chooses both.
+
+### Exact files and modules
+
+- apps/app/src/domain/types.ts and the Book/Story fields from item 4
+- New book catalog adapter and Reader book/prompt selection routes, named in the implementation PR
+- Supabase Book records/migrations introduced in item 4
+- docs/product-requirements.md §§8.3, 9.8–9.10, 10.7, and 11
+
+### Acceptance criteria
+
+- Search results include only books whose public-domain eligibility is supported for the selected territory; show title, author, cover where available, and source reference.
+- Manual entry applies the same territory/eligibility rule as catalog results and requires the PRD public-domain confirmation. It cannot be used to bypass a search result's rights restriction.
+- Personal Stories allow an optional PRD prompt or no prompt, and an optional title. Story type, Book, title, and prompt survive review, upload, card display, and playback as specified in item 4.
+- Until P-02 is decided and a rights-cleared source is configured, do not show production book search results or imply that manual entry has been legally approved.
+
+### Behavior spec
+
+- **Eligibility:** The selected source and supported territory define one shared rule for search and manual entry. Do not surface copyrighted books or unsupported editions.
+- **Failure states:** A catalog outage permits eligible manual entry only after P-02 defines its validation rule; never silently change territory or treat an unverified book as eligible.
+
+## 12. Story sharing, deletion, and Parent notifications
+
+### Context
+
+The PRD includes adding an existing Story to other Bookshelves, removing availability from one Bookshelf, deleting a Story everywhere, and notifying the owning Parent. Build after items 4, 9, 10, and 11. A-05 defines deletion timing; the exact global-delete confirmation remains P-05. In-app Parent notification is **Assumption (logged)**.
+
+### Exact files and modules
+
+- apps/app/src/domain/types.ts and Story–Bookshelf availability from item 4
+- New Parent Story-management and notification-center routes/components, named in the implementation PR
+- Supabase Story availability, deletion/tombstone functions, and RLS from item 4
+- docs/product-requirements.md §§8.5, 9.6, 10.5–10.7, and 12
+
+### Acceptance criteria
+
+- A Parent can share one Story to another owned Bookshelf without duplicating media. An existing target link cannot be added twice. Removing from one Bookshelf does not remove access on other Bookshelves.
+- Global deletion immediately removes live access everywhere. Ordinary user deletion follows A-05's 30-day recovery window; formal erasure completes within 30 days and removes originals, renditions, thumbnails, CDN/offline copies, and later restores via tombstone replay. Exact confirmation and recovery controls stay blocked on P-05.
+- Reader-submitted Stories are immutable to Readers. Ordinary Reader account deletion preserves Story attribution; formal erasure is a separate request and deletes the Reader's Stories under A-05.
+- The Parent receives one in-app notification per finalized Story, can mark it read, and tapping it opens that Story (**Assumption (logged)**). The notification names Reader, child, and Book/title when known. Reader confirmation stays in-app; no push/email is sent.
+
+### Behavior spec
+
+- **Deletion and recovery:** Removing a Story–Bookshelf link changes only that link. Global deletion removes live access immediately and starts the A-05 recovery/erasure path; it is not immediately irreversible. Do not expose self-serve restoration until P-05 defines its controls.
+- **Notification delivery:** Event creation is idempotent on submission ID. In-app delivery, mark-read, and Story destination are **Assumption (logged)**; delivery must not notify the wrong Parent or disclose another Bookshelf's Story.
+- **Privacy gate:** Do not use real family media until the A-08/counsel/processor prerequisites and item 13 operations acceptance pass.
+
+## 13. Production operations and real-data readiness
+
+### Context
+
+P-06 has no selected owner or production operating setup. A-08 requires verified deletion, backup, restore, and vendor behavior before real family media. This item produces operational ownership and runbooks before any real-data gate is cleared; owner assignment remains open in [For Jake](open-questions.md).
+
+### Exact files and modules
+
+- New docs/operations/production-readiness.md
+- New docs/operations/backup-restore.md
+- New docs/operations/privacy-requests.md
+- New docs/operations/release-and-incident.md
+- Cloud migrations, functions, monitoring configuration, and secret management introduced by item 4
+- docs/decisions/A-08-region-residency-storage.md and docs/architecture/decision-register.md
+
+### Acceptance criteria
+
+- A named owner and escalation contact are recorded for hosting, releases, monitoring, backup/restore, and privacy requests.
+- A synthetic-data backup restore is rehearsed; restore reapplies deletion tombstones before any restored Story is served. Vendor deletion and backup windows are recorded and meet A-05/A-08 requirements.
+- Runbooks cover account/Story erasure, consent withdrawal after counsel approval, incident response, monitoring and alert response, release, rollback, key rotation, and support escalation. Logs and evidence contain IDs only, not names or media URLs.
+- A release/restore exercise and privacy-request exercise pass before production credentials or real family media are enabled. Until then, use synthetic accounts and sample clips only.
+
+### Behavior spec
+
+- **Owner and gates:** Hosting and operational ownership remain P-06 until Jake assigns an owner and approves the operating setup. Freya/counsel/vendor confirmations remain A-08 gates; the roadmap does not treat free-tier availability as operational readiness.
+- **Deletion and recovery:** Privacy requests follow the approved A-05/A-08 path. Restores replay tombstones before serving data. If vendor deletion evidence or restore integrity is unavailable, block real-data use and preserve the request for manual handling.
+- **Failure states:** Incident procedures define who disables uploads, how affected families are contacted, and how access is restored or erased after recovery. Do not put personal data in monitoring dashboards.

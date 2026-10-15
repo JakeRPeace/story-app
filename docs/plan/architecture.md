@@ -2,9 +2,9 @@
 
 ## Current app
 
-The checked-in app is a local proof of concept built with Expo Router, React Native, and TypeScript in [apps/app](../../apps/app/). Its current screens use synthetic fixtures and bundled sample media. The browser prototype remains a separate reference surface and must not be changed.
+At the 2026-10-15 master snapshot (32ef462, PR #38), the checked-in Expo Router, React Native, and TypeScript app in [apps/app](../../apps/app/) is a local proof of concept. Its Bookshelf, recording, and Story Player screens use synthetic fixtures and bundled sample media. PR #38 added stack navigation for these fixture routes; Your Library and multi-Bookshelf product flows remain unimplemented. The browser prototype remains a separate reference surface and must not be changed.
 
-The local StoryRepository and AuthProvider are the current implementations. They stay available as fallbacks behind their interfaces when the cloud providers are added. Local media uses app-managed storage, a manifest, backup/recovery safeguards, and cautious cleanup. Recording and draft operations stay behind RecordingRepository; playback goes through the existing media adapter.
+The local StoryRepository and development AuthProvider are the current implementations. They stay selectable behind their interfaces when cloud providers are added. Local media uses app-private storage, a manifest, backup/recovery safeguards, and cautious cleanup. The app has no app-level media encryption; platform file protection is an Assumption (logged) pending device verification. Recording and draft operations stay behind RecordingRepository; playback goes through the existing media adapter.
 
 ## Boundaries
 
@@ -19,7 +19,7 @@ The current code touchpoints are [StoryRepository](../../apps/app/src/data/story
 
 ## Next milestone: Supabase + Mux
 
-After navigation, the Watercolor Garden UI pass, and the draft note/playback work, the next milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is the 2026-10-15 Jake decision and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams.
+After navigation, the Watercolor Garden UI pass, and draft status/review playback work, the next milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is the 2026-10-15 Jake decision and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams. Listener-facing notes are outside the current MVP scope pending a PRD change.
 
 The client will use a public Supabase URL and publishable key from environment configuration. Mux API credentials, signing keys, and webhook secrets stay only in Supabase Edge Function secrets. The client never receives permanent public media URLs. The server checks Bookshelf membership before returning Story data or short-lived playback authorization.
 
@@ -33,9 +33,10 @@ A-08 remains a prerequisite before real family data: confirm region, processor D
 
 ## Recording and privacy
 
-- Ordinary local unsent drafts use the current 14-day expiry from creation and a proposed day-7 reminder. Restored and recovered drafts never auto-expire; only explicit user action deletes them. These are the A-06 roadmap targets, subject to physical-device evidence.
+- Ordinary local unsent drafts use the current 14-day expiry from creation; the day-7 reminder is not implemented. Its exact threshold and dismissal behavior are Assumption (logged). Restored and recovered drafts never auto-expire; only explicit user action deletes them. These are the A-06 roadmap targets, subject to physical-device evidence.
 - A finished local draft remains on-device until the cloud server confirms finalization; failed upload does not delete it. Discard and re-record remove only the draft's own accounted media. Recovery flags, corrupt backups, and protected clips fail closed against sweeping.
-- Server-side incomplete upload data expires 7 days after the last chunk; the Reader's local draft remains for 14 days, with a reminder from day 7. Global erasure follows A-05: live access removed immediately, full erasure within 30 days, encrypted database backups age out by day 30, and restores reapply deletion tombstones before serving data.
+- Planned for the Supabase + Mux milestone, incomplete server uploads expire 7 days after the last chunk; this is not current behavior. A finished local draft remains until server finalization; the cloud target keeps ordinary local drafts for 14 days and shows a reminder from day 7. Global erasure follows A-05: live access removed immediately, formal erasure completes within 30 days, encrypted database backups age out by day 30, and restores reapply deletion tombstones before serving data. A-05 is gated by A-08/legal review.
+- The current recorder requests 10 Mbps video at 720p. Until physical-device measurements establish the resulting file rate, use about 75 MB/min of video and about 2.51 GB for the 30-minute file-size guard as planning estimates; these bitrate and size estimates are Assumption (logged).
 - No real family media, real child names, or production credentials in fixtures, tests, logs, screenshots, or documents.
 
 See the [PRD](../product-requirements.md), [platform recommendation](../architecture/platform-recommendation.md), [A-04](../decisions/A-04-backend.md), [A-05/A-06 register entries](../architecture/decision-register.md), and [A-08 memo](../decisions/A-08-region-residency-storage.md).

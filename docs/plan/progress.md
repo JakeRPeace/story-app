@@ -32,19 +32,25 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #35 On-device Story storage + drafts (B1, local-only POC) | Done | [PR #35](https://github.com/ali-peace/story-app/pull/35) | Added on-device Story storage and drafts. |
 | #36 Recovery follow-ups: restore / start fresh, expiry under flags, .tmp promotion (B2a) | Done | [PR #36](https://github.com/ali-peace/story-app/pull/36) | Added restore, protected recovery, and temp-file promotion. |
 | #37 On-device camera recording (B2b) | Done | [PR #37](https://github.com/ali-peace/story-app/pull/37) | Added camera capture, interruption handling, and pending-take recovery. |
+| #38 Navigation HIG pass | Done | [PR #38](https://github.com/ali-peace/story-app/pull/38) | Added native stack headers/back behavior, deep-link stack anchor, light-mode lock, and haptics. Full Your Library and multi-Bookshelf navigation remain future work. |
 
 ## Roadmap work
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
-| Roadmap 1: Your Library → Bookshelf → Story navigation | Not started | — (no PR yet) | Add explicit routes, preserve the originating Bookshelf in Player navigation, and keep Reader visibility scoped. |
+| Roadmap 1: Your Library → Bookshelf → Story navigation | Not started | — (no PR yet) | PR #38 supplies stack headers for current fixture routes; add real Your Library and multi-Bookshelf routes, preserve the originating Bookshelf in Player navigation, and keep Reader visibility scoped. |
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Not started | — (no PR yet) | Jake selected option A on 2026-10-15. Update docs/design/design-language.md, replace PR #28 Lora/DM Sans with Cormorant Garamond/Lora, then restyle the app. See docs/plan/assets/bookshelf.png and record.png. |
-| Roadmap 3: Draft note and playback | Not started | — (no PR yet) | Add local draft status and review playback; do not expose drafts as submitted Stories. |
+| Roadmap 3: Draft status and review playback | Not started | — (no PR yet) | Add local draft status and review playback; do not expose drafts as submitted Stories. Listener-facing notes are outside MVP scope pending a PRD change. |
 | Roadmap 4: Supabase + Mux free-tier milestone | Not started | — (no PR yet) | Next milestone after items 1–3. Use synthetic data, keep local providers behind seams, and complete the privacy/free-tier prerequisites before family media. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | Not started | — (no PR yet) | Define the key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence. A-07 support claims remain open. |
+| Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Build account/profile setup, child and Bookshelf creation, and multi-Bookshelf Library behavior on the cloud repository. |
+| Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry are Assumption (logged); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |
+| Roadmap 11: Book and prompt selection | Not started | — (no PR yet) | Search and manual entry share the same rights eligibility rule. Block catalog results until P-02 selects a source and territory. |
+| Roadmap 12: Story sharing, deletion, and notifications | Not started | — (no PR yet) | Preserve one Story across Bookshelves; implement A-05 recovery/erasure and the Assumption (logged) in-app Parent notification. P-05 confirmation copy remains open. |
+| Roadmap 13: Production operations and real-data readiness | Blocked | — | Owner and release/hosting choices remain P-06. Backup restore, tombstone replay, privacy requests, monitoring, and release/incident runbooks must pass before real family media. |
 | Physical-device recording-recovery checklist | Not started | [PR #18](https://github.com/ali-peace/story-app/pull/18) | PR #18 added the checklist; no complete device results are recorded yet. |
 
 ## Blocked gates and remaining nits
@@ -55,10 +61,10 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | Use real family media in Supabase/Mux | Blocked | — | Requires Freya's privacy sign-off, A-08 approval, signed processor terms, written region/deletion/backup windows, and a restore plan that reapplies tombstones. |
 | A-05 production deletion and retention | Blocked | — | Legal review with A-08 remains required; P-05 global Story-delete confirmation is open. |
 | A-07 supported OS/browser/accessibility promise | Blocked | — | Minimum OS/browser, playback format, text scaling, keyboard, screen-reader, and caption requirements remain open. |
-| P-01 invitation flow | Blocked | — | Delivery channel, expiry, resend/cancel, and account matching are not decided. |
+| P-01 invitation flow | Not started | — | Email, seven-day expiry, resend/cancel token behavior, and exact invited-account matching are Assumption (logged). |
 | P-02 public-domain book search | Blocked | — | Rights-cleared source and supported territory are not selected. |
-| P-03 Parent notification delivery | Blocked | — | PRD requires a notification, but channel and user controls are open. |
-| P-05 global Story deletion controls | Blocked | — | Exact confirmation and safeguards are not decided; keep global deletion separate from removing one Bookshelf link. |
+| P-03 Parent notification delivery | Not started | — | In-app delivery with Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
+| P-05 global Story deletion controls | Blocked | — | A-05 sets immediate access removal and a 30-day recovery/erasure window; exact confirmation and safeguards remain open. |
 | P-06 production operations | Blocked | — | Hosting, release, monitoring, backup/restore, and privacy-request ownership are not assigned. |
 | Supabase Free backup/restore fit | Blocked | — | Pricing note lists Free quotas but does not establish that its backup/restore behavior meets A-05/A-08. Confirm before real family data. |
 
@@ -74,7 +80,7 @@ The durable information stays with its subject:
 | Architecture and decision status | docs/architecture/ and docs/decisions/ | Platform, provider boundaries, decisions, rationale, and prerequisites |
 | Current app and development commands | docs/plan/README.md and apps/app/README.md | Project orientation, how to run the app, and checks |
 | PR/roadmap status | docs/plan/progress.md | Merged PRs, work status, blockers, and remaining nits |
-| Operational runbooks | Add when the systems exist | Deployment, release, backup/restore, privacy request, and incident procedures |
+| Operational runbooks | docs/plan/roadmap.md item 13 before real family data | Deployment, release, backup/restore with tombstone replay, privacy requests, monitoring, and incident procedures |
 
 The former guide recommended an issue set for Expo setup, a fixture Bookshelf/Player, a camera/recovery spike, and a decision review before production upload. Expo/Bookshelf/Player work is complete in the merged PRs; the real-device recovery run remains outstanding; the persistent Story slice is now the Supabase + Mux milestone, with A-08 and privacy gates.
 
