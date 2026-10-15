@@ -1,24 +1,33 @@
-import { createContext, useContext, useState, type PropsWithChildren } from 'react';
+import { useContext, useState, type PropsWithChildren } from 'react';
 
-import type { AuthContextValue, Session } from '@/auth/types';
+import { AuthContext } from '@/auth/auth-context';
+import { SupabaseAuthProvider } from '@/auth/supabase-auth-provider';
+import type { AuthContextValue, Identity, Session } from '@/auth/types';
 
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+const supabaseAuthSelected = process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'supabase';
 
-// Real email magic link auth (decision A-03) replaces the implementation behind
-// this same interface without screens changing.
-export function AuthProvider({ children }: PropsWithChildren) {
+function LocalAuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
+  const value: AuthContextValue = {
+    provider: 'local',
+    status: session ? 'signed-in' : 'signed-out',
+    session,
+    requestMagicLink: async () => {
+      throw new Error('Magic-link sign-in is unavailable in local auth mode');
+    },
+    signIn: async (identity: Identity) => setSession({ identity }),
+    signOut: async () => setSession(null),
+  };
 
-  return (
-    <AuthContext.Provider
-      value={{
-        session,
-        // TODO(A-03): signIn must validate the identity/credentials before production auth lands.
-        signIn: (identity) => setSession({ identity }),
-        signOut: () => setSession(null),
-      }}>
-      {children}
-    </AuthContext.Provider>
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+}
+
+/** Local test identities remain the default, including in Expo Go. */
+export function AuthProvider({ children }: PropsWithChildren) {
+  return supabaseAuthSelected ? (
+    <SupabaseAuthProvider>{children}</SupabaseAuthProvider>
+  ) : (
+    <LocalAuthProvider>{children}</LocalAuthProvider>
   );
 }
 

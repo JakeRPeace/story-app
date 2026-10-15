@@ -1,11 +1,19 @@
-import { useLocalStories, createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles, repairProtection, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck, assignRecoveredRecordingReader, keepRecoveredRecording } from './local-story-repository';
+import { localStoryRepository, createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles, repairProtection, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck, assignRecoveredRecordingReader, keepRecoveredRecording } from './local-story-repository';
+import { supabaseStoryRepository } from './supabase-story-repository';
+import type { StoryRepository } from './story-repository';
 import type { RecordingRepository } from './recording-repository';
 
-/** The seam to swap for a backend repository later. */
-export { localStoryRepository as storyRepository } from './local-story-repository';
+/** Remote story reads are opt-in in development and remain off in app builds. */
+const useSupabaseStoryRepository =
+  __DEV__ && process.env.EXPO_PUBLIC_STORY_REPOSITORY === 'supabase';
+
+/** The app-wide async-capable repository seam; local remains the release default. */
+export const storyRepository: StoryRepository = useSupabaseStoryRepository
+  ? supabaseStoryRepository
+  : localStoryRepository;
 
 export function useStoryRepository() {
-  return useLocalStories().repository;
+  return storyRepository;
 }
 
 export {

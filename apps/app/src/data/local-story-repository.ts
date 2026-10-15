@@ -5,7 +5,7 @@ import {
   fixtureStoryRepository,
   PERSONAL_STORY_FALLBACK_TITLE,
   READER_FALLBACK_NAME,
-  type StoryRepository,
+  type LocalStoryRepository,
   type StorySummary,
 } from './story-repository';
 import { localStore } from './local-store';
@@ -28,7 +28,7 @@ let storageNeedsCheck = false;
 let pendingStoryRemovalRepair: PendingStoryRemovalRepairSummary | null = null;
 
 export type LocalStoriesSnapshot = {
-  repository: StoryRepository;
+  repository: LocalStoryRepository;
   getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
   listRecoveredRecordings(): LocalStoryRecord[];
   olderRecordingsBytes: number;
@@ -593,7 +593,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
 
 /** Capture records so each published snapshot remains consistent. */
 function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
-  const repository: StoryRepository = {
+  const repository: LocalStoryRepository = {
     ...fixtureStoryRepository,
     deleteStory,
     listStories(bookshelfId) {
@@ -650,7 +650,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
 }
 
 /** Read the latest snapshot outside React (for example, static route generation). */
-export const localStoryRepository: StoryRepository = {
+export const localStoryRepository: LocalStoryRepository = {
   ...fixtureStoryRepository,
   deleteStory,
   listStories: (bookshelfId) => snapshot.repository.listStories(bookshelfId),
