@@ -7,7 +7,8 @@ The checked-in app defaults to local auth and the local StoryRepository.
 ## App configuration
 
 Copy `apps/app/.env.example` to `apps/app/.env.local` for local development.
-Files matching `.env*.local` are ignored at the repository and app levels.
+Environment files are ignored at the repository and app levels except for the
+checked-in `.env.example` template.
 Only `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_ANON_KEY` may be
 available to the app; both are public client configuration, never secrets.
 `SUPABASE_SERVICE_ROLE_KEY` and all Mux credentials belong only in server
@@ -22,9 +23,16 @@ keep the local repository. Do not add the Supabase selection to EAS build
 profiles until the repository implementation and privacy gates are reviewed.
 
 The native Supabase auth scaffold persists sessions with AsyncStorage; web uses
-the browser's localStorage. Expo Go remains on local auth by default. Test
-magic-link redirects in a development build with the app's custom `app` URL
-scheme, and allow-list the matching redirect URL in Supabase Auth settings.
+the browser's localStorage. Expo Go remains on local auth by default. The
+magic-link redirect allow-list must use these exact URLs, with no wildcards:
+
+- Native development build: `app://auth/callback` (the scheme in
+  `apps/app/app.json`).
+- Web development: `http://localhost:8081/auth/callback`.
+
+The app uses the same `/auth/callback` path for native and web magic-link
+redirects. Add both exact URLs to Supabase Auth settings when using both
+platforms.
 
 ## Database boundary
 
@@ -32,8 +40,9 @@ scheme, and allow-list the matching redirect URL in Supabase Auth settings.
 Story-to-Bookshelf links, and a metadata-only recordings table. Row-level
 security is enabled on every table. Client reads have explicit
 Bookshelf-scoped policies: Parents can read Stories on their Bookshelves and
-Readers can read only Stories they created there. There are no client write
-grants or policies in this scaffold. The recordings table has no client grant
+Readers can read only Stories they created there. A member can read parent
+membership rows on their Bookshelves and their own membership row. There are no
+client write grants or policies in this scaffold. The recordings table has no client grant
 or policy; it stores provider identifiers only and is reserved for server-side
 authorization. A future private Storage bucket must have member-scoped policies;
 this migration creates no bucket. Video belongs in Mux, not Supabase Storage.
@@ -60,7 +69,8 @@ synthetic reset/disposal commands against a hosted project.
   environment.
 - **Access and residency:** enable RLS on every table, deny access by default,
   and scope reads to the caller's `auth.uid()` and active Bookshelf membership.
-  Keep buckets private. Use a US region for any hosted project.
+  Keep buckets private. Use a US region for any hosted project. Confirm the
+  hosted project's region is US before creating it.
 - **Mux (future; not implemented):** signed playback only; no public playback
   IDs and no Mux Data SDK. Set a seven-day direct-upload timeout. Put IDs only
   in Mux passthrough/metadata; never put names, titles, notes, URLs, or tokens

@@ -17,44 +17,20 @@ function appSession(session: SupabaseSession | null): Session | null {
   };
 }
 
-function callbackParameters(url: string): URLSearchParams | undefined {
+function callbackCode(url: string): string | undefined {
   try {
-    const queryStart = url.indexOf('?');
-    const hashStart = url.indexOf('#');
-    const queryEnd = hashStart >= 0 ? hashStart : url.length;
-    const query = queryStart >= 0 ? url.slice(queryStart + 1, queryEnd) : '';
-    const hash = hashStart >= 0 ? url.slice(hashStart + 1) : '';
-    const queryParams = new URLSearchParams(query);
-    const hashParams = new URLSearchParams(hash);
-    return queryParams.has('code') || queryParams.has('access_token')
-      ? queryParams
-      : hashParams.has('code') || hashParams.has('access_token')
-        ? hashParams
-        : undefined;
+    return new URL(url).searchParams.get('code') ?? undefined;
   } catch {
     return undefined;
   }
 }
 
 async function completeNativeCallback(url: string): Promise<void> {
+  const code = callbackCode(url);
+  if (!code) return;
+
   const client = await getSupabaseClient();
-  const params = callbackParameters(url);
-  if (!params) return;
-
-  const code = params.get('code');
-  if (code) {
-    const { error } = await client.auth.exchangeCodeForSession(code);
-    if (error) throw new Error('The sign-in link could not be completed');
-    return;
-  }
-
-  const accessToken = params.get('access_token');
-  const refreshToken = params.get('refresh_token');
-  if (!accessToken || !refreshToken) return;
-  const { error } = await client.auth.setSession({
-    access_token: accessToken,
-    refresh_token: refreshToken,
-  });
+  const { error } = await client.auth.exchangeCodeForSession(code);
   if (error) throw new Error('The sign-in link could not be completed');
 }
 
@@ -123,7 +99,12 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         const client = await getSupabaseClient();
         const { error } = await client.auth.signInWithOtp({
           email: email.trim(),
-          options: { emailRedirectTo: Linking.createURL('/') },
+          options: {
+            emailRedirectTo:
+              Platform.OS === 'web'
+                ? 'http://localhost:8081/auth/callback'
+                : Linking.createURL('auth/callback'),
+          },
         });
         if (error) throw new Error('The sign-in link could not be sent');
       } catch {

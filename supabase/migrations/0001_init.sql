@@ -46,9 +46,14 @@ create table public.recordings (
   created_at timestamptz not null default now()
 );
 
+-- Keep SECURITY DEFINER helpers out of the API-exposed public schema.
+create schema private;
+revoke all on schema private from public, anon;
+grant usage on schema private to authenticated;
+
 -- SECURITY DEFINER helpers avoid recursive RLS evaluation while deriving
 -- access from the caller's auth.uid() and the contextual bookshelf membership.
-create or replace function public.is_current_user_bookshelf_member(target_bookshelf_id uuid)
+create or replace function private.is_current_user_bookshelf_member(target_bookshelf_id uuid)
 returns boolean
 language sql
 stable
@@ -69,7 +74,7 @@ as $$
   );
 $$;
 
-create or replace function public.can_current_user_access_story(target_story_id uuid)
+create or replace function private.can_current_user_access_story(target_story_id uuid)
 returns boolean
 language sql
 stable
@@ -96,16 +101,21 @@ as $$
   );
 $$;
 
-revoke all on function public.is_current_user_bookshelf_member(uuid) from public, anon;
-revoke all on function public.can_current_user_access_story(uuid) from public, anon;
-grant execute on function public.is_current_user_bookshelf_member(uuid) to authenticated;
-grant execute on function public.can_current_user_access_story(uuid) to authenticated;
+revoke all on function private.is_current_user_bookshelf_member(uuid) from public, anon;
+revoke all on function private.can_current_user_access_story(uuid) from public, anon;
+grant execute on function private.is_current_user_bookshelf_member(uuid) to authenticated;
+grant execute on function private.can_current_user_access_story(uuid) to authenticated;
 
 alter table public.bookshelves enable row level security;
 alter table public.bookshelf_members enable row level security;
 alter table public.stories enable row level security;
 alter table public.story_bookshelves enable row level security;
 alter table public.recordings enable row level security;
+alter table public.bookshelves force row level security;
+alter table public.bookshelf_members force row level security;
+alter table public.stories force row level security;
+alter table public.story_bookshelves force row level security;
+alter table public.recordings force row level security;
 
 -- No client write policies or write grants are present in this scaffold.
 revoke all on table public.bookshelves from anon, authenticated;
@@ -122,27 +132,33 @@ create policy "active bookshelf members can read bookshelves"
   on public.bookshelves
   for select
   to authenticated
-  using (public.is_current_user_bookshelf_member(id));
+  using (private.is_current_user_bookshelf_member(id));
 
 create policy "active bookshelf members can read memberships"
   on public.bookshelf_members
   for select
   to authenticated
-  using (public.is_current_user_bookshelf_member(bookshelf_id));
+  using (
+    user_id = auth.uid()
+    or (
+      role = 'parent'
+      and private.is_current_user_bookshelf_member(bookshelf_id)
+    )
+  );
 
 create policy "authorized parents and readers can read allowed stories"
   on public.stories
   for select
   to authenticated
-  using (public.can_current_user_access_story(id));
+  using (private.can_current_user_access_story(id));
 
 create policy "members can read only story links they can access"
   on public.story_bookshelves
   for select
   to authenticated
   using (
-    public.is_current_user_bookshelf_member(bookshelf_id)
-    and public.can_current_user_access_story(story_id)
+    private.is_current_user_bookshelf_member(bookshelf_id)
+    and private.can_current_user_access_story(story_id)
   );
 
 -- recordings intentionally has no client grant or policy. Future server-side

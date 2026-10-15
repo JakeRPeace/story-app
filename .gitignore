@@ -3,4 +3,7 @@
 /*ChatGPT Image*.png
 
 # App, Supabase CLI, and other local credentials/configuration.
+.env
+.env.*
+!.env.example
 .env*.local

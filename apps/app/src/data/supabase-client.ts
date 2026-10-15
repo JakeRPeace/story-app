@@ -32,6 +32,10 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
  * selected. The local app path never reads or requires Supabase configuration.
  */
 export async function getSupabaseClient(): Promise<SupabaseClient> {
+  if (!__DEV__) {
+    throw new Error('Supabase client is unavailable outside development builds');
+  }
+
   clientPromise ??= createSupabaseClient();
   try {
     return await clientPromise;
