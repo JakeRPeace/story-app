@@ -43,30 +43,62 @@ export const localStore = {
     }
   },
 
-  unresolvedBackups(): File[] {
+  unresolvedBackups(includeResolved = false): File[] {
     const dir = directory();
     const marker = new File(dir, 'backups-resolved.json');
     let resolved: string[] = [];
     try { if (marker.exists) resolved = JSON.parse(marker.textSync()); } catch { /* Keep recovery enabled. */ }
     return dir.exists ? dir.list().filter((entry): entry is File =>
-      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name) && !resolved.includes(entry.name))
+      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name) && (includeResolved || !resolved.includes(entry.name)))
       .sort((a, b) => b.name.localeCompare(a.name)) : [];
   },
 
-  async listCorruptBackups(): Promise<{ name: string; json: string }[]> {
-    return Promise.all(this.unresolvedBackups().map(async (file) => ({ name: file.name, json: await file.text() })));
+  async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
+    return Promise.all(this.unresolvedBackups(includeResolved).map(async (file) => {
+      try { return { name: file.name, json: await file.text() }; }
+      catch { return { name: file.name, json: '' }; }
+    }));
   },
 
-  async clearRecoveryFlags(): Promise<void> {
+  async clearRecoveryFlags(names: string[], enableSweep: boolean, _deleteNames: string[] = []): Promise<void> {
     directory().create({ intermediates: true, idempotent: true });
-    const names = directory().list().filter((entry) => /^manifest\.corrupt-.*\.json$/.test(entry.name)).map((entry) => entry.name);
-    new File(directory(), 'backups-resolved.json').write(JSON.stringify(names));
+    const unresolved = new Set(this.unresolvedBackups().map((file) => file.name));
+    const resolved = this.unresolvedBackups(true).filter((file) => !unresolved.has(file.name)).map((file) => file.name);
+    new File(directory(), 'backups-resolved.json').write(JSON.stringify([...new Set([...resolved, ...names])]));
     const marker = new File(directory(), 'sweep-disabled.json');
-    if (marker.exists) marker.delete();
+    if (enableSweep && !this.corruptBackupExists() && marker.exists) marker.delete();
   },
 
-  corruptBackupExists(): boolean {
-    return this.unresolvedBackups().length > 0;
+  protectedClipPaths(): string[] {
+    const paths = new Set<string>();
+    // An interrupted iOS overwrite can leave only the temporary file.
+    for (const name of ['protected-clips.json', 'protected-clips.json.tmp']) {
+      const file = new File(directory(), name);
+      if (!file.exists) continue;
+      const stored: unknown = JSON.parse(file.textSync());
+      if (!Array.isArray(stored) || stored.some((path) => typeof path !== 'string')) throw new Error('Invalid clip protection');
+      for (const path of stored) paths.add(path);
+    }
+    return [...paths];
+  },
+
+  async writeProtectedClips(paths: string[]): Promise<void> {
+    const dir = directory();
+    dir.create({ intermediates: true, idempotent: true });
+    const json = JSON.stringify(paths);
+    const temporary = new File(dir, 'protected-clips.json.tmp');
+    temporary.write(json);
+    if (temporary.textSync() !== json) throw new Error('Clip protection verification failed');
+    const file = new File(dir, 'protected-clips.json');
+    await temporary.move(file, { overwrite: true });
+    // Verify the promoted file itself before discarding the recovery copy.
+    if (!file.exists || file.textSync() !== json) throw new Error('Clip protection verification failed');
+    const leftover = new File(dir, 'protected-clips.json.tmp');
+    if (leftover.exists) leftover.delete();
+  },
+
+  corruptBackupExists(includeResolved = false): boolean {
+    return this.unresolvedBackups(includeResolved).length > 0;
   },
 
   sweepDisabled(): boolean {
@@ -153,7 +185,12 @@ export const localStore = {
     return file?.exists && file.size > 0 ? file.uri : undefined;
   },
 
+  clipModificationTime(relativePath: string): number | null | undefined {
+    return clip(relativePath)?.modificationTime;
+  },
+
   deleteClip(relativePath: string): void {
+    if (this.protectedClipPaths().includes(relativePath)) return;
     const file = clip(relativePath);
     if (file?.exists) file.delete();
   },

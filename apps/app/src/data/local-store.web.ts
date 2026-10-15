@@ -23,23 +23,36 @@ export const localStore = {
     window.localStorage.removeItem(key);
     lastSeen = null;
   },
-  unresolvedBackupNames(): string[] {
+  unresolvedBackupNames(includeResolved = false): string[] {
     if (typeof window === 'undefined') return [];
     let resolved: string[] = [];
     try { resolved = JSON.parse(window.localStorage.getItem(`${key}.backups-resolved`) ?? '[]'); } catch { /* Keep recovery enabled. */ }
-    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && !resolved.includes(name)).sort().reverse();
+    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && (includeResolved || !resolved.includes(name))).sort().reverse();
   },
-  async listCorruptBackups(): Promise<{ name: string; json: string }[]> {
-    return this.unresolvedBackupNames().map((name) => ({ name, json: window.localStorage.getItem(name)! }));
+  async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
+    return this.unresolvedBackupNames(includeResolved).map((name) => ({ name, json: window.localStorage.getItem(name)! }));
   },
-  async clearRecoveryFlags(): Promise<void> {
+  async clearRecoveryFlags(names: string[], enableSweep: boolean, deleteNames: string[] = []): Promise<void> {
     if (typeof window === 'undefined') return;
-    const names = Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`));
-    window.localStorage.setItem(`${key}.backups-resolved`, JSON.stringify(names));
-    window.localStorage.removeItem(`${key}.sweep-disabled`);
+    const unresolved = this.unresolvedBackupNames();
+    const resolved = this.unresolvedBackupNames(true).filter((name) => !unresolved.includes(name));
+    window.localStorage.setItem(`${key}.backups-resolved`, JSON.stringify([...new Set([...resolved, ...names])]));
+    for (const name of deleteNames) if (names.includes(name)) window.localStorage.removeItem(name);
+    if (enableSweep && !this.corruptBackupExists()) window.localStorage.removeItem(`${key}.sweep-disabled`);
   },
-  corruptBackupExists(): boolean {
-    return this.unresolvedBackupNames().length > 0;
+  protectedClipPaths(): string[] {
+    const paths: unknown = typeof window === 'undefined' ? [] : JSON.parse(window.localStorage.getItem(`${key}.protected-clips`) ?? '[]');
+    if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) throw new Error('Invalid clip protection');
+    return paths;
+  },
+  async writeProtectedClips(paths: string[]): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const json = JSON.stringify(paths);
+    window.localStorage.setItem(`${key}.protected-clips`, json);
+    if (window.localStorage.getItem(`${key}.protected-clips`) !== json) throw new Error('Clip protection verification failed');
+  },
+  corruptBackupExists(includeResolved = false): boolean {
+    return this.unresolvedBackupNames(includeResolved).length > 0;
   },
   sweepDisabled(): boolean {
     return typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null;

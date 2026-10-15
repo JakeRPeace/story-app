@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { cleanupManifest, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { cleanupManifest, DRAFT_RETENTION_DAYS, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -28,7 +28,7 @@ export type LocalStoriesSnapshot = {
   loadError: boolean;
   recoveryNotice: boolean;
   recoveryPending: boolean;
-  restoreOlderStories(): Promise<{ restored: number; skipped: number }>;
+  restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   dismissRecoveryNotice(): Promise<void>;
   retryLoad(): Promise<void>;
@@ -85,8 +85,15 @@ async function persist(next: LocalStoryRecord[]) {
 
 let queue: Promise<unknown> = Promise.resolve();
 
+function enqueue<T>(operation: () => Promise<T>): Promise<T> {
+  const result = queue.then(operation);
+  queue = result.catch(() => {});
+  return result;
+}
+
 function mutate<T>(operation: () => Promise<T>): Promise<T> {
-  const result = queue.then(hydrateLocalStories).then(async () => {
+  return enqueue(async () => {
+    await hydrateLocalStories();
     if (loadError) throw new Error('Story storage unavailable');
     if (localStore.mergeBeforeWrite) {
       const loaded = await readRecords();
@@ -97,8 +104,6 @@ function mutate<T>(operation: () => Promise<T>): Promise<T> {
     }
     return operation();
   });
-  queue = result.catch(() => {});
-  return result;
 }
 
 let hydration: Promise<void> | undefined;
@@ -128,18 +133,24 @@ export function hydrateLocalStories(): Promise<void> {
 }
 
 export function retryLoad(): Promise<void> {
-  hydration = undefined;
-  return hydrateLocalStories();
+  return enqueue(() => {
+    hydration = undefined;
+    return hydrateLocalStories();
+  });
 }
 
 localStore.subscribe(() => {
-  queue = queue.then(retryLoad).catch(() => {});
+  void retryLoad();
 });
 
 /** Expire from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
-export async function cleanupExpiredDrafts(): Promise<void> {
+export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   if (loadError) return;
-  const kept = await cleanupManifest(localStore, stories, unknownRecords, Date.now());
+  const now = Date.now();
+  const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
+  for (const record of stories) {
+    if (!kept.includes(record)) log(record.state === 'draft' && Date.parse(record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
+  }
   stories = kept;
 }
 
@@ -150,12 +161,13 @@ export async function dismissRecoveryNotice(): Promise<void> {
   notify();
 }
 
-export function restoreOlderStories() {
+export function restoreOlderStories(bookshelfId: string) {
   return mutate(async () => {
-    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now());
+    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now(), bookshelfId);
     const loaded = await readRecords();
     stories = loaded.records;
     unknownRecords = loaded.unknown;
+    if (result.restored > 0) await cleanupExpiredDrafts(false);
     notify();
     return result;
   });
@@ -163,8 +175,9 @@ export function restoreOlderStories() {
 
 export function startFreshKeepingFiles() {
   return mutate(async () => {
-    await startFresh(localStore);
-    recoveryNotice = recoveryPending = false;
+    await startFresh(localStore, [...stories, ...unknownRecords]);
+    await readRecords();
+    await cleanupExpiredDrafts();
     notify();
   });
 }
@@ -177,10 +190,11 @@ export class DraftExistsError extends Error {
 }
 
 /** A-06: find the one active draft for a Reader on this Bookshelf. */
-export const getActiveDraft = (readerId: string, bookshelfId: string) =>
-  stories.filter(
+const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId: string) =>
+  records.filter(
     (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
   ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+export const getActiveDraft = (readerId: string, bookshelfId: string) => newestDraft(stories, readerId, bookshelfId);
 
 /** reuseExistingDraft returns the active draft without changing its saved take. */
 export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
@@ -325,10 +339,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
 
   return {
     repository,
-    getActiveDraft: (readerId, bookshelfId) =>
-      records.find(
-        (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
-      ),
+    getActiveDraft: (readerId, bookshelfId) => newestDraft(records, readerId, bookshelfId),
     hydrated,
     loadError,
     recoveryNotice,
