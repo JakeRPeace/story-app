@@ -7,7 +7,9 @@ function fixtureIdentity(id: string, role: Role): Identity {
   return { id: person.id, displayName: person.displayName, role };
 }
 
-export const devIdentities: Identity[] = [
-  fixtureIdentity('person-grandma', 'reader'),
-  fixtureIdentity('person-parent', 'parent'),
-];
+export const devIdentities: readonly Identity[] = __DEV__
+  ? [
+      fixtureIdentity('person-grandma', 'reader'),
+      fixtureIdentity('person-parent', 'parent'),
+    ]
+  : [];

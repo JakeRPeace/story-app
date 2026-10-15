@@ -8,12 +8,14 @@ import { ThemedView } from '@/components/themed-view';
 import { Radii, Spacing, SpacingScale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
+export const DEV_LOGIN_SENTINEL = 'familystory-dev-login-sentinel';
+
 export function DevLoginPanel() {
   const { session, signIn, signOut } = useAuth();
   const theme = useTheme();
 
   return (
-    <ThemedView type="backgroundElement" style={styles.panel}>
+    <ThemedView testID={DEV_LOGIN_SENTINEL} type="backgroundElement" style={styles.panel}>
       <ThemedText type="smallBold">Continue as test user</ThemedText>
       {devIdentities.map((identity) => (
         <Pressable
@@ -35,7 +37,13 @@ export function DevLoginPanel() {
           <ThemedText>
             Signed in as {session.identity.displayName} ({session.identity.role})
           </ThemedText>
-          <Pressable accessibilityRole="button" onPress={signOut} style={styles.button}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={signOut}
+            style={({ pressed }) => [
+              styles.button,
+              { backgroundColor: pressed ? theme.backgroundSelected : theme.background },
+            ]}>
             <ThemedText>Sign out</ThemedText>
           </Pressable>
         </>

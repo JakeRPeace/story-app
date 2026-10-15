@@ -13,6 +13,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     <AuthContext.Provider
       value={{
         session,
+        // TODO(A-03): signIn must validate the identity/credentials before production auth lands.
         signIn: (identity) => setSession({ identity }),
         signOut: () => setSession(null),
       }}>
