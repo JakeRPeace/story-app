@@ -154,12 +154,12 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
       {failed ? (
         <Overlay>
           <View style={styles.errorCard}>
-            <Text style={styles.overlayTitle} accessibilityRole="header">
+            <Text style={styles.errorTitle} accessibilityRole="header">
               We couldn&apos;t play this Story right now.
             </Text>
             {hasClip && (
               <>
-                <Text style={styles.overlayBody}>Check your connection and try again.</Text>
+                <Text style={styles.errorBody}>Check your connection and try again.</Text>
                 <PlayerButtonRow center>
                   <PlayerButton label="Try Again" variant="onMediaPrimary" onPress={tryAgain} />
                 </PlayerButtonRow>
@@ -250,14 +250,32 @@ const styles = StyleSheet.create({
   errorCard: {
     width: '100%',
     backgroundColor: Palette.notice,
-    borderRadius: Radii.xl,
+    borderRadius: Radii.md,
     borderLeftWidth: SpacingScale.xs,
     borderLeftColor: Palette.rose,
-    padding: SpacingScale.md,
-    gap: SpacingScale.sm,
+    paddingVertical: SpacingScale.sm,
+    paddingHorizontal: SpacingScale.md,
+    gap: SpacingScale.xs,
+    alignSelf: 'stretch',
+    maxWidth: 520,
+  },
+  errorTitle: {
+    fontFamily: FontFamily.serifItalic,
+    fontSize: 16,
+    lineHeight: 21,
+    color: Palette.ink,
+    textAlign: 'center',
+  },
+  errorBody: {
+    fontFamily: FontFamily.sans,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.ink,
+    textAlign: 'center',
   },
   scrim: {
-    borderRadius: Radii.xl,
+    borderRadius: Radii.lg,
+    overflow: 'hidden',
     position: 'absolute',
     top: 0,
     right: 0,
@@ -270,7 +288,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     gap: SpacingScale.xs,
-    padding: SpacingScale.lg,
+    padding: SpacingScale.sm,
   },
   eyebrow: {
     color: Palette.ink,
@@ -304,8 +322,6 @@ const styles = StyleSheet.create({
     marginBottom: SpacingScale.sm,
   },
   playScrim: {
-    minHeight: SpacingScale.touchTarget,
-    minWidth: SpacingScale.touchTarget,
     position: 'absolute',
     top: 0,
     right: 0,

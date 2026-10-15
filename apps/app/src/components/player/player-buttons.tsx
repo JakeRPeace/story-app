@@ -82,7 +82,7 @@ const styles = StyleSheet.create({
     minWidth: SpacingScale.touchTarget,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: 15,
+    paddingVertical: SpacingScale.md,
     paddingHorizontal: SpacingScale.lg,
     borderRadius: Radii.md,
   },

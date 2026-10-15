@@ -70,6 +70,11 @@ const styles = StyleSheet.create({
     minWidth: SpacingScale.touchTarget,
   },
   textButton: {
+    width: '100%',
+    backgroundColor: Palette.green,
+    borderRadius: Radii.md,
+    paddingVertical: SpacingScale.md,
+    alignItems: 'center',
     minHeight: SpacingScale.touchTarget,
     minWidth: SpacingScale.touchTarget,
     justifyContent: 'center',
@@ -108,9 +113,10 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.sansSemiBold,
   },
   secondary: {
-    color: Palette.muted,
+    color: Palette.greenText,
+    fontFamily: FontFamily.sansSemiBold,
+    fontSize: 14,
     textAlign: 'center',
-    textDecorationLine: 'underline',
   },
   pressed: {
     opacity: 0.7,

@@ -101,11 +101,11 @@ export function ReaderAvatar({
   }
   const initial = readerInitial(name, nameMissing);
   return (
-    <ThemedView type="backgroundSelected" style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
-      <ThemedText type="smallBold" style={!initial && styles.avatarGlyph}>
+    <View style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
+      <ThemedText type="smallBold" style={[styles.avatarLetter, !initial && styles.avatarGlyph]}>
         {initial ?? NEUTRAL_AVATAR_GLYPH}
       </ThemedText>
-    </ThemedView>
+    </View>
   );
 }
 
@@ -206,8 +206,12 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
   },
   avatarFallback: {
+    backgroundColor: Palette.thumbPersonal,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarLetter: {
+    color: Palette.thumbPersonalInk,
   },
   avatarGlyph: {
     fontSize: 12,
