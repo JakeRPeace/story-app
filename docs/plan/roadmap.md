@@ -499,7 +499,7 @@ New files, if the chosen implementation needs separate modules:
 - Persist a reminderDismissedAt value by draft ID and migrate existing manifests without losing drafts, backups, tombstones, or protected clips.
 - Dismissal persists per draft and the reminder does not recur. Review opens that draft; Finish begins the add flow; Discard uses the existing destructive confirmation. There is no snooze action (**Assumption (logged)**).
 - Recovered/restored drafts, active recovery checks, submitting drafts, and submitted Stories never receive the reminder (**Assumption (logged)**).
-- Ordinary drafts keep the existing day-14 expiry from createdAt. Recovered/restored drafts and any draft under a recovery check do not silently expire.
+- Ordinary drafts keep the existing day-14 expiry from createdAt (A-06 decided, Jake, 2026-10-15). Show the 3-day expiry warning per the [behavior spec](decisions.md#a-06-draft-expiry-behavior-spec); the pending take and drafts touched in the last 10 minutes are protected. Recovered/restored drafts and any draft under a recovery check do not silently expire.
 - Encrypt media at rest with a documented per-install key lifecycle backed by platform secure storage. Media remains readable after restart and app update. Key loss or invalidation never silently deletes the only copy.
 - Define rotation, migration, failed decrypt, device restore, discard, and expiry behavior before implementation. Verify all with synthetic media on physical devices.
 

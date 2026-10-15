@@ -10,6 +10,7 @@ This is a dated index. The [decision register](../architecture/decision-register
 | 2026-10-14 | **A-04 — Backend history:** Jake set the current proof of concept to free and local-only (Jake, 2026-10-14, relayed by Zidane). On 2026-10-15 (Jake, 2026-10-15, relayed by Zidane), Supabase + Mux became the next milestone after navigation, UI, and draft status/review playback, superseding local-only as the next step. The current app remains local until that work is built. See the [A-04 memo](../decisions/A-04-backend.md). | Current app local; next milestone decided |
 | 2026-10-14 | **A-05 — Deletion and retention:** Jake approved the proposed policy, gated on legal review with A-08. See the [decision register](../architecture/decision-register.md). | Approved default; legal gate remains |
 | 2026-10-14 | **A-06 — Recording recovery:** Partly decided (Jake, 2026-10-14, relayed by Zidane): on-device parts in scope, upload parts deferred to the cloud milestone; specific values (14-day draft, 7-day server expiry, etc.) are recommendations, not yet approved. See the [A-06 memo](../decisions/A-06-recording-upload-recovery.md). | Scope and roadmap targets recorded |
+| 2026-10-15 | **A-06 — Draft expiry (Jake, 2026-10-15, relayed by Zidane):** Unsent drafts, including recorded ones, expire 14 days after creation; the app first shows a “this draft expires in 3 days” warning; restored/recovered drafts never auto-expire; the pending take and drafts touched in the last 10 minutes are protected from expiry. See the [behavior spec](#a-06-draft-expiry-behavior-spec). Upload values (7-day server expiry, etc.) remain recommendations. | Decided by Jake |
 | 2026-10-14 / 2026-10-15 | **A-07 — Support:** phones only (no iPad/tablet). Completed 2026-10-15 (Jake, relayed by Zidane): iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1. | Decided by Jake |
 | 2026-10-14 / 2026-10-15 | **A-08 — Privacy and operations:** Jake approved the US-only invite beta with A-05 retention rules (Jake, 2026-10-15, relayed by Zidane), gated on Freya and counsel sign-off. Mux's 10-asset free cap is fine for testing; paying for more needs Jake. Still a prerequisite for real family media: Freya sign-off, counsel, processor terms, and written vendor deletion/backup windows. See the [A-08 memo](../decisions/A-08-region-residency-storage.md). | Jake product defaults decided; Freya/counsel gates remain |
 | 2026-10-07 | **P-07 — Terms:** use Your Library, Bookshelf, Story, Reader, Parent, and Book. “Library” means the collection of Bookshelves, never one Bookshelf. | Decided by Jake |
@@ -21,6 +22,28 @@ This is a dated index. The [decision register](../architecture/decision-register
 | 2026-10-15 | **App icon:** Jake picked icon option 1 (book with blossoms) from the Codex v1 reference (`docs/plan/assets/v1.png`). Replace the current app icon and splash with it. | Decided by Jake |
 | 2026-10-15 | **Listener notes (via #39):** optional Reader note to the listener is in product. #39 merged with the note; PRD requirement added. | Decided (assumption from #39 merge) |
 | 2026-10-15 | **Cloud milestone (Jake, 2026-10-15, relayed by Zidane):** after navigation, UI, and draft status/review playback work, build Supabase email magic-link Auth and database plus Mux video on free tiers. Keep the local StoryRepository and AuthProvider implementations available behind their seams. A-08 and Freya's privacy sign-off gate use of family media in the cloud. | Decided by Jake; implementation not started |
+
+## A-06 draft expiry behavior spec
+
+Source: Jake, 2026-10-15 (relayed by Zidane). Copy is for Vivi to implement.
+
+- **Expiry:** an unsent ordinary draft, including one with a recorded take, expires 14 days after it was created.
+- **Never expires automatically:** restored/recovered drafts (only the Reader's explicit action removes them).
+- **Protected from expiry:** the pending take, and any draft touched in the last 10 minutes.
+- **Warning:** from 3 days before expiry, the draft card shows a non-destructive banner. Expiry only ever removes the draft's own accounted media through the existing tombstone path.
+
+| State | Banner copy | Action |
+|---|---|---|
+| 3 days left | This draft expires in 3 days | **Keep working** (opens the draft) |
+| 2 days left | This draft expires in 2 days | **Keep working** |
+| 1 day left | This draft expires tomorrow | **Keep working** |
+
+Optional subline under the banner: “Unsent drafts are removed after 14 days.”
+
+- **Assumption (logged): editing does not reset the clock.** Existing docs and the PR #45 sweep count expiry from createdAt; “touched” (updatedAt) only feeds the 10-minute guard. Opening, editing, or re-recording does not restart the 14 days.
+- **Assumption (logged): day counting.** “Days left” is whole days remaining, rounded up from elapsed hours since createdAt (3 days left from 264 hours); the banner shows on the next Bookshelf visit.
+- **Assumption (logged): day-7 reminder.** The approved warning is the 3-day banner. The earlier day-7 “Story waiting” reminder is still an unapproved assumption, not part of this decision.
+- The warning is shown only to the Reader who owns the draft, never to Parents.
 
 ## Assumptions logged for implementation
 

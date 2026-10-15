@@ -33,6 +33,7 @@ A-08 remains a prerequisite before real family data: confirm region, processor D
 
 ## Recording and privacy
 
+- A-06 draft expiry decided (Jake, 2026-10-15): unsent drafts, including recorded ones, expire 14 days from creation, with a 3-day warning first; the pending take and drafts touched in the last 10 minutes are protected; restored drafts never auto-expire. See [decisions](decisions.md#a-06-draft-expiry-behavior-spec).
 - Ordinary local unsent drafts use the current 14-day expiry from creation; the day-7 reminder is not implemented. Its exact threshold and dismissal behavior are Assumption (logged). Restored and recovered drafts never auto-expire; only explicit user action deletes them. These are the A-06 roadmap targets, subject to physical-device evidence.
 - A finished local draft remains on-device until the cloud server confirms finalization; failed upload does not delete it. Discard and re-record remove only the draft's own accounted media. Recovery flags, corrupt backups, and protected clips fail closed against sweeping.
 - Planned for the Supabase + Mux milestone, incomplete server uploads expire 7 days after the last chunk; this is not current behavior. A finished local draft remains until server finalization; the cloud target keeps ordinary local drafts for 14 days and shows a reminder from day 7. Global erasure follows A-05: live access removed immediately, formal erasure completes within 30 days, encrypted database backups age out by day 30, and restores reapply deletion tombstones before serving data. A-05 is gated by A-08/legal review.

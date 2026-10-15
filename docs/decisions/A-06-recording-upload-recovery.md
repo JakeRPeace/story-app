@@ -1,6 +1,8 @@
 # A-06 Recording and upload recovery: recommendation memo
 
-> **Status note:** Partly decided (Jake, 2026-10-14, relayed by Zidane): on-device parts in scope, upload parts deferred to the cloud milestone; specific values (14-day draft, 7-day server expiry, etc.) are recommendations, not yet approved. See the [decision register](../architecture/decision-register.md).
+> **Status note (2026-10-15):** Local draft expiry decided (Jake, 2026-10-15, relayed by Zidane): unsent drafts, including recorded ones, expire 14 days after creation; the app first shows a “This draft expires in 3 days” warning; restored/recovered drafts never auto-expire; the pending take and drafts touched in the last 10 minutes are protected from expiry. See the [decision register](../architecture/decision-register.md).
+>
+> **Earlier status note:** Partly decided (Jake, 2026-10-14, relayed by Zidane): on-device parts in scope, upload parts deferred to the cloud milestone; specific values (14-day draft, 7-day server expiry, etc.) are recommendations, not yet approved. See the [decision register](../architecture/decision-register.md).
 
 **Status:** Freya proposal; Jake has not approved the detailed values. The cloud upload behaviors are now in the next milestone; proposed numbers remain assumptions until device validation and review.
 **Issue:** #11. **Related:** A-05 (#8, approved 2026-10-14, gated on legal review with A-08), A-07 (#13), A-08 (#12). Complements Garnet's [A-04](A-04-backend.md) and [A-08](A-08-region-residency-storage.md) memos (PR #31).
