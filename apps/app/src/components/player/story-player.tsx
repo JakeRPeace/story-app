@@ -87,27 +87,38 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
     setMediaFocusable(container, showControls);
   }, [container, showControls]);
 
+  const handlePlaybackRejection = useCallback((error: unknown) => {
+    const name = error && typeof error === 'object' && 'name' in error ? error.name : undefined;
+    if (name === 'AbortError') return;
+    if (name === 'NotAllowedError') {
+      setPlayRefused(false);
+      setPhase('ready');
+      return;
+    }
+    setPlayRefused(true);
+  }, []);
+
   // Start right away only when the person tapped "Play Next Story" on the previous Story.
   useEffect(() => {
     if (hasClip && container && consumeAutoplay(story.id)) {
-      playMedia(player, container).catch(() => setPlayRefused(true));
+      playMedia(player, container).catch(handlePlaybackRejection);
     }
-  }, [player, hasClip, container, story.id]);
+  }, [player, hasClip, container, story.id, handlePlaybackRejection]);
 
-  // Rejections only set the error state; nothing is logged or rethrown.
+  // Classify rejections by name only; nothing is logged or rethrown.
   const play = () => {
     setPhase('playing');
-    playMedia(player, container).catch(() => setPlayRefused(true));
+    playMedia(player, container).catch(handlePlaybackRejection);
   };
   const watchAgain = () => {
     setPhase('playing');
-    restartMedia(player, container).catch(() => setPlayRefused(true));
+    restartMedia(player, container).catch(handlePlaybackRejection);
   };
   const tryAgain = () => {
     if (!hasClip) return;
     setPhase('playing');
     setPlayRefused(false);
-    reloadMedia(player, container, source).catch(() => setPlayRefused(true));
+    reloadMedia(player, container, source).catch(handlePlaybackRejection);
   };
 
   return (
@@ -145,20 +156,13 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
           <Text style={styles.overlayTitle} accessibilityRole="header">
             We couldn&apos;t play this Story right now.
           </Text>
-          {hasClip ? (
+          {hasClip && (
             <>
               <Text style={styles.overlayBody}>Check your connection and try again.</Text>
               <PlayerButtonRow center>
                 <PlayerButton label="Try Again" variant="onMediaPrimary" onPress={tryAgain} />
               </PlayerButtonRow>
             </>
-          ) : (
-            // No clip: nothing to retry, so no retry hint (Garnet); offer the way back instead.
-            <View style={styles.noClipActions}>
-              <PlayerButtonRow center>
-                <BackToBookshelf variant="onMediaPrimary" />
-              </PlayerButtonRow>
-            </View>
           )}
         </Overlay>
       ) : phase === 'ready' ? (
@@ -247,7 +251,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 0.9)',
+    backgroundColor: 'rgba(0, 0, 0, 1)',
   },
   overlayContent: {
     flexGrow: 1,
@@ -272,9 +276,6 @@ const styles = StyleSheet.create({
     fontWeight: 700,
     fontStyle: 'italic',
     textAlign: 'center',
-  },
-  noClipActions: {
-    marginTop: Spacing.two,
   },
   overlayBody: {
     color: '#FFFFFF',
