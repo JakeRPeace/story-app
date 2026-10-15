@@ -1,8 +1,12 @@
 export type Role = 'reader' | 'parent';
 
+export type AuthStatus = 'loading' | 'signed-in' | 'signed-out';
+export type AuthProviderKind = 'local' | 'supabase';
+
 export interface Identity {
   id: string;
-  role: Role;
+  /** Roles are local test-fixture context, not a global role on cloud accounts. */
+  role?: Role;
   displayName: string;
 }
 
@@ -11,7 +15,10 @@ export interface Session {
 }
 
 export interface AuthContextValue {
+  provider: AuthProviderKind;
+  status: AuthStatus;
   session: Session | null;
-  signIn(identity: Identity): void;
-  signOut(): void;
+  requestMagicLink(email: string): Promise<void>;
+  signIn(identity: Identity): Promise<void>;
+  signOut(): Promise<void>;
 }

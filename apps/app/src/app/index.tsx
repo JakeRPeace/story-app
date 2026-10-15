@@ -44,7 +44,7 @@ export default function BookshelfScreen() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
-  const { session } = useAuth();
+  const { session, provider: authProvider } = useAuth();
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
@@ -167,7 +167,7 @@ export default function BookshelfScreen() {
             <ReactNative.RefreshControl refreshing={refreshing} onRefresh={() => void refreshBookshelf()} />
           }>
           <View style={styles.content}>
-            {DevLoginPanel && <DevLoginPanel />}
+            {DevLoginPanel && authProvider === 'local' && <DevLoginPanel />}
             {loadError && (
               <View style={styles.list}>
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>

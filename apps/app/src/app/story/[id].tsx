@@ -25,7 +25,7 @@ const DETAILS_BASIS = 220;
 
 /** Pre-render each fixture Story for `web.output: "static"` exports. */
 export async function generateStaticParams(): Promise<Record<string, string>[]> {
-  return storyRepository.listStoryIds().map((id) => ({ id }));
+  return (await storyRepository.listStoryIds()).map((id) => ({ id }));
 }
 
 /**

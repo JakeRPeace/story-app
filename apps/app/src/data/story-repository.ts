@@ -3,9 +3,9 @@
  * Screens must not call a backend or cloud SDK directly (see
  * docs/architecture/platform-recommendation.md).
  *
- * The fixture implementation is synchronous so the web target can render
- * Bookshelf content statically. When a real backend is chosen (A-04), this
- * interface is expected to become async.
+ * Local implementations can answer synchronously, while remote implementations
+ * return promises. Screens that use the selected app-wide repository must
+ * await reads; the local recording workflow keeps its narrower local contract.
  */
 import type { Story, StoryType } from '@/domain/types';
 import * as fixtures from '@/fixtures/family';
@@ -47,23 +47,38 @@ export type StorySummary = {
   note?: string;
 };
 
+export type RepositoryResult<T> = T | Promise<T>;
+
 export interface StoryRepository {
   /** The Bookshelf the app opens to until Your Library exists. */
-  getDefaultBookshelf(): BookshelfSummary | undefined;
-  getBookshelf(bookshelfId: string): BookshelfSummary | undefined;
+  getDefaultBookshelf(): RepositoryResult<BookshelfSummary | undefined>;
+  getBookshelf(bookshelfId: string): RepositoryResult<BookshelfSummary | undefined>;
   /** Visible Stories on the Bookshelf (see isStoryVisible), newest first. */
-  listStories(bookshelfId: string): StorySummary[];
+  listStories(bookshelfId: string): RepositoryResult<StorySummary[]>;
   /** A visible Story on any accessible Bookshelf; undefined otherwise (e.g. still uploading). */
-  getStory(storyId: string): StorySummary | undefined;
+  getStory(storyId: string): RepositoryResult<StorySummary | undefined>;
   /** Delete a locally saved Story and its family content. Sample Stories are read-only. */
   deleteStory(storyId: string): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
-  listStoryIds(): string[];
+  listStoryIds(): RepositoryResult<string[]>;
   /**
    * The Story after `storyId` in the Bookshelf's listStories order, for the
    * Player's "Up Next". Undefined at the final Story or if `storyId` is not on
    * that Bookshelf.
    */
+  getNextStory(
+    bookshelfId: string,
+    storyId: string,
+  ): RepositoryResult<StorySummary | undefined>;
+}
+
+/** Synchronous extension used only by the local recording and fixture flow. */
+export interface LocalStoryRepository extends StoryRepository {
+  getDefaultBookshelf(): BookshelfSummary | undefined;
+  getBookshelf(bookshelfId: string): BookshelfSummary | undefined;
+  listStories(bookshelfId: string): StorySummary[];
+  getStory(storyId: string): StorySummary | undefined;
+  listStoryIds(): string[];
   getNextStory(bookshelfId: string, storyId: string): StorySummary | undefined;
 }
 
@@ -118,7 +133,7 @@ function toSummary(story: Story): StorySummary {
   };
 }
 
-export const fixtureStoryRepository: StoryRepository = {
+export const fixtureStoryRepository: LocalStoryRepository = {
   getDefaultBookshelf() {
     return fixtureStoryRepository.getBookshelf(fixtures.DEFAULT_BOOKSHELF_ID);
   },
