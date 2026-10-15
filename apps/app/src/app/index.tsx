@@ -27,7 +27,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, loadError, retryLoad } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice } = useLocalStories();
   const finishing = useRef(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -71,12 +71,19 @@ export default function BookshelfScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
             {DevLoginPanel && <DevLoginPanel />}
-            {loadError ? (
-              <>
+            {loadError && (
+              <View style={styles.list}>
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
-              </>
-            ) : bookshelf ? (
+              </View>
+            )}
+            {recoveryNotice && (
+              <View style={styles.list}>
+                <ThemedText>Some older saved Stories couldn&apos;t be opened. We kept a copy and nothing was deleted.</ThemedText>
+                <PlayerButton label="OK" testID="dismiss-recovery-notice" onPress={() => void dismissRecoveryNotice().catch(() => setError(true))} />
+              </View>
+            )}
+            {bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {reader && (

@@ -9,31 +9,24 @@ import {
   type StorySummary,
 } from './story-repository';
 import { localStore } from './local-store';
-import { canCleanUp, orphanClips, type ManifestLoad } from './sweep-policy';
 
-export type LocalStoryRecord = {
-  id: string;
-  readerId: string;
-  bookshelfId: string;
-  state: 'draft' | 'finished';
-  createdAt: string;
-  updatedAt: string;
-  durationMs?: number;
-  media: { kind: 'file'; relativePath: string } | { kind: 'sample'; sampleKey: string } | null;
-};
+import { cleanupManifest, loadManifest, persistManifest, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
-export const DRAFT_RETENTION_DAYS = 14;
+export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
 
 let stories: LocalStoryRecord[] = [];
 let unknownRecords: unknown[] = [];
 let loadError = false;
-let manifestLoad: ManifestLoad = 'missing';
+let recoveryNotice = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
   getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
   hydrated: boolean;
   loadError: boolean;
+  recoveryNotice: boolean;
+  dismissRecoveryNotice(): Promise<void>;
   retryLoad(): Promise<void>;
 };
 
@@ -81,7 +74,7 @@ async function persist(next: LocalStoryRecord[]) {
     next = [...next, ...stored.records.filter((record) => !knownIds.has(record.id))];
     unknownRecords = stored.unknown;
   }
-  await localStore.writeManifest(JSON.stringify({ version: 1, stories: [...next, ...unknownRecords] }));
+  await persistManifest(localStore, next, unknownRecords);
   stories = next;
   notify();
 }
@@ -127,27 +120,9 @@ function valid(value: unknown): value is LocalStoryRecord {
 let hydration: Promise<void> | undefined;
 
 async function readRecords() {
-  const json = await localStore.readManifest();
-  if (json === null) {
-    manifestLoad = 'missing';
-    return { records: [], unknown: [] };
-  }
-  let manifest;
-  try {
-    manifest = JSON.parse(json);
-    if (manifest?.version !== 1 || !Array.isArray(manifest.stories)) throw new Error('Invalid manifest');
-  } catch {
-    manifestLoad = 'quarantined';
-    loadError = true;
-    await localStore.quarantineManifest(json);
-    log('manifest quarantined');
-    return { records: [], unknown: [] };
-  }
-  manifestLoad = 'ok';
-  return {
-    records: manifest.stories.filter(valid) as LocalStoryRecord[],
-    unknown: manifest.stories.filter((record: unknown) => !valid(record)) as unknown[],
-  };
+  const loaded = await loadManifest(localStore);
+  recoveryNotice = loaded.recoveryNotice;
+  return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
 /** Load durable records, preserving unknown data and publishing failures to screens. */
@@ -158,9 +133,6 @@ export function hydrateLocalStories(): Promise<void> {
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
-      if (manifestLoad === 'missing' && (localStore.listClipPaths().length > 0 || localStore.corruptBackupExists())) {
-        loadError = true;
-      }
       await cleanupExpiredDrafts();
     } catch {
       loadError = true;
@@ -181,43 +153,16 @@ localStore.subscribe(() => {
 
 /** Expire from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
 export async function cleanupExpiredDrafts(): Promise<void> {
-  const clipPaths = localStore.listClipPaths();
-  // Never sweep while any manifest.corrupt-* backup exists.
-  const allowed = canCleanUp({ manifest: manifestLoad, clipPaths, corruptBackupExists: localStore.corruptBackupExists() });
-  if (!allowed) {
-    log('cleanup skipped', clipPaths.length);
-    return;
-  }
-  const cutoff = Date.now() - DRAFT_RETENTION_DAYS * 86400000;
-  const removed: LocalStoryRecord[] = [];
-  const kept: LocalStoryRecord[] = [];
-  for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
-    let reason;
-    if (record.state === 'draft' && Date.parse(record.createdAt) < cutoff) reason = 'expired';
-    else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
-    else if (record.media?.kind === 'file' && !localStore.resolveClipUri(record.media.relativePath)) reason = 'missing file';
-    else if (record.state === 'draft' && kept.some((s) => s.state === 'draft' &&
-      s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
-    if (reason) {
-      log(reason, record.id);
-      removed.push(record);
-    } else kept.push(record);
-  }
-  // Persist before deleting anything, so failed cleanup retains loaded records and files.
-  if (removed.length) await persist(kept);
-  const referenced = new Set(stories.flatMap((record) =>
-    record.media?.kind === 'file' ? [record.media.relativePath] : []));
-  // Unknown records may belong to a newer schema; retain their referenced files too.
-  for (const record of unknownRecords) {
-    const path = (record as { media?: { relativePath?: unknown } } | null)?.media?.relativePath;
-    if (typeof path === 'string') referenced.add(path);
-  }
-  let count = 0;
-  for (const path of orphanClips(clipPaths, referenced, allowed)) {
-    localStore.deleteClip(path);
-    count++;
-  }
-  log('orphan swept', count);
+  if (loadError) return;
+  const kept = await cleanupManifest(localStore, stories, unknownRecords, Date.now());
+  stories = kept;
+}
+
+export async function dismissRecoveryNotice(): Promise<void> {
+  const incident = await localStore.recoveryIncident();
+  if (incident) await localStore.dismissRecoveryNotice(incident);
+  recoveryNotice = false;
+  notify();
 }
 
 export class DraftExistsError extends Error {
@@ -233,12 +178,12 @@ export const getActiveDraft = (readerId: string, bookshelfId: string) =>
     (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
   ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
 
-/** A-06: replace the Reader's active draft on this Bookshelf; log ids only. */
-export function createDraft(readerId: string, bookshelfId: string, options?: { replace?: boolean }): Promise<LocalStoryRecord> {
+/** reuseExistingDraft returns the active draft without changing its saved take. */
+export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
   return mutate(async () => {
     const previous = getActiveDraft(readerId, bookshelfId);
     if (previous?.media) {
-      if (!options?.replace) throw new DraftExistsError();
+      if (!options?.reuseExistingDraft) throw new DraftExistsError();
       return previous;
     }
     const now = new Date().toISOString();
@@ -289,7 +234,7 @@ export function saveDraftClip(
         ),
       );
     } catch (error) {
-      if (media.kind === 'file' && !await localStore.manifestReferences(media.relativePath)) {
+      if (media.kind === 'file' && !localStore.corruptBackupExists() && !localStore.sweepDisabled() && !await localStore.manifestReferences(media.relativePath)) {
         localStore.deleteClip(media.relativePath);
       }
       throw error;
@@ -382,6 +327,8 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
       ),
     hydrated,
     loadError,
+    recoveryNotice,
+    dismissRecoveryNotice,
     retryLoad,
   };
 }

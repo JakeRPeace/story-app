@@ -17,7 +17,9 @@ export const localStore = {
   },
   async quarantineManifest(json: string): Promise<void> {
     if (typeof window === 'undefined') return;
-    window.localStorage.setItem(`${key}.corrupt-${Date.now()}`, json);
+    const backup = `${key}.corrupt-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    window.localStorage.setItem(backup, json);
+    if (window.localStorage.getItem(backup) !== json) throw new Error('Backup verification failed');
     window.localStorage.removeItem(key);
     lastSeen = null;
   },
@@ -28,8 +30,31 @@ export const localStore = {
     }
     return false;
   },
+  sweepDisabled(): boolean {
+    return typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null;
+  },
+  async disableSweep(fingerprint: string): Promise<void> {
+    if (typeof window !== 'undefined') window.localStorage.setItem(`${key}.sweep-disabled`, fingerprint);
+  },
+  async recoveryIncident(): Promise<string | null> {
+    if (typeof window === 'undefined') return null;
+    const backups: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index++) {
+      const name = window.localStorage.key(index);
+      if (name?.startsWith(`${key}.corrupt-`)) backups.push(name);
+    }
+    return backups.sort().at(-1) ?? window.localStorage.getItem(`${key}.sweep-disabled`);
+  },
+  async noticeDismissed(): Promise<string | null> {
+    return typeof window === 'undefined' ? null : window.localStorage.getItem(`${key}.notice-dismissed`);
+  },
+  async dismissRecoveryNotice(incident: string): Promise<void> {
+    if (typeof window !== 'undefined') window.localStorage.setItem(`${key}.notice-dismissed`, incident);
+  },
   async manifestReferences(path: string): Promise<boolean> {
-    return typeof window !== 'undefined' && !!window.localStorage.getItem(key)?.includes(path);
+    const json = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
+    const manifest = json === null ? null : JSON.parse(json);
+    return Array.isArray(manifest?.stories) && manifest.stories.some((record: { media?: { relativePath?: string } } | null) => record?.media?.relativePath === path);
   },
   async writeManifest(json: string): Promise<void> {
     if (typeof window !== 'undefined') {

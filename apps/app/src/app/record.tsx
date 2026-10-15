@@ -1,9 +1,9 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { confirmDiscard } from '@/components/confirm';
+import { confirmDiscard, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
 import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
@@ -25,6 +25,7 @@ export default function RecordScreen() {
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [newTake, setNewTake] = useState(false);
   const pending = useRef(false);
 
   async function act(operation: () => Promise<void>) {
@@ -51,9 +52,9 @@ export default function RecordScreen() {
           <>
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
-            {draft?.media ? (
+            {draft?.media && !newTake ? (
               <>
-                <ThemedText>Your Story is safe on this phone.</ThemedText>
+                <ThemedText>{Platform.OS === 'web' ? 'Your sample Story is ready to finish.' : 'Your Story is safe on this phone.'}</ThemedText>
                 <PlayerButton
                   label="Finish"
                   testID="finish-story"
@@ -70,8 +71,7 @@ export default function RecordScreen() {
                   disabled={busy || !bookshelf}
                   onPress={() => void act(async () => {
                     if (!bookshelf) return;
-                    const created = await createDraft(reader.id, bookshelf.id, { replace: true });
-                    if (__DEV__) await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
+                    if (await confirmRecordAgain()) setNewTake(true);
                   })}
                 />
                 {!__DEV__ && <ThemedText>Recording with the camera is coming soon.</ThemedText>}
@@ -87,17 +87,26 @@ export default function RecordScreen() {
                 />
               </>
             ) : __DEV__ ? (
-              <PlayerButton
-                label="Use sample clip"
-                testID="use-sample-clip"
-                variant="onMediaPrimary"
-                disabled={busy || !bookshelf}
-                onPress={() => void act(async () => {
-                  if (!bookshelf) return;
-                  const created = await createDraft(reader.id, bookshelf.id);
-                  await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
-                })}
-              />
+              <>
+                {newTake && (
+                  <>
+                    <ThemedText>Your last take is kept until you save a new one.</ThemedText>
+                    <PlayerButton label="Keep last take" disabled={busy} onPress={() => setNewTake(false)} />
+                  </>
+                )}
+                <PlayerButton
+                  label="Use sample clip"
+                  testID="use-sample-clip"
+                  variant="onMediaPrimary"
+                  disabled={busy || !bookshelf}
+                  onPress={() => void act(async () => {
+                    if (!bookshelf) return;
+                    const created = await createDraft(reader.id, bookshelf.id, { reuseExistingDraft: newTake });
+                    await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
+                    setNewTake(false);
+                  })}
+                />
+              </>
             ) : (
               <ThemedText>Recording with the camera is coming soon.</ThemedText>
             )}

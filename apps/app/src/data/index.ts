@@ -10,7 +10,7 @@ export function useStoryRepository() {
 
 export {
   createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft,
-  useLocalStories, hydrateLocalStories, retryLoad, DraftExistsError,
+  useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
 } from './local-story-repository';
 export type { RecordingRepository } from './recording-repository';
 

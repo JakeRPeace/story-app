@@ -45,12 +45,13 @@ export default function StoryPlayerScreen() {
       <SafeAreaView style={styles.screen}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
-            {loadError ? (
+            {loadError && (
               <View style={styles.meta}>
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
-            ) : !story && !hydrated ? (
+            )}
+            {!story && !hydrated ? (
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
