@@ -58,11 +58,15 @@ export type PendingTake = {
   createdAt: string;
 };
 
+export function validCameraCacheFileName(value: unknown): value is string {
+  return typeof value === 'string' && /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.(mp4|mov)$/i.test(value);
+}
+
 export function validPendingTake(value: unknown): value is PendingTake {
   const take = value as PendingTake;
   return !!take && typeof take.draftId === 'string' && /^local-[a-z0-9-]+$/.test(take.draftId) &&
     typeof take.readerId === 'string' && typeof take.bookshelfId === 'string' &&
-    typeof take.cacheFileName === 'string' && /^[a-z0-9_-]+\.(mp4|mov)$/i.test(take.cacheFileName) &&
+    validCameraCacheFileName(take.cacheFileName) &&
     (take.importPath === undefined || (typeof take.importPath === 'string' &&
       /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(take.importPath) && take.importPath.startsWith(`stories/${take.draftId}-`))) &&
     Number.isFinite(take.durationMs) && take.durationMs > 0 && take.durationMs <= 1800000 &&

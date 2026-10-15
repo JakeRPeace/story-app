@@ -1,3 +1,7 @@
+export async function confirmDismissPendingCheck(): Promise<boolean> {
+  return window.confirm("Dismiss this check?\nThe unsaved recording will be deleted from this phone. This can't be undone.");
+}
+
 export async function confirmKeepRecovered(): Promise<boolean> {
   return window.confirm('Add this recording to the Bookshelf?');
 }

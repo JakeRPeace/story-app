@@ -22,7 +22,7 @@ import {
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository: storyRepository, getActiveDraft, pendingTake, pendingTakeWriteFailed, needsCheck } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useLocalStories();
   const { session } = useAuth();
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
@@ -109,8 +109,20 @@ export default function RecordScreen() {
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
             {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
-            {pendingTakeWriteFailed && <ThemedText testID="pending-take-unsaved">{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>}
-            {readerPendingTake && !cameraBusy ? (
+            {pendingTakeWriteFailed && (
+              <>
+                <ThemedText testID="pending-take-unsaved">{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
+                {!cameraBusy && (
+                  <>
+                    <PlayerButton label="Try saving again" disabled={busy || needsCheck || !bookshelf} onPress={() => void act(() => retryPendingTake(bookshelf?.id))} />
+                    <PlayerButton label="Discard" disabled={busy || needsCheck} onPress={() => void act(async () => {
+                      if (await confirmDiscard()) await discardPendingTake();
+                    })} />
+                  </>
+                )}
+              </>
+            )}
+            {(readerPendingTake || pendingTakeWriteFailed) && !cameraBusy ? (
               <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
             ) : draft?.media && !newTake && !cameraBusy ? (
               review

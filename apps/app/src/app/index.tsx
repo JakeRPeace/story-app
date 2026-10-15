@@ -1,9 +1,9 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { confirmDiscard, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
+import { confirmDiscard, confirmDismissPendingCheck, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { RecoveredRecordingCard } from '@/components/bookshelf/recovered-recording-card';
@@ -21,6 +21,7 @@ import {
   keepRecoveredRecording,
   NeedsCheckError,
   PENDING_TAKE_CHECK_MESSAGE,
+  PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
@@ -33,7 +34,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -93,13 +94,13 @@ export default function BookshelfScreen() {
   }
 
   async function handlePending(discard: boolean) {
-    if (!readerPendingTake || finishing.current || (discard && needsCheck)) return;
+    if ((!readerPendingTake && !pendingTakeWriteFailed) || finishing.current || (discard && needsCheck)) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
     try {
       if (discard) { if (await confirmDiscard()) await discardPendingTake(); }
-      else await retryPendingTake();
+      else await retryPendingTake(bookshelf?.id);
     } catch { setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
@@ -110,16 +111,8 @@ export default function BookshelfScreen() {
     setBusy(true);
     setError(false);
     try {
-      if (recover && reader && bookshelf) await recoverPendingTake(reader.id, bookshelf.id);
-      else {
-        const confirmed = await new Promise<boolean>((resolve) => {
-          Alert.alert('Dismiss this check?', "We'll stop protecting the unsaved recording.", [
-            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-            { text: 'Dismiss', style: 'destructive', onPress: () => resolve(true) },
-          ], { cancelable: true, onDismiss: () => resolve(false) });
-        });
-        if (confirmed) await dismissPendingTakeCheck();
-      }
+      if (recover && reader && bookshelf) await recoverPendingTake(bookshelf.id);
+      else if (await confirmDismissPendingCheck()) await dismissPendingTakeCheck();
     } catch { setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
@@ -156,6 +149,13 @@ export default function BookshelfScreen() {
                   setError(false);
                   void repairProtection().then(() => setRestoreMessage('')).catch(() => setError(true)).finally(() => setBusy(false));
                 }} />
+              </View>
+            )}
+            {pendingTakeWriteFailed && (
+              <View testID="bookshelf-pending-take-unsaved" style={styles.protectionCard}>
+                <ThemedText>{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
+                <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => void handlePending(false)} />
+                <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
               </View>
             )}
             {pendingTakeNeedsCheck && (
@@ -207,11 +207,11 @@ export default function BookshelfScreen() {
                     label="Record a Story"
                     testID="record-story"
                     variant="onMediaPrimary"
-                    disabled={!!pendingTake}
+                    disabled={!!pendingTake || pendingTakeWriteFailed}
                   />
                 )}
                 {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
-                {readerPendingTake && (
+                {readerPendingTake && !pendingTakeWriteFailed && (
                   <View style={styles.list}>
                     <ThemedText>A recording is waiting to be saved.</ThemedText>
                     <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
