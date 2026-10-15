@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -21,6 +21,7 @@ let loadError = false;
 let recoveryNotice = false;
 let recoveryPending = false;
 let protectionUnreadable = false;
+let pendingTake: PendingTake | null = null;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -32,6 +33,9 @@ export type LocalStoriesSnapshot = {
   recoveryNotice: boolean;
   recoveryPending: boolean;
   protectionUnreadable: boolean;
+  pendingTake: PendingTake | null;
+  retryPendingTake(): Promise<void>;
+  discardPendingTake(): Promise<void>;
   restoreOlderStories(bookshelfId: string, readerId?: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   dismissRecoveryNotice(): Promise<void>;
@@ -127,11 +131,17 @@ export function hydrateLocalStories(): Promise<void> {
   return hydration ??= (async () => {
     loadError = false;
     try {
+      pendingTake = localStore.readPendingTake();
       const swept = localStore.sweepCameraCache();
       if (swept !== undefined) log('camera cache swept', swept);
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
+      if (pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
+        localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`))) {
+        await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
+      }
+      if (pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
       await cleanupExpiredDrafts();
     } catch {
       loadError = true;
@@ -209,6 +219,7 @@ export const listRecoveredRecordings = () => snapshot.listRecoveredRecordings();
 /** reuseExistingDraft returns the active draft without changing its saved take. */
 export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
   return mutate(async () => {
+    if (pendingTake) throw new DraftExistsError();
     const previous = getActiveDraft(readerId, bookshelfId);
     if (previous?.media) {
       if (!options?.reuseExistingDraft) throw new DraftExistsError();
@@ -250,41 +261,74 @@ export function saveDraftClip(
     if (!Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 1800000) {
       throw new Error('Invalid duration');
     }
-    if ('sampleKey' in clip && !sampleClipByKey[clip.sampleKey]) throw new Error('Unknown sample');
-    const media: NonNullable<LocalStoryRecord['media']> =
-      'sourceUri' in clip
-        ? { kind: 'file', relativePath: await localStore.moveClipIn(clip.sourceUri, id) }
-        : { kind: 'sample', sampleKey: clip.sampleKey };
-    try {
-      await persist(
-        stories.map((s) =>
-          s === draft ? { ...s, media, durationMs, updatedAt: new Date().toISOString() } : s,
-        ),
-      );
-    } catch (error) {
-      if ('sourceUri' in clip) await localStore.restoreSource(clip.sourceUri).catch(() => {});
-      throw error;
+    if ('sourceUri' in clip) {
+      await rememberTake(id, clip.sourceUri, durationMs);
+      return importPendingTake();
     }
+    if ('sampleKey' in clip && !sampleClipByKey[clip.sampleKey]) throw new Error('Unknown sample');
+    if (pendingTake) throw new Error('A recording is waiting');
+    const media: NonNullable<LocalStoryRecord['media']> = { kind: 'sample', sampleKey: clip.sampleKey };
+    await persist(
+      stories.map((s) =>
+        s === draft ? { ...s, media, durationMs, updatedAt: new Date().toISOString() } : s,
+      ),
+    );
     try {
-      if ('sourceUri' in clip) localStore.deleteSource(clip.sourceUri);
       if (draft.media?.kind === 'file') await deleteMedia(draft, false);
     } catch { log('saved media cleanup deferred', id); }
     log('saved', id);
   });
 }
 
-export const rememberPendingRecording = (uri?: string) => localStore.rememberPendingRecording(uri);
-
-export async function discardPendingRecording(sourceUri: string) {
-  // Discard an untouched cache source even when storage cannot accept manifest writes.
-  if (localStore.sourceExists(sourceUri)) return localStore.deleteSource(sourceUri);
-  return mutate(async () => {
-    // Replace a failed temporary manifest before rolling an imported take back to cache.
-    await persist(stories);
-    await localStore.restoreSource(sourceUri);
-    localStore.deleteSource(sourceUri);
-  });
+async function rememberTake(id: string, sourceUri: string, durationMs: number) {
+  const draft = draftById(id);
+  const cacheFileName = localStore.cacheFileName(sourceUri);
+  const existing = localStore.readPendingTake();
+  if (!cacheFileName || (existing && (existing.draftId !== id || existing.cacheFileName !== cacheFileName))) throw new Error('Pending take unavailable');
+  await localStore.writePendingTake(existing ?? { draftId: id, readerId: draft.readerId, bookshelfId: draft.bookshelfId, cacheFileName, durationMs, createdAt: new Date().toISOString() });
+  pendingTake = localStore.readPendingTake();
+  notify();
 }
+
+export const rememberPendingRecording = (id: string, sourceUri: string, durationMs: number) =>
+  mutate(() => rememberTake(id, sourceUri, durationMs));
+
+async function importPendingTake() {
+  const take = localStore.readPendingTake();
+  if (!take) return;
+  try {
+    if (localStore.tombstones().includes(take.draftId)) return await removePendingTake();
+    if (!take.importPath || !fileReferences([...stories, ...unknownRecords]).has(take.importPath)) {
+      const previous = stories.find((record) => record.id === take.draftId);
+      const relativePath = await localStore.moveClipIn(localStore.pendingTakeUri(take), take.draftId);
+      const record: LocalStoryRecord = { ...previous, id: take.draftId, readerId: take.readerId, bookshelfId: take.bookshelfId, state: 'draft', createdAt: previous?.createdAt ?? take.createdAt, updatedAt: new Date().toISOString(), durationMs: take.durationMs, media: { kind: 'file', relativePath } };
+      await persist([...stories.filter((record) => record.id !== take.draftId), record]);
+      if (previous?.media?.kind === 'file' && previous.media.relativePath !== relativePath) {
+        await deleteMedia(previous, false).catch(() => log('saved media cleanup deferred', take.draftId));
+      }
+    }
+    localStore.deleteSource(localStore.pendingTakeUri(take));
+    localStore.clearPendingTake();
+  } finally {
+    pendingTake = localStore.readPendingTake();
+    notify();
+  }
+}
+
+export function retryPendingTake() { return mutate(importPendingTake); }
+
+async function removePendingTake() {
+  const take = localStore.readPendingTake();
+  if (!take) return;
+  await persist(stories.filter((record) => record.id !== take.draftId));
+  await localStore.appendTombstones([take.draftId, ...(take.importPath ? [take.importPath] : [])]);
+  localStore.deletePendingTakeFiles(take);
+  localStore.clearPendingTake();
+  pendingTake = null;
+  notify();
+}
+
+export function discardPendingTake() { return mutate(removePendingTake); }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
 export function finishDraft(id: string, readerId?: string): Promise<void> {
@@ -372,6 +416,9 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     recoveryNotice,
     recoveryPending,
     protectionUnreadable,
+    pendingTake,
+    retryPendingTake,
+    discardPendingTake,
     restoreOlderStories,
     startFreshKeepingFiles,
     dismissRecoveryNotice,

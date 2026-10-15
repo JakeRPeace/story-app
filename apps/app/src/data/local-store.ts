@@ -6,18 +6,17 @@
  * NSURLIsExcludedFromBackupKey on stories/.
  */
 import { File, Directory, Paths } from 'expo-file-system';
+import { validPendingTake, type PendingTake } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
   /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
 const cacheFilename = (uri: string) => {
-  const prefix = `${Paths.cache.uri.replace(/\/$/, '')}/`;
+  const prefix = `${Paths.cache.uri.replace(/\/$/, '')}/Camera/`;
   const normalized = new File(uri).uri;
-  return normalized.startsWith(prefix) ? normalized.slice(prefix.length) : undefined;
+  const name = normalized.startsWith(prefix) ? normalized.slice(prefix.length) : '';
+  return /^[a-z0-9_-]+\.(mp4|mov)$/i.test(name) ? name : undefined;
 };
-// Retry protection and imports live only in memory, indexed by relative cache filename.
-let pendingRetrySource: string | undefined;
-const pendingImports = new Map<string, string>();
 let cameraCacheSwept = false;
 
 const protectionExpected = () => ['protected-clips.json', 'protected-clips.json.tmp', 'protected-clips-expected.json']
@@ -52,11 +51,49 @@ async function writeList(name: string, values: string[]) {
 export const localStore = {
   mergeBeforeWrite: false,
   subscribe(_listener: () => void) {},
-  rememberPendingRecording(uri?: string) {
-    pendingRetrySource = uri ? cacheFilename(uri) : undefined;
+  cacheFileName: cacheFilename,
+  pendingTakeUri(take: PendingTake): string { return new File(Paths.cache, 'Camera', take.cacheFileName).uri; },
+  readPendingTake(): PendingTake | null {
+    const main = new File(directory(), 'pending-take.json'), temporary = new File(directory(), 'pending-take.json.tmp');
+    for (const file of [main, temporary]) {
+      try {
+        const take: unknown = JSON.parse(file.textSync());
+        if (!validPendingTake(take)) continue;
+        if (file === main && temporary.exists) temporary.delete();
+        return take;
+      } catch { /* Try the other atomic-write candidate. */ }
+    }
+    if (main.exists || temporary.exists) throw new Error('Pending take unreadable');
+    return null;
+  },
+  async writePendingTake(take: PendingTake): Promise<void> {
+    if (!validPendingTake(take)) throw new Error('Invalid pending take');
+    directory().create({ intermediates: true, idempotent: true });
+    const json = JSON.stringify(take);
+    const temporary = new File(directory(), 'pending-take.json.tmp'), file = new File(directory(), 'pending-take.json');
+    temporary.write(json);
+    if (temporary.textSync() !== json) throw new Error('Pending take verification failed');
+    await temporary.move(file, { overwrite: true });
+    if (!file.exists || file.textSync() !== json) throw new Error('Pending take verification failed');
+    const leftover = new File(directory(), 'pending-take.json.tmp');
+    if (leftover.exists) leftover.delete();
+  },
+  clearPendingTake(): void {
+    for (const name of ['pending-take.json.tmp', 'pending-take.json']) {
+      const file = new File(directory(), name);
+      if (file.exists) file.delete();
+    }
+  },
+  deletePendingTakeFiles(take: PendingTake): void {
+    this.deleteSource(this.pendingTakeUri(take));
+    if (take.importPath) for (const path of [take.importPath, `${take.importPath}.tmp`]) {
+      const file = clip(path);
+      if (file?.exists) file.delete();
+    }
   },
   sweepCameraCache(): number | undefined {
     if (cameraCacheSwept) return;
+    const pending = this.readPendingTake(); // Fail closed if the marker cannot be read.
     cameraCacheSwept = true;
     let count = 0;
     const visit = (dir: Directory) => {
@@ -64,7 +101,7 @@ export const localStore = {
       for (const entry of dir.list()) {
         try {
           if (entry instanceof Directory) visit(entry);
-          else if (/\.(mp4|mov)$/i.test(entry.name) && cacheFilename(entry.uri) !== pendingRetrySource) {
+          else if (/\.(mp4|mov)$/i.test(entry.name) && cacheFilename(entry.uri) !== pending?.cacheFileName) {
             entry.delete();
             count++;
           }
@@ -219,42 +256,25 @@ export const localStore = {
 
   async moveClipIn(sourceUri: string, storyId: string): Promise<string> {
     const key = cacheFilename(sourceUri);
-    if (!key) throw new Error('Invalid camera source');
-    await this.restoreSource(sourceUri);
+    const pending = this.readPendingTake();
+    if (!key || !pending || pending.draftId !== storyId || pending.cacheFileName !== key) throw new Error('Pending take unavailable');
     const takeId = Date.now().toString(36) + Math.random().toString(36).slice(2);
-    const relativePath = pendingImports.get(key) ?? `stories/${storyId}-${takeId}.mp4`;
+    const relativePath = pending.importPath ?? `stories/${storyId}-${takeId}.mp4`;
     if (!relativePath.startsWith(`stories/${storyId}-`)) throw new Error('Pending take belongs to another draft');
     const destination = clip(relativePath);
     const temporary = clip(`${relativePath}.tmp`);
     if (!destination || !temporary) throw new Error('Invalid Story id');
     directory().create({ intermediates: true, idempotent: true });
     if (destination.exists && destination.size > 0) return relativePath;
-    pendingImports.set(key, relativePath);
-    try {
-      // SDK 57 File.move supports same-volume cache -> document renames: budget 1x.
-      const source = new File(sourceUri);
-      const size = temporary.exists ? temporary.size : source.size;
-      if (!temporary.exists) await source.move(temporary);
-      if (!temporary.exists || size <= 0 || temporary.size !== size) throw new Error('Clip verification failed');
-      await temporary.move(destination);
-      if (!destination.exists || destination.size !== size) throw new Error('Clip verification failed');
-      return relativePath;
-    } catch (error) {
-      // The moved bytes are still a pending take: restore them for retry instead
-      // of tombstoning or deleting the only remaining recording.
-      await this.restoreSource(sourceUri).catch(() => {});
-      throw error;
-    }
-  },
-
-  async restoreSource(sourceUri: string): Promise<void> {
-    const key = cacheFilename(sourceUri);
-    const path = key && pendingImports.get(key);
-    if (!path || await this.manifestReferences(path)) return;
+    await this.writePendingTake({ ...pending, importPath: relativePath });
+    // SDK 57 File.move supports same-volume cache -> document renames: budget 1x.
     const source = new File(sourceUri);
-    const moved = [clip(path), clip(`${path}.tmp`)].find((file) => file?.exists);
-    if (moved && !source.exists) await moved.move(source);
-    if (source.exists) pendingImports.delete(key!);
+    const size = temporary.exists ? temporary.size : source.size;
+    if (!temporary.exists) await source.move(temporary);
+    if (!temporary.exists || size <= 0 || temporary.size !== size) throw new Error('Clip verification failed');
+    await temporary.move(destination);
+    if (!destination.exists || destination.size !== size) throw new Error('Clip verification failed');
+    return relativePath;
   },
 
   sourceExists(sourceUri: string): boolean { return new File(sourceUri).exists; },
@@ -262,9 +282,6 @@ export const localStore = {
   deleteSource(sourceUri: string): void {
     const source = new File(sourceUri);
     if (source.exists) source.delete();
-    const key = cacheFilename(sourceUri);
-    if (key) pendingImports.delete(key);
-    pendingRetrySource = undefined;
   },
 
   listClipPaths(): string[] {

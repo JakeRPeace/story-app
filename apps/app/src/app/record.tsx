@@ -19,7 +19,7 @@ import {
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository: storyRepository, getActiveDraft } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, pendingTake } = useLocalStories();
   const { session } = useAuth();
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
@@ -58,7 +58,7 @@ export default function RecordScreen() {
           ? 'Your Story is still here.'
           : Platform.OS === 'web'
             ? 'Your sample Story is ready to finish.'
-            : 'Your Story is safe on this phone.'}
+            : 'Your Story is saved on this phone.'}
       </ThemedText>
       <PlayerButton
         label="Finish"
@@ -104,7 +104,9 @@ export default function RecordScreen() {
           <>
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
-            {draft?.media && !newTake && !cameraBusy ? (
+            {pendingTake && !cameraBusy ? (
+              <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
+            ) : draft?.media && !newTake && !cameraBusy ? (
               review
             ) : (
               <>

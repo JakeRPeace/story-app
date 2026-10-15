@@ -1,3 +1,5 @@
+import type { PendingTake } from './local-manifest-core';
+
 const key = 'familystory.localStories.v1';
 let lastSeen: string | null | undefined;
 
@@ -21,9 +23,13 @@ export const localStore = {
       if (event.key === key || event.key === null) listener();
     });
   },
-  rememberPendingRecording(_uri?: string): void {},
+  cacheFileName(_uri: string): string | undefined { return undefined; },
+  pendingTakeUri(_take: PendingTake): string { return ''; },
+  readPendingTake(): PendingTake | null { return null; },
+  async writePendingTake(_take: PendingTake): Promise<void> {},
+  clearPendingTake(): void {},
+  deletePendingTakeFiles(_take: PendingTake): void {},
   sweepCameraCache(): number | undefined { return undefined; },
-  async restoreSource(_sourceUri: string): Promise<void> {},
   async readManifest(): Promise<string | null> {
     lastSeen = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
     return lastSeen;

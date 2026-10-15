@@ -36,14 +36,14 @@ export let wrongSize = false;
 export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
 export class File {
-  constructor(parent, name) { this.uri = name ? (parent.uri ?? parent) + '/' + name : parent; }
+  constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
   get name() { return this.uri.split('/').at(-1); }
   get exists() { return files.has(this.uri); }
   get size() { events.push('size:' + this.name); return Buffer.byteLength(files.get(this.uri) ?? ''); }
   get modificationTime() { return 1770000000000; }
   textSync() { events.push('read:' + this.name); if (readFaults.has(this.uri)) throw new Error('File unreadable'); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
   async text() { return this.textSync(); }
-  write(text) { files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
+  write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
   delete() { events.push('delete:' + this.name); files.delete(this.uri); }
   async move(target, options = {}) {
     events.push('move:' + this.name);
@@ -75,7 +75,7 @@ export class Directory {
   const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
-  const { files, events, moveFaults, readFaults, reset } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
+  const { files, events, moveFaults, readFaults, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
   const seed = (json, bad = false) => {
@@ -481,37 +481,106 @@ export class Directory {
   assert.ok(events.includes('move:manifest.json.tmp'));
   assert.equal(events.includes('write:manifest.json.tmp'), false);
 
-  // Synthetic bytes only: moved imports survive failures and can be retried without copying.
+  // Fresh modules model an app kill: only the mock filesystem survives.
+  const marker = 'document/stories/pending-take.json', uri = 'cache/Camera/take.mov';
+  let launchId = 0;
+  const launch = async () => {
+    const name = `launch-${++launchId}.mjs`;
+    await writeFile(join(directory, name), (await readFile(join(directory, 'local-story-repository.mjs'), 'utf8'))
+      .replaceAll('./local-store.mjs', `./local-store.mjs?launch=${launchId}`));
+    const next = await import(pathToFileURL(join(directory, name)));
+    await next.hydrateLocalStories();
+    return next;
+  };
+  const pending = { draftId: valid.id, readerId: valid.readerId, bookshelfId: valid.bookshelfId, cacheFileName: 'take.mov', durationMs: 1234, createdAt: valid.createdAt };
   {
-    reset();
-    const uri = 'cache/Camera/take.mov';
+    fresh();
+    const next = await launch();
+    const draft = await next.createDraft(valid.readerId, valid.bookshelfId);
     files.set(uri, 'synthetic-clip');
-    moveFaults.clipPromotion = true;
-    await assert.rejects(store.moveClipIn(uri, 'local-test'), /Clip move interrupted/);
-    assert.equal(files.get(uri), 'synthetic-clip');
-    assert.equal([...files.keys()].some(path => path.startsWith('document/stories/')), false);
-    const imported = await store.moveClipIn(uri, 'local-test');
+    events.length = 0;
+    await next.saveDraftClip(draft.id, { sourceUri: uri }, 1234);
+    const move = events.indexOf('move:take.mov');
+    assert.ok(events.indexOf('move:pending-take.json.tmp') < move);
+    assert.equal(events.slice(0, move).filter(event => event === 'move:pending-take.json.tmp').length, 2);
+    assert.ok(move < events.indexOf('move:manifest.json.tmp'));
+    assert.ok(events.indexOf('move:manifest.json.tmp') < events.lastIndexOf('delete:pending-take.json'));
+    assert.equal(next.useLocalStories().pendingTake, null);
+    assert.equal(files.has(marker), false);
+  }
+  for (const stage of ['cache', 'temporary', 'imported', 'commit-fails', 'committed']) {
+    fresh([], [], JSON.stringify({ version: 1, stories: [{ ...valid, state: 'draft', media: null }] }));
+    files.set(uri, 'synthetic-clip');
+    await store.writePendingTake(pending);
+    assert.equal(JSON.parse(files.get(marker)).cacheFileName, 'take.mov');
+    let imported;
+    if (stage === 'temporary') {
+      moveFaults.clipPromotion = true;
+      await assert.rejects(store.moveClipIn(uri, valid.id), /Clip move interrupted/);
+      imported = store.readPendingTake().importPath;
+      assert.ok(files.has('document/' + imported + '.tmp'));
+    } else if (stage !== 'cache') imported = await store.moveClipIn(uri, valid.id);
+    if (stage === 'committed') await store.writeManifest(JSON.stringify({ version: 1, stories: [{ ...valid, state: 'draft', durationMs: 1234, media: { kind: 'file', relativePath: imported } }] }));
+    if (stage === 'commit-fails') moveFaults.manifestWrite = true;
+    if (stage === 'cache') { // The app's cache root can change between launches.
+      Paths.cache.uri = 'cache-relaunch';
+      files.set('cache-relaunch/Camera/take.mov', files.get(uri));
+      files.delete(uri);
+    }
+    events.length = 0;
+    const next = await launch();
+    const snapshot = next.useLocalStories();
+    assert.equal(snapshot.loadError, false);
+    assert.equal(events.some(event => /^delete:.*\.(mov|mp4)(\.tmp)?$/.test(event)), false);
+    if (stage === 'cache' || stage === 'commit-fails') {
+      assert.deepEqual(snapshot.pendingTake, store.readPendingTake());
+      assert.equal(snapshot.pendingTake.draftId, valid.id);
+      assert.ok(files.has(marker));
+      assert.equal(stage === 'cache' ? files.has('cache-relaunch/Camera/take.mov') : files.has('document/' + imported), true);
+      delete moveFaults.manifestWrite;
+      await snapshot.retryPendingTake();
+    }
+    const saved = next.getActiveDraft(valid.readerId, valid.bookshelfId);
+    assert.equal(saved.id, valid.id);
+    assert.equal(saved.durationMs, 1234);
+    assert.equal(files.get('document/' + saved.media.relativePath), 'synthetic-clip');
+    assert.equal(next.useLocalStories().pendingTake, null);
+    assert.equal(files.has(marker), false);
+    Paths.cache.uri = 'cache';
+  }
+  for (const imported of [false, true]) {
+    fresh();
+    files.set(uri, 'synthetic-clip');
+    await store.writePendingTake(pending);
+    if (imported) await store.moveClipIn(uri, valid.id);
+    moveFaults.manifestWrite = true;
+    const next = await launch(); // Failed recovery must still offer discard after storage recovers.
+    delete moveFaults.manifestWrite;
+    await next.useLocalStories().discardPendingTake();
     assert.equal(files.has(uri), false);
-    assert.equal(files.get('document/' + imported), 'synthetic-clip');
-    await store.restoreSource(uri); // A manifest failure before any reference was written.
+    assert.equal(files.has(marker), false);
+    assert.equal(store.listClipPaths().length, 0);
+    assert.ok(store.tombstones().includes(valid.id));
+  }
+  {
+    fresh();
+    files.set(uri, 'synthetic-clip');
+    moveFaults.interrupted = true;
+    await assert.rejects(store.writePendingTake(pending), /Move interrupted/);
+    assert.ok(files.has(marker + '.tmp'));
+    delete moveFaults.interrupted;
+    const next = await launch();
+    assert.deepEqual(next.useLocalStories().pendingTake, pending);
     assert.equal(files.get(uri), 'synthetic-clip');
-    assert.equal(files.has('document/' + imported), false);
-    const retry = await store.moveClipIn(uri, 'local-retry');
-    assert.ok(retry.startsWith('stories/local-retry-'));
-    files.set(manifest + '.tmp', JSON.stringify({ stories: [{ media: { relativePath: retry } }] }));
-    await store.restoreSource(uri); // A failed promotion must retain the referenced import.
-    assert.equal(files.has(uri), false);
-    assert.equal(await store.moveClipIn(uri, 'local-retry'), retry);
-    await store.writeManifest(JSON.stringify({ version: 1, stories: [{ media: { relativePath: retry } }] }));
-    store.deleteSource(uri); // Commit cleanup must leave the durable media alone.
-    assert.equal(files.get('document/' + retry), 'synthetic-clip');
+    await next.discardPendingTake();
+    assert.equal(files.has(marker + '.tmp'), false);
   }
   {
     // Earlier repository hydration has already swept the shared store once.
     const { localStore: store } = await import(`${pathToFileURL(join(directory, 'local-store.mjs'))}?camera-cache`);
     reset();
     for (const path of ['Camera/pending.mov', 'Camera/stray.mp4', 'Camera/nested/stray.MOV', 'Camera/photo.jpg', 'other/kept.mp4']) files.set('cache/' + path, 'synthetic');
-    store.rememberPendingRecording('cache/Camera/pending.mov');
+    await store.writePendingTake({ ...pending, cacheFileName: 'pending.mov' });
     assert.equal(store.sweepCameraCache(), 2);
     assert.equal(files.has('cache/Camera/pending.mov'), true);
     assert.equal(files.has('cache/Camera/photo.jpg'), true);
@@ -519,7 +588,7 @@ export class Directory {
     files.set('cache/Camera/later.mp4', 'synthetic');
     assert.equal(store.sweepCameraCache(), undefined);
     assert.equal(files.has('cache/Camera/later.mp4'), true);
-    store.rememberPendingRecording();
+    store.clearPendingTake();
   }
 
   // Native and web both retain resolved backups for future recovery.

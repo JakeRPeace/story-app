@@ -37,7 +37,29 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
 
 export const DRAFT_RETENTION_DAYS = 14;
 
+export type PendingTake = {
+  draftId: string;
+  readerId: string;
+  bookshelfId: string;
+  cacheFileName: string;
+  importPath?: string;
+  durationMs: number;
+  createdAt: string;
+};
+
+export function validPendingTake(value: unknown): value is PendingTake {
+  const take = value as PendingTake;
+  return !!take && typeof take.draftId === 'string' && /^local-[a-z0-9-]+$/.test(take.draftId) &&
+    typeof take.readerId === 'string' && typeof take.bookshelfId === 'string' &&
+    typeof take.cacheFileName === 'string' && /^[a-z0-9_-]+\.(mp4|mov)$/i.test(take.cacheFileName) &&
+    (take.importPath === undefined || (typeof take.importPath === 'string' &&
+      /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(take.importPath) && take.importPath.startsWith(`stories/${take.draftId}-`))) &&
+    Number.isFinite(take.durationMs) && take.durationMs > 0 && take.durationMs <= 1800000 &&
+    typeof take.createdAt === 'string' && Number.isFinite(Date.parse(take.createdAt));
+}
+
 export interface ManifestStore {
+  readPendingTake(): PendingTake | null;
   listCorruptBackups(includeResolved?: boolean): Promise<{ name: string; json: string }[]>;
   clearRecoveryFlags(names: string[], enableSweep: boolean): Promise<void>;
   protectedClipPaths(): string[];
@@ -109,11 +131,17 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   if (protection.unreadable) return stories;
   const clipPaths = store.listClipPaths();
   const protectedPaths = protection.paths;
+  const pending = store.readPendingTake();
+  if (pending?.importPath) {
+    protectedPaths.add(pending.importPath);
+    protectedPaths.add(`${pending.importPath}.tmp`);
+  }
   const allowed = sweep && canCleanUp({ manifest: 'ok', clipPaths, corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() });
   const cutoff = now - DRAFT_RETENTION_DAYS * 86400000;
   const removed: ManifestRecord[] = [];
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
+    if (record.id === pending?.draftId) { kept.push(record); continue; }
     let reason;
     if (record.state === 'draft' && Date.parse(record.restoredAt ?? record.createdAt) < cutoff) reason = 'expired';
     else if (record.state === 'draft' && record.media === null) reason = 'empty draft';

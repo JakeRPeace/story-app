@@ -1,4 +1,4 @@
-import { useLocalStories, createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles } from './local-story-repository';
+import { useLocalStories, createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles, retryPendingTake, discardPendingTake } from './local-story-repository';
 import type { RecordingRepository } from './recording-repository';
 
 /** The seam to swap for a backend repository later. */
@@ -11,10 +11,10 @@ export function useStoryRepository() {
 export {
   createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
-  rememberPendingRecording, discardPendingRecording,
+  rememberPendingRecording, retryPendingTake, discardPendingTake,
 } from './local-story-repository';
 export type { RecordingRepository } from './recording-repository';
-export type { RestoreResult } from './local-manifest-core';
+export type { PendingTake, RestoreResult } from './local-manifest-core';
 
-export const recordingRepository: RecordingRepository = { createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles };
+export const recordingRepository: RecordingRepository = { createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles, retryPendingTake, discardPendingTake };
 export const useRecordingRepository = () => recordingRepository;

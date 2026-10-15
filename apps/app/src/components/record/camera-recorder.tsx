@@ -8,14 +8,14 @@ import { confirmDiscard } from '@/components/confirm';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { createDraft, saveDraftClip, discardDraft, getActiveDraft, hydrateLocalStories, rememberPendingRecording, discardPendingRecording } from '@/data';
+import { createDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake } from '@/data';
 import { PermissionGate } from './permission-gate';
-import { recordingMinutes, recordingWarning } from './recording-budget';
+import { maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
 
 const DEFAULT_MAX_SECONDS = 30 * 60;
 const SAVE_ERROR = "We couldn't save your Story yet.";
 const TAKE_ERROR = "That take couldn't be saved. Please record again.";
-type PendingTake = { uri: string; durationMs: number; interrupted: boolean };
+type PendingTake = { draftId: string; uri: string; durationMs: number; interrupted: boolean };
 
 type CameraRecorderProps = {
   readerId: string;
@@ -111,19 +111,14 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
       setSaving(true);
       setMessage('');
     }
-    let draft: Awaited<ReturnType<typeof createDraft>> | undefined;
     try {
-      draft = await createDraft(readerId, bookshelfId, reuseExistingDraft ? { reuseExistingDraft: true } : undefined);
-      await saveDraftClip(draft.id, { sourceUri: take.uri }, take.durationMs);
-      rememberPendingRecording();
+      await rememberPendingRecording(take.draftId, take.uri, take.durationMs);
+      await retryPendingTake();
       if (mountedRef.current) {
         setPendingTake(null);
         onSaved({ interrupted: take.interrupted });
       }
     } catch {
-      if (draft && !draft.media && !getActiveDraft(readerId, bookshelfId)?.media) {
-        await discardDraft(draft.id).catch(() => {});
-      }
       if (mountedRef.current) setMessage(SAVE_ERROR);
     } finally {
       if (mountedRef.current) setSaving(false);
@@ -150,7 +145,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
     onBusyChange(true);
     try {
       if (await confirmDiscard() && mountedRef.current) {
-        await discardPendingRecording(pendingTake.uri);
+        await discardPendingTake();
         if (mountedRef.current) {
           setPendingTake(null);
           setMessage('');
@@ -185,6 +180,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
       }
       setMaxDuration(limit);
 
+      const draft = await createDraft(readerId, bookshelfId, reuseExistingDraft ? { reuseExistingDraft: true } : undefined);
       await lockCurrentOrientation();
       if (!mountedRef.current) return;
       const camera = cameraRef.current;
@@ -198,7 +194,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
       setRecording(true);
       began = true;
 
-      const result = await camera.recordAsync({ maxDuration: limit, maxFileSize: minutes * 75_000_000, codec: 'avc1' });
+      const result = await camera.recordAsync({ maxDuration: limit, maxFileSize: maxRecordingFileSize(limit), codec: 'avc1' });
       recordingRef.current = false;
       const durationMs = Math.max(1, Math.min(Date.now() - startedAtRef.current, limit * 1000));
       if (mountedRef.current) {
@@ -210,8 +206,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
         return;
       }
 
-      const take = { uri: result.uri, durationMs, interrupted: interruptedRef.current };
-      rememberPendingRecording(result.uri);
+      const take = { draftId: draft.id, uri: result.uri, durationMs, interrupted: interruptedRef.current };
       if (mountedRef.current) setPendingTake(take);
       await saveTake(take);
     } catch {

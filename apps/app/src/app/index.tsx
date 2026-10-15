@@ -27,7 +27,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, protectionUnreadable, restoreOlderStories, startFreshKeepingFiles } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, protectionUnreadable, restoreOlderStories, startFreshKeepingFiles, pendingTake, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -81,6 +81,18 @@ export default function BookshelfScreen() {
         if (discard) await discardDraft(id);
         else await finishDraft(id, reader.id);
       }
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  async function handlePending(discard: boolean) {
+    if (finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (discard) { if (await confirmDiscard()) await discardPendingTake(); }
+      else await retryPendingTake();
     } catch { setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
@@ -142,9 +154,18 @@ export default function BookshelfScreen() {
                     label="Record a Story"
                     testID="record-story"
                     variant="onMediaPrimary"
+                    disabled={!!pendingTake}
                   />
                 )}
                 {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
+                {reader && pendingTake && (
+                  <View style={styles.list}>
+                    <ThemedText>A recording is waiting to be saved.</ThemedText>
+                    <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
+                    <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
+                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy} onPress={() => void handlePending(true)} />
+                  </View>
+                )}
                 {recovered.length > 0 && (
                   <View testID="recovered-recordings" style={styles.list}>
                     <ThemedText>Recovered recordings</ThemedText>
@@ -157,7 +178,7 @@ export default function BookshelfScreen() {
                     ))}
                   </View>
                 )}
-                {draft?.media && (
+                {draft?.media && !pendingTake && (
                   <View style={styles.list}>
                     <ThemedText>Your Story is still here.</ThemedText>
                     <PlayerButton
