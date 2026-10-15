@@ -6,6 +6,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
+| #2 chore: enable Entire Codex checkpoints | Done | [PR #2](https://github.com/ali-peace/story-app/pull/2) | Tooling only. |
 | #3 Bookshelf fixture shell (milestone 2a) | Done | [PR #3](https://github.com/ali-peace/story-app/pull/3) | Added the first Expo Bookshelf fixture shell. |
 | #4 Support portrait and landscape orientation | Done | [PR #4](https://github.com/ali-peace/story-app/pull/4) | Added portrait and landscape support. |
 | #5 docs: record orientation and example-name decisions | Done | [PR #5](https://github.com/ali-peace/story-app/pull/5) | Recorded orientation and invented-example rules. |
@@ -32,8 +33,8 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #35 On-device Story storage + drafts (B1, local-only POC) | Done | [PR #35](https://github.com/ali-peace/story-app/pull/35) | Added on-device Story storage and drafts. |
 | #36 Recovery follow-ups: restore / start fresh, expiry under flags, .tmp promotion (B2a) | Done | [PR #36](https://github.com/ali-peace/story-app/pull/36) | Added restore, protected recovery, and temp-file promotion. |
 | #37 On-device camera recording (B2b) | Done | [PR #37](https://github.com/ali-peace/story-app/pull/37) | Added camera capture, interruption handling, and pending-take recovery. |
-| #38 Navigation HIG pass | Done | [PR #38](https://github.com/ali-peace/story-app/pull/38) | Added native stack headers/back behavior, deep-link stack anchor, light-mode lock, and haptics. Full Your Library and multi-Bookshelf navigation remain future work. |
-| #39 Draft review: take playback + optional note to listener | In progress | [PR #39](https://github.com/ali-peace/story-app/pull/39) | Open draft, waiting on Beatrix's recheck. Adds an optional listener note, which the PRD doesn't cover yet (see roadmap item 3). |
+| #38 Native stack headers instead of in-screen Back links | Done | [PR #38](https://github.com/ali-peace/story-app/pull/38) | Added native stack headers/back behavior, deep-link stack anchor, light-mode lock, and haptics. Full Your Library and multi-Bookshelf navigation remain future work. |
+| #39 Draft review: take playback + optional note to listener | In progress | [PR #39](https://github.com/ali-peace/story-app/pull/39) | Open draft, waiting on Beatrix's recheck. Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39 (see [open questions](open-questions.md)). |
 
 ## Roadmap work
 
@@ -41,7 +42,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 |---|---|---|---|
 | Roadmap 1: Your Library → Bookshelf → Story navigation | Not started | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged) | PR #38 supplies stack headers for current fixture routes; add real Your Library and multi-Bookshelf routes, preserve the originating Bookshelf in Player navigation, and keep Reader visibility scoped. |
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Not started | — (no PR yet; the #38 HIG pass is merged and is not the Watercolor restyle) | Jake selected option A on 2026-10-15. Update docs/design/design-language.md, replace PR #28 Lora/DM Sans with Cormorant Garamond/Lora, then restyle the app. See docs/plan/assets/bookshelf.png and record.png. |
-| Roadmap 3: Draft status and review playback | In progress | [PR #39](https://github.com/ali-peace/story-app/pull/39) (open draft, waiting on Beatrix's recheck) | Add local draft status and review playback; do not expose drafts as submitted Stories. Listener-facing notes are outside MVP scope pending a PRD change. |
+| Roadmap 3: Draft status and review playback | In progress | [PR #39](https://github.com/ali-peace/story-app/pull/39) (open draft, waiting on Beatrix's recheck) | Add local draft status and review playback; do not expose drafts as submitted Stories. Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39. |
 | Roadmap 4: Supabase + Mux free-tier milestone | Not started | — (no PR yet) | Next milestone after items 1–3. Use synthetic data, keep local providers behind seams, and complete the privacy/free-tier prerequisites before family media. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |

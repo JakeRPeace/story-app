@@ -1,6 +1,6 @@
 # A-08 Region, data residency, backups, and storage: recommendation memo
 
-> **Status note:** Updated 2026-10-15 (Jake): A-08 is now a prerequisite for the next Supabase + Mux cloud milestone. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
+> **Status note:** Not decided. A-08 is a prerequisite for the Supabase + Mux cloud milestone (Jake, 2026-10-15, relayed by Zidane); this memo is a recommendation awaiting Jake, Freya and counsel. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14  
 **Status:** Freya-reviewed recommendation; Jake approval and vendor/counsel gates remain. Privacy points were reviewed by Freya on 2026-10-14 (see “Privacy confirmations”). Legal points are marked **Counsel** and need legal review; not legal advice.
@@ -42,7 +42,7 @@ Before real family data: a DPA with each processor (Supabase, Mux, email provide
 
 ## Cost and free-tier cross-check (2026-10-15)
 
-The detailed comparison is in /workspace/story-app-docs/backend-pricing.md. Supabase Free is $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress, but projects pause after one week inactive. The comparison does not establish that Supabase Free meets the proposed encrypted daily backup, 30-day retention, or restore requirements; confirm the exact plan behavior before real family data.
+The detailed comparison is in [backend-pricing.md](backend-pricing.md). Supabase Free is $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress, but projects pause after one week inactive. The comparison does not establish that Supabase Free meets the proposed encrypted daily backup, 30-day retention, or restore requirements; confirm the exact plan behavior before real family data.
 
 Mux Free has a 10 stored-asset cap and 100,000 delivery minutes per month; basic encoding is free. A 50-video pilot exceeds the asset cap. The pricing note estimates 250 stored minutes at $0.60, covered by the $20 monthly PAYG credit, but PAYG requires a card. Delivery beyond 100,000 minutes is $0.0008/minute for the first 500,000. These are planning figures, not approval for paid usage. See the linked pricing note and the cloud milestone in [the roadmap](../plan/roadmap.md).
 

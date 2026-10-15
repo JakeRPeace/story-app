@@ -4,7 +4,7 @@
 
 ## Merged
 
-PRs #2–#38 are merged on master. Recent milestones:
+Merged PRs on master: #2–#7 and #17–#38 (#8–#16 are issues, not PRs). Recent milestones:
 
 - **#35:** local Story storage and drafts, with recovery state behind the repository boundary.
 - **#36:** recovery follow-ups for missing or corrupt manifests, restored recordings, and protected media.
@@ -19,7 +19,7 @@ In flight: [PR #39](https://github.com/ali-peace/story-app/pull/39) (draft revie
 
 - Your Library → Bookshelf → Story product navigation, including multiple Bookshelves and preserving the originating Bookshelf in Player navigation. PR #38 added stack navigation for the current fixture routes.
 - A Watercolor Garden UI pass, including the design language, tokens, and fonts.
-- Draft status and review playback for saved or recovered drafts: in progress in PR #39. Its listener note goes beyond the current PRD, so a PRD change is still needed (see roadmap item 3).
+- Draft status and review playback for saved or recovered drafts: in progress in PR #39. Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39 (see [open questions](open-questions.md)).
 - The next backend milestone: Supabase email magic-link Auth and database plus Mux video on free tiers, behind the existing seams. This supersedes local-only as the next step, while the local repository remains the fallback implementation.
 
 The Watercolor Garden direction was selected on 2026-10-15; see [decisions](decisions.md) and the [reference images](assets/bookshelf.png) and [record screen](assets/record.png). The full sequence and gates are in the [roadmap](roadmap.md), and current PR/blocker status is in [progress](progress.md).

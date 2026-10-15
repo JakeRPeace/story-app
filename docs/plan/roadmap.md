@@ -73,7 +73,7 @@ Run pnpm inside apps/app. Expo Go cannot load custom native modules; any new nat
 
 Jake selected option A, “Watercolor Garden,” on 2026-10-15. Update the design spec and replace the PR #28 Lora/DM Sans theme with Cormorant Garamond/Lora, then restyle the app. The selected HTML and the checked-in images are visual references, not fixed screen dimensions. The PRD wins over mockup copy; in particular, use “Stories from loved ones,” not “A library from loved ones.”
 
-References: [Watercolor Garden Bookshelf](assets/bookshelf.png) and [Watercolor Garden Record screen](assets/record.png). Source files: /workspace/design-options/README.md, /workspace/design-options/SPEC.md, /workspace/design-options/fonts/, /workspace/design-options/a/bookshelf.html, and /workspace/design-options/a/record.html.
+References: [Watercolor Garden Bookshelf](assets/bookshelf.png) and [Watercolor Garden Record screen](assets/record.png). Source files: [README](assets/watercolor-garden/README.md) and [SPEC](assets/watercolor-garden/SPEC.md) (fonts not copied: 2.6 MB of OFL Google Fonts with no licence texts bundled; use the Google Fonts/Expo packages).
 
 ### Exact files and modules
 
@@ -136,7 +136,7 @@ Run pnpm inside apps/app. This is visual work; if an implementation adds a custo
 
 ### Context
 
-The Bookshelf can show a saved local draft with Finish and Discard actions, but it does not yet give the draft a clear status or a separate playback/review route. Submitted Stories are resolved through StoryRepository; unfinished and recovered recordings live in the local manifest and RecordingRepository. Keep those states separate. A Reader-written note to the child is not in the PRD data model or the merged Story type, so it remains outside MVP scope pending a PRD change and separate approval (**Assumption (logged)**).
+The Bookshelf can show a saved local draft with Finish and Discard actions, but it does not yet give the draft a clear status or a separate playback/review route. Submitted Stories are resolved through StoryRepository; unfinished and recovered recordings live in the local manifest and RecordingRepository. Keep those states separate. A Reader-written note to the child is not in the PRD data model or the merged Story type, so listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39.
 
 ### Exact files and modules
 
@@ -167,7 +167,7 @@ New app file: apps/app/src/app/draft.tsx. Use a query parameter for the local dr
 - An unknown Reader stays unassigned until “Choose Reader”; only the assigned/original Reader can add that recovered recording. A Parent cannot change the original Reader attribution by opening the review route.
 - Existing manifest backups, tombstones, protection flags, and expiry cleanup remain effective.
 - Sample clip and UI tests use bundled synthetic media only.
-- There is no listener-facing note field or note card in this milestone; adding one requires an approved PRD requirement (**Assumption (logged)**).
+- Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39 (see [open questions](open-questions.md)).
 
 ### Behavior spec
 
@@ -198,9 +198,9 @@ Run pnpm inside apps/app. Expo Go cannot load custom native media modules; use a
 
 ### Context
 
-Jake decided on 2026-10-15 that this is the next milestone after navigation, UI, and draft status/review playback work. Use Supabase for email magic-link Auth and relational data, and Mux for video. Keep the local StoryRepository and AuthProvider implementations available behind their seams. This replaces local-only as the next step; the checked-in app remains local until the milestone is built.
+Jake decided (Jake, 2026-10-15, relayed by Zidane) that this is the next milestone after navigation, UI, and draft status/review playback work. Use Supabase for email magic-link Auth and relational data, and Mux for video. Keep the local StoryRepository and AuthProvider implementations available behind their seams. This replaces local-only as the next step; the checked-in app remains local until the milestone is built.
 
-The pricing comparison at /workspace/story-app-docs/backend-pricing.md gives these constraints:
+The [pricing comparison](../decisions/backend-pricing.md) gives these constraints:
 
 | Service | Free-tier figures and gotchas |
 |---|---|

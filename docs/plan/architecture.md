@@ -19,7 +19,7 @@ The current code touchpoints are [StoryRepository](../../apps/app/src/data/story
 
 ## Next milestone: Supabase + Mux
 
-After navigation, the Watercolor Garden UI pass, and draft status/review playback work, the next milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is the 2026-10-15 Jake decision and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams. Listener-facing notes are outside the current MVP scope pending a PRD change.
+After navigation, the Watercolor Garden UI pass, and draft status/review playback work, the next milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is Jake's decision (Jake, 2026-10-15, relayed by Zidane) and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams. Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39 (see [open questions](open-questions.md)).
 
 The client will use a public Supabase URL and publishable key from environment configuration. Mux API credentials, signing keys, and webhook secrets stay only in Supabase Edge Function secrets. The client never receives permanent public media URLs. The server checks Bookshelf membership before returning Story data or short-lived playback authorization.
 
@@ -27,7 +27,7 @@ Before real family media is used, the cloud milestone requires Freya's privacy s
 
 ## Free-tier and privacy boundaries
 
-The pricing note estimates Supabase Free at $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress; projects pause after one week of inactivity. Videos stay in Mux, so Supabase Storage is for metadata only. Mux Free has a 10 stored-asset cap and 100,000 free delivery minutes per month. The proof-of-integration scope stays within 10 stored assets. A 50-video pilot exceeds the Mux Free asset cap: the pricing note estimates 250 stored minutes at about $0.60, covered by a $20 monthly PAYG credit, but PAYG requires a card. Assumption (logged); see [pricing comparison](/workspace/story-app-docs/backend-pricing.md) and [progress](progress.md).
+The pricing note estimates Supabase Free at $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress; projects pause after one week of inactivity. Videos stay in Mux, so Supabase Storage is for metadata only. Mux Free has a 10 stored-asset cap and 100,000 free delivery minutes per month. The proof-of-integration scope stays within 10 stored assets. A 50-video pilot exceeds the Mux Free asset cap: the pricing note estimates 250 stored minutes at about $0.60, covered by a $20 monthly PAYG credit, but PAYG requires a card. Assumption (logged); see [pricing comparison](../decisions/backend-pricing.md) and [progress](progress.md).
 
 A-08 remains a prerequisite before real family data: confirm region, processor DPAs and subprocessors, per-asset deletion and backup windows, encrypted database backup retention, and restore-time tombstone handling. The current plan is US-only for the invite beta per Freya's review, pending Jake's approval and counsel where noted. Do not infer that a free plan satisfies A-05/A-08 backup or deletion requirements.
 

@@ -1,6 +1,6 @@
 # A-04 Backend shape and ownership: recommendation memo
 
-> **Status note:** Decision 2026-10-15 (Jake): the next milestone after navigation, UI, and draft status/review playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
+> **Status note:** Decided for the next milestone (Jake, 2026-10-15, relayed by Zidane): the next milestone after navigation, UI, and draft status/review playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14  
 **Status:** Provider pair selected by Jake for the next milestone. No cloud service is built yet; A-08 and Freya/counsel privacy gates still apply before family media.
@@ -43,7 +43,7 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 
 ## Cost and free-tier cross-check (2026-10-15)
 
-The detailed comparison is in /workspace/story-app-docs/backend-pricing.md. Supabase Free is $0 and lists 50,000 MAU, 500 MB database, 1 GB file storage, 5 GB egress, and a pause after one week without activity. Keep video out of Supabase Storage. The pricing note does not establish that Free provides A-08-compliant encrypted backups and restore controls; confirm before real family media.
+The detailed comparison is in [backend-pricing.md](backend-pricing.md). Supabase Free is $0 and lists 50,000 MAU, 500 MB database, 1 GB file storage, 5 GB egress, and a pause after one week without activity. Keep video out of Supabase Storage. The pricing note does not establish that Free provides A-08-compliant encrypted backups and restore controls; confirm before real family media.
 
 Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; basic encoding is free, but the player has Mux branding. A 50-video/250-minute pilot exceeds the 10-asset cap. The pricing comparison estimates $0.60 storage for 250 minutes, covered by Mux's $20 monthly PAYG credit, but PAYG requires a card. The initial integration proof therefore stays within 10 stored assets until Jake approves a billing step. Supabase Pro starts at $25/month and is outside the free-tier milestone. Custom SMTP and its cost are also not included in the comparison.
 
@@ -61,4 +61,4 @@ Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; b
 4. Maximum Story length and size (A-06) set the cost envelope.
 5. Who owns operations, monitoring, and backups (P-06)?
 
-**Decision:** Jake selected Supabase + Mux for the next milestone on 2026-10-15. A-08 privacy, region, backup, and vendor terms remain prerequisites before real family media.
+**Decision:** Supabase + Mux on free tiers for the next milestone (Jake, 2026-10-15, relayed by Zidane). A-08 privacy, region, backup, and vendor terms remain prerequisites before real family media.

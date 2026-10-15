@@ -6,7 +6,7 @@
 
 ## Sources and references
 
-- Design decision sources: /workspace/design-options/README.md, /workspace/design-options/SPEC.md, /workspace/design-options/fonts/, /workspace/design-options/a/bookshelf.html, and /workspace/design-options/a/record.html.
+- Design decision sources: [README](../plan/assets/watercolor-garden/README.md), [SPEC](../plan/assets/watercolor-garden/SPEC.md), and the [Bookshelf](../plan/assets/watercolor-garden/bookshelf.png) and [Record](../plan/assets/watercolor-garden/record.png) mockups.
 - Checked-in visual references: [Bookshelf](../plan/assets/bookshelf.png) and [Record a Story](../plan/assets/record.png).
 - Product rules and exact required copy: [MVP PRD](../product-requirements.md), [decision register](../architecture/decision-register.md), and [P-07 terminology](../architecture/decision-register.md).
 
@@ -74,7 +74,7 @@ Option A specifies a minimum readable size of 13px in its mockup brief. Keep dat
 - Keep the existing platform icon components unless a screen's accessibility requires a labeled replacement. Do not add a decorative icon that carries meaning without text.
 - Keep one readable column on phones in portrait and landscape. In landscape, allow vertical scrolling rather than clipping cards or controls.
 
-**Assumption (logged): Design and accessibility.** The first Watercolor Garden implementation is light-only, meets WCAG 2.2 AA contrast (4.5:1 normal text; 3:1 large text and UI), respects system font scaling, keeps 44pt touch targets, and reflows to one scrollable column in landscape. See /workspace/story-app-docs/assumptions-log.md.
+**Assumption (logged): Design and accessibility.** The first Watercolor Garden implementation is light-only, meets WCAG 2.2 AA contrast (4.5:1 normal text; 3:1 large text and UI), respects system font scaling, keeps 44pt touch targets, and reflows to one scrollable column in landscape. See the team assumptions log (outside the repo).
 
 ## Voice, labels, and exact copy
 

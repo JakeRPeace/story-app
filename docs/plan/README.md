@@ -27,7 +27,7 @@ This plan records the current app, decisions, progress, and concrete work specs.
 - Preserve the browser prototype. Never edit or regenerate dist/. Write web export output under /tmp.
 - Every PR must update [progress.md](progress.md) with its link, status, result, and any remaining blocker.
 - Use the PRD terms Your Library, Bookshelf, Story, Reader, Parent, and Book. Library means the collection of Bookshelves, never one Bookshelf.
-- Record new choices in [decisions.md](decisions.md). Log each new assumption in /workspace/story-app-docs/assumptions-log.md and label it “Assumption (logged)” in the plan. Keep genuinely open decisions in [open-questions.md](open-questions.md).
+- Record new choices in [decisions.md](decisions.md). Log each new assumption in the team assumptions log (outside the repo) and label it “Assumption (logged)” in the plan. Keep genuinely open decisions in [open-questions.md](open-questions.md).
 
 ### Verification commands
 
