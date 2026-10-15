@@ -11,7 +11,7 @@ import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { createDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
-import { maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
+import { canCheckRecordingStorage, maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
 
 const DEFAULT_MAX_SECONDS = 30 * 60;
 const SAVE_ERROR = "We couldn't save your Story yet.";
@@ -175,7 +175,12 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
     try {
       await hydrateLocalStories(); // The launch cache sweep must finish before recording.
       if (!mountedRef.current) return;
-      const minutes = recordingMinutes(Paths.availableDiskSpace, 1); // Same-volume File.move; see local-store.
+      const freeBytes = Paths.availableDiskSpace;
+      if (!canCheckRecordingStorage(freeBytes)) {
+        setMessage("Can't check storage space right now.");
+        return;
+      }
+      const minutes = recordingMinutes(freeBytes, 1); // Same-volume File.move; see local-store.
       if (minutes === 0) {
         setMessage('Your phone is too full to record right now. Free up some space and try again.');
         return;

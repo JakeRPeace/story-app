@@ -45,7 +45,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 Status: **In progress** on `vivi/supabase-hosted-r4`.
 
 This fold adds exact RLS visibility and write-denial coverage, safer development
-auth redirects and callback URL cleanup, media-preserving draft expiry, startup
+auth redirects and callback URL cleanup, 14-day draft expiry (incl. drafts with media, via tombstones; narrow race guard), startup
 recovery for pending takes, and one shared recording-size budget that fails
 closed when free space is unknown. The RLS script is documented as a local
 Docker/Supabase CLI check and has not been run live.

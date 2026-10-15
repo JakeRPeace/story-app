@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
 import { Script, createContext } from 'node:vm';
 import ts from 'typescript';
@@ -277,9 +278,6 @@ function scenarios(platform) {
   const unique = record('unique', platform);
   const removed = record('remove', platform, { state: 'draft', note: privateNote });
   const oldTakeAt = new Date(now - 30 * 86400000).toISOString();
-  const expiredEmptyDraft = record('expired-empty', 'native', {
-    state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt, media: null,
-  });
   const pendingDraft = record('pending-marker', 'native', {
     state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt, media: null,
   });
@@ -442,13 +440,23 @@ function scenarios(platform) {
       final: async (world, disk) => { await final(world, disk, [one.id, two.id], [removed.id]); assert.ok(![...disk.data.values()].join('').includes(privateNote)); assert.ok(world.store.tombstones().includes(removed.id)); if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false); },
     })),
     {
-      name: 'expiry protects saved drafts', seed: seed([one, two,
-        { ...removed, createdAt: new Date(now - 30 * 86400000).toISOString() },
-        { ...older, state: 'draft', readerId: two.readerId, updatedAt: new Date(now - 1000).toISOString() },
-        { ...unique, state: 'draft', readerId: two.readerId }, expiredEmptyDraft,
-      ], [[backup, json([removed, older])]]), removed: [expiredEmptyDraft.id],
+      name: 'expiry and dedupe', seed: seed([one, two,
+        { ...removed, createdAt: oldTakeAt, updatedAt: oldTakeAt },
+        { ...older, state: 'draft', readerId: two.readerId, updatedAt: new Date(now - 20 * 60 * 1000).toISOString() },
+        { ...unique, state: 'draft', readerId: two.readerId, updatedAt: new Date(now - 15 * 60 * 1000).toISOString() },
+      ], [[backup, json([removed, older])]]), removed: [removed.id, older.id],
       run: async world => { const loaded = await world.core.loadManifest(world.store); await world.core.cleanupManifest(world.store, loaded.records.filter(world.core.validManifestRecord), [], now); },
-      final: (world, disk) => final(world, disk, [one.id, two.id, removed.id, older.id, unique.id], [expiredEmptyDraft.id]),
+      final: async (world, disk) => {
+        await final(world, disk, [one.id, two.id, unique.id], [removed.id, older.id]);
+        assert.ok(world.store.tombstones().includes(removed.id));
+        if (platform === 'native') {
+          assert.ok(world.store.tombstones().includes(removed.media.relativePath));
+          assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
+          assert.ok(world.store.tombstones().includes(older.media.relativePath));
+          assert.equal(disk.data.has(`document/${older.media.relativePath}`), false);
+        }
+        assert.ok(world.store.tombstones().includes(older.id));
+      },
     },
     ...(platform === 'native' ? [
       {

@@ -2,10 +2,14 @@
 export const RECORDING_BYTES_PER_MINUTE = Math.ceil((10_000_000 + 128_000) / 8 * 60 * 1.1);
 const RESERVED_FREE_BYTES = 200_000_000;
 
+export function canCheckRecordingStorage(freeBytes: number | undefined): freeBytes is number {
+  return freeBytes !== undefined && Number.isFinite(freeBytes);
+}
+
 /** Leave a fixed 200 MB reserve for the phone. */
 export function recordingMinutes(freeBytes: number | undefined, factor: 1 | 2): number {
   // Unknown storage must fail closed so recording cannot consume the reserve.
-  if (freeBytes === undefined || !Number.isFinite(freeBytes)) return 0;
+  if (!canCheckRecordingStorage(freeBytes)) return 0;
   return Math.max(0, Math.min(30, Math.floor((freeBytes - RESERVED_FREE_BYTES) / (RECORDING_BYTES_PER_MINUTE * factor))));
 }
 
