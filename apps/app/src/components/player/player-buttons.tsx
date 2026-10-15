@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 
 import { useTheme } from '@/hooks/use-theme';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 
 /**
  * Buttons for the Story Player. Every button is at least 44pt tall (Apple HIG,
@@ -26,7 +26,7 @@ export function PlayerButton({ label, variant = 'themed', ...pressableProps }: P
         ? styles.onMediaPrimary
         : styles.onMediaSecondary;
   const textColor =
-    variant === 'themed' ? theme.text : variant === 'onMediaPrimary' ? '#1B1B1F' : '#FFFFFF';
+    variant === 'themed' ? theme.text : variant === 'onMediaPrimary' ? Palette.ink : Palette.white;
 
   return (
     <Pressable
@@ -80,19 +80,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: Spacing.two,
     paddingHorizontal: Spacing.three,
-    borderRadius: 22,
+    borderRadius: Radii.pill,
   },
   onMediaPrimary: {
-    backgroundColor: '#FFFFFF',
+    backgroundColor: Palette.white,
   },
   onMediaSecondary: {
     borderWidth: 1.5,
-    borderColor: '#FFFFFF',
+    borderColor: Palette.white,
   },
   label: {
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: 700,
+    fontFamily: FontFamily.sansBold,
     textAlign: 'center',
   },
   pressed: {
