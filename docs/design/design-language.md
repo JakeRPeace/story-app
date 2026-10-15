@@ -1,162 +1,112 @@
-# Family Story — Design language (v1)
+# Family Story — Watercolor Garden design language
 
-**Status:** Draft spec for token implementation. Docs only.
-**Rule:** Every item cites its source. Where the docs say nothing, the item is marked **Assumption (gap)** with a proposal for Jake to review. If this spec and the PRD disagree, the PRD wins (README.md L109).
+**Decision:** Jake selected option A, “Watercolor Garden,” on 2026-10-15.
+**Status:** Direction selected; this document is the implementation spec for the next UI pass.
+**Copy rule:** The PRD is the source of truth. If a mockup differs, use the PRD and P-07 terminology.
 
-Sources used:
-- `docs/product-requirements.md` (PRD)
-- `docs/architecture/decision-register.md` (DR)
-- `docs/architecture/platform-recommendation.md` (Platform)
-- `README.md`
-- The browser prototype that the docs name as the UX reference (Platform, "Repository shape": "Keep the current browser prototype in place as the UX reference"): `dist/style.css` and `dist/assets/design/ux-reference.png`. In `dist/style.css`, the "Chair fabric study" block (line 6 onward) overrides the base values on line 2. This spec uses the values that win.
+## Sources and references
 
-## 1. Constraints
+- Design decision sources: [README](../plan/assets/watercolor-garden/README.md), [SPEC](../plan/assets/watercolor-garden/SPEC.md), and the [Bookshelf](../plan/assets/watercolor-garden/bookshelf.png) and [Record](../plan/assets/watercolor-garden/record.png) mockups.
+- Checked-in visual references: [Bookshelf](../plan/assets/bookshelf.png) and [Record a Story](../plan/assets/record.png).
+- Product rules and exact required copy: [MVP PRD](../product-requirements.md), [decision register](../architecture/decision-register.md), and [P-07 terminology](../architecture/decision-register.md).
+
+The selected direction is an airy storybook garden: cream paper, soft sage and blush watercolor blooms, original hand-painted leaves and flowers, gently irregular rounded cards, Cormorant Garamond headings, and Lora body type. The 390×844 mockups are visual references, not fixed layout sizes.
+
+The mockup sample names and content are not production fixtures. Use synthetic names such as Test Child A and invented sample media. Draw original decorative art only. Do not depict or imitate Beatrix Potter characters or use protected book illustrations.
+
+## Product and platform constraints
 
 | Constraint | Source |
 |---|---|
-| **Phones only** in v1. No iPad or tablet layout. | `docs/architecture/decision-register.md` A-07 (partly decided per #27: phones only, no iPad; issue #13) |
-| **Portrait and landscape** both supported, never locked. Landscape is recommended for recording, never required. | DR, "Decisions already reflected", 2026-10-07 entry; PRD §9.12 |
-| **Web playback is in v1.** Web is for watching and listening, not recording. | `docs/architecture/decision-register.md` A-02 (decided per #27; issue #9); Platform "Platform intent" |
-| Web playback must be responsive and accessible. | Platform, "Why this fits" ("make web playback responsive, accessible") |
-| Internet is required for playback and upload in the MVP. | PRD §13; DR "Decisions already reflected" |
+| Phones only for the first release; no iPad/tablet layout. | A-07, decision register |
+| Portrait and landscape are supported; landscape is recommended for Book Reading, never required. | PRD §9.12; decision register |
+| Web playback is in the first release; web does not record. | A-02, decision register |
+| Internet is required for cloud upload and playback; offline playback is future scope. | PRD §13; decision register |
+| One Story can be available on more than one Bookshelf without duplicating its media. | PRD §10.5 |
+| Parent and Reader permissions are contextual to each Bookshelf. A Reader sees only their own Stories; a Parent sees all Stories on that Bookshelf. | PRD §10.1–10.3 |
+| The Reader remains attributed as “Read by …” where their name is available. | PRD §9.4 and §9.16; A-05 |
 
-## 2. Vocabulary
+## Color tokens
 
-Use the PRD terms exactly: **Your Library**, **Bookshelf**, **Story**, **Reader**, **Parent**, **Book** (PRD §5; DR P-07). "Library" always means Your Library, the set of Bookshelves a person can access. It never means a single Bookshelf (DR P-07). The hierarchy is child → Bookshelf → book → loved one (PRD §3, principle 5).
+The values below are sampled from option A's HTML. Keep watercolor washes decorative and low contrast; use semantic foreground tokens for text and controls. If a sampled pair misses the contrast target, adjust the text or control color while preserving the garden palette.
 
-## 3. Color palette
-
-Values come from `dist/style.css` line 6 (`:root`) unless another line is given.
-
-| Token | Hex | Use | Source |
-|---|---|---|---|
-| `ink` | `#302f32` | Primary text | style.css L6 |
-| `muted` | `#68635e` | Secondary text, dates, captions | style.css L6 |
-| `berry` | `#83515d` | Brand and primary action fill, eyebrows, icons | style.css L6, L26 (`.primary`) |
-| `berry-pressed` | `#6f3e4b` | Primary hover or pressed state | style.css L27 |
-| `rose` | `#aa6e7b` | Hearts, accents, progress accent, notice rule | style.css L6, L16, L37 (notice rule), L42 |
-| `clay` | `#9b695e` | Focus outline, text-button hover | style.css L6, L10 (text-button hover), L47 (focus) |
-| `sage` | `#657b68` | Status dot, quiet positive accent | style.css L6, L25 |
-| `camel` | `#c7a47e` | Warm neutral accent | style.css L6 |
-| `paper` | `#fffaf1` | App surface (phone, dialogs) | style.css L6 |
-| `page` | `#f3eadb` | Page background (web) | style.css L7 |
-| `pink` | `#f5e1e3` (notice background `#f5e4e3`) | Hover tint; notice background | style.css L6; L37 (`.notice`) |
-| `green` | `#e3e9df` | Secondary button, tabs, pills | style.css L6, L28 |
-| `card` | `#fffaf2` / border `#e2d3bf` | Story card | style.css L33 |
-| `thumb-personal` | `#f0d6db` on `#784b58` | Personal Story fallback art | style.css L35 |
-| `thumb-book` | `#dce6d8` on `#455c48` | Book fallback art | style.css L36 |
-| `stop` | `#f5dce0` on `#813f50` | Stop recording control | style.css L43 |
-| `error` | `#9b3f50` | Error text | style.css L2 (`.error`) |
-| `player-chrome` | `#37353a` | Player control bar | style.css L41 |
-| `scrim` | `#302a2a99` | Dialog backdrop | style.css L46 |
-
-- **Assumption (gap): contrast.** No doc sets a contrast target, and DR A-07 is only partly decided (phones only, no iPad; browsers and accessibility still open). Proposal: WCAG 2.2 AA (4.5:1 for body text, 3:1 for large text and UI). Check `muted` on `paper` before shipping.
-- **Assumption (gap): dark mode.** No doc mentions it. Proposal: light theme only in v1. The player's own surface stays dark.
-
-## 4. Typography
-
-| Role | Spec | Source |
+| Token | Starting value | Use |
 |---|---|---|
-| Display and headings | **Lora** (serif) 500. h2 27/1.3, h3 20/1.35. Hero h1 uses `clamp(42px,5vw,66px)`. | style.css L1 (font import), L2 (`h1`, `h2`, `h3`) |
-| Body and UI | **DM Sans** 400/500/600/700, 16px base. Paragraphs 15/1.65 in `muted`. | style.css L1, L2 (`body`, `p`) |
-| Buttons | DM Sans 14px, weight 600 | style.css L2 (`.primary`) |
-| Small labels and eyebrows | 11–12px, weight 700, letter-spacing 1.5–2px, `berry` | style.css L2 (`.mini-label`, `.eyebrow`) |
-| Card text | Title 14px bold; meta 12px `muted` | style.css L2 (`.story b`, `.story small`) |
+| page | #f8f3e7 | Outer page / app background |
+| paper | #faf6eb | Main surface and screen background |
+| paper-card | rgba(255,253,247,.9) | Story and tip cards |
+| ink | #433e35 | Primary text |
+| ink-strong | #3e3a32 | High-emphasis text and status bar |
+| leaf | #465642 | Headings and selected garden details |
+| muted | #817c68 | Secondary text; adjust for contrast where needed |
+| sage | #718567 | Primary action and positive emphasis |
+| sage-light | #859873 | Primary action gradient highlight |
+| sage-wash | #bfd0ad | Decorative watercolor wash |
+| blush-wash | #eed0c7 | Decorative watercolor wash |
+| butter-wash | #ead9a9 | Decorative watercolor wash |
+| leaf-line | #738765 | Original leaf and vine linework |
+| flower | #d78f88 | Small floral accent only |
+| record-berry | #bd6d69 | Record control |
+| player-chrome | #37352e | Player control surface |
+| error | #7a3948 | Error text; verify contrast on paper |
 
-- **Assumption (gap): text scaling.** DR A-07 is only partly decided (phones only, no iPad); text scaling is still open. Proposal: respect OS Dynamic Type and font scale, with layouts that wrap rather than truncate titles.
+Use white or warm-paper text on the sage primary button only after verifying the chosen button shade meets the control contrast target. Do not use muted or watercolor accent colors for small body text without checking contrast.
 
-## 5. Spacing scale
+## Typography
 
-No doc defines a spacing scale. The prototype mostly uses 4px steps (8, 12, 16, 20, 24px) plus the off-scale values 10 and 22px (style.css L2: `.top`, `#app`, `.story`, `.choice`). The proposed scale below maps 10→8 or 12 and 22→24.
+| Role | Typeface | Guidance |
+|---|---|---|
+| Display and screen headings | Cormorant Garamond | Medium/Semibold; use for expressive headings and Book titles. |
+| Body and controls | Lora | Regular/Medium/Semibold; use for instructions, buttons, labels, and supporting text. |
+| Secondary emphasis | Lora Italic | Use sparingly for subtitles and gentle supporting lines. |
 
-- **Assumption (gap): spacing scale.** Proposal: `4, 8, 12, 16, 24, 32, 48`, with a phone screen gutter of 22→24px (`#app` padding, L2). Minimum touch target 44×44pt, because PRD §3 asks for low friction for older or less technical family members (see also DR A-07).
+The option A font files are CormorantGaramond.ttf, Lora.ttf, and Lora-Italic.ttf. Load fonts before showing branded screens and use Georgia/serif fallbacks on web. Replace the current Lora + DM Sans setup from PR #28 in apps/app/src/app/_layout.tsx, apps/app/src/constants/theme.ts, apps/app/src/components/themed-text.tsx, and apps/app/src/global.css. Use the licensed local font assets or an SDK-compatible font package; do not fetch fonts at runtime.
 
-## 6. Radii and shadows
+Option A specifies a minimum readable size of 13px in its mockup brief. Keep dates and small labels at or above 13px where possible; do not shrink required controls or Story titles to fit. Respect system text scaling and allow titles and instructions to wrap.
 
-| Token | Value | Use | Source |
-|---|---|---|---|
-| `radius-sm` | 8px | Thumbnails | style.css L2 (`.thumb`) |
-| `radius-md` | 10–12px | Inputs, buttons, tabs, player bar | style.css L2 (`input`, `.primary`, `.tabs`, `.player-controls`) |
-| `radius-lg` | 13–15px | Story cards, choice cards, notices | style.css L2 (`.story`, `.choice`, `.notice`) |
-| `radius-xl` | 18–22px | Camera frame, dialogs | style.css L2 (`.camera`, `dialog`) |
-| `radius-pill` | 20–30px | Pills, captions | style.css L2 (`.pill`), L24 |
-| `shadow-button` | `0 4px 10px #77524922` | Primary button | style.css L26 |
-| `shadow-choice` | `0 2px 0 #ad8c6840` | Choice cards ("pressable" lip) | style.css L30 |
-| `shadow-tab` | `0 2px 7px #657b6826` | Selected tab | style.css L40 |
-| `shadow-dialog` | `0 20px 80px #0003` | Dialogs | style.css L2 (`dialog`) |
+## Shape, spacing, and illustration
 
-- **Assumption (gap):** Story cards have a border but no shadow in the prototype. Proposal: keep it that way (flat card with a 1px border).
+- Use the existing 4px-based spacing scale and 24px phone gutter. Keep the 44pt minimum touch target already used in the app.
+- Story cards use softly irregular 18–20px corners, warm paper fills, a fine warm border, and a light shadow. Avoid sharp double frames or a hard-edged grid.
+- Camera preview corners may be more organic than card corners, with a thin warm outline. Keep the camera view and record controls unobstructed.
+- Use original, hand-drawn garden details: leaves, stems, small flowers, watercolor blooms, and abstract reading-nook illustrations. Keep ornament away from text and touch targets.
+- Book Reading cards use the book cover when available, never a video thumbnail. **Assumption (logged):** for a missing cover, use an original watercolor tile with a large initial and a “Book” badge; Personal Story fallback uses a warm watercolor tile, a heart, and a “Personal Story” badge. This follows option A's mockup and PRD §9.4.
+- Keep the existing platform icon components unless a screen's accessibility requires a labeled replacement. Do not add a decorative icon that carries meaning without text.
+- Keep one readable column on phones in portrait and landscape. In landscape, allow vertical scrolling rather than clipping cards or controls.
 
-## 7. Iconography
+**Assumption (logged): Design and accessibility.** The first Watercolor Garden implementation is light-only, meets WCAG 2.2 AA contrast (4.5:1 normal text; 3:1 large text and UI), respects system font scaling, keeps 44pt touch targets, and reflows to one scrollable column in landscape. See the team assumptions log (outside the repo).
 
-- The brand mark is the storybook logo at `assets/brand/story-app-logo.png`, shown at 42px in the prototype header (style.css L50).
-- The heart (❤️) is the emotional accent in approved copy: the empty Bookshelf and The End (PRD §9.4, §9.16). In the prototype, hearts use `rose` (style.css L16).
-- **Assumption (gap): icon set.** No doc names one. Proposal: one rounded outline set (for example SF Symbols on iOS, with Material Symbols Rounded on Android and web) in `berry` or `ink`, 24px, always with text labels for primary actions.
-- **Assumption (gap): fallback card art.** DR P-04 is open. PRD §9.4 says only "warm fallback ... such as the Reader profile image with a story-type badge." Proposal: a `thumb-book` or `thumb-personal` tinted tile, a serif initial or glyph, and a "Book" or "Personal Story" badge.
+## Voice, labels, and exact copy
 
-## 8. Tone and voice
+The PRD's warm copy wins over any mockup text. In particular, option A's subtitle “A library from loved ones” conflicts with P-07. Use the approved PRD line “Stories from loved ones.” Keep “Your Library” for the collection of Bookshelves and “Bookshelf” for one child's collection.
 
-| Rule | Source |
+Use these exact strings where those screens appear:
+
+| Surface | Required copy |
 |---|---|
-| Talk about memories, not media management. Never say upload, file, permissions, or database to users. | PRD §3, principle 1 |
-| Use simple, warm language with no technical vocabulary. | PRD §3, principle 7 |
-| Keep the child at the center. Name them: "Bitsy's Bookshelf", "read to Bitsy". | PRD §3, principle 5; §9.4 |
-| Bookshelf tagline: **"Stories from loved ones"** | PRD §9.4 header; README note (supersedes ux-reference screen 15) |
-| Reassure; never imply something is lost: "Your Story is still here." | PRD §13 |
-| Attribute Readers as "Read by Grandma". | PRD §9.4, §9.16 |
-| Use only invented example names (Bitsy, Jack). No real children. | DR, 2026-10-07 entry |
+| Bookshelf header | “Bitsy's Bookshelf” / “Stories from loved ones” |
+| Parent empty Bookshelf | “Bitsy's Bookshelf is waiting for its first Story. ❤️” / “Start with a Story of your own, or invite someone special to read to Bitsy.” / “Add Your First Story” / “Invite Someone to Read to Bitsy” |
+| Reader empty Bookshelf | “A Story from you would make this Bookshelf even more special. ❤️” / “Record a Story.” Assumption (logged); the PRD requires a welcoming, record-first state but does not specify its exact copy. |
+| Record screen | “Record a Story” / “Stories can be up to 30 minutes.” / “Tap to start” / “Use sample clip” / “Your Story is saved on this phone.” |
+| Recording recovery | “Your Story is still here.” / “We saved part of your Story.” / “Keep” / “Review” / “Record Again” |
+| Upload interruption | “Keep the app open while we add your Story.” Do not use “You can close the app. We'll notify you when it's ready.” in MVP. |
+| Upload failure | “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again” |
+| Story Player | “Up Next” / “Play Next Story” / “Back to Bookshelf” / “The End ❤️” / “Watch Again” |
+| Playback failure | “We couldn't play this Story right now.” / “Check your connection and try again.” / “Try Again” |
+| Story attribution | “Read by [Reader name]”; when the name is unavailable, use “Read by someone special.” |
 
-## 9. Key components
+The A-06 line “Keep the app open while we add your Story.” is the honest MVP upload instruction. No copy may claim that a recording will survive force-quit before it is durable or that background upload will finish after the app closes.
 
-### Buttons
+## Current implementation touchpoints
 
-| Variant | Spec | Source |
-|---|---|---|
-| Primary | `berry` fill, white 14/600 text, `radius-md`, padding 15px 12px, full width on phone, `shadow-button` | style.css L2, L26 |
-| Secondary | `green` fill, `#354b38` text | style.css L28 |
-| Text | Transparent, underlined, `muted`. Tertiary actions only; never the primary or secondary action on a screen such as The End | style.css L2 (`.text-btn`) |
-| Focus | 3px outline in `clay`, 4px offset | style.css L2, L47 |
+The UI pass changes the shared source of visual truth and applies it to every relevant surface:
 
-Labels use the PRD's exact copy, for example **+ Add a Story**, **Record a Story**, **Try Again** (PRD §9.4, §9.16).
+- Theme and font setup: apps/app/src/constants/theme.ts, apps/app/src/app/_layout.tsx, apps/app/src/components/themed-text.tsx, apps/app/src/components/themed-view.tsx, and apps/app/src/global.css.
+- Bookshelf and recovery: apps/app/src/app/index.tsx and apps/app/src/components/bookshelf/.
+- Recording and permissions: apps/app/src/app/record.tsx and apps/app/src/components/record/.
+- Story Player: apps/app/src/app/story/[id].tsx and apps/app/src/components/player/.
+- Brand assets may be used from apps/app/assets/brand/; do not edit dist/.
 
-### Story card (Bookshelf)
+## Remaining decisions
 
-- Content (PRD §9.4): book cover when available (never a video thumbnail); title; Reader profile image; "Read by …"; date as secondary information. Newest first.
-- Visual: `card` fill with a 1px border, `radius-lg`, 12px padding, and a 55×70 thumbnail with `radius-sm` (style.css L2, L33).
-- If a Story's cover is missing, show the fallback art, not a broken card (PRD §13).
-
-### Bookshelf
-
-- Header: "**Bitsy's Bookshelf**" with "*Stories from loved ones*" (PRD §9.4).
-- Tabs: **Stories** is the default. Parents also get **Readers**. Use the segmented `green` track with a selected `card` (`#fffaf2`) pill (PRD §9.4; style.css L40).
-- A Parent's primary action is **+ Add a Story**. A Reader sees **Your Stories** and **Record a Story** (PRD §9.4).
-- **Assumption (gap): landscape layout.** No doc covers Bookshelf in landscape. Proposal: one column with a readable max width (about 600px). Use two columns only if width is at least 600pt.
-
-### Story Player (PRD §9.16)
-
-- Prominent **Play**. Sound never autoplays. Controls are limited to play/pause, seek, volume, and full screen.
-- Outside full screen, show the Reader image, Reader name, Story title, and date.
-- Player bar: `player-chrome` fill, white controls, `rose` progress accent, `radius-md` (style.css L41–42).
-- **Up Next** (another Story on *this* Bookshelf; PRD §7): "Up Next" / *title* / "Read by …". Actions: **Play Next Story** (primary) and **Back to Bookshelf** (secondary).
-- **The End**: "The End ❤️" in Lora, large (prototype `.end-art` 64px, style.css L2). Actions: **Watch Again** (primary) and **Back to Bookshelf** (secondary, `green` filled).
-- **Error card**: "We couldn't play this Story right now." / "Check your connection and try again." Action: **Try Again**. The rest of the Bookshelf must stay usable (copy: PRD §9.16; rest of Bookshelf usable: PRD §13).
-- **Assumption (gap): end-state and error surfaces.** No doc sets their visual treatment. Proposal: a centered `paper` card with `radius-xl` over a dimmed video. The error card uses a `rose` left rule like `.notice` (style.css L37), not alarm red.
-
-### Empty states
-
-| State | Copy and actions | Source |
-|---|---|---|
-| Parent, empty Bookshelf | "Bitsy's Bookshelf is waiting for its first Story. ❤️" / "Start with a Story of your own, or invite someone special to read to Bitsy." Primary: **Add Your First Story**. Secondary: **Invite Someone to Read to Bitsy** | PRD §9.4 |
-| Reader with no Stories | A welcoming, record-first state that shows no other Readers' Stories | PRD §13 |
-| Never | A generic "No items" message | PRD §13 |
-
-- **Assumption (gap): Reader empty-state copy.** None is approved. Proposal: "Bitsy would love a Story from you. ❤️" with **Record a Story**. Needs copy review.
-
-## 10. Current app vs spec
-
-Observed in `apps/app` on `master` at the time of writing. This is information only, not part of the spec.
-
-- **Tokens:** `src/constants/theme.ts` is still the Expo starter: black and white or grey, with a dark mode, system fonts, and a 2/4/8/16/24/32/64 scale. None of the palette above is present, and Lora and DM Sans are not loaded.
-- **Hard-coded colors:** `story-card.tsx` uses its own fallback tints (`#F6E3C8`, `#F9D9DC`), and the player uses black and white (`story-player.tsx`, `player-buttons.tsx`). These should move to tokens.
-- **Brand:** The splash and icon are still Expo blue (`#208AEF`). The storybook logo is not wired in.
-- **Matches:** The Bookshelf header tagline, the Up Next, The End ❤️, and error states, and `orientation: "default"` in `app.json` (rotation is not locked).
+The color and font direction is selected. Product copy and permissions remain governed by the PRD. The support promise for minimum OS/browser versions, captions, and detailed assistive-technology requirements remains open under A-07; see [open questions](../plan/open-questions.md). The exact global Story-delete confirmation remains open under P-05 and is not part of the visual pass.

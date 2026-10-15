@@ -2,7 +2,7 @@
 
 **Status:** Product specification for developer handoff  
 **Scope:** MVP  
-**Implementation note:** This document is intentionally implementation-neutral. React Native is a likely future delivery context, but this PRD makes no architectural, technology, API, database, or code-level recommendations.
+**Implementation note:** This document is intentionally implementation-neutral. The current client direction is React Native with Expo and TypeScript (A-01); this PRD makes no architectural, API, database, or code-level recommendations.
 
 ## 1. Product Overview and Vision
 
@@ -40,7 +40,7 @@ The opportunity is to create a purpose-built, warm, low-friction experience that
 1. **Optimize for memories, not media management.** People should think about children, loved ones, books, and Storytime—not uploads, files, permissions, or databases.
 2. **Make the next action obvious.** Especially for a first-time or less technical Reader, the experience should plainly answer what to do next.
 3. **Teach rather than control.** Offer helpful recording guidance, but do not impose rigid framing or orientation rules.
-4. **Protect the work people have done.** A recording must not be lost because an upload fails or the app is interrupted.
+4. **Protect the work people have done.** Once a recording is saved as a durable draft and reaches review, an upload failure or later app interruption must not lose it. Before that save point, recovery is best effort; a force-quit during active capture is not guaranteed to recover.
 5. **Keep the child at the center.** The visual and language hierarchy is child → Bookshelf → book → loved one.
 6. **Keep roles contextual.** A single person may be a Parent for one Bookshelf and a Reader for another; they should not have to select a permanent global role.
 7. **Prefer simple, warm language.** Avoid technical vocabulary in user-facing experiences.
@@ -82,7 +82,7 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 - Parent creation of a child and that child's Bookshelf.
 - Optional child photo/avatar and optional Reader profile image.
 - Your Library with access to one or more Bookshelves.
-- Parent invitation of Readers by email or phone, including invitations to multiple Bookshelves.
+- Parent invitation of Readers by email, including invitations to multiple Bookshelves (**Assumption (logged)**; phone invitations are not in the initial scope).
 - Invitation acceptance for new and existing accounts.
 - Reader and Parent Story creation: choose a Story type, then choose a public-domain book or personal-story prompt, record, review, and add a Story.
 - Public-domain book search and manual public-domain book entry.
@@ -149,7 +149,7 @@ Your Library is the cross-child starting point. A Bookshelf is always a child-sp
 ### 8.2 Parent invites a loved one
 
 1. Parent opens Bitsy's Bookshelf → Readers → invite action.
-2. Parent enters the loved one's name and email address or phone number.
+2. Parent enters the loved one's name and email address. **Assumption (logged):** MVP invitations are email-only.
 3. Parent selects Bitsy's Bookshelf and may select additional existing Bookshelves.
 4. Parent sends the invitation.
 5. The invitee opens the invitation, signs in or creates an account, and accepts.
@@ -295,7 +295,7 @@ Required copy:
 Fields:
 
 - Name
-- Email or phone
+- Email
 - Bookshelves: Bitsy and any other existing child Bookshelves
 - **Select All** when multiple Bookshelves exist
 
@@ -564,8 +564,8 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - Inviting a Reader to Bitsy's Bookshelf does not grant access to any other Bookshelf unless selected in that invitation or invited later.
 - Creating a new Bookshelf for Jack does not automatically add existing Readers.
 - Readers see only their own Stories within a Bookshelf. They must not see other Readers' Stories or browse the Parent's full collection.
-- Removing a Reader removes their ability to access or add new Stories to that Bookshelf. Their existing Stories remain available to the Parent and child.
-- A removed Reader may later be re-invited; the product restores their relationship without requiring another account.
+- Removing a Reader removes their ability to access or add Stories on that Bookshelf. Their submitted Stories remain available to the Parent and child.
+- **Assumption (logged):** A removed Reader cannot access their own past Stories while removed. Re-inviting them restores their relationship and access to their own submitted Stories on that Bookshelf, without requiring another account.
 
 ### 10.4 Invitations
 
@@ -578,6 +578,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - Expired invitations state that they are no longer active and direct the Reader to request a new invitation.
 - Declining an invitation creates no access; a Parent may invite the person again.
 - Do not attempt to infer that different email addresses belong to the same person. Separate accounts remain separate unless the person uses the same account.
+- **Assumption (logged):** An invitation expires seven days after issue. Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
 
 ### 10.5 Bookshelf and Story sharing
 
@@ -593,7 +594,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 There are two distinct Parent-only actions:
 
 1. **Remove from Bookshelf:** removes the Story only from the current child's Bookshelf.
-2. **Delete Story:** permanently removes the Story everywhere it is available.
+2. **Delete Story:** removes live access to the Story everywhere it is available immediately. Under A-05, ordinary user deletion has a 30-day recovery window and formal erasure completes within 30 days; final erasure removes every copy. Exact confirmation and recovery controls remain P-05.
 
 True deletion has broader consequences and must be hard to reach, clearly named, and require explicit confirmation. It should not be the prominent player action.
 
@@ -615,7 +616,7 @@ Destructive action: **Delete Bookshelf**.
 - If a Reader made a mistake, they record a new Story. The Parent can remove the incorrect Story from a Bookshelf.
 - Multiple recordings of the same book are allowed and meaningful; the same book does not mean a duplicate Story.
 - Accidental duplicate submission caused by retries/network behavior must result in only one Story and one user-facing success outcome.
-- If a Reader account is deleted, its previously submitted Stories remain on Bookshelves, still attributed to the Reader name where available.
+- Ordinary Reader account deletion keeps previously submitted Stories on Bookshelves and attributed to the Reader name where available. A formal erasure request, including opting into “Also delete my Stories,” deletes that Reader's Stories under A-05.
 - Changing a Parent or Reader email/phone must not affect their Bookshelves, Stories, or relationships.
 
 ## 11. Product-Level Data Objects
@@ -638,20 +639,20 @@ This section describes information the product needs to represent; it does not p
 
 ### MVP notification requirements
 
-- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf.
+- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. **Assumption (logged):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
 - The notification should name the Reader, child, and Book or Personal Story title when known. Example:
 
 > **Grandma just added a new Story to Bitsy's Bookshelf!**  
 > *The Tale of Peter Rabbit*
 
-- Tapping the notification opens the relevant Story.
+- The Parent can mark the notification as read; tapping it opens the relevant Story.
 - A confirmation to the Reader after submission is required in-app; notification to the Reader is not required for MVP.
 
 ## 13. Errors, Empty States, and Edge Cases
 
 ### Recording and upload
 
-- If recording is interrupted by a call, notification, backgrounding, or similar event, preserve the recording whenever possible. On return, communicate: **Your Story is still here.**
+- If recording is interrupted after it has been saved as a durable draft, preserve it and communicate: **Your Story is still here.** Before that point, preservation is best effort and the app makes no force-quit recovery promise. On returning after a recoverable interruption, direct the Reader to the saved draft.
 - If a Reader loses connectivity while uploading, keep the recording safe and offer **Try Again**. Do not imply it is lost.
 - Internet access is required for MVP uploads and playback. Offline downloads are future scope.
 - If a public-domain book search finds no match, eligible manual entry must always be available.
@@ -713,12 +714,12 @@ Potential future directions, intentionally excluded from MVP:
 These decisions are not blockers to the product model but should be resolved before final UX and build planning.
 
 1. **Account access options:** Decided 2026-10-14 (A-03): email magic-link sign-in first; Apple and Google sign-in later.
-2. **Invitation channel behavior:** What exact sending channels are supported initially, and what should invitation expiration duration be?
+2. **Invitation channel behavior:** Assumption (logged): use email invitations with a seven-day expiry; see §10.4. Revisit if delivery evidence or account matching requires a change.
 3. **Public-domain book source behavior:** Which rights-cleared source will provide search results and cover art; how should territorial eligibility and multiple editions be presented?
 4. **Manual-book visual fallback:** What exact cover/card treatment should represent a manually entered book without cover art?
-5. **Parent notification detail:** Should notifications explicitly state “Ali has been notified” to the Reader after a successful submission?
-6. **Story deletion confirmation:** What exact confirmation language and safeguards should be used for irreversible global Story deletion?
-7. **Maximum recording length and size expectations:** Any product limits must be set deliberately, with a clear Reader-facing explanation.
+5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only by Assumption (logged), as described in §12.
+6. **Story deletion confirmation:** What exact confirmation language and safeguards should be used before starting global Story deletion? A-05 supplies the 30-day recovery and erasure timing.
+7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are Assumption (logged) pending physical-device measurement; use a clear Reader-facing explanation.
 8. **Privacy and retention policy:** What should happen to account data, profiles, and Stories under permanent account deletion or other legal/privacy requests beyond the MVP behavior defined here? A default was approved 2026-10-14 (A-05) but remains gated on legal review.
 9. **Accessibility and supported-device requirements:** Define formal requirements for captions, screen readers, text sizing, hearing/vision needs, and minimum supported devices. Decided 2026-10-14 (A-07): phones only, no iPad, in the first release.
 
