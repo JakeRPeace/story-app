@@ -1,6 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 import { ThemedText, type ThemedTextProps } from '@/components/themed-text';
+import { Palette } from '@/constants/theme';
 import { formatStoryDate } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
@@ -23,7 +24,7 @@ export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
       <ThemedText
         type={type}
         themeColor="textSecondary"
-        style={styles.placeholder}
+        style={[type === 'small' && styles.small, styles.placeholder]}
         aria-hidden
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants">
@@ -33,13 +34,18 @@ export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
   }
 
   return (
-    <ThemedText type={type} themeColor="textSecondary">
+    <ThemedText type={type} themeColor="textSecondary" style={type === 'small' && styles.small}>
       {date}
     </ThemedText>
   );
 }
 
 const styles = StyleSheet.create({
+  small: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: Palette.muted,
+  },
   placeholder: {
     opacity: 0,
   },

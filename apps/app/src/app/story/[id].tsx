@@ -8,7 +8,7 @@ import { BackToBookshelf } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { MaxContentWidth, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
 
 /**
@@ -89,11 +89,12 @@ export default function StoryPlayerScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    backgroundColor: Palette.paper,
   },
   scrollContent: {
     alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.five,
+    paddingHorizontal: SpacingScale.gutter,
+    paddingVertical: SpacingScale.xxl,
   },
   content: {
     width: '100%',
@@ -103,7 +104,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    gap: Spacing.four,
+    gap: SpacingScale.xl,
   },
   player: {
     flexGrow: 3,
@@ -111,7 +112,7 @@ const styles = StyleSheet.create({
     flexBasis: PLAYER_BASIS,
   },
   meta: {
-    gap: Spacing.two,
+    gap: SpacingScale.sm,
   },
   details: {
     flexGrow: 2,
@@ -120,14 +121,15 @@ const styles = StyleSheet.create({
   },
   actions: {
     alignItems: 'flex-start',
-    marginTop: Spacing.two,
+    marginTop: SpacingScale.sm,
   },
   readerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: SpacingScale.sm,
   },
   readBy: {
-    fontWeight: 700,
+    fontFamily: FontFamily.sans,
+    color: Palette.muted,
   },
 });
