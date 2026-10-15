@@ -1,6 +1,8 @@
 # Brand icon assets
 
-Source of truth: [`docs/plan/assets/v1.png`](../../../../docs/plan/assets/v1.png) — Jake's 2026-10-15 pick (book with blossoms).
+Source of truth (docs): [`docs/plan/assets/v1.png`](../../../../docs/plan/assets/v1.png) — Jake's 2026-10-15 pick (book with blossoms).
+
+Working master: `icon-source.png` (native 1024×1024 of the same mark). `render.sh` prefers this over upscaling the 512 docs reference.
 
 Regenerate Expo PNGs into `../images/`:
 
@@ -8,6 +10,4 @@ Regenerate Expo PNGs into `../images/`:
 ./render.sh
 ```
 
-Optional: place a native 1024×1024 `icon-source.png` beside this README (same mark) to skip upscaling from the 512 docs reference.
-
-Light-only for Roadmap 2b (matches Watercolor Garden). No dark variant of this mark is checked in.
+Adaptive foreground/monochrome use `SAFE_SCALE=0.66` so the mark fits inside Android's 66dp safe circle. Splash/adaptive paper is `#faf6eb`. Light-only for Roadmap 2b.
