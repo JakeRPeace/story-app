@@ -13,12 +13,13 @@ import {
   saveDraftClip,
   finishDraft,
   discardDraft,
+  PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository: storyRepository, getActiveDraft } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, needsCheck } = useLocalStories();
   const { session } = useAuth();
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
@@ -52,6 +53,7 @@ export default function RecordScreen() {
           <>
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
+            {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
             {draft?.media && !newTake ? (
               <>
                 <ThemedText>{Platform.OS === 'web' ? 'Your sample Story is ready to finish.' : 'Your Story is safe on this phone.'}</ThemedText>
@@ -68,7 +70,7 @@ export default function RecordScreen() {
                 <PlayerButton
                   label="Record Again"
                   testID="record-again"
-                  disabled={busy || !bookshelf}
+                  disabled={busy || !bookshelf || needsCheck}
                   onPress={() => void act(async () => {
                     if (!bookshelf) return;
                     if (await confirmRecordAgain()) setNewTake(true);
@@ -78,7 +80,7 @@ export default function RecordScreen() {
                 <PlayerButton
                   label="Discard"
                   testID="discard-story"
-                  disabled={busy}
+                  disabled={busy || needsCheck}
                   onPress={() => void act(async () => {
                     if (!await confirmDiscard()) return;
                     await discardDraft(draft.id);
@@ -98,7 +100,7 @@ export default function RecordScreen() {
                   label="Use sample clip"
                   testID="use-sample-clip"
                   variant="onMediaPrimary"
-                  disabled={busy || !bookshelf}
+                  disabled={busy || !bookshelf || needsCheck}
                   onPress={() => void act(async () => {
                     if (!bookshelf) return;
                     const created = await createDraft(reader.id, bookshelf.id, { reuseExistingDraft: newTake });

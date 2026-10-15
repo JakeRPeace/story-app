@@ -20,6 +20,7 @@ assert.equal(canCleanUp({ manifest: 'ok', clipPaths, sweepDisabled: false, corru
 const allowed = canCleanUp({ manifest: 'ok', clipPaths, sweepDisabled: false, corruptBackupExists: false });
 assert.equal(allowed, true);
 assert.deepEqual(orphanClips(clipPaths, referenced, allowed), [clipPaths[1]]);
+assert.deepEqual(orphanClips(clipPaths, referenced, allowed, new Set([clipPaths[1]])), []);
 console.info('Sweep policy tests passed');
 
 assert.equal(canCleanUp({ manifest: 'ok', clipPaths, corruptBackupExists: false, sweepDisabled: true }), false);
