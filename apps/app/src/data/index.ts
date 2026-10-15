@@ -10,7 +10,7 @@ export function useStoryRepository() {
 
 export {
   createDraft, saveDraftClip, finishDraft, discardDraft, deleteStory, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
-  repairProtection, assignRecoveredRecordingReader, keepRecoveredRecording,
+  repairProtection, repairStoryNotes, assignRecoveredRecordingReader, keepRecoveredRecording,
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
   rememberPendingRecording, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck,
 } from './local-story-repository';

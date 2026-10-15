@@ -366,7 +366,7 @@ export const localStore = {
     let resolved: string[] = [];
     try { if (marker.exists) resolved = JSON.parse(marker.textSync()); } catch { /* Keep recovery enabled. */ }
     return dir.exists ? dir.list().filter((entry): entry is File =>
-      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name) && (includeResolved || !resolved.includes(entry.name)))
+      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name) && !entry.name.endsWith('.note-erasure.json') && (includeResolved || !resolved.includes(entry.name)))
       .sort((a, b) => b.name.localeCompare(a.name)) : [];
   },
 
@@ -528,21 +528,39 @@ export const localStore = {
     if (leftover.exists) leftover.delete();
   },
 
-  async removeStoryNotes(ids: string[]): Promise<void> {
-    for (const backup of this.unresolvedBackups(true)) {
-      if (!backup.exists) continue;
-      const json = await backup.text();
-      const redacted = removeStoryNotesFromBackup(json, ids);
-      if (redacted === json) continue;
-      // Keep a verified, discoverable recovery copy until replacement is verified.
-      // An interrupted overwrite must not lose unrelated Stories in the backup.
-      const temporary = new File(directory(), backup.name.replace(/\.json$/, '.note-erasure.json'));
-      temporary.write(redacted);
-      if (await temporary.text() !== redacted) throw new Error('Story note erasure failed');
-      await temporary.copy(backup, { overwrite: true });
-      if (await backup.text() !== redacted) throw new Error('Story note erasure failed');
-      temporary.delete();
+  cleanupNoteErasureFiles(): void {
+    const dir = directory();
+    if (!dir.exists) return;
+    for (const entry of dir.list()) {
+      if (entry instanceof File && entry.name.endsWith('.note-erasure.json')) {
+        try { entry.delete(); } catch { /* Retry cleanup on the next load. */ }
+      }
     }
+  },
+
+  async removeStoryNotes(ids: string[]): Promise<string[]> {
+    const pending = new Set<string>();
+    for (const backup of this.unresolvedBackups(true)) {
+      let affected = ids;
+      try {
+        if (!backup.exists) continue;
+        const json = await backup.text();
+        const result = removeStoryNotesFromBackup(json, ids);
+        for (const id of result.pendingIds) pending.add(id);
+        if (result.json === json) continue;
+        // Only matching ids need a retry if this backup's write fails.
+        affected = result.scrubbedIds;
+        const temporary = new File(directory(), backup.name.replace(/\.json$/, '.note-erasure.json'));
+        temporary.write(result.json);
+        if (await temporary.text() !== result.json) throw new Error('Story note erasure failed');
+        await temporary.copy(backup, { overwrite: true });
+        if (await backup.text() !== result.json) throw new Error('Story note erasure failed');
+        temporary.delete();
+      } catch {
+        for (const id of affected) pending.add(id);
+      }
+    }
+    return [...pending];
   },
 
   async moveClipIn(sourceUri: string, storyId: string): Promise<string> {

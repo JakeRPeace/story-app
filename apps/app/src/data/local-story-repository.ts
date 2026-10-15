@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, pendingStoryNoteScrubs, persistManifest, retryPendingStoryNoteScrubs, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -24,6 +24,7 @@ let protectionUnreadable = false;
 let pendingTake: PendingTake | null = null;
 let pendingTakeNeedsCheck = false;
 let needsCheck = false;
+let noteScrubNeedsCheck = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -43,6 +44,8 @@ export type LocalStoriesSnapshot = {
   retryPendingTake(bookshelfId?: string): Promise<void>;
   discardPendingTake(): Promise<void>;
   needsCheck: boolean;
+  noteScrubNeedsCheck: boolean;
+  repairStoryNotes(): Promise<void>;
   restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   repairProtection(): Promise<void>;
@@ -94,6 +97,9 @@ async function refreshProtection() {
   needsCheck = protection.needsCheck;
   protectionUnreadable = protection.needsCheck;
   if (needsCheck) recoveryPending = true;
+  try {
+    noteScrubNeedsCheck = pendingStoryNoteScrubs(JSON.parse(await localStore.readManifest() ?? 'null')).length > 0;
+  } catch { /* Retain any note warning until the manifest can be read again. */ }
   return changed;
 }
 
@@ -106,7 +112,7 @@ async function persist(next: LocalStoryRecord[]) {
     next = [...next, ...stored.records.filter((record) => !knownIds.has(record.id))];
     unknownRecords = stored.unknown;
   }
-  await persistManifest(localStore, next, unknownRecords);
+  noteScrubNeedsCheck = (await persistManifest(localStore, next, unknownRecords)).length > 0;
   stories = next;
   notify();
 }
@@ -143,6 +149,7 @@ async function readRecords() {
   recoveryPending = loaded.recoveryPending;
   protectionUnreadable = loaded.protectionUnreadable;
   needsCheck = loaded.needsCheck;
+  noteScrubNeedsCheck = loaded.noteScrubNeedsCheck;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -246,6 +253,15 @@ export function repairProtection(): Promise<void> {
     stories = loaded.records;
     unknownRecords = loaded.unknown;
     await readRecords();
+    notify();
+  });
+}
+
+/** Retry note erasure independently of recording protection or live removals. */
+export function repairStoryNotes(): Promise<void> {
+  return mutate(async () => {
+    await retryPendingStoryNoteScrubs(localStore);
+    await refreshProtection();
     notify();
   });
 }
@@ -630,6 +646,8 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     retryPendingTake,
     discardPendingTake,
     needsCheck,
+    noteScrubNeedsCheck,
+    repairStoryNotes,
     restoreOlderStories,
     startFreshKeepingFiles,
     repairProtection,

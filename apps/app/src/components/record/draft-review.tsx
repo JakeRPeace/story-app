@@ -20,6 +20,8 @@ export function DraftReview({ source, listenerName, note, onChangeNote, busy }: 
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   const input = useRef<TextInput>(null);
   const label = `Note to ${listenerName?.trim() || 'your listener'}`;
+  const hint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
+  const noteLength = Array.from(note).length;
   const videoLabel = 'Review your recorded Story';
 
   return (
@@ -43,15 +45,15 @@ export function DraftReview({ source, listenerName, note, onChangeNote, busy }: 
       )}
       <View style={styles.note}>
         <ThemedText type="smallBold">{label} (optional)</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">{hint}</ThemedText>
         <TextInput
           ref={input}
           testID="story-note-input"
           accessibilityLabel={label}
-          accessibilityHint="Optional. Add up to 280 characters to share with your listener when they watch this Story."
+          accessibilityHint={hint}
           value={note}
-          onChangeText={onChangeNote}
+          onChangeText={(value) => onChangeNote(Array.from(value).slice(0, STORY_NOTE_MAX_LENGTH).join(''))}
           editable={!busy}
-          maxLength={STORY_NOTE_MAX_LENGTH}
           multiline
           returnKeyType={Platform.OS === 'web' ? undefined : 'done'}
           enterKeyHint="done"
@@ -71,8 +73,8 @@ export function DraftReview({ source, listenerName, note, onChangeNote, busy }: 
           themeColor="textSecondary"
           style={styles.counter}
           accessibilityLiveRegion="polite"
-          accessibilityLabel={`${note.length} of ${STORY_NOTE_MAX_LENGTH} characters used`}>
-          {`${note.length}/${STORY_NOTE_MAX_LENGTH}`}
+          accessibilityLabel={`${noteLength} of ${STORY_NOTE_MAX_LENGTH} characters used`}>
+          {`${noteLength}/${STORY_NOTE_MAX_LENGTH}`}
         </ThemedText>
       </View>
     </View>

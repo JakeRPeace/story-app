@@ -10,7 +10,7 @@ export function StoryNote({ story }: { story: Pick<StorySummary, 'note' | 'reade
   return (
     <View style={styles.card} testID="story-note">
       <ThemedText type="smallBold" accessibilityRole="header">{`A note from ${story.readerName}`}</ThemedText>
-      <ThemedText selectable>{story.note}</ThemedText>
+      <ThemedText>{story.note}</ThemedText>
     </View>
   );
 }

@@ -2,6 +2,7 @@ import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuil
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
+const isNoteErasureFile = (name: string) => /\.note-erasure(?:\.json)?$/.test(name);
 let lastSeen: string | null | undefined;
 
 const quarantinedKeys = (name: ProtectionList) => typeof window === 'undefined' ? [] :
@@ -67,10 +68,13 @@ export const localStore = {
     if (typeof window === 'undefined') return [];
     let resolved: string[] = [];
     try { resolved = JSON.parse(window.localStorage.getItem(`${key}.backups-resolved`) ?? '[]'); } catch { /* Keep recovery enabled. */ }
-    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && (includeResolved || !resolved.includes(name))).sort().reverse();
+    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && !isNoteErasureFile(name) && (includeResolved || !resolved.includes(name))).sort().reverse();
   },
   async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
-    return this.unresolvedBackupNames(includeResolved).map((name) => ({ name, json: window.localStorage.getItem(name)! }));
+    return this.unresolvedBackupNames(includeResolved).map((name) => {
+      try { return { name, json: window.localStorage.getItem(name) ?? '' }; }
+      catch { return { name, json: '' }; }
+    });
   },
   async clearRecoveryFlags(names: string[], enableSweep: boolean): Promise<void> {
     if (typeof window === 'undefined') return;
@@ -188,20 +192,37 @@ export const localStore = {
       lastSeen = json;
     }
   },
-  async removeStoryNotes(ids: string[]): Promise<void> {
+  cleanupNoteErasureFiles(): void {
     if (typeof window === 'undefined') return;
-    for (const name of this.unresolvedBackupNames(true)) {
-      const json = window.localStorage.getItem(name);
-      if (json === null) continue;
-      const redacted = removeStoryNotesFromBackup(json, ids);
-      if (redacted === json) continue;
-      const temporary = `${name}.note-erasure`;
-      window.localStorage.setItem(temporary, redacted);
-      if (window.localStorage.getItem(temporary) !== redacted) throw new Error('Story note erasure failed');
-      window.localStorage.setItem(name, redacted);
-      if (window.localStorage.getItem(name) !== redacted) throw new Error('Story note erasure failed');
-      window.localStorage.removeItem(temporary);
+    for (const name of Object.keys(window.localStorage)) {
+      if (name.startsWith(`${key}.corrupt-`) && isNoteErasureFile(name)) {
+        try { window.localStorage.removeItem(name); } catch { /* Retry cleanup on the next load. */ }
+      }
     }
+  },
+  async removeStoryNotes(ids: string[]): Promise<string[]> {
+    if (typeof window === 'undefined') return ids;
+    const pending = new Set<string>();
+    for (const name of this.unresolvedBackupNames(true)) {
+      let affected = ids;
+      try {
+        const json = window.localStorage.getItem(name);
+        if (json === null) continue;
+        const result = removeStoryNotesFromBackup(json, ids);
+        for (const id of result.pendingIds) pending.add(id);
+        if (result.json === json) continue;
+        affected = result.scrubbedIds;
+        const temporary = `${name}.note-erasure.json`;
+        window.localStorage.setItem(temporary, result.json);
+        if (window.localStorage.getItem(temporary) !== result.json) throw new Error('Story note erasure failed');
+        window.localStorage.setItem(name, result.json);
+        if (window.localStorage.getItem(name) !== result.json) throw new Error('Story note erasure failed');
+        window.localStorage.removeItem(temporary);
+      } catch {
+        for (const id of affected) pending.add(id);
+      }
+    }
+    return [...pending];
   },
   async moveClipIn(_sourceUri: string, _storyId: string): Promise<string> {
     throw new Error('Clips are not stored on web');

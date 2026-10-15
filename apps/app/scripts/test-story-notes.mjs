@@ -36,7 +36,7 @@ try {
   await writeFile(join(directory, 'react.mjs'), 'export const useSyncExternalStore = (_, get) => get();');
   await writeFile(join(directory, 'media.mjs'), "export const sampleClipByKey = { 'sample-recording': 1 }, sampleMediaByStoryId = {};");
   await writeFile(join(directory, 'filesystem.mjs'), `
-export const files = new Map(), writeFaults = new Set();
+export const files = new Map(), writeFaults = new Set(), readFaults = new Set(), deleteFaults = new Set();
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
 export class File {
   constructor(parent, name) { this.uri = (parent.uri ?? parent) + (name ? '/' + name : ''); }
@@ -45,10 +45,10 @@ export class File {
   get size() { return Buffer.byteLength(files.get(this.uri) ?? ''); }
   get modificationTime() { return Date.now(); }
   get lastModified() { return Date.now(); }
-  textSync() { if (!this.exists) throw new Error('Missing file'); return files.get(this.uri); }
+  textSync() { if (readFaults.has(this.uri)) throw new Error('Read failed'); if (!this.exists) throw new Error('Missing file'); return files.get(this.uri); }
   async text() { return this.textSync(); }
   write(text) { if (writeFaults.has(this.uri)) throw new Error('Write failed'); files.set(this.uri, text); }
-  delete() { files.delete(this.uri); }
+  delete() { if (deleteFaults.has(this.uri)) throw new Error('Delete failed'); files.delete(this.uri); }
   async copy(target, options = {}) {
     if (target.exists && !options.overwrite) throw new Error('Destination exists');
     target.write(this.textSync());
@@ -82,6 +82,7 @@ export const useState = initial => {
   return [ui.hooks[index], value => { ui.hooks[index] = value; }];
 };
 export const useRef = value => ({ current: value }), useEffect = () => {}, useCallback = value => value;
+export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
 export const useVideoPlayer = source => {
@@ -96,22 +97,26 @@ export const useLocalStories = () => ui.repo.useLocalStories();
 export const useLocalSearchParams = () => ({ id: ui.storyId });
 export const router = { replace() {} }, storyRepository = { listStoryIds: () => [] };
 export const confirmDiscard = async () => true, confirmRecordAgain = async () => true;
+export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};
 export const createDraft = (...args) => ui.repo.createDraft(...args);
 export const saveDraftClip = (...args) => ui.repo.saveDraftClip(...args);
 export const finishDraft = (...args) => ui.repo.finishDraft(...args);
 export const discardDraft = (...args) => ui.repo.discardDraft(...args);
+export const assignRecoveredRecordingReader = (...args) => ui.repo.assignRecoveredRecordingReader(...args);
+export const keepRecoveredRecording = (...args) => ui.repo.keepRecoveredRecording(...args);
 export const getDraftPlaybackSource = (...args) => ui.repo.getDraftPlaybackSource(...args);
 export const hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
 export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};
 export const consumeAutoplay = () => false, requestAutoplay = () => {};
-export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800;
+export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800, BookshelfMaxWidth = 800;
 export const View = 'View', Text = 'Text', TextInput = 'TextInput', Pressable = 'Pressable', ScrollView = 'ScrollView';
 export const SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView', VideoView = 'VideoView';
 export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', CameraRecorder = 'CameraRecorder';
 export const PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton', PlayerButtonRow = 'PlayerButtonRow';
 export const ReaderAvatar = 'ReaderAvatar', StoryDate = 'StoryDate';
-export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
+export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', RecoveredRecordingCard = 'RecoveredRecordingCard', StoryCard = 'StoryCard';
+export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
 `);
   const uiModules = {
     '@/components/record/draft-review': './ui-draft-review.mjs',
@@ -124,17 +129,21 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
     ['components/player/story-player.tsx', 'ui-story-player.mjs'],
     ['app/record.tsx', 'ui-record.mjs'],
     ['app/story/[id].tsx', 'ui-details.mjs'],
+    ['app/index.tsx', 'ui-bookshelf.mjs'],
   ]) {
     const source = await readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
     });
     await writeFile(join(directory, output), outputText.replace(/from (['"])([^'"]+)\1/g,
-      (_, quote, name) => `from '${uiModules[name] ?? './ui-host.mjs'}'`));
+      (_, quote, name) => `from '${uiModules[name] ?? './ui-host.mjs'}'`)
+      .replace("require('@/components/dev/dev-login-panel')", "({ DevLoginPanel: 'DevLoginPanel' })"));
   }
+  globalThis.__DEV__ = true;
   const { ui } = await import(pathToFileURL(join(directory, 'ui-host.mjs')));
   const { default: Record } = await import(pathToFileURL(join(directory, 'ui-record.mjs')));
   const { default: Details } = await import(pathToFileURL(join(directory, 'ui-details.mjs')));
+  const { default: Bookshelf } = await import(pathToFileURL(join(directory, 'ui-bookshelf.mjs')));
   const { DraftReview } = await import(pathToFileURL(join(directory, 'ui-draft-review.mjs')));
   const { StoryPlayer } = await import(pathToFileURL(join(directory, 'ui-story-player.mjs')));
   const { StoryNote } = await import(pathToFileURL(join(directory, 'ui-story-note.mjs')));
@@ -143,15 +152,14 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
   const byId = (tree, id) => nodes(tree).find(node => node.props?.testID === id);
   const render = component => { ui.cursor = 0; return component(); };
   const settle = () => new Promise(resolve => setImmediate(resolve));
-  globalThis.__DEV__ = true;
   // Capture every public console method, including object/format-string logging.
   for (const name of Object.getOwnPropertyNames(console)) {
     if (name.startsWith('_') || name === 'Console' || typeof console[name] !== 'function') continue;
     consoles.set(name, console[name]);
     console[name] = (...args) => logs.push(formatWithOptions({ depth: null }, ...args));
   }
-  const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, removeStoryNotesFromBackup } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
-  const { files, writeFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
+  const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, removeStoryNotesFromBackup, sanitizeStoryNote } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { files, writeFaults, readFaults, deleteFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { stories: fixtureStories } = await import(pathToFileURL(join(directory, 'family.mjs')));
   const fixture = fixtureStories.find(story => fixtureStoryRepository.getStory(story.id));
@@ -171,10 +179,12 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
   const unknown = { id: 'future-record', media: { relativePath: 'stories/future.mp4' }, future: { keep: true } };
   for (const platform of ['native', 'web']) {
     const webFaults = new Set();
+    const webReadFaults = new Set();
+    const webDeleteFaults = new Set();
     const storage = Object.defineProperties({}, {
-      getItem: { value(name) { return this[name] ?? null; } },
+      getItem: { value(name) { if (webReadFaults.has(name)) throw new Error('Read failed'); return this[name] ?? null; } },
       setItem: { value(name, value) { if (webFaults.has(name)) throw new Error('Write failed'); this[name] = value; } },
-      removeItem: { value(name) { delete this[name]; } },
+      removeItem: { value(name) { if (webDeleteFaults.has(name)) throw new Error('Delete failed'); delete this[name]; } },
     });
     if (platform === 'web') globalThis.window = { localStorage: storage, addEventListener() {} };
     else delete globalThis.window;
@@ -190,7 +200,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       if (enabled) faults.add(name); else faults.delete(name);
     };
     const reset = (records = [], version = MANIFEST_VERSION) => {
-      files.clear(); writeFaults.clear(); webFaults.clear();
+      files.clear(); writeFaults.clear(); readFaults.clear(); deleteFaults.clear(); webFaults.clear(); webReadFaults.clear(); webDeleteFaults.clear();
       for (const name of Object.keys(storage)) delete storage[name];
       put(platform === 'native' ? manifestPath : key, JSON.stringify({ version, stories: records }));
     };
@@ -204,6 +214,8 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       assert.equal(repo.useLocalStories().loadError, false);
       return repo;
     };
+    const queued = () => JSON.parse(persisted()).pendingNoteScrubs ?? [];
+    const backupText = () => platform === 'native' ? files.get(backupPath) : storage[backupPath];
 
     // Previous-version manifests migrate without adding fields or losing unknown data.
     const old = { version: MANIFEST_VERSION - 1, stories: [base, unknown, null] };
@@ -255,6 +267,9 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       [[], undefined], [{ family: privateNote }, undefined], [' \n\t ', undefined],
       ['  A short note.\n ', 'A short note.'], ['x'.repeat(350), 'x'.repeat(280)],
       [' \n' + '❤️'.repeat(150) + '\n ', '❤️'.repeat(140)],
+      ['😀'.repeat(300), '😀'.repeat(280)],
+      ['x'.repeat(279) + '😀extra', 'x'.repeat(279) + '😀'],
+      ['A\u0000\u0001\t\u000b\u001f\u007f\u0080\u0085\u009fB\r\nC\rD\nE', 'AB\nC\nD\nE'],
     ];
     for (const [input, expected] of cases) {
       reset([{ ...base, note: input }, unknown]);
@@ -269,6 +284,18 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       assert.equal(JSON.parse(persisted()).stories[0].note, expected);
       assert.equal((await launch()).localStoryRepository.getStory(base.id).note, expected);
     }
+
+    // Saving strips every C0/C1 control except newlines, as does read sanitizing.
+    const controls = Array.from({ length: 160 }, (_, code) => code)
+      .filter(code => (code < 32 || code >= 127) && code !== 10 && code !== 13)
+      .map(code => String.fromCodePoint(code)).join('');
+    const dirtyNote = ` A${controls}B\r\nC\rD\nE `;
+    assert.equal(sanitizeStoryNote(dirtyNote), 'AB\nC\nD\nE');
+    reset([{ ...base, state: 'draft' }]);
+    const sanitizing = await launch();
+    await sanitizing.finishDraft(base.id, base.readerId, { note: dirtyNote });
+    assert.equal(JSON.parse(persisted()).stories[0].note, 'AB\nC\nD\nE');
+    assert.equal((await launch()).localStoryRepository.getStory(base.id).note, 'AB\nC\nD\nE');
 
     // Whitespace-only input is absent after saving; existing callers still work.
     for (const options of [undefined, { note: ' \n\t ' }, { note: { unexpected: true } }]) {
@@ -296,7 +323,44 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
     assert.equal(allPersisted().includes(other.note), false);
     assert.deepEqual(JSON.parse((await store.listCorruptBackups(true))[0].json).stories, [base, { ...base, id: other.id }, unknown]);
 
-    // Failed backup erasure cannot publish deletion or remove recording media.
+    // If clearing completed work fails, the committed queue survives for the next load.
+    reset([{ ...base, note: privateNote }]);
+    put(backupPath, JSON.stringify([{ ...base, note: privateNote }, other]));
+    let manifestWrites = 0;
+    const interruptedClear = {
+      ...store,
+      async writeManifest(json) {
+        if (++manifestWrites === 2) throw new Error('Queue clear interrupted');
+        await store.writeManifest(json);
+      },
+    };
+    await persistManifest(interruptedClear, []);
+    assert.deepEqual(JSON.parse(persisted()).stories, []);
+    assert.deepEqual(queued(), [base.id]);
+    assert.deepEqual(JSON.parse(backupText()), [base, other]);
+    assert.equal((await launch()).useLocalStories().noteScrubNeedsCheck, false);
+    assert.deepEqual(queued(), []);
+
+    // Complete ids independently, preserving unfinished ids across later writes.
+    reset([{ ...base, note: privateNote }, other]);
+    put(backupPath, JSON.stringify([{ ...base, note: privateNote }]));
+    const secondBackupPath = platform === 'native' ? backupPath.replace('123', '456') : `${key}.corrupt-456`;
+    const brokenOther = JSON.stringify([other]).slice(0, -1);
+    put(secondBackupPath, brokenOther);
+    await persistManifest(store, []);
+    assert.deepEqual(queued(), [other.id]);
+    assert.deepEqual(JSON.parse(backupText()), [base]);
+    await persistManifest(store, [base]);
+    assert.deepEqual(queued(), [other.id]);
+    const partiallyRepaired = await launch();
+    assert.equal(partiallyRepaired.useLocalStories().noteScrubNeedsCheck, true);
+    put(secondBackupPath, JSON.stringify([other]));
+    await partiallyRepaired.repairStoryNotes();
+    assert.deepEqual(queued(), []);
+    const secondBackup = (await store.listCorruptBackups(true)).find(backup => backup.name.includes('456'));
+    assert.deepEqual(JSON.parse(secondBackup.json), [{ ...base, id: other.id }]);
+
+    // A failed manifest write must not change backups or publish the deletion.
     const failingRecord = {
       ...base, note: privateNote,
       ...(platform === 'native' ? { media: { kind: 'file', relativePath: 'stories/local-note-test-take.mp4' } } : {}),
@@ -305,29 +369,155 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
     if (platform === 'native') files.set('document/' + failingRecord.media.relativePath, 'synthetic media');
     put(backupPath, JSON.stringify({ version: 1, stories: [failingRecord, other, unknown] }));
     const failing = await launch();
-    fault(true, backupPath);
+    const originalBackup = backupText();
+    fault(true);
     await assert.rejects(failing.localStoryRepository.deleteStory(base.id), /Write failed/);
     assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
     assert.equal(failing.localStoryRepository.getStory(base.id).note, privateNote);
-    const safeCopies = (await store.listCorruptBackups(true)).filter(backup => backup.name.includes('note-erasure'));
-    assert.equal(safeCopies.length, 1);
-    assert.deepEqual(JSON.parse(safeCopies[0].json).stories, [
-      JSON.parse(JSON.stringify({ ...failingRecord, note: undefined })), other, unknown,
-    ]);
+    assert.equal(backupText(), originalBackup);
+    assert.deepEqual(queued(), []);
     if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), true);
-    fault(false, backupPath);
-    await failing.localStoryRepository.deleteStory(base.id);
-    assert.equal(allPersisted().includes(privateNote), false);
-    if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), false);
+    fault(false);
 
-    // Unreadable backups mentioning the Story block erasure without being rewritten.
-    reset([{ ...base, note: privateNote }]);
+    // Backup write failures defer erasure after committing removal and its queue.
+    fault(true, backupPath);
+    await failing.localStoryRepository.deleteStory(base.id);
+    assert.deepEqual(JSON.parse(persisted()).stories, []);
+    assert.equal(failing.localStoryRepository.getStory(base.id), undefined);
+    assert.deepEqual(queued(), [base.id]);
+    assert.equal(failing.useLocalStories().noteScrubNeedsCheck, true);
+    assert.equal(backupText(), originalBackup);
+    assert.equal((await store.listCorruptBackups(true)).length, 1);
+    const temporaryPath = platform === 'native' ? backupPath.replace(/\.json$/, '.note-erasure.json') : `${backupPath}.note-erasure.json`;
+    assert.ok(platform === 'native' ? files.has(temporaryPath) : Object.hasOwn(storage, temporaryPath));
+    if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), false);
+    const deferred = await launch();
+    assert.equal(deferred.useLocalStories().noteScrubNeedsCheck, true);
+    fault(false, backupPath);
+    await deferred.repairStoryNotes();
+    assert.equal(platform === 'native' ? files.has(temporaryPath) : Object.hasOwn(storage, temporaryPath), false);
+    assert.deepEqual(queued(), []);
+    assert.equal(deferred.useLocalStories().noteScrubNeedsCheck, false);
+    assert.equal(allPersisted().includes(privateNote), false);
+
+    // Expiry, dedupe, Discard and Delete all succeed with a matching unreadable backup.
     const broken = JSON.stringify({ stories: [{ ...base, note: privateNote }] }).slice(0, -1);
-    put(backupPath, broken);
-    const protectedRepo = await launch();
-    await assert.rejects(protectedRepo.localStoryRepository.deleteStory(base.id), /Story backup needs a check/);
-    assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
-    assert.equal((await store.listCorruptBackups(true))[0].json, broken);
+    for (const action of ['expiry', 'dedupe', 'discard', 'delete']) {
+      const expiring = { ...base, state: 'draft', createdAt: new Date(Date.now() - 15 * 86400000).toISOString(), note: privateNote };
+      const duplicate = { ...base, state: 'draft', note: privateNote };
+      const newest = { ...duplicate, id: 'local-newer-draft', updatedAt: new Date(Date.now() + 1000).toISOString(), note: undefined };
+      reset(action === 'expiry' ? [expiring] : action === 'dedupe' ? [duplicate, newest] : [{ ...base, state: action === 'discard' ? 'draft' : 'finished', note: privateNote }]);
+      put(backupPath, broken);
+      const removing = await launch();
+      if (action === 'discard') await removing.discardDraft(base.id);
+      if (action === 'delete') await removing.localStoryRepository.deleteStory(base.id);
+      assert.equal(JSON.parse(persisted()).stories.some(record => record.id === base.id), false);
+      assert.deepEqual(queued(), [base.id]);
+      assert.equal(backupText(), broken);
+      assert.equal(removing.useLocalStories().loadError, false);
+      assert.equal(removing.useLocalStories().needsCheck, false); // Does not block other removals.
+      assert.equal(removing.useLocalStories().noteScrubNeedsCheck, true);
+      const relaunched = await launch();
+      assert.deepEqual(queued(), [base.id]);
+      assert.equal(relaunched.useLocalStories().noteScrubNeedsCheck, true);
+
+      // The actual Bookshelf offers Repair and keeps the needs-a-check state on retry.
+      ui.repo = relaunched; ui.hooks = [];
+      let shelf = render(Bookshelf);
+      assert.ok(byId(shelf, 'story-notes-needs-check'));
+      assert.equal(byId(shelf, 'repair-story-notes').props.label, 'Repair');
+      byId(shelf, 'repair-story-notes').props.onPress();
+      await settle();
+      shelf = render(Bookshelf);
+      assert.ok(byId(shelf, 'story-notes-needs-check'));
+      assert.equal(nodes(shelf).some(node => node.props?.children === 'Something went wrong. Please try again.'), false);
+
+      put(backupPath, JSON.stringify({ version: 1, stories: [{ ...base, note: privateNote }, other, unknown] }));
+      if (action === 'expiry' || action === 'dedupe') {
+        // A successful read on the next load completes the persisted work.
+        const repaired = await launch();
+        assert.equal(repaired.useLocalStories().noteScrubNeedsCheck, false);
+      } else {
+        byId(shelf, 'repair-story-notes').props.onPress();
+        await settle();
+        assert.equal(byId(render(Bookshelf), 'story-notes-needs-check'), undefined);
+      }
+      assert.deepEqual(queued(), []);
+      assert.deepEqual(JSON.parse(backupText()).stories, [base, other, unknown]);
+    }
+
+    // A backup that cannot even be read also defers, including during expiry.
+    for (const action of ['expiry', 'discard', 'delete']) {
+      reset([{ ...base, state: action === 'delete' ? 'finished' : 'draft', note: privateNote,
+        ...(action === 'expiry' ? { createdAt: new Date(Date.now() - 15 * 86400000).toISOString() } : {}) }]);
+      put(backupPath, JSON.stringify([base, { ...other, note: privateNote }]));
+      const faults = platform === 'native' ? readFaults : webReadFaults;
+      faults.add(backupPath);
+      const unreadable = await launch();
+      if (action === 'discard') await unreadable.discardDraft(base.id);
+      if (action === 'delete') await unreadable.deleteStory(base.id);
+      assert.deepEqual(queued(), [base.id]);
+      assert.equal(unreadable.useLocalStories().noteScrubNeedsCheck, true);
+      faults.delete(backupPath);
+      await unreadable.repairStoryNotes();
+      assert.deepEqual(queued(), []);
+      assert.equal(JSON.parse(backupText())[1].note, privateNote); // Unrelated note stays.
+    }
+
+    // Leftover erasure files are never backups, even when their cleanup fails once.
+    reset([base]);
+    put(temporaryPath, broken);
+    const deletionFaults = platform === 'native' ? deleteFaults : webDeleteFaults;
+    deletionFaults.add(temporaryPath);
+    assert.equal(store.corruptBackupExists(true), false);
+    assert.deepEqual(await store.listCorruptBackups(true), []);
+    await launch();
+    assert.equal(store.corruptBackupExists(true), false);
+    deletionFaults.delete(temporaryPath);
+    await launch();
+    assert.equal(platform === 'native' ? files.has(temporaryPath) : Object.hasOwn(storage, temporaryPath), false);
+    if (platform === 'web') {
+      const legacy = `${backupPath}.note-erasure`;
+      put(legacy, broken);
+      assert.equal(store.corruptBackupExists(true), false);
+      await launch();
+      assert.equal(Object.hasOwn(storage, legacy), false);
+    }
+
+    // Exact parsed ids and raw tokens avoid matching a longer Story id.
+    const short = { ...base, id: 'local-abc', note: privateNote };
+    const longer = { ...base, id: 'local-abcd', note: 'Keep the longer id note' };
+    for (const json of [JSON.stringify([longer]), JSON.stringify([longer]).slice(0, -1), '{"id":"abcd" broken']) {
+      reset([short]); put(backupPath, json);
+      const exact = await launch();
+      await exact.deleteStory(short.id);
+      assert.deepEqual(queued(), []);
+      assert.equal(backupText(), json);
+      assert.equal(exact.useLocalStories().noteScrubNeedsCheck, false);
+    }
+    assert.deepEqual(removeStoryNotesFromBackup('{"id":"abcd" broken', ['abc']).pendingIds, []);
+    assert.deepEqual(removeStoryNotesFromBackup('{"id":"local-\\u0061bc" broken', [short.id]).pendingIds, [short.id]);
+
+    // Invalid records keep their notes and all unknown fields on load, save and repair.
+    const invalid = { ...base, state: 'future', note: ` \u0000${privateNote} `, future: { keep: true } };
+    reset([other, invalid]);
+    const invalidLoaded = await loadManifest(store);
+    assert.deepEqual(invalidLoaded.records[1], invalid);
+    await persistManifest(store, invalidLoaded.records);
+    assert.deepEqual(JSON.parse(persisted()).stories[1], invalid);
+    reset([{ ...base, note: privateNote }]);
+    const invalidBackup = JSON.stringify({ version: 99, stories: [invalid, other, unknown] });
+    put(backupPath, invalidBackup);
+    const preserving = await launch();
+    await preserving.deleteStory(base.id);
+    assert.equal(backupText(), invalidBackup);
+    assert.deepEqual(queued(), [base.id]);
+    await preserving.repairStoryNotes();
+    assert.equal(backupText(), invalidBackup);
+    assert.deepEqual(queued(), [base.id]);
+    const mixed = removeStoryNotesFromBackup(JSON.stringify([invalid, { ...base, note: privateNote }, other]), [base.id]);
+    assert.deepEqual(JSON.parse(mixed.json), [invalid, base, other]);
+    assert.deepEqual(mixed.pendingIds, [base.id]);
 
     // Native saved file takes also resolve for review, with no storage paths in logs.
     if (platform === 'native') {
@@ -357,19 +547,32 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       assert.equal(scroll.props.keyboardShouldPersistTaps, 'handled');
       assert.equal(scroll.props.keyboardDismissMode, os === 'ios' ? 'interactive' : 'on-drag');
       const input = byId(tree, 'story-note-input');
-      assert.equal(input.props.maxLength, 280);
+      assert.equal(input.props.maxLength, undefined);
       assert.equal(input.props.multiline, true);
       assert.equal(input.props.returnKeyType, os === 'web' ? undefined : 'done');
       assert.equal(input.props.enterKeyHint, 'done');
       assert.equal(input.props.submitBehavior, 'blurAndSubmit');
       assert.equal(input.props.blurOnSubmit, os === 'web' ? true : undefined);
       assert.equal(input.props.accessibilityLabel, 'Note to Bitsy');
-      assert.ok(input.props.accessibilityHint.includes('Optional'));
+      const visibilityHint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
+      assert.equal(input.props.accessibilityHint, visibilityHint);
+      assert.ok(nodes(tree).some(node => node.props?.children === visibilityHint));
+      for (const value of ['😀'.repeat(300), 'x'.repeat(279) + '😀extra']) {
+        byId(tree, 'story-note-input').props.onChangeText(value);
+        tree = render(Record);
+        assert.equal(byId(tree, 'story-note-input').props.value, Array.from(value).slice(0, 280).join(''));
+        const count = nodes(tree).find(node => node.props?.accessibilityLiveRegion === 'polite');
+        assert.equal(count.props.children, '280/280');
+        assert.equal(count.props.accessibilityLabel, '280 of 280 characters used');
+      }
       input.props.onChangeText('  ' + privateNote + '  ');
       tree = render(Record);
       const counter = nodes(tree).find(node => node.props?.accessibilityLiveRegion === 'polite');
-      assert.equal(counter.props.children, `${privateNote.length + 4}/280`);
+      assert.equal(counter.props.children, `${Array.from(privateNote).length + 4}/280`);
       assert.equal(byId(tree, 'story-note-input').props.value, '  ' + privateNote + '  ');
+      assert.equal(Object.hasOwn(JSON.parse(persisted()).stories[0], 'note'), false);
+      const restarted = await launch();
+      assert.equal(restarted.getActiveDraft(base.readerId, base.bookshelfId).note, undefined);
       const dismisses = ui.dismisses;
       byId(tree, 'story-note-input').props.onSubmitEditing();
       assert.equal(ui.dismisses, dismisses + 1);
@@ -377,6 +580,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       await settle();
       const story = ui.repo.localStoryRepository.getStory(base.id);
       assert.equal(story.note, privateNote);
+      assert.equal(nodes(StoryNote({ story })).some(node => Object.hasOwn(node.props ?? {}, 'selectable')), false);
       ui.storyId = base.id; ui.hooks = [];
       assert.equal(nodes(render(Details)).filter(node => node.props?.testID === 'story-note').length, 1);
       ui.hooks = [];
@@ -389,7 +593,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_UNSAVED_MESSAGE, P
       assert.equal(byId(fallback, 'story-note-input').props.editable, false);
     }
   }
-  assert.equal(removeStoryNotesFromBackup('{unrelated broken data', [base.id]), '{unrelated broken data');
+  assert.deepEqual(removeStoryNotesFromBackup('{unrelated broken data', [base.id]), { json: '{unrelated broken data', pendingIds: [], scrubbedIds: [] });
   assert.ok(logs.length > 0, 'Development diagnostics must actually run');
   assert.equal(logs.some(log => log.includes('PRIVATE_FAMILY_NOTE_7a93f2')), false, 'Private family notes must never be logged');
 } finally {

@@ -20,28 +20,47 @@ export const STORY_NOTE_MAX_LENGTH = 280;
 
 /** Optional family content must never make an otherwise readable Story fail to load. */
 export function sanitizeStoryNote(value: unknown): string | undefined {
-  return typeof value === 'string' ? value.trim().slice(0, STORY_NOTE_MAX_LENGTH).trimEnd() || undefined : undefined;
+  if (typeof value !== 'string') return undefined;
+  // Keep line breaks, normalize carriage returns, and remove C0/C1 controls.
+  const clean = value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '').trim();
+  return Array.from(clean).slice(0, STORY_NOTE_MAX_LENGTH).join('').trimEnd() || undefined;
 }
 
 function sanitizeRecordNote(value: unknown): unknown {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'note')) return value;
+  if (!validManifestRecord(value) || !Object.hasOwn(value, 'note')) return value;
   const { note, ...rest } = value as Record<string, unknown>;
   const sanitized = sanitizeStoryNote(note);
   if (sanitized !== undefined && sanitized === note) return value;
   return sanitized === undefined ? rest : { ...rest, note: sanitized };
 }
 
+/** The queue contains ids only, never private note content. */
+export function pendingStoryNoteScrubs(value: unknown): string[] {
+  const pending = (value as { pendingNoteScrubs?: unknown } | null)?.pendingNoteScrubs;
+  return Array.isArray(pending) ? [...new Set(pending.filter((id): id is string => typeof id === 'string'))] : [];
+}
+
 /** v1 records need no new fields. Preserve unknown records and all unrelated data. */
-export function migrateManifest(value: unknown): { version: number; stories: unknown[] } {
+export function migrateManifest(value: unknown): { version: number; stories: unknown[]; pendingNoteScrubs?: string[] } {
   const manifest = value as { version?: unknown; stories?: unknown } | null;
   if (!manifest || (manifest.version !== 1 && manifest.version !== MANIFEST_VERSION) || !Array.isArray(manifest.stories)) {
     throw new Error('Invalid manifest');
   }
-  return { version: MANIFEST_VERSION, stories: manifest.stories.map(sanitizeRecordNote) };
+  const pending = pendingStoryNoteScrubs(value);
+  return { version: MANIFEST_VERSION, stories: manifest.stories.map(sanitizeRecordNote), ...(pending.length ? { pendingNoteScrubs: pending } : {}) };
+}
+
+/** Match whole JSON string tokens, including escaped ids, even in truncated JSON. */
+function matchingStoryIdTokens(json: string, ids: readonly string[]): string[] {
+  const tokens = new Set<string>();
+  for (const [token] of json.matchAll(/"(?:[^"\\]|\\.)*"|[^\s"{}\[\],:]+/g)) {
+    try { tokens.add(token.startsWith('"') ? JSON.parse(token) : token); } catch { /* Incomplete tokens cannot identify a Story. */ }
+  }
+  return ids.filter((id) => tokens.has(id));
 }
 
 /** Erase only the removed Stories' notes; retain recovery metadata and every other Story. */
-export function removeStoryNotesFromBackup(json: string, ids: readonly string[]): string {
+export function removeStoryNotesFromBackup(json: string, ids: readonly string[]): { json: string; pendingIds: string[]; scrubbedIds: string[] } {
   let parsed;
   let records: unknown[];
   try {
@@ -49,20 +68,22 @@ export function removeStoryNotesFromBackup(json: string, ids: readonly string[])
     records = Array.isArray(parsed) ? parsed : parsed?.stories;
     if (!Array.isArray(records)) throw new Error('Invalid backup');
   } catch {
-    // Do not report successful erasure while a matching unreadable backup remains.
-    if (ids.some((id) => json.includes(id))) throw new Error('Story backup needs a check');
-    return json;
+    return { json, pendingIds: matchingStoryIdTokens(json, ids), scrubbedIds: [] };
   }
-  let changed = false;
+  const scrubbed = new Set<string>();
+  const removedIds = new Set(ids);
+  const pending = new Set<string>();
   const next = records.map((record) => {
-    if (!record || typeof record !== 'object' || Array.isArray(record)) return record;
-    const value = record as Record<string, unknown>;
-    if (typeof value.id !== 'string' || !ids.includes(value.id) || !Object.hasOwn(value, 'note')) return record;
-    const { note: _note, ...rest } = value;
-    changed = true;
+    if (!validManifestRecord(record)) {
+      for (const id of matchingStoryIdTokens(JSON.stringify(record), ids)) pending.add(id);
+      return record;
+    }
+    if (!removedIds.has(record.id) || !Object.hasOwn(record, 'note')) return record;
+    const { note: _note, ...rest } = record;
+    scrubbed.add(record.id);
     return rest;
   });
-  return changed ? JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next }) : json;
+  return { json: scrubbed.size ? JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next }) : json, pendingIds: [...pending], scrubbedIds: [...scrubbed] };
 }
 
 export function validManifestRecord(value: unknown): value is ManifestRecord {
@@ -139,7 +160,8 @@ export interface ManifestStore {
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
-  removeStoryNotes(ids: string[]): Promise<void>;
+  cleanupNoteErasureFiles(): void;
+  removeStoryNotes(ids: string[]): Promise<string[]>;
   corruptBackupExists(includeResolved?: boolean): boolean;
   sweepDisabled(): boolean;
   disableSweep(fingerprint: string): Promise<void>;
@@ -248,19 +270,43 @@ export async function persistManifest(store: ManifestStore, stories: unknown[], 
   const next = [...stories, ...unknownRecords].map(sanitizeRecordNote);
   const previousJson = await store.readManifest();
   let previous: unknown[] = [];
+  let pending: string[] = [];
   try {
     const parsed = previousJson === null ? null : JSON.parse(previousJson);
     if (Array.isArray(parsed?.stories)) previous = parsed.stories;
+    pending = pendingStoryNoteScrubs(parsed);
   } catch { /* The loader quarantines unreadable manifests before mutation. */ }
   const ids = new Set(next.map((record) => recordInfo(record)?.id));
-  const removedIds = previous.flatMap((record) => {
-    const id = recordInfo(record)?.id;
-    return typeof id === 'string' && !ids.has(id) ? [id] : [];
-  });
+  const removedIds = previous.flatMap((record) => validManifestRecord(record) && !ids.has(record.id) ? [record.id] : []);
   // This also covers expiry, replacement, discard and any erase-all write.
-  // Redact backups before committing removal, so failed erasure retains the live Story.
-  if (removedIds.length) await store.removeStoryNotes(removedIds);
-  await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next }));
+  // Commit removal and its retry queue together, before touching any backup.
+  pending = [...new Set([...pending, ...removedIds])];
+  await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next, ...(pending.length ? { pendingNoteScrubs: pending } : {}) }));
+  return pending.length ? retryPendingStoryNoteScrubs(store, pending) : [];
+}
+
+/** Backup problems must never fail a committed removal or startup. */
+export async function retryPendingStoryNoteScrubs(store: ManifestStore, pending: string[] = []): Promise<string[]> {
+  try {
+    const json = await store.readManifest();
+    if (json === null) return pending;
+    const manifest = JSON.parse(json);
+    pending = pendingStoryNoteScrubs(manifest);
+    if (!pending.length) return pending;
+    const remaining = await store.removeStoryNotes(pending);
+    if (remaining.length === pending.length) return pending;
+    // Another browser tab may have committed Stories while backups were read.
+    // Leave its manifest and queue intact; the next load can retry safely.
+    const current = await store.readManifest();
+    if (current !== json) return current === null ? pending : pendingStoryNoteScrubs(JSON.parse(current));
+    const { pendingNoteScrubs: _pending, ...rest } = manifest;
+    await store.writeManifest(JSON.stringify({ ...rest, ...(remaining.length ? { pendingNoteScrubs: remaining } : {}) }));
+    return remaining;
+  } catch {
+    // The committed queue stays available even if reading/writing a backup or
+    // clearing completed work fails. Do not include note content in diagnostics.
+    return pending;
+  }
 }
 
 export async function checkProtection(store: ManifestStore) {
@@ -277,13 +323,17 @@ export async function checkProtection(store: ManifestStore) {
 }
 
 export async function loadManifest(store: ManifestStore) {
+  try { store.cleanupNoteErasureFiles(); } catch { /* Excluded from backup discovery even if cleanup must wait. */ }
   const json = await store.readManifest();
   let records: unknown[] = [];
+  let pending: string[] = [];
   if (json !== null) {
     try {
       // Migrate in memory; the next normal atomic write commits the new version.
       // Loading must not write around unreadable protection or recovery safeguards.
-      records = migrateManifest(JSON.parse(json)).stories;
+      const manifest = migrateManifest(JSON.parse(json));
+      records = manifest.stories;
+      pending = manifest.pendingNoteScrubs ?? [];
     } catch {
       // Quarantine must verify the copy before removing the original or allowing writes.
       await store.quarantineManifest(json);
@@ -294,9 +344,10 @@ export async function loadManifest(store: ManifestStore) {
     if (clips.length) await store.disableSweep(`missing-${clips.length}`);
     await persistManifest(store, []);
   }
+  const noteScrubNeedsCheck = pending.length > 0 && (await retryPendingStoryNoteScrubs(store, pending)).length > 0;
   const protection = await checkProtection(store);
   const incident = protection.needsCheck ? 'protection needs check' : await store.recoveryIncident();
-  return { records, needsCheck: protection.needsCheck, protectionUnreadable: protection.needsCheck, recoveryPending: protection.needsCheck || store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0, recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
+  return { records, noteScrubNeedsCheck, needsCheck: protection.needsCheck, protectionUnreadable: protection.needsCheck, recoveryPending: protection.needsCheck || store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0, recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
 }
 
 export async function cleanupManifest(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number, sweep = true) {
