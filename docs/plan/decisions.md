@@ -53,7 +53,7 @@ These are working assumptions, not new Jake decisions. Each has a dated row in t
 - **Assumption (logged): Reader empty state.** “A Story from you would make this Bookshelf even more special. ❤️” with “Record a Story.”
 - **Assumption (logged): Unavailable navigation IDs.** Unknown Bookshelf and Story IDs show explicit unavailable copy and return actions; they never resolve to a default fixture.
 - **Assumption (logged): Watercolor fallback art.** Missing book covers use an original watercolor tile with a large initial and “Book” badge; Personal Stories use a heart and “Personal Story” badge.
-- **Assumption (logged): A-06 target behavior.** Use the memo's proposed local expiry, reminder, duration, segment, retry, and server-purge values as roadmap targets, subject to physical-device validation and later review.
+- **Assumption (logged): A-06 target behavior.** Local 14-day expiry and the 3-day warning are decided (Jake, 2026-10-15). Use the memo's proposed day-7 reminder, duration, segment, retry, and server-purge values as roadmap targets, subject to physical-device validation and later review.
 - **Assumption (logged): Cloud Auth and web session.** Use one Supabase account on mobile/web, return the magic-link session to the requesting client, and use the exact strings in the cloud roadmap item for success, expiry, access-denied, and network errors until copy review.
 - **Assumption (logged): Cloud Story attribution.** Keep a stable Reader ID and display-name snapshot on each submitted Story so attribution survives account deletion.
 - **Assumption (logged): Free-tier cap.** Keep the initial Mux proof within the 10 stored-asset Free-plan limit; do not add PAYG billing without a new approval.

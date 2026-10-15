@@ -4,7 +4,7 @@
 >
 > **Earlier status note:** Partly decided (Jake, 2026-10-14, relayed by Zidane): on-device parts in scope, upload parts deferred to the cloud milestone; specific values (14-day draft, 7-day server expiry, etc.) are recommendations, not yet approved. See the [decision register](../architecture/decision-register.md).
 
-**Status:** Freya proposal; Jake has not approved the detailed values. The cloud upload behaviors are now in the next milestone; proposed numbers remain assumptions until device validation and review.
+**Status:** Freya proposal. Local draft expiry and the 3-day warning were approved by Jake on 2026-10-15 (see status note); the other detailed values (including the day-7 reminder) are not yet approved. The cloud upload behaviors are now in the next milestone; proposed numbers remain assumptions until device validation and review.
 **Issue:** #11. **Related:** A-05 (#8, approved 2026-10-14, gated on legal review with A-08), A-07 (#13), A-08 (#12). Complements Garnet's [A-04](A-04-backend.md) and [A-08](A-08-region-residency-storage.md) memos (PR #31).
 **Source:** [Recording-recovery spike checklist](../testing/recording-recovery-spike.md) (scenario numbers below refer to it).
 
