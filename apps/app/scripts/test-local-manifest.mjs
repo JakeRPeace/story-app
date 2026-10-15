@@ -1642,6 +1642,7 @@ export const useCallback = value => value, useEffect = effect => effect(), useFo
 export const useLocalStories = () => uiState.snapshot;
 export const useAuth = () => ({ session: { identity: { id: uiState.readerId, role: 'reader' } } });
 export const router = { replace() {} }, clearAutoplayRequest = () => {};
+export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const Alert = { alert: (...args) => uiState.alerts.push(args) };
 export const Platform = { get OS() { return uiState.os; } }, StyleSheet = { create: value => value };
 export const Palette = {}, Radii = {}, SpacingScale = {}, BookshelfMaxWidth = 100;

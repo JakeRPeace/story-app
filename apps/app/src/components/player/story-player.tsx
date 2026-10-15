@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
-  BackToBookshelf,
   PlayerButton,
   PlayerButtonRow,
   PlayerLinkButton,
@@ -20,6 +19,7 @@ import {
 } from '@/components/player/media-element';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
+import { hapticLightImpact } from '@/lib/haptics';
 
 /**
  * - ready: before the first play; shows the prominent Play action (nothing autoplays).
@@ -107,10 +107,12 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
 
   // Classify rejections by name only; nothing is logged or rethrown.
   const play = () => {
+    hapticLightImpact();
     setPhase('playing');
     playMedia(player, container).catch(handlePlaybackRejection);
   };
   const watchAgain = () => {
+    hapticLightImpact();
     setPhase('playing');
     restartMedia(player, container).catch(handlePlaybackRejection);
   };
@@ -176,7 +178,7 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
           <View style={styles.playCircle}>
             <View style={styles.playTriangle} />
           </View>
-          <Text style={styles.playLabel}>Play Story</Text>
+          <Text style={styles.playLabel} maxFontSizeMultiplier={1.4}>Play Story</Text>
         </Pressable>
       ) : phase === 'ended' ? (
         <Overlay>
@@ -193,12 +195,14 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
                 <PlayerLinkButton
                   href={{ pathname: '/story/[id]', params: { id: nextStory.id } }}
                   replace
-                  onPress={() => requestAutoplay(nextStory.id)}
+                  onPress={() => {
+                    hapticLightImpact();
+                    requestAutoplay(nextStory.id);
+                  }}
                   label="Play Next Story"
                   accessibilityLabel={`Play Next Story: ${nextStory.title}, read by ${nextStory.readerName}`}
                   variant="onMediaPrimary"
                 />
-                <BackToBookshelf variant="onMediaSecondary" />
               </PlayerButtonRow>
             </>
           ) : (
@@ -208,7 +212,6 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
               </Text>
               <PlayerButtonRow center>
                 <PlayerButton label="Watch Again" variant="onMediaPrimary" onPress={watchAgain} />
-                <BackToBookshelf variant="onMediaSecondary" />
               </PlayerButtonRow>
             </>
           )}

@@ -21,6 +21,7 @@ export function DevLoginPanel() {
         <Pressable
           key={identity.id}
           accessibilityRole="button"
+          accessibilityLabel={`Continue as ${identity.role}: ${identity.displayName}`}
           testID={`dev-login-${identity.role}`}
           onPress={() => signIn(identity)}
           style={({ pressed }) => [
@@ -39,6 +40,7 @@ export function DevLoginPanel() {
           </ThemedText>
           <Pressable
             accessibilityRole="button"
+            accessibilityLabel="Sign out"
             onPress={signOut}
             style={({ pressed }) => [
               styles.button,

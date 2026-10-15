@@ -3,9 +3,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
-import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
+import { PlayerButton } from '@/components/player/player-buttons';
 import { CameraRecorder } from '@/components/record/camera-recorder';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
@@ -71,6 +72,7 @@ export default function RecordScreen() {
         disabled={busy}
         onPress={() => void act(async () => {
           await finishDraft(draft.id);
+          hapticSuccess();
           if (mountedRef.current) router.replace(`/story/${draft.id}`);
         })}
       />
@@ -93,6 +95,7 @@ export default function RecordScreen() {
         onPress={() => void act(async () => {
           if (needsCheck || !await confirmDiscard() || !mountedRef.current) return;
           await discardDraft(draft.id);
+          hapticLightImpact();
           if (mountedRef.current) router.replace('/');
         })}
       />
@@ -100,7 +103,7 @@ export default function RecordScreen() {
   ) : null;
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
         {!reader ? (
           <ThemedText>Sign in as a Reader to record a Story.</ThemedText>
@@ -114,9 +117,15 @@ export default function RecordScreen() {
                 <ThemedText testID="pending-take-unsaved">{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
                 {!cameraBusy && (
                   <>
-                    <PlayerButton label="Try saving again" disabled={busy || needsCheck || !bookshelf} onPress={() => void act(() => retryPendingTake(bookshelf?.id))} />
+                    <PlayerButton label="Try saving again" disabled={busy || needsCheck || !bookshelf} onPress={() => void act(async () => {
+                      await retryPendingTake(bookshelf?.id);
+                      hapticSuccess();
+                    })} />
                     <PlayerButton label="Discard" disabled={busy || needsCheck} onPress={() => void act(async () => {
-                      if (await confirmDiscard()) await discardPendingTake();
+                      if (await confirmDiscard()) {
+                        await discardPendingTake();
+                        hapticLightImpact();
+                      }
                     })} />
                   </>
                 )}
@@ -176,7 +185,6 @@ export default function RecordScreen() {
           </>
         )}
         {error && <ThemedText>{draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
-        <BackToBookshelf />
       </ScrollView>
     </SafeAreaView>
   );

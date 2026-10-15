@@ -1,8 +1,9 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import * as ReactNative from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmDismissPendingCheck, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
@@ -26,6 +27,8 @@ import {
   useLocalStories,
 } from '@/data';
 
+const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
+
 // TODO(A-03): delete when real auth lands
 const DevLoginPanel = __DEV__
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -39,12 +42,23 @@ export default function BookshelfScreen() {
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
   const { session } = useAuth();
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
+
+  const refreshBookshelf = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await retryLoad();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, retryLoad]);
 
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
@@ -66,9 +80,13 @@ export default function BookshelfScreen() {
     setError(false);
     try {
       if (discard) {
-        if (await confirmDiscard()) await discardDraft(draft.id);
+        if (await confirmDiscard()) {
+          await discardDraft(draft.id);
+          hapticLightImpact();
+        }
       } else {
         await finishDraft(draft.id);
+        hapticSuccess();
         router.replace(`/story/${draft.id}`);
       }
     } catch (error) {
@@ -86,8 +104,13 @@ export default function BookshelfScreen() {
     setError(false);
     try {
       if (discard ? await confirmDiscard() : await confirmKeepRecovered()) {
-        if (discard) await discardDraft(id);
-        else await keepRecoveredRecording(id, reader.id);
+        if (discard) {
+          await discardDraft(id);
+          hapticLightImpact();
+        } else {
+          await keepRecoveredRecording(id, reader.id);
+          hapticSuccess();
+        }
       }
     } catch (error) { setError(!(error instanceof NeedsCheckError)); }
     finally { finishing.current = false; setBusy(false); }
@@ -99,8 +122,15 @@ export default function BookshelfScreen() {
     setBusy(true);
     setError(false);
     try {
-      if (discard) { if (await confirmDiscard()) await discardPendingTake(); }
-      else await retryPendingTake(bookshelf?.id);
+      if (discard) {
+        if (await confirmDiscard()) {
+          await discardPendingTake();
+          hapticLightImpact();
+        }
+      } else {
+        await retryPendingTake(bookshelf?.id);
+        hapticSuccess();
+      }
     } catch { setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
@@ -131,7 +161,11 @@ export default function BookshelfScreen() {
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <ReactNative.RefreshControl refreshing={refreshing} onRefresh={() => void refreshBookshelf()} />
+          }>
           <View style={styles.content}>
             {DevLoginPanel && <DevLoginPanel />}
             {loadError && (
@@ -166,7 +200,15 @@ export default function BookshelfScreen() {
               </View>
             )}
             {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (
-              <Pressable testID="older-stories" onPress={() => setShowRecovery(true)}>
+              <Pressable
+                testID="older-stories"
+                accessibilityRole="button"
+                accessibilityLabel={Platform.OS !== 'web' && olderRecordingsBytes > 0
+                  ? `Older Stories. Older recordings use about ${olderSize}.`
+                  : 'Older Stories'}
+                accessibilityHint="Show options for older recordings"
+                onPress={() => setShowRecovery(true)}
+                style={styles.olderStories}>
                 <ThemedText type="link">Older Stories</ThemedText>
                 {Platform.OS !== 'web' && olderRecordingsBytes > 0 && <ThemedText>{`Older recordings use about ${olderSize}`}</ThemedText>}
               </Pressable>
@@ -291,6 +333,12 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: SpacingScale.md,
+  },
+  olderStories: {
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
+    justifyContent: 'center',
+    gap: SpacingScale.xs,
   },
   protectionCard: {
     gap: SpacingScale.md,

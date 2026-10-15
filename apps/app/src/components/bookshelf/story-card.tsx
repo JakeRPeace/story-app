@@ -42,6 +42,8 @@ export function StoryCover({ story }: { story: StorySummary }) {
         source={{ uri: story.coverUrl }}
         style={styles.cover}
         contentFit="cover"
+        accessibilityRole="image"
+        accessibilityLabel={`Cover art for ${story.title}`}
         accessibilityIgnoresInvertColors
       />
     );
@@ -52,7 +54,7 @@ export function StoryCover({ story }: { story: StorySummary }) {
       <ThemedText style={[styles.fallbackGlyph, { color: fallback.foreground }]}>
         {story.type === 'personal' ? '❤️' : coverInitial(story.title)}
       </ThemedText>
-      <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]}>
+      <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]} maxFontSizeMultiplier={1.3}>
         {fallback.badge}
       </ThemedText>
     </View>
@@ -115,6 +117,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id } }} asChild>
       <Pressable
+        accessibilityRole="link"
         accessibilityLabel={[story.title, `read by ${story.readerName}`, date]
           .filter(Boolean)
           .join(', ')}
@@ -122,7 +125,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
         <ThemedView type="backgroundElement" style={styles.container}>
           <StoryCover story={story} />
           <View style={styles.details}>
-            <ThemedText type="default" style={styles.title} numberOfLines={2}>
+            <ThemedText type="default" style={styles.title}>
               {story.title}
             </ThemedText>
             <View style={styles.readerRow}>
@@ -131,7 +134,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
                 nameMissing={story.readerNameMissing}
                 imageUrl={story.readerImageUrl}
               />
-              <ThemedText type="small" style={styles.meta}>{`Read by ${story.readerName}`}</ThemedText>
+              <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>{`Read by ${story.readerName}`}</ThemedText>
             </View>
             <StoryDate isoDate={story.createdAt} type="small" />
           </View>
@@ -188,12 +191,14 @@ const styles = StyleSheet.create({
     fontSize: 12,
     lineHeight: 16,
     color: Palette.muted,
+    flexShrink: 1,
   },
   title: {
     fontSize: 14,
     lineHeight: 20,
     color: Palette.ink,
     fontFamily: FontFamily.sansBold,
+    flexShrink: 1,
   },
   readerRow: {
     flexDirection: 'row',

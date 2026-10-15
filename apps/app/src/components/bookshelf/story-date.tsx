@@ -34,7 +34,11 @@ export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
   }
 
   return (
-    <ThemedText type={type} themeColor="textSecondary" style={type === 'small' && styles.small}>
+    <ThemedText
+      type={type}
+      themeColor="textSecondary"
+      style={type === 'small' && styles.small}
+      maxFontSizeMultiplier={type === 'small' ? 1.3 : undefined}>
       {date}
     </ThemedText>
   );

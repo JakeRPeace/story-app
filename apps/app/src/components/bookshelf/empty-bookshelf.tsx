@@ -36,11 +36,12 @@ export function EmptyBookshelf({
       <ThemedText type="default" style={styles.heading}>
         {`${bookshelfName} is waiting for its first Story. ❤️`}
       </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.centered}>
+      <ThemedText themeColor="textSecondary" style={styles.centered} maxFontSizeMultiplier={1.5}>
         {`Start with a Story of your own, or invite someone special to read to ${readTo}.`}
       </ThemedText>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel="Add Your First Story"
         accessibilityState={{ disabled: !onAddStory }}
         disabled={!onAddStory}
         onPress={onAddStory}
@@ -51,6 +52,7 @@ export function EmptyBookshelf({
       </Pressable>
       <Pressable
         accessibilityRole="button"
+        accessibilityLabel={inviteLabel}
         accessibilityState={{ disabled: !onInvite }}
         disabled={!onInvite}
         onPress={onInvite}
