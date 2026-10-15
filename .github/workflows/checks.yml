@@ -1,0 +1,59 @@
+name: Checks
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+# Cancel an in-progress run when a newer commit lands on the same ref.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: Type check + lint (apps/app)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/app
+    steps:
+      - uses: actions/checkout@v7
+
+      # No packageManager field; lockfile v9 + pnpm-workspace.yaml settings => pnpm 10.
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+
+      # React Native 0.86 requires Node ^20.19.4 || ^22.13.0 || ^24.3.0; use Node 22 LTS.
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/app/pnpm-lock.yaml
+
+      - run: pnpm install --frozen-lockfile
+
+      # Works on a fresh checkout; .expo/ and expo-env.d.ts are not required.
+      - name: Type check
+        run: npx tsc --noEmit
+
+      # eslint-config-expo flat config (eslint.config.js); any warning fails the job.
+      - name: Lint
+        run: npx expo lint --max-warnings 0
+
+  prototype:
+    name: Browser prototype check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # Self-contained script against dist/; no install needed.
+      - run: node scripts/prototype-check.cjs
