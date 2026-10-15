@@ -3,7 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { confirmDiscard, confirmStartFresh } from '@/components/confirm';
+import { confirmDiscard, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { StoryCard } from '@/components/bookshelf/story-card';
@@ -27,7 +27,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, restoreOlderStories, startFreshKeepingFiles } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, protectionUnreadable, restoreOlderStories, startFreshKeepingFiles } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -41,6 +41,8 @@ export default function BookshelfScreen() {
 
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
+  const recovered = reader ? listRecoveredRecordings() : [];
+  const olderSize = olderRecordingsBytes >= 1e9 ? `${(olderRecordingsBytes / 1e9).toFixed(1)} GB` : `${Math.round(olderRecordingsBytes / 1e6)} MB`;
 
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
   useFocusEffect(
@@ -69,6 +71,20 @@ export default function BookshelfScreen() {
     }
   }
 
+  async function handleRecovered(id: string, discard: boolean) {
+    if (!reader || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (discard ? await confirmDiscard() : await confirmKeepRecovered()) {
+        if (discard) await discardDraft(id);
+        else await finishDraft(id, reader.id);
+      }
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
@@ -81,20 +97,24 @@ export default function BookshelfScreen() {
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
+            {protectionUnreadable && (
+              <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>
+            )}
             {recoveryPending && !recoveryNotice && !showRecovery && (
               <Pressable testID="older-stories" onPress={() => setShowRecovery(true)}>
                 <ThemedText type="link">Older Stories</ThemedText>
+                {olderRecordingsBytes > 0 && <ThemedText>{`Older recordings use about ${olderSize}`}</ThemedText>}
               </Pressable>
             )}
             {(recoveryNotice || (recoveryPending && showRecovery)) && (
               <View style={styles.list}>
-                <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>
+                {!protectionUnreadable && <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>}
                 <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
                   if (!bookshelf) return;
                   setBusy(true);
-                  void restoreOlderStories(bookshelf.id).then(({ restored, unresolvedClips }) => {
+                  void restoreOlderStories(bookshelf.id, reader?.id).then(({ restored, unresolvedClips }) => {
                     setRestoreMessage(restored > 0
-                      ? `We brought back ${restored} ${restored === 1 ? 'Story' : 'Stories'}.${unresolvedClips ? ` Some older recordings are still saved ${savedLocation}.` : ''}`
+                      ? `We brought back ${restored} ${restored === 1 ? 'recording' : 'recordings'}.${unresolvedClips ? ` Some older recordings are still saved ${savedLocation}.` : ''}`
                       : restoreFailed);
                     setShowRecovery(false);
                   }).catch(() => setRestoreMessage(restoreFailed)).finally(() => setBusy(false));
@@ -125,6 +145,18 @@ export default function BookshelfScreen() {
                   />
                 )}
                 {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
+                {recovered.length > 0 && (
+                  <View testID="recovered-recordings" style={styles.list}>
+                    <ThemedText>Recovered recordings</ThemedText>
+                    {recovered.map((record, index) => (
+                      <View key={record.id} style={styles.list}>
+                        <ThemedText>{`Recording ${index + 1}`}</ThemedText>
+                        <PlayerButton label="Keep" testID={`recovered-keep-${record.id}`} disabled={busy} onPress={() => void handleRecovered(record.id, false)} />
+                        <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} disabled={busy} onPress={() => void handleRecovered(record.id, true)} />
+                      </View>
+                    ))}
+                  </View>
+                )}
                 {draft?.media && (
                   <View style={styles.list}>
                     <ThemedText>Your Story is still here.</ThemedText>

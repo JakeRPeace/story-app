@@ -1,3 +1,7 @@
+export async function confirmKeepRecovered(): Promise<boolean> {
+  return window.confirm('Add this recording to the Bookshelf?');
+}
+
 export async function confirmDiscard(): Promise<boolean> {
   return window.confirm('Discard this Story?');
 }

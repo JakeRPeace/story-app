@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { cleanupManifest, DRAFT_RETENTION_DAYS, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -20,15 +20,19 @@ let unknownRecords: unknown[] = [];
 let loadError = false;
 let recoveryNotice = false;
 let recoveryPending = false;
+let protectionUnreadable = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
   getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
+  listRecoveredRecordings(): LocalStoryRecord[];
+  olderRecordingsBytes: number;
   hydrated: boolean;
   loadError: boolean;
   recoveryNotice: boolean;
   recoveryPending: boolean;
-  restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
+  protectionUnreadable: boolean;
+  restoreOlderStories(bookshelfId: string, readerId?: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   dismissRecoveryNotice(): Promise<void>;
   retryLoad(): Promise<void>;
@@ -65,8 +69,10 @@ const log = (action: string, value?: string | number) => {
   if (__DEV__) console.info(`[local-stories] ${action}`, ...(value === undefined ? [] : [value]));
 };
 
-function deleteMedia(record: LocalStoryRecord) {
+async function deleteMedia(record: LocalStoryRecord, includeId = true) {
+  await localStore.appendTombstones([...(includeId ? [record.id] : []), ...fileReferences([record])]);
   if (record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
+  notify();
 }
 
 /** A-06: publish changes only after the atomic manifest write succeeds. */
@@ -112,6 +118,7 @@ async function readRecords() {
   const loaded = await loadManifest(localStore);
   recoveryNotice = loaded.recoveryNotice;
   recoveryPending = loaded.recoveryPending;
+  protectionUnreadable = loaded.protectionUnreadable;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -163,9 +170,9 @@ export async function dismissRecoveryNotice(): Promise<void> {
   notify();
 }
 
-export function restoreOlderStories(bookshelfId: string) {
+export function restoreOlderStories(bookshelfId: string, readerId?: string) {
   return mutate(async () => {
-    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now(), bookshelfId);
+    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now(), bookshelfId, readerId);
     const loaded = await readRecords();
     stories = loaded.records;
     unknownRecords = loaded.unknown;
@@ -194,9 +201,10 @@ export class DraftExistsError extends Error {
 /** A-06: find the one active draft for a Reader on this Bookshelf. */
 const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId: string) =>
   records.filter(
-    (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
+    (s) => s.state === 'draft' && !s.recovered && s.readerId === readerId && s.bookshelfId === bookshelfId,
   ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
 export const getActiveDraft = (readerId: string, bookshelfId: string) => newestDraft(stories, readerId, bookshelfId);
+export const listRecoveredRecordings = () => snapshot.listRecoveredRecordings();
 
 /** reuseExistingDraft returns the active draft without changing its saved take. */
 export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
@@ -216,10 +224,10 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
       updatedAt: now,
       media: null,
     };
-    const replaced = stories.filter((s) => s.state === 'draft' &&
+    const replaced = stories.filter((s) => s.state === 'draft' && !s.recovered &&
       s.readerId === readerId && s.bookshelfId === bookshelfId);
     await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
-    replaced.forEach(deleteMedia);
+    for (const record of replaced) await deleteMedia(record);
     log('created', draft.id);
     return draft;
   });
@@ -227,7 +235,7 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
 
 function draftById(id: string) {
   const draft = stories.find((s) => s.id === id && s.state === 'draft');
-  if (!draft || getActiveDraft(draft.readerId, draft.bookshelfId) !== draft) throw new Error('Draft unavailable');
+  if (!draft || (!draft.recovered && getActiveDraft(draft.readerId, draft.bookshelfId) !== draft)) throw new Error('Draft unavailable');
   return draft;
 }
 
@@ -259,7 +267,7 @@ export function saveDraftClip(
     }
     try {
       if ('sourceUri' in clip) localStore.deleteSource(clip.sourceUri);
-      if (draft.media?.kind === 'file') deleteMedia(draft);
+      if (draft.media?.kind === 'file') await deleteMedia(draft, false);
     } catch { log('saved media cleanup deferred', id); }
     log('saved', id);
   });
@@ -279,9 +287,10 @@ export async function discardPendingRecording(sourceUri: string) {
 }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string): Promise<void> {
+export function finishDraft(id: string, readerId?: string): Promise<void> {
   return mutate(async () => {
     const draft = draftById(id);
+    if (draft.recovered && !readerId) throw new Error('Reader required');
     if (
       !draft.media ||
       (draft.media.kind === 'file' && !localStore.resolveClipUri(draft.media.relativePath))
@@ -290,7 +299,7 @@ export function finishDraft(id: string): Promise<void> {
     }
     await persist(
       stories.map((s) =>
-        s === draft ? { ...s, state: 'finished', updatedAt: new Date().toISOString() } : s,
+        s === draft ? { ...s, readerId: readerId ?? s.readerId, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
       ),
     );
     log('finished', id);
@@ -302,7 +311,7 @@ export function discardDraft(id: string): Promise<void> {
   return mutate(async () => {
     const draft = draftById(id);
     await persist(stories.filter((s) => s !== draft));
-    deleteMedia(draft);
+    await deleteMedia(draft);
     log('discarded', id);
   });
 }
@@ -355,10 +364,13 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
   return {
     repository,
     getActiveDraft: (readerId, bookshelfId) => newestDraft(records, readerId, bookshelfId),
+    listRecoveredRecordings: () => records.filter((s) => s.state === 'draft' && s.recovered),
+    olderRecordingsBytes: hydrated && !protectionUnreadable ? localStore.olderRecordingsBytes(fileReferences([...records, ...unknownRecords])) : 0,
     hydrated,
     loadError,
     recoveryNotice,
     recoveryPending,
+    protectionUnreadable,
     restoreOlderStories,
     startFreshKeepingFiles,
     dismissRecoveryNotice,
