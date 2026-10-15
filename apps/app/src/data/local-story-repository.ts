@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -37,6 +37,9 @@ export type LocalStoriesSnapshot = {
   protectionUnreadable: boolean;
   pendingTake: PendingTake | null;
   pendingTakeNeedsCheck: boolean;
+  pendingTakeWriteFailed: boolean;
+  recoverPendingTake(readerId: string, bookshelfId: string): Promise<void>;
+  dismissPendingTakeCheck(): Promise<void>;
   retryPendingTake(): Promise<void>;
   discardPendingTake(): Promise<void>;
   needsCheck: boolean;
@@ -148,6 +151,7 @@ export function hydrateLocalStories(): Promise<void> {
   return hydration ??= (async () => {
     loadError = false;
     try {
+      pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
       try {
         pendingTake = localStore.readPendingTake();
       } catch {
@@ -160,6 +164,8 @@ export function hydrateLocalStories(): Promise<void> {
         log('pending dropped', pendingTake.draftId);
         pendingTake = null;
       }
+      await localStore.checkCameraCache();
+      pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
@@ -167,11 +173,11 @@ export function hydrateLocalStories(): Promise<void> {
         const swept = localStore.sweepCameraCache();
         if (swept !== undefined) log('camera cache swept');
       }
-      if (!needsCheck && pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
+      if (!needsCheck && !pendingTakeNeedsCheck && pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
         localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`))) {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
-      if (!needsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
+      if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
       if (!pendingTakeNeedsCheck) await cleanupExpiredDrafts();
     } catch {
       loadError = true;
@@ -194,7 +200,7 @@ localStore.subscribe(() => {
 
 /** Expire ordinary drafts from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
 export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
-  if (loadError) return;
+  if (loadError || pendingTakeNeedsCheck || localStore.pendingWriteFailed()) return;
   const now = Date.now();
   const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
   for (const record of stories) {
@@ -236,7 +242,7 @@ export function startFreshKeepingFiles() {
 export function repairProtection(): Promise<void> {
   return mutate(async () => {
     const loaded = await readRecords();
-    await localStore.repairProtection(fileReferences([...loaded.records, ...loaded.unknown]));
+    await localStore.repairProtection([...loaded.records, ...loaded.unknown]);
     stories = loaded.records;
     unknownRecords = loaded.unknown;
     await readRecords();
@@ -259,6 +265,44 @@ const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId:
 export const getActiveDraft = (readerId: string, bookshelfId: string) => newestDraft(stories, readerId, bookshelfId);
 export const listRecoveredRecordings = () => snapshot.listRecoveredRecordings();
 
+function newDraft(readerId: string, bookshelfId: string): LocalStoryRecord {
+  const now = new Date().toISOString();
+  return {
+    id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    readerId, bookshelfId, state: 'draft', createdAt: now, updatedAt: now, media: null,
+  };
+}
+
+/** Adopt a cache take before releasing the quarantined marker's protection. */
+export function recoverPendingTake(readerId: string, bookshelfId: string): Promise<void> {
+  return mutate(async () => {
+    if (!localStore.pendingTakeNeedsCheck()) return;
+    const existing = localStore.readPendingTake();
+    if (existing && (existing.readerId !== readerId || existing.bookshelfId !== bookshelfId)) throw new DraftExistsError();
+    const cacheFileName = localStore.newestCameraCacheFileName() ?? existing?.cacheFileName;
+    if (!cacheFileName) throw new Error('No recording available');
+    if (existing && existing.cacheFileName !== cacheFileName) throw new DraftExistsError();
+    const draft = existing ? { ...newDraft(readerId, bookshelfId), id: existing.draftId, createdAt: existing.createdAt } : newDraft(readerId, bookshelfId);
+    // The old marker cannot supply a reliable duration; playback reads the video itself.
+    await localStore.writePendingTake(existing ?? { draftId: draft.id, readerId, bookshelfId, cacheFileName, durationMs: 1, createdAt: draft.createdAt });
+    pendingTake = localStore.readPendingTake();
+    if (!stories.some((record) => record.id === draft.id)) await persist([...stories, draft]);
+    await localStore.clearPendingTakeCheck(cacheFileName);
+    pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
+    notify();
+    log('pending recovered', draft.id);
+  });
+}
+
+/** Called only after the Reader confirms releasing the cache protection. */
+export function dismissPendingTakeCheck(): Promise<void> {
+  return mutate(async () => {
+    await localStore.clearPendingTakeCheck();
+    pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
+    notify();
+  });
+}
+
 /** reuseExistingDraft returns the active draft without changing its saved take. */
 export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
   return mutate(async () => {
@@ -268,16 +312,7 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
       if (!options?.reuseExistingDraft) throw new DraftExistsError();
       return previous;
     }
-    const now = new Date().toISOString();
-    const draft: LocalStoryRecord = {
-      id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
-      readerId,
-      bookshelfId,
-      state: 'draft',
-      createdAt: now,
-      updatedAt: now,
-      media: null,
-    };
+    const draft = newDraft(readerId, bookshelfId);
     const replaced = stories.filter((s) => !needsCheck && s.state === 'draft' && !s.recovered &&
       s.readerId === readerId && s.bookshelfId === bookshelfId);
     await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
@@ -334,8 +369,16 @@ async function rememberTake(id: string, sourceUri: string, durationMs: number) {
   notify();
 }
 
-export const rememberPendingRecording = (id: string, sourceUri: string, durationMs: number) =>
-  mutate(() => rememberTake(id, sourceUri, durationMs));
+export async function rememberPendingRecording(id: string, sourceUri: string, durationMs: number): Promise<void> {
+  try {
+    await mutate(() => rememberTake(id, sourceUri, durationMs));
+  } catch (error) {
+    // Also cover failures before writePendingTake, including a failed hydration.
+    try { localStore.markPendingWriteFailed(); } catch { log('pending protection deferred', id); }
+    notify();
+    throw error;
+  }
+}
 
 async function importPendingTake() {
   if (needsCheck) return;
@@ -437,7 +480,7 @@ export function finishDraft(id: string, readerId?: string): Promise<void> {
 /** A-06: remove the draft atomically before deleting its media; log ids only. */
 export function discardDraft(id: string): Promise<void> {
   return mutate(async () => {
-    if (needsCheck) return;
+    if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
     await persist(stories.filter((s) => s !== draft));
     await deleteMedia(draft);
@@ -507,6 +550,9 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     protectionUnreadable,
     pendingTake,
     pendingTakeNeedsCheck,
+    pendingTakeWriteFailed: hydrated && localStore.pendingWriteFailed(),
+    recoverPendingTake,
+    dismissPendingTakeCheck,
     retryPendingTake,
     discardPendingTake,
     needsCheck,

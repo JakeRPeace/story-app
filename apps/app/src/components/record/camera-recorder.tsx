@@ -146,6 +146,8 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
     onBusyChange(true);
     try {
       if (await confirmDiscard() && mountedRef.current) {
+        // A failed marker write can leave this take only in the recorder's memory.
+        await rememberPendingRecording(pendingTake.draftId, pendingTake.uri, pendingTake.durationMs);
         await discardPendingTake();
         if (mountedRef.current) {
           setPendingTake(null);

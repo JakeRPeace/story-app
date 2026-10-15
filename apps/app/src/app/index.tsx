@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { confirmDiscard, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
@@ -19,6 +19,7 @@ import {
   discardDraft,
   assignRecoveredRecordingReader,
   keepRecoveredRecording,
+  NeedsCheckError,
   PENDING_TAKE_CHECK_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
   useLocalStories,
@@ -32,7 +33,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -69,8 +70,8 @@ export default function BookshelfScreen() {
         await finishDraft(draft.id);
         router.replace(`/story/${draft.id}`);
       }
-    } catch {
-      setError(true);
+    } catch (error) {
+      setError(!(error instanceof NeedsCheckError));
     } finally {
       finishing.current = false;
       setBusy(false);
@@ -87,7 +88,7 @@ export default function BookshelfScreen() {
         if (discard) await discardDraft(id);
         else await keepRecoveredRecording(id, reader.id);
       }
-    } catch { setError(true); }
+    } catch (error) { setError(!(error instanceof NeedsCheckError)); }
     finally { finishing.current = false; setBusy(false); }
   }
 
@@ -99,6 +100,26 @@ export default function BookshelfScreen() {
     try {
       if (discard) { if (await confirmDiscard()) await discardPendingTake(); }
       else await retryPendingTake();
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  async function handlePendingCheck(recover: boolean) {
+    if (finishing.current || (recover && (!reader || !bookshelf))) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (recover && reader && bookshelf) await recoverPendingTake(reader.id, bookshelf.id);
+      else {
+        const confirmed = await new Promise<boolean>((resolve) => {
+          Alert.alert('Dismiss this check?', "We'll stop protecting the unsaved recording.", [
+            { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+            { text: 'Dismiss', style: 'destructive', onPress: () => resolve(true) },
+          ], { cancelable: true, onDismiss: () => resolve(false) });
+        });
+        if (confirmed) await dismissPendingTakeCheck();
+      }
     } catch { setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
@@ -140,6 +161,8 @@ export default function BookshelfScreen() {
             {pendingTakeNeedsCheck && (
               <View testID="pending-take-needs-check" style={styles.protectionCard}>
                 <ThemedText>{PENDING_TAKE_CHECK_MESSAGE}</ThemedText>
+                <PlayerButton label="Try to recover" testID="recover-pending-take" disabled={busy || !reader || !bookshelf} onPress={() => void handlePendingCheck(true)} />
+                <PlayerButton label="Dismiss" testID="dismiss-pending-check" disabled={busy} onPress={() => void handlePendingCheck(false)} />
               </View>
             )}
             {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (

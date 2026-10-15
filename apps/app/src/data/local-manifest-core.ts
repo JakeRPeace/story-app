@@ -38,7 +38,15 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
 export const DRAFT_RETENTION_DAYS = 14;
 export const PROTECTION_CHECK_MESSAGE = 'We need to check older recordings before deleting anything.';
 export const PENDING_TAKE_CHECK_MESSAGE = 'A recording needs a check. Nothing was deleted.';
+export const PENDING_TAKE_UNSAVED_MESSAGE = "This take isn't saved yet. If you leave, it may be lost.";
 export type ProtectionList = 'protected-clips' | 'tombstones';
+
+export class NeedsCheckError extends Error {
+  constructor() {
+    super(PROTECTION_CHECK_MESSAGE);
+    this.name = 'NeedsCheckError';
+  }
+}
 
 export type PendingTake = {
   draftId: string;
@@ -71,7 +79,7 @@ export interface ManifestStore {
   appendTombstones(values: string[]): Promise<boolean>;
   needsCheck(): boolean;
   quarantineProtection(names: ProtectionList[]): Promise<void>;
-  repairProtection(referenced: Set<string>): Promise<void>;
+  repairProtection(current: unknown[]): Promise<void>;
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
@@ -96,9 +104,62 @@ export function fileReferences(records: unknown[]) {
   }));
 }
 
-/** Only forget deleted paths after every retained backup can be checked. */
-export function pruneTombstones(values: string[], clipPaths: string[], backups: { json: string }[]) {
+/** Preserve every readable skip entry and keep absent backup records from returning. */
+export function rebuildTombstones(current: unknown[], values: string[], quarantined: { json: string }[], backups: { json: string }[]) {
   const entries = new Set(values);
+  for (const backup of quarantined) {
+    try {
+      const parsed: unknown = JSON.parse(backup.json);
+      if (Array.isArray(parsed)) for (const value of parsed) if (typeof value === 'string') entries.add(value);
+    } catch { /* Preserve the entries from the other readable lists. */ }
+  }
+  const currentIds = new Set(current.map((record) => recordInfo(record)?.id));
+  for (const backup of backups) {
+    try {
+      const parsed = JSON.parse(backup.json);
+      const records: unknown[] = Array.isArray(parsed) ? parsed : parsed?.stories;
+      if (!Array.isArray(records)) continue;
+      for (const record of records) {
+        const id = recordInfo(record)?.id;
+        if (typeof id === 'string' && !currentIds.has(id)) entries.add(id);
+      }
+    } catch { /* An unreadable backup cannot supply record ids. */ }
+  }
+  return [...entries];
+}
+
+function tombstoneKeepEntries(clipPaths: string[], current: unknown[], pending: PendingTake | null) {
+  const keep = new Set([...clipPaths, ...fileReferences(current)]);
+  for (const record of current) {
+    const id = recordInfo(record)?.id;
+    if (typeof id === 'string') keep.add(id);
+  }
+  if (pending) {
+    keep.add(pending.draftId);
+    if (pending.importPath) {
+      keep.add(pending.importPath);
+      keep.add(`${pending.importPath}.tmp`);
+    }
+  }
+  for (const path of keep) {
+    const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4(?:\.tmp)?$/.exec(path)?.[1];
+    if (id) keep.add(id);
+  }
+  return keep;
+}
+
+/** Retain recent deletion history plus every entry that still has an owner or file. */
+export function capTombstones(values: string[], clipPaths: string[], current: unknown[], pending: PendingTake | null) {
+  const entries = [...new Set(values)];
+  const recent = new Set(entries.slice(-500));
+  const keep = tombstoneKeepEntries(clipPaths, current, pending);
+  return entries.filter((value) => recent.has(value) || keep.has(value));
+}
+
+/** Only forget deleted paths after every retained backup can be checked. */
+export function pruneTombstones(values: string[], clipPaths: string[], backups: { json: string }[], current: unknown[] = [], pending: PendingTake | null = null) {
+  const entries = new Set(values);
+  const keep = tombstoneKeepEntries(clipPaths, current, pending);
   const backupPaths = new Set<string>();
   const backupIds = new Set<string>();
   for (const backup of backups) {
@@ -113,8 +174,7 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
       }
     } catch { return [...entries]; }
   }
-  const onDisk = new Set(clipPaths);
-  const removedPaths = new Set([...entries].filter((value) => value.startsWith('stories/') && !onDisk.has(value) && !backupPaths.has(value)));
+  const removedPaths = new Set([...entries].filter((value) => value.startsWith('stories/') && !keep.has(value) && !backupPaths.has(value)));
   const pathsById = new Map<string, string[]>();
   for (const path of entries) {
     const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4(?:\.tmp)?$/.exec(path)?.[1];
@@ -123,7 +183,7 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
   return [...entries].filter((value) => {
     if (removedPaths.has(value)) return false;
     const paths = pathsById.get(value);
-    return backupIds.has(value) || !paths?.length || paths.some((path) => !removedPaths.has(path));
+    return keep.has(value) || backupIds.has(value) || !paths?.length || paths.some((path) => !removedPaths.has(path));
   });
 }
 

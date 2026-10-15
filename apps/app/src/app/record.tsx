@@ -14,13 +14,15 @@ import {
   saveDraftClip,
   finishDraft,
   discardDraft,
+  NeedsCheckError,
+  PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository: storyRepository, getActiveDraft, pendingTake, needsCheck } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, pendingTake, pendingTakeWriteFailed, needsCheck } = useLocalStories();
   const { session } = useAuth();
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
@@ -45,8 +47,8 @@ export default function RecordScreen() {
     setError(false);
     try {
       await operation();
-    } catch {
-      if (mountedRef.current) setError(true);
+    } catch (error) {
+      if (mountedRef.current) setError(!(error instanceof NeedsCheckError));
     } finally {
       pending.current = false;
       if (mountedRef.current) setBusy(false);
@@ -107,6 +109,7 @@ export default function RecordScreen() {
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
             {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
+            {pendingTakeWriteFailed && <ThemedText testID="pending-take-unsaved">{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>}
             {readerPendingTake && !cameraBusy ? (
               <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
             ) : draft?.media && !newTake && !cameraBusy ? (

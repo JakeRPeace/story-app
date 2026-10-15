@@ -6,7 +6,7 @@
  * NSURLIsExcludedFromBackupKey on stories/.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { checkProtection, pruneTombstones, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
@@ -18,6 +18,50 @@ const cacheFilename = (uri: string) => {
   return /^[a-z0-9_-]+\.(mp4|mov)$/i.test(name) ? name : undefined;
 };
 let cameraCacheSwept = false;
+let pendingWriteFailed = false;
+const CAMERA_CACHE_GRACE_MS = 10 * 60 * 1000;
+const cameraCheckList = 'camera-cache-needs-check';
+const cameraDismissalList = 'camera-cache-dismissed';
+
+function cameraCacheFiles(): File[] {
+  const dir = new Directory(Paths.cache, 'Camera');
+  return dir.exists ? dir.list().filter((entry): entry is File => entry instanceof File && !!cacheFilename(entry.uri) && entry.size > 0) : [];
+}
+
+function cameraModificationTime(file: File): number | null {
+  const time = file.lastModified ?? file.modificationTime;
+  return time != null && Number.isFinite(time) ? time : null;
+}
+
+function listExists(name: string): boolean {
+  return ['.json', '.json.tmp'].some((suffix) => new File(directory(), `${name}${suffix}`).exists);
+}
+
+function readCameraList(name: string): string[] {
+  const names = new Set<string>();
+  let readable = false;
+  // An interrupted update may contain a newly discovered take only in the temporary list.
+  for (const suffix of ['.json', '.json.tmp']) {
+    const file = new File(directory(), `${name}${suffix}`);
+    if (!file.exists) continue;
+    try {
+      const values: unknown = JSON.parse(file.textSync());
+      if (!Array.isArray(values) || values.some((value) => typeof value !== 'string' || !/^[a-z0-9_-]+\.(mp4|mov)$/i.test(value))) continue;
+      for (const value of values) names.add(value);
+      readable = true;
+    } catch { /* Retain the other readable candidate. */ }
+  }
+  if (!readable && listExists(name)) throw new Error('Camera cache check unreadable');
+  return [...names];
+}
+
+function quarantinedFiles(name: 'pending-take' | ProtectionList): File[] {
+  const dir = directory();
+  return dir.exists ? dir.list().filter((entry): entry is File => entry instanceof File &&
+    (entry.name.startsWith(`${name}.json.bad-`) || entry.name.startsWith(`${name}.json.tmp.bad-`))) : [];
+}
+
+const pendingWriteFailureFlag = () => new File(directory(), 'pending-write-failed');
 
 const protectionExpected = () => ['protected-clips.json', 'protected-clips.json.tmp', 'protected-clips-expected.json']
   .some((name) => new File(directory(), name).exists);
@@ -50,7 +94,7 @@ async function writeList(name: string, values: string[]) {
   dir.create({ intermediates: true, idempotent: true });
   const json = JSON.stringify([...new Set(values)]);
   const temporary = new File(dir, `${name}.json.tmp`), file = new File(dir, `${name}.json`);
-  const message = name === 'protected-clips' ? 'Clip protection verification failed' : 'Tombstone verification failed';
+  const message = name === 'protected-clips' ? 'Clip protection verification failed' : name === 'tombstones' ? 'Tombstone verification failed' : 'Camera cache check verification failed';
   temporary.write(json);
   if (temporary.textSync() !== json) throw new Error(message);
   await temporary.move(file, { overwrite: true });
@@ -59,10 +103,66 @@ async function writeList(name: string, values: string[]) {
   if (leftover.exists) leftover.delete();
 }
 
+async function manifestRecordsForTombstones(): Promise<unknown[]> {
+  const records: unknown[] = [];
+  for (const name of ['manifest.json', 'manifest.json.tmp']) {
+    const file = new File(directory(), name);
+    if (!file.exists) continue;
+    const manifest = JSON.parse(await file.text());
+    if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
+    records.push(...manifest.stories);
+  }
+  return records;
+}
+
 export const localStore = {
   mergeBeforeWrite: false,
   subscribe(_listener: () => void) {},
   cacheFileName: cacheFilename,
+  newestCameraCacheFileName(): string | undefined {
+    const checked = new Set(readCameraList(cameraCheckList));
+    const dismissed = new Set(readCameraList(cameraDismissalList));
+    const candidates = cameraCacheFiles().filter((file) => checked.size ? checked.has(file.name) : !dismissed.has(file.name));
+    return candidates.sort((a, b) => (cameraModificationTime(b) ?? 0) - (cameraModificationTime(a) ?? 0) || b.name.localeCompare(a.name))[0]?.name;
+  },
+  pendingTakeNeedsCheck(): boolean { return quarantinedFiles('pending-take').length > 0 || listExists(cameraCheckList); },
+  async checkCameraCache(): Promise<void> {
+    const checked = readCameraList(cameraCheckList);
+    const dismissed = new Set(readCameraList(cameraDismissalList));
+    const pending = this.readPendingTake();
+    const cutoff = Date.now() - CAMERA_CACHE_GRACE_MS;
+    const unmarked = cameraCacheFiles().filter((file) => file.name !== pending?.cacheFileName && !dismissed.has(file.name) &&
+      (cameraModificationTime(file) ?? -Infinity) >= cutoff).map((file) => file.name);
+    const names = [...new Set([...checked, ...unmarked])];
+    // Keep this incident after its files age past the grace period or the app stops.
+    if (names.length > checked.length) await writeList(cameraCheckList, names);
+  },
+  async clearPendingTakeCheck(recoveredFileName?: string): Promise<void> {
+    const checked = readCameraList(cameraCheckList);
+    const remaining = recoveredFileName ? checked.filter((name) => name !== recoveredFileName) : [];
+    if (!recoveredFileName) {
+      const pending = this.readPendingTake();
+      const dismissed = readCameraList(cameraDismissalList).filter((name) => new File(Paths.cache, 'Camera', name).exists);
+      const released = cameraCacheFiles().filter((file) => file.name !== pending?.cacheFileName).map((file) => file.name);
+      // Persist consent before removing any incident marker; a failed write keeps protection.
+      await writeList(cameraDismissalList, [...dismissed, ...checked, ...released]);
+    }
+    if (remaining.length) await writeList(cameraCheckList, remaining);
+    else for (const suffix of ['.json.tmp', '.json']) {
+      const file = new File(directory(), `${cameraCheckList}${suffix}`);
+      if (file.exists) file.delete();
+    }
+    for (const file of quarantinedFiles('pending-take')) file.delete();
+    if (this.pendingTakeNeedsCheck() !== (remaining.length > 0)) throw new Error('Pending check removal failed');
+  },
+  pendingWriteFailed(): boolean { return pendingWriteFailed || pendingWriteFailureFlag().exists; },
+  markPendingWriteFailed(): void {
+    pendingWriteFailed = true;
+    directory().create({ intermediates: true, idempotent: true });
+    const flag = pendingWriteFailureFlag();
+    if (!flag.exists) flag.write('1');
+    if (!flag.exists) throw new Error('Pending write protection failed');
+  },
   pendingTakeUri(take: PendingTake): string { return new File(Paths.cache, 'Camera', take.cacheFileName).uri; },
   readPendingTake(): PendingTake | null {
     const main = new File(directory(), 'pending-take.json'), temporary = new File(directory(), 'pending-take.json.tmp');
@@ -79,7 +179,6 @@ export const localStore = {
   },
   async quarantinePendingTake(): Promise<void> {
     // The unreadable marker may be the only reference to an unfinished recording.
-    cameraCacheSwept = true;
     const dir = directory();
     for (const name of ['pending-take.json', 'pending-take.json.tmp']) {
       const file = new File(dir, name);
@@ -94,6 +193,8 @@ export const localStore = {
       [take.importPath, `${take.importPath}.tmp`].some((path) => clip(path)?.exists));
   },
   async writePendingTake(take: PendingTake): Promise<void> {
+    // Protect the cache even if the app stops halfway through writing its marker.
+    this.markPendingWriteFailed();
     if (!validPendingTake(take)) throw new Error('Invalid pending take');
     directory().create({ intermediates: true, idempotent: true });
     const json = JSON.stringify(take);
@@ -104,6 +205,10 @@ export const localStore = {
     if (!file.exists || file.textSync() !== json) throw new Error('Pending take verification failed');
     const leftover = new File(directory(), 'pending-take.json.tmp');
     if (leftover.exists) leftover.delete();
+    const flag = pendingWriteFailureFlag();
+    if (flag.exists) flag.delete();
+    if (flag.exists) throw new Error('Pending write protection removal failed');
+    pendingWriteFailed = false;
   },
   clearPendingTake(): void {
     for (const name of ['pending-take.json.tmp', 'pending-take.json']) {
@@ -120,10 +225,10 @@ export const localStore = {
     }
   },
   sweepCameraCache(): number | undefined {
-    if (cameraCacheSwept || this.needsCheck()) return;
+    if (cameraCacheSwept || this.needsCheck() || this.pendingTakeNeedsCheck() || this.pendingWriteFailed()) return;
     const pending = this.readPendingTake(); // Fail closed if the marker cannot be read.
     cameraCacheSwept = true;
-    const cutoff = Date.now() - 10 * 60 * 1000;
+    const cutoff = Date.now() - CAMERA_CACHE_GRACE_MS;
     let count = 0;
     const visit = (dir: Directory) => {
       if (!dir.exists) return;
@@ -222,15 +327,20 @@ export const localStore = {
     }
   },
 
-  async repairProtection(referenced: Set<string>): Promise<void> {
+  async repairProtection(current: unknown[]): Promise<void> {
+    const referenced = fileReferences(current);
     const pending = pendingProtectionLists();
-    // Retry an interrupted quarantine before replacing any remaining bad file.
-    if (pending.length) await this.quarantineProtection(pending);
+    // Retain the current skip list too, so a failed repair can be retried.
+    await this.quarantineProtection([...new Set<ProtectionList>([...pending, 'tombstones'])]);
     await this.writeProtectedClips(this.listClipPaths().filter((path) => !referenced.has(path)));
-    if (pending.includes('tombstones')) await writeList('tombstones', []);
+    const quarantined = quarantinedFiles('tombstones').map((file) => {
+      try { return { json: file.textSync() }; } catch { return { json: '' }; }
+    });
+    await this.writeTombstones(rebuildTombstones(current, this.tombstones(), quarantined, await this.listCorruptBackups(true)), false, current);
     this.tombstones();
     const protectedPaths = new Set(this.protectedClipPaths());
     if (this.listClipPaths().some((path) => !referenced.has(path) && !protectedPaths.has(path))) throw new Error('Clip protection verification failed');
+    for (const name of ['tombstones', 'protected-clips'] as const) for (const file of quarantinedFiles(name)) file.delete();
     const marker = checkMarker();
     if (marker.exists) marker.delete();
   },
@@ -260,12 +370,19 @@ export const localStore = {
     return values ?? [];
   },
 
+  async writeTombstones(values: string[], prune = false, current: unknown[] = []): Promise<void> {
+    const records = [...current, ...await manifestRecordsForTombstones()];
+    const pending = this.readPendingTake();
+    const paths = this.listClipPaths();
+    const entries = prune ? pruneTombstones(values, paths, await this.listCorruptBackups(true), records, pending) : values;
+    await writeList('tombstones', capTombstones(entries, paths, records, pending));
+  },
+
   async appendTombstones(values: string[]): Promise<boolean> {
     const protection = await checkProtection(this);
     if (protection.needsCheck) return false;
     if (values.length) {
-      const entries = new Set([...protection.tombstones, ...values]);
-      await writeList('tombstones', pruneTombstones([...entries], this.listClipPaths(), await this.listCorruptBackups(true)));
+      await this.writeTombstones([...protection.tombstones, ...values], true);
     }
     return true;
   },
@@ -280,7 +397,7 @@ export const localStore = {
   },
 
   sweepDisabled(): boolean {
-    return this.needsCheck() || this.protectionMissing() || new File(directory(), 'sweep-disabled.json').exists;
+    return this.needsCheck() || this.pendingTakeNeedsCheck() || this.pendingWriteFailed() || this.protectionMissing() || new File(directory(), 'sweep-disabled.json').exists;
   },
 
   async disableSweep(fingerprint: string): Promise<void> {
