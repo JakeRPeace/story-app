@@ -6,6 +6,7 @@ export type ManifestRecord = {
   bookshelfId: string;
   state: 'draft' | 'finished';
   recovered?: boolean;
+  restoredAt?: string;
   createdAt: string;
   updatedAt: string;
   durationMs?: number;
@@ -22,6 +23,7 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     typeof record.bookshelfId === 'string' &&
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
+    (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
     Number.isFinite(Date.parse(record.createdAt)) &&
     Number.isFinite(Date.parse(record.updatedAt)) &&
     (record.media === null ||
@@ -113,7 +115,7 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     let reason;
-    if (record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < cutoff) reason = 'expired';
+    if (record.state === 'draft' && Date.parse(record.restoredAt ?? record.createdAt) < cutoff) reason = 'expired';
     else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
     else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath)) reason = 'missing file';
     else if (record.state === 'draft' && !record.recovered && kept.some((s) => s.state === 'draft' && !s.recovered &&
@@ -141,6 +143,8 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   const ids = new Set(current.map((record) => recordInfo(record)?.id));
   const tombstones = new Set(store.tombstones());
   const usedNames: string[] = [];
+  const backupReaderIds = new Map<string, string>();
+  const restoredAt = new Date(now).toISOString();
   let restored = 0, carried = 0, parseFailed = false;
   // Include handled but retained backups so Start fresh can be retried later.
   const backups = (await store.listCorruptBackups(true)).sort((a, b) => b.name.localeCompare(a.name));
@@ -154,13 +158,17 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     let used = 0;
     for (const record of records) {
       const info = recordInfo(record);
+      // Retain the newest backup's Reader even if its referenced take is missing.
+      if (typeof info?.id === 'string' && typeof info.readerId === 'string' && !backupReaderIds.has(info.id)) {
+        backupReaderIds.set(info.id, info.readerId);
+      }
       if (tombstones.has(info?.id as string) || tombstones.has(info?.media?.relativePath as string)) continue;
       if (typeof info?.id === 'string' && ids.has(info.id)) continue;
       if (typeof info?.id === 'string') ids.add(info.id);
       if (!validManifestRecord(record)) {
         merged.push(record); carried++; used++;
       } else if (record.media?.kind !== 'file' || store.resolveClipUri(record.media.relativePath)) {
-        merged.push(record); restored++; used++;
+        merged.push(record.state === 'draft' ? { ...record, recovered: true, restoredAt } : record); restored++; used++;
       }
     }
     if (used) usedNames.push(backup.name);
@@ -172,7 +180,7 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4$/.exec(path)?.[1];
     if (!id || tombstones.has(id) || tombstones.has(path) || referenced.has(path) || mergedIds.has(id) || !store.resolveClipUri(path)) continue;
     const timestamp = new Date(store.clipModificationTime?.(path) ?? now).toISOString();
-    merged.push({ id, readerId: readerId ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
+    merged.push({ id, readerId: backupReaderIds.get(id) ?? readerId ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
     mergedIds.add(id); referenced.add(path); restored++;
   }
   if (restored || carried) await persistManifest(store, merged);

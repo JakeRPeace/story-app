@@ -142,9 +142,9 @@ export class Directory {
     for (const [name, records] of backups) files.set('document/stories/' + name, records);
     return { ...store };
   };
-  const clean = async (mock, sweep = true) => {
+  const clean = async (mock, sweep = true, cleanupAt = now) => {
     const { records } = await loadManifest(mock);
-    return cleanupManifest(mock, records.filter(validManifestRecord), records.filter(record => !validManifestRecord(record)), now, sweep);
+    return cleanupManifest(mock, records.filter(validManifestRecord), records.filter(record => !validManifestRecord(record)), cleanupAt, sweep);
   };
   const backupPath = 'document/stories/manifest.corrupt-123.json';
   const backupName = backupPath.split('/').at(-1);
@@ -249,6 +249,22 @@ export class Directory {
     assert.ok(files.has('document/' + valid.media.relativePath));
     assert.equal(mock.sweepDisabled(), true);
   }
+  for (const recoveryFields of [{}, { recovered: true, restoredAt: new Date(now - 30 * 86400000).toISOString() }]) {
+    const oldDraft = { ...valid, ...recoveryFields, state: 'draft', createdAt: new Date(now - 30 * 86400000).toISOString() };
+    const mock = fresh([valid.media.relativePath], [[backupName, backupJson([oldDraft])]]);
+    assert.equal((await restoreFromNewestBackup(mock, [], now, valid.bookshelfId, 'reader-current')).restored, 1);
+    const expected = { ...oldDraft, recovered: true, restoredAt: new Date(now).toISOString() };
+    assert.deepEqual(await clean(mock, false), [expected]);
+    // Relaunch reads the persisted restore time before running normal cleanup.
+    assert.deepEqual(await clean(mock), [expected]);
+    assert.ok(files.has('document/' + valid.media.relativePath));
+    const expiry = Date.parse(expected.restoredAt) + 14 * 86400000 + 60000;
+    assert.deepEqual(await clean(mock, true, expiry), []);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, []);
+    assert.equal(files.has('document/' + valid.media.relativePath), false);
+    assert.ok(mock.tombstones().includes(oldDraft.id));
+    assert.ok(mock.tombstones().includes(valid.media.relativePath));
+  }
   {
     const mock = fresh([valid.media.relativePath], [], null);
     await loadManifest(mock);
@@ -263,14 +279,20 @@ export class Directory {
     assert.equal(validManifestRecord({ ...rebuilt, recovered: 'yes' }), false);
     assert.equal(rebuilt.createdAt, new Date(1770000000000).toISOString());
     assert.equal(rebuilt.updatedAt, rebuilt.createdAt);
+    assert.equal(rebuilt.restoredAt, new Date(now).toISOString());
+    for (const restoredAt of [null, 123, false, '', 'invalid']) {
+      assert.equal(validManifestRecord({ ...rebuilt, restoredAt }), false);
+    }
     await clean(mock, false); await clean(mock);
     assert.ok(files.has('document/' + valid.media.relativePath));
+    assert.deepEqual(await clean(mock, true, now + 14 * 86400000 + 60000), []);
+    assert.equal(files.has('document/' + valid.media.relativePath), false);
   }
   {
     const missing = { ...valid, media: { kind: 'file', relativePath: 'stories/local-test-missing.mp4' } };
     const mock = fresh([valid.media.relativePath], [[backupName, backupJson([missing])]]);
-    assert.equal((await restoreFromNewestBackup(mock, [], now, 'bookshelf-test')).cleared, false);
-    assert.equal(JSON.parse(files.get(manifest)).stories[0].readerId, 'unknown-reader');
+    assert.equal((await restoreFromNewestBackup(mock, [], now, 'bookshelf-test', 'reader-current')).cleared, false);
+    assert.equal(JSON.parse(files.get(manifest)).stories[0].readerId, valid.readerId);
     assert.deepEqual((await mock.listCorruptBackups()).map(backup => backup.name), [backupName]);
     await clean(mock, false); await clean(mock);
     assert.ok(files.has('document/' + valid.media.relativePath));
@@ -550,6 +572,32 @@ export class Directory {
     assert.equal((await restoreFromNewestBackup(web, [], now, 'bookshelf-test')).restored, 0);
   }
   delete globalThis.window;
+  for (const backupRecord of [
+    { ...valid, state: 'draft' },
+    { ...valid, media: { kind: 'file', relativePath: 'stories/local-test-missing.mp4' } },
+  ]) {
+    fresh([valid.media.relativePath], [[backupName, backupJson([backupRecord])]]);
+    await repo.retryLoad();
+    await repo.restoreOlderStories(valid.bookshelfId, 'reader-current');
+    assert.equal(repo.listRecoveredRecordings()[0].readerId, valid.readerId);
+    await repo.finishDraft(valid.id, 'reader-current');
+    const [kept] = JSON.parse(files.get(manifest)).stories;
+    assert.equal(kept.readerId, valid.readerId);
+    assert.equal(kept.state, 'finished');
+    assert.equal(kept.recovered, undefined);
+    await repo.retryLoad();
+    assert.ok(repo.useLocalStories().repository.getStory(valid.id));
+    assert.ok(files.has('document/' + valid.media.relativePath));
+  }
+  {
+    fresh([valid.media.relativePath], [], null);
+    await repo.retryLoad();
+    await repo.restoreOlderStories(valid.bookshelfId);
+    assert.equal(repo.listRecoveredRecordings()[0].readerId, 'unknown-reader');
+    await assert.rejects(repo.finishDraft(valid.id), /Reader required/);
+    await repo.finishDraft(valid.id, 'reader-current');
+    assert.equal(JSON.parse(files.get(manifest)).stories[0].readerId, 'reader-current');
+  }
   {
     fresh([valid.media.relativePath], [[backupName, backupJson([{ ...valid, state: 'draft' }])]]);
     await startFresh(store, []);
@@ -580,13 +628,12 @@ export class Directory {
     assert.deepEqual(repo.useLocalStories().repository.listStories(valid.bookshelfId), []);
     const draft = await repo.createDraft(valid.readerId, valid.bookshelfId);
     await repo.saveDraftClip(draft.id, { sampleKey: 'sample-recording' }, 1000);
-    await repo.retryLoad(); // Old recovered clips survive expiry and coexist with a regular draft.
+    await repo.retryLoad(); // Recently recovered clips coexist with a regular draft.
     assert.equal(repo.listRecoveredRecordings().length, 2);
     assert.equal(repo.getActiveDraft(valid.readerId, valid.bookshelfId).id, draft.id);
-    await assert.rejects(repo.finishDraft(valid.id), /Reader required/);
     await repo.finishDraft(valid.id, 'reader-current');
     assert.equal(repo.listRecoveredRecordings().length, 1);
-    assert.equal(JSON.parse(files.get(manifest)).stories.find(s => s.id === valid.id).readerId, 'reader-current');
+    assert.equal(JSON.parse(files.get(manifest)).stories.find(s => s.id === valid.id).readerId, valid.readerId);
     await repo.discardDraft('local-other');
     assert.ok(store.tombstones().includes('local-other'));
   }

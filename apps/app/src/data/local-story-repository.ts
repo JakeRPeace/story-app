@@ -152,13 +152,13 @@ localStore.subscribe(() => {
   void retryLoad();
 });
 
-/** Expire from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
+/** Expire from creation or latest restore, drop unusable drafts, dedupe, then sweep unreferenced takes. */
 export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   if (loadError) return;
   const now = Date.now();
   const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
   for (const record of stories) {
-    if (!kept.includes(record)) log(record.state === 'draft' && Date.parse(record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
+    if (!kept.includes(record)) log(record.state === 'draft' && Date.parse(record.restoredAt ?? record.createdAt) < now - DRAFT_RETENTION_DAYS * 86400000 ? 'expired' : 'dropped', record.id);
   }
   stories = kept;
 }
@@ -290,7 +290,8 @@ export async function discardPendingRecording(sourceUri: string) {
 export function finishDraft(id: string, readerId?: string): Promise<void> {
   return mutate(async () => {
     const draft = draftById(id);
-    if (draft.recovered && !readerId) throw new Error('Reader required');
+    const keptReaderId = draft.readerId === 'unknown-reader' ? readerId : draft.readerId;
+    if (!keptReaderId) throw new Error('Reader required');
     if (
       !draft.media ||
       (draft.media.kind === 'file' && !localStore.resolveClipUri(draft.media.relativePath))
@@ -299,7 +300,7 @@ export function finishDraft(id: string, readerId?: string): Promise<void> {
     }
     await persist(
       stories.map((s) =>
-        s === draft ? { ...s, readerId: readerId ?? s.readerId, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
+        s === draft ? { ...s, readerId: keptReaderId, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
       ),
     );
     log('finished', id);
