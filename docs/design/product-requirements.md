@@ -78,6 +78,8 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 
 ### Included
 
+- Optional short Reader note to the listener at draft review (see §9.14; shipped in PR #39).
+
 - Account creation, sign-in, and a basic personal profile.
 - Parent creation of a child and that child's Bookshelf.
 - Optional child photo/avatar and optional Reader profile image.
@@ -449,6 +451,8 @@ Heading:
 
 Show a preview and the selected Story details plus recipient, e.g., **The Tale of Peter Rabbit** / *For Bitsy*, or **A story about when I was little** / *For Bitsy*.
 
+**Optional note to the listener (PR #39):** On the review screen, the Reader may add an optional short note addressed to the child/listener (for example “Note to Bitsy”). Cap at 280 characters; an empty note is omitted. Anyone who can watch the Story on that Bookshelf can see the note. When present, show it on Story details and in the Player as a note from the Reader (for example “A note from Grandma”). Deleting the Story removes the note. Notes are family content: do not log note text.
+
 Actions:
 
 - **Watch**
@@ -594,7 +598,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 There are two distinct Parent-only actions:
 
 1. **Remove from Bookshelf:** removes the Story only from the current child's Bookshelf.
-2. **Delete Story:** removes live access to the Story everywhere it is available immediately. Under A-05, ordinary user deletion has a 30-day recovery window and formal erasure completes within 30 days; final erasure removes every copy. Exact confirmation and recovery controls remain P-05.
+2. **Delete Story:** removes live access to the Story everywhere it is available immediately. Under A-05, ordinary user deletion has a 30-day recovery window and formal erasure completes within 30 days; final erasure removes every copy. Confirmation and recovery follow P-05: confirm screen that names the Story, then 30-day Undo through Recently Deleted.
 
 True deletion has broader consequences and must be hard to reach, clearly named, and require explicit confirmation. It should not be the prominent player action.
 
@@ -631,7 +635,7 @@ This section describes information the product needs to represent; it does not p
 | **Reader relationship** | Connects a Person to a Bookshelf; records status such as pending, active, removed, declined, or expired as needed for the product experience. |
 | **Invitation** | Invited name/contact, selected Bookshelves, status, and the ability to cancel/resend where appropriate. |
 | **Book** | Title, optional author, public-domain eligibility for the supported territory, book cover when available, and source reference when selected. Manually entered Books require a public-domain confirmation. |
-| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, Reader, creation date, upload/submission state, and Bookshelves where it is available. |
+| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, optional short note to the listener (PR #39), Reader, creation date, upload/submission state, and Bookshelves where it is available. |
 | **Story–Bookshelf availability** | The relationship that determines which Bookshelves can access a Story. This enables sharing without duplication. |
 | **Notification** | Recipient, trigger, content, delivery/read state, and destination such as a newly added Story. |
 
@@ -715,13 +719,13 @@ These decisions are not blockers to the product model but should be resolved bef
 
 1. **Account access options:** Decided 2026-10-14 (A-03): email magic-link sign-in first; Apple and Google sign-in later.
 2. **Invitation channel behavior:** Assumption (logged): use email invitations with a seven-day expiry; see §10.4. Revisit if delivery evidence or account matching requires a change.
-3. **Public-domain book source behavior:** Which rights-cleared source will provide search results and cover art; how should territorial eligibility and multiple editions be presented?
-4. **Manual-book visual fallback:** What exact cover/card treatment should represent a manually entered book without cover art?
+3. **Public-domain book source behavior:** Decided 2026-10-15 (P-02): Open Library, US only, with manual entry as the fallback; search and manual entry share the same US public-domain eligibility rule.
+4. **Manual-book visual fallback:** Assumption (logged): original watercolor tile with a large initial and “Book” badge; Personal Stories use a heart and “Personal Story” badge.
 5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only by Assumption (logged), as described in §12.
-6. **Story deletion confirmation:** What exact confirmation language and safeguards should be used before starting global Story deletion? A-05 supplies the 30-day recovery and erasure timing.
+6. **Story deletion confirmation:** Decided 2026-10-15 (P-05): confirm screen that names the Story, then 30-day Undo through Recently Deleted. A-05 supplies the 30-day recovery and erasure timing.
 7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are Assumption (logged) pending physical-device measurement; use a clear Reader-facing explanation.
-8. **Privacy and retention policy:** What should happen to account data, profiles, and Stories under permanent account deletion or other legal/privacy requests beyond the MVP behavior defined here? A default was approved 2026-10-14 (A-05) but remains gated on legal review.
-9. **Accessibility and supported-device requirements:** Define formal requirements for captions, screen readers, text sizing, hearing/vision needs, and minimum supported devices. Decided 2026-10-14 (A-07): phones only, no iPad, in the first release.
+8. **Privacy and retention policy:** A-05 default approved 2026-10-14; A-08 US-only invite beta with A-05 retention approved 2026-10-15 (Jake), gated on Freya and counsel sign-off before real family media.
+9. **Accessibility and supported-device requirements:** Decided 2026-10-14 / 2026-10-15 (A-07): phones only (no iPad); iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1.
 
 ## 17. Concise End-to-End Happy Path
 

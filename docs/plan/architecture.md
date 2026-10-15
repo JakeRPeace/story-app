@@ -19,7 +19,7 @@ The current code touchpoints are [StoryRepository](../../apps/app/src/data/story
 
 ## Next milestone: Supabase + Mux
 
-After navigation, the Watercolor Garden UI pass, and draft status/review playback work, the next milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is Jake's decision (Jake, 2026-10-15, relayed by Zidane) and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams. Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39 (see [open questions](open-questions.md)).
+Draft status/review playback and optional listener notes shipped in #39. After the Watercolor Garden UI pass, app icon/splash, and Your Library navigation as needed, the next cloud milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is Jake's decision (Jake, 2026-10-15, relayed by Zidane) and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams.
 
 The client will use a public Supabase URL and publishable key from environment configuration. Mux API credentials, signing keys, and webhook secrets stay only in Supabase Edge Function secrets. The client never receives permanent public media URLs. The server checks Bookshelf membership before returning Story data or short-lived playback authorization.
 

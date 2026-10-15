@@ -18,7 +18,7 @@ When references disagree, follow the PRD for product behavior and copy, the deci
 | Artifact | What it contains |
 |---|---|
 | [Selected Bookshelf mockup](../plan/assets/watercolor-garden/bookshelf.png) and [Record a Story mockup](../plan/assets/watercolor-garden/record.png) | The selected Watercolor Garden direction. The surrounding [option notes](../plan/assets/watercolor-garden/README.md) and [mockup spec](../plan/assets/watercolor-garden/SPEC.md) record its decision context. |
-| [Bookshelf reference](../plan/assets/bookshelf.png) and [Record reference](../plan/assets/record.png) | Earlier checked-in screen references. |
+| [App icon option 1](../plan/assets/v1.png) | Jake's 2026-10-15 pick (book with blossoms) for the next icon/splash pass. |
 | [Interactive browser prototype](../../dist/index.html) | Demonstrates the earlier Parent and Reader journeys; see its [behavior](../../dist/app.js) and [styles](../../dist/style.css). Treat it as a flow reference, not the selected Watercolor Garden visual spec. |
 | [18-screen UX reference](../../dist/assets/design/ux-reference.png) | Earlier screen examples. Its copy and visual treatment may be out of date; current docs take precedence. |
 | [Detailed FigJam flow](https://www.figma.com/board/XV7WNzwQ8QsPz2MHEtXHG8/Family-Story-%E2%80%94-Detailed-flow-with-screen-wireframes?node-id=0-1&p=f&t=yBeRTkbjmRfhuupL-0) and [repository snapshot](../../assets/design/figjam/family-story-detailed-flow.png) | Earlier end-to-end screen flow and decision branches. Use current PRD and decision records for updated behavior and copy. |
