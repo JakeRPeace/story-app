@@ -288,6 +288,12 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     assertBackupsNoteFree();
 
     // Bad optional values never quarantine or drop an otherwise valid Story.
+    const bidiAndZeroWidth = [
+      ...Array.from({ length: 0x200f - 0x200b + 1 }, (_, index) => String.fromCodePoint(0x200b + index)),
+      ...Array.from({ length: 0x202e - 0x202a + 1 }, (_, index) => String.fromCodePoint(0x202a + index)),
+      ...Array.from({ length: 0x2069 - 0x2066 + 1 }, (_, index) => String.fromCodePoint(0x2066 + index)),
+      '\ufeff',
+    ].join('');
     const cases = [
       [undefined, undefined], [null, undefined], [42, undefined], [false, undefined],
       [[], undefined], [{ family: privateNote }, undefined], [' \n\t ', undefined],
@@ -296,6 +302,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       ['😀'.repeat(300), '😀'.repeat(280)],
       ['x'.repeat(279) + '😀extra', 'x'.repeat(279) + '😀'],
       ['A\u0000\u0001\t\u000b\u001f\u007f\u0080\u0085\u009fB\r\nC\rD\nE', 'AB\nC\nD\nE'],
+      [`A${bidiAndZeroWidth}B`, 'AB'],
     ];
     for (const [input, expected] of cases) {
       reset([{ ...base, note: input }, unknown]);
@@ -317,6 +324,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       .map(code => String.fromCodePoint(code)).join('');
     const dirtyNote = ` A${controls}B\r\nC\rD\nE `;
     assert.equal(sanitizeStoryNote(dirtyNote), 'AB\nC\nD\nE');
+    assert.equal(sanitizeStoryNote(`A${bidiAndZeroWidth}B`), 'AB');
     reset([{ ...base, state: 'draft' }]);
     const sanitizing = await launch();
     await sanitizing.finishDraft(base.id, base.readerId, { note: dirtyNote });
@@ -385,17 +393,21 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     assert.equal(allPersisted().includes(privateNote), false);
     assertBackupsNoteFree();
 
-    // Migration write failures keep the original and its Stories. They never
-    // block startup, require a Repair action, or affect the live note.
+    // Migration write failures keep the original and its Stories, surface a
+    // needs-check state, and can be retried through the Bookshelf Repair action.
     reset([{ ...base, note: privateNote }]);
     put(backupPath, JSON.stringify([other]));
     fault(true, backupPath + '.tmp');
     const migrationFailure = await launch();
-    assert.equal(migrationFailure.useLocalStories().needsCheck, false);
+    assert.equal(migrationFailure.useLocalStories().needsCheck, true);
     assert.equal(migrationFailure.localStoryRepository.getStory(base.id).note, privateNote);
     assert.equal(JSON.parse(backupText())[0].note, other.note);
+    const migrationReload = await launch();
+    assert.equal(migrationReload.useLocalStories().needsCheck, true); // The failed one-time strip remains visible after relaunch.
     fault(false, backupPath + '.tmp');
-    await launch();
+    await migrationReload.repairProtection();
+    assert.equal(migrationReload.useLocalStories().needsCheck, false);
+    assert.equal(JSON.parse(backupText())[0].note, undefined);
     assertBackupsNoteFree();
 
     // Malformed and IO-unreadable backups are quarantined without a startup lock.
@@ -412,7 +424,11 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(JSON.parse(persisted()).stories.some(record => record.id === base.id), false);
       assert.equal(backupText(), undefined);
       const entries = platform === 'native' ? [...files] : Object.entries(storage);
-      assert.ok(entries.some(([name, text]) => name.startsWith(backupPath + '.bad-') && text === '{broken'));
+      const badPrefix = platform === 'native' ? backupPath + '.bad-' : backupPath + '.json.bad-';
+      const badBackup = entries.find(([name]) => name.startsWith(badPrefix));
+      assert.ok(badBackup);
+      assert.deepEqual(JSON.parse(badBackup[1]), { quarantined: true, reason: 'parse-failed', at: JSON.parse(badBackup[1]).at });
+      assert.equal(badBackup[1].includes('{broken'), false);
       assert.equal(removing.useLocalStories().needsCheck, false);
       assertBackupsNoteFree();
       assert.equal((await launch()).useLocalStories().needsCheck, false);
@@ -424,6 +440,11 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     const unreadable = await launch();
     assert.equal(unreadable.useLocalStories().needsCheck, false);
     assert.equal(unreadable.localStoryRepository.getStory(base.id).note, privateNote);
+    if (platform === 'native') {
+      const unreadableAside = [...files].find(([name]) => name.startsWith(backupPath + '.bad-'));
+      assert.ok(unreadableAside);
+      assert.equal(unreadableAside[1], JSON.stringify([other.id])); // A failed read keeps the original bytes.
+    } else assert.equal(storage[backupPath], JSON.stringify([other.id]));
     readingFaults.delete(backupPath);
     await launch();
     assertBackupsNoteFree();

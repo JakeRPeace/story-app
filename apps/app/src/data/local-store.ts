@@ -6,14 +6,23 @@
  * NSURLIsExcludedFromBackupKey on stories/.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
   /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const backupFile = () => new File(directory(), `manifest.corrupt-${unique()}.json`);
+const backupMigrationCheckFile = () => new File(directory(), 'backup-migration-needs-check.json');
+const parseFailedMarker = () => JSON.stringify({ quarantined: true, reason: 'parse-failed', at: new Date().toISOString() });
+const parseFailedBackupFile = (source: File, requested: File) => {
+  if (/^manifest\.corrupt-.*\.json\.bad-[^.]+$/.test(requested.name)) return requested;
+  const sourceBase = source.name.replace(/\.tmp$/, '');
+  const base = /^manifest\.corrupt-.*\.json$/.test(sourceBase) ? sourceBase : backupFile().name;
+  return new File(directory(), `${base}.bad-${unique()}`);
+};
 let manifestNeedsCheck = false;
+let backupMigrationNeedsCheck = false;
 const unreadableLists = new Set<string>();
 const validatePendingJson = (json: string) => {
   if (!validPendingTake(JSON.parse(json))) throw new Error('Invalid pending take');
@@ -73,8 +82,26 @@ async function replaceWithVerified(temporary: File, file: File, json: string, va
 async function archiveManifest(file: File, backup = backupFile()): Promise<void> {
   let json: string;
   try { json = await file.text(); }
-  catch { await file.move(backup); return; } // Rename preserves inaccessible bytes.
-  try { json = backupWithoutNotes(json); } catch { /* Preserve malformed quarantine bytes. */ }
+  catch {
+    // A failed read must never be replaced with a marker. Rename the original
+    // bytes to a recovery name so startup can keep moving without losing them.
+    await file.move(parseFailedBackupFile(file, backup));
+    return;
+  }
+  try { JSON.parse(json); }
+  catch {
+    const marker = parseFailedMarker();
+    await writeVerified(parseFailedBackupFile(file, backup), marker, (stored) => { JSON.parse(stored); }, 'Backup marker verification failed');
+    file.delete();
+    return;
+  }
+  try { json = backupWithoutNotes(json); }
+  catch {
+    const marker = parseFailedMarker();
+    await writeVerified(parseFailedBackupFile(file, backup), marker, (stored) => { JSON.parse(stored); }, 'Backup marker verification failed');
+    file.delete();
+    return;
+  }
   await writeVerified(backup, json, (stored) => {
     try { JSON.parse(json); } catch { return; }
     JSON.parse(stored);
@@ -440,7 +467,7 @@ export const localStore = {
         await temporary.move(destination);
         verifyFile(destination, json, validateManifestJson, 'Manifest verification failed');
       }
-      manifestNeedsCheck = false;
+      manifestNeedsCheck = inspectPendingStoryRemovals(json).unreadableCount > 0;
       return json;
     }
     manifestNeedsCheck = unreadable;
@@ -472,19 +499,31 @@ export const localStore = {
       .sort((a, b) => b.name.localeCompare(a.name)) : [];
   },
 
-  async migrateBackups(): Promise<void> {
+  async migrateBackups(repair = false): Promise<void> {
+    const checkFile = backupMigrationCheckFile();
+    const alreadyPending = backupMigrationNeedsCheck || checkFile.exists;
+    let migrationFailed = false;
     for (const backup of this.unresolvedBackups(true)) {
       const main = backup.name.endsWith('.tmp') ? new File(backup.uri.slice(0, -4)) : backup;
       // The main writer reconciles its stage, preserving divergent Stories.
       if (main !== backup && main.exists) continue;
-      let json: string, next: string;
-      try { json = await backup.text(); next = backupWithoutNotes(json); }
+      if (backup.name.includes('.bad-')) continue;
+      let json: string;
+      try { json = await backup.text(); }
       catch {
-        if (backup.name.includes('.bad-')) continue;
         try {
           await this.disableSweep('unreadable-backup');
           await archiveManifest(backup, new File(`${backup.uri}.bad-${unique()}`));
-        } catch { /* Quarantine failure must not block startup. */ }
+        } catch { migrationFailed = true; }
+        continue;
+      }
+      let next: string;
+      try { next = backupWithoutNotes(json); }
+      catch {
+        try {
+          await this.disableSweep('unreadable-backup');
+          await archiveManifest(backup, new File(`${backup.uri}.bad-${unique()}`));
+        } catch { migrationFailed = true; }
         continue;
       }
       try {
@@ -492,8 +531,13 @@ export const localStore = {
           await writeVerified(backup, next, validateBackupJson, 'Backup verification failed');
         }
         if (main !== backup) await replaceWithVerified(backup, main, next, validateBackupJson, 'Backup verification failed');
-      } catch { /* The original or verified stage remains; no startup lock or queue. */ }
+      } catch { migrationFailed = true; /* Keep the original or verified stage for Repair. */ }
     }
+    backupMigrationNeedsCheck = migrationFailed || (alreadyPending && !repair);
+    if (migrationFailed) {
+      try { await writeVerified(checkFile, '1', (stored) => { if (stored !== '1') throw new Error('Invalid backup migration marker'); }, 'Backup migration marker verification failed'); }
+      catch { /* The in-memory check remains active for this launch. */ }
+    } else if (repair) backupMigrationNeedsCheck = false;
   },
 
   async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
@@ -515,7 +559,7 @@ export const localStore = {
   },
 
   needsCheck(): boolean {
-    return manifestNeedsCheck || listExists('protection-needs-check') ||
+    return manifestNeedsCheck || backupMigrationNeedsCheck || backupMigrationCheckFile().exists || listExists('protection-needs-check') ||
       unreadableLists.has('protected-clips') || unreadableLists.has('tombstones');
   },
 
@@ -543,6 +587,7 @@ export const localStore = {
   },
 
   async repairProtection(current: unknown[]): Promise<void> {
+    await this.migrateBackups(true);
     const referenced = fileReferences(current);
     const pending = [...pendingProtectionLists(), ...[...unreadableLists].filter((name): name is ProtectionList => name === 'tombstones' || name === 'protected-clips')];
     // Retain the current skip list too, so a failed repair can be retried.
@@ -562,6 +607,49 @@ export const localStore = {
       const marker = new File(directory(), name);
       if (marker.exists) marker.delete();
     }
+    if (!backupMigrationNeedsCheck) {
+      const marker = backupMigrationCheckFile();
+      if (marker.exists) marker.delete();
+    }
+  },
+
+  async applyPendingStoryRemovals(entries: StoryRemoval[], current: unknown[], originalManifest: string): Promise<void> {
+    const json = await this.readManifest();
+    if (json !== originalManifest) throw new Error('Manifest changed during Repair');
+    const manifest = JSON.parse(json);
+    if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
+    const records = [...manifest.stories, ...current];
+    const liveIds = new Set(manifest.stories.map((record: { id?: unknown } | null) => record?.id));
+    const referenced = fileReferences(records);
+    const deleted = entries.filter((entry) => !liveIds.has(entry.id));
+    const paths = [...new Set(deleted.flatMap((entry) => entry.paths))].filter((path) => !referenced.has(path));
+    const removals = [...deleted.map((entry) => entry.id), ...paths];
+    await this.writeTombstones([...this.tombstones(), ...removals], false, records);
+    const protectedPaths = this.protectedClipPaths();
+    if (paths.some((path) => protectedPaths.includes(path))) {
+      await this.writeProtectedClips(protectedPaths.filter((path) => !paths.includes(path)));
+    }
+    const durableTombstones = new Set(this.tombstones());
+    const remainingProtection = new Set(this.protectedClipPaths());
+    for (const path of paths) {
+      if (referenced.has(path) || !durableTombstones.has(path) || remainingProtection.has(path)) continue;
+      const file = clip(path);
+      if (file?.exists) file.delete();
+      if (this.resolveClipUri(path)) throw new Error('Pending Story removal failed');
+    }
+  },
+
+  async completePendingStoryRemovalRepair(originalManifest: string, rawValue: string, nextManifest: string): Promise<void> {
+    const file = new File(directory(), 'manifest.json');
+    const current = file.exists ? await file.text() : null;
+    if (current === null || current !== originalManifest || inspectPendingStoryRemovals(current).rawValue !== rawValue) throw new Error('Manifest changed during Repair');
+    if (inspectPendingStoryRemovals(nextManifest).unreadableCount > 0) throw new Error('Invalid repaired manifest');
+    const quarantine = new File(directory(), `pending-story-removals.bad-${unique()}.json`);
+    await writeVerified(quarantine, rawValue, (stored) => { JSON.parse(stored); }, 'Removal quarantine verification failed');
+    const verifyCurrent = file.exists ? await file.text() : null;
+    if (verifyCurrent !== originalManifest) throw new Error('Manifest changed during Repair');
+    await writeVerified(file, nextManifest, validateManifestJson, 'Manifest verification failed');
+    manifestNeedsCheck = false;
   },
 
   protectedClipPaths(): string[] {
@@ -661,7 +749,10 @@ export const localStore = {
   },
 
   async writeManifest(json: string): Promise<void> {
-    await writeVerified(new File(directory(), 'manifest.json'), json, validateManifestJson, 'Manifest verification failed');
+    const file = new File(directory(), 'manifest.json');
+    if (file.exists && inspectPendingStoryRemovals(await file.text()).unreadableCount > 0) throw new Error('Pending Story removals need Repair');
+    if (inspectPendingStoryRemovals(json).unreadableCount > 0) throw new Error('Invalid pending Story removals');
+    await writeVerified(file, json, validateManifestJson, 'Manifest verification failed');
     manifestNeedsCheck = false;
   },
 

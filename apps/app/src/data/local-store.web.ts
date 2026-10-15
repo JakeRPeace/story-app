@@ -1,12 +1,23 @@
-import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
+const backupMigrationCheckKey = `${key}.backup-migration-needs-check`;
 let lastSeen: string | null | undefined;
 let manifestNeedsCheck = false;
+let backupMigrationNeedsCheck = false;
 const unreadableLists = new Set<string>();
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const raw = (_json: string) => {};
+const parseFailedMarker = () => JSON.stringify({ quarantined: true, reason: 'parse-failed', at: new Date().toISOString() });
+
+function parseFailedBackupKey(name: string): string {
+  if (name.startsWith(`${key}.corrupt-`) && /\.json\.bad-[^.]+$/.test(name)) return name;
+  const base = name.startsWith(`${key}.corrupt-`)
+    ? name.replace(/\.tmp(?:\.bad-.*)?$/, '').replace(/\.bad-.*$/, '').replace(/\.json$/, '')
+    : `${key}.corrupt-${unique()}`;
+  return `${base}.json.bad-${unique()}`;
+}
 
 function verify(name: string, json: string, validate: (json: string) => void, message: string) {
   const stored = window.localStorage.getItem(name);
@@ -17,12 +28,23 @@ function verify(name: string, json: string, validate: (json: string) => void, me
 function quarantine(name: string, backup: string): void {
   let contents = window.localStorage.getItem(name);
   if (contents === null) return;
-  try { contents = backupWithoutNotes(contents); } catch { /* Preserve malformed quarantine bytes. */ }
-  // Quarantines may intentionally contain unparseable JSON. Verify exact bytes.
-  window.localStorage.setItem(backup, contents);
+  const manifestSource = name === key || name === `${key}.tmp` || name.startsWith(`${key}.corrupt-`);
+  let target = backup;
+  if (manifestSource) {
+    try {
+      JSON.parse(contents);
+      contents = backupWithoutNotes(contents);
+    } catch {
+      contents = parseFailedMarker();
+      target = parseFailedBackupKey(backup.startsWith(`${key}.corrupt-`) ? backup : name);
+    }
+  }
+  // Markers and retained raw stages are both read back and parsed before the
+  // source is removed. Pending-take quarantine is intentionally left intact.
+  window.localStorage.setItem(target, contents);
   let validate = raw;
-  try { JSON.parse(contents); validate = JSON.parse; } catch { /* Preserve corrupt bytes exactly. */ }
-  verify(backup, contents, validate, 'Quarantine verification failed');
+  try { JSON.parse(contents); validate = JSON.parse; } catch { /* Preserve unreadable non-manifest bytes exactly. */ }
+  verify(target, contents, validate, 'Quarantine verification failed');
   window.localStorage.removeItem(name);
 }
 
@@ -30,9 +52,10 @@ function writeVerified(name: string, json: string, validate: (json: string) => v
   validate(json);
   const previous = window.localStorage.getItem(name);
   if (window.localStorage.getItem(temporary) !== null) {
-    let readable = false, covered = false;
+    let readable = false, covered = false, parseFailed = false;
     try {
       const staged = window.localStorage.getItem(temporary)!;
+      try { JSON.parse(staged); } catch { parseFailed = true; }
       validateBackupJson(staged);
       readable = true;
       if ((name === key || name.startsWith(`${key}.corrupt-`)) && previous !== null) {
@@ -40,7 +63,9 @@ function writeVerified(name: string, json: string, validate: (json: string) => v
         covered = backupCovers(previous, staged, name === key);
       }
     } catch { /* Preserve malformed bytes outside backup discovery. */ }
-    const backup = (name === key || name.startsWith(`${key}.corrupt-`)) && readable ? `${key}.corrupt-${unique()}` : `${temporary}.bad-${unique()}`;
+    const manifestTarget = name === key || name.startsWith(`${key}.corrupt-`);
+    const backup = manifestTarget && parseFailed ? `${key}.corrupt-${unique()}.json.bad-${unique()}`
+      : manifestTarget && readable ? `${key}.corrupt-${unique()}` : `${temporary}.bad-${unique()}`;
     if (covered) window.localStorage.removeItem(temporary);
     else quarantine(temporary, backup);
   }
@@ -136,11 +161,13 @@ export const localStore = {
           const staged = window.localStorage.getItem(`${key}.tmp`);
           if (staged !== null) {
             let valid = true;
-            try { validateManifestJson(staged); } catch { valid = false; }
+            let parseFailed = false;
+            try { validateManifestJson(staged); } catch { valid = false; try { JSON.parse(staged); } catch { parseFailed = true; } }
             if (valid && backupCovers(json, staged, true)) {
               verify(key, json, validateManifestJson, 'Manifest verification failed');
               window.localStorage.removeItem(`${key}.tmp`);
-            } else quarantine(`${key}.tmp`, valid ? `${key}.corrupt-${unique()}` : `${key}.tmp.bad-${unique()}`);
+            } else quarantine(`${key}.tmp`, valid ? `${key}.corrupt-${unique()}`
+              : parseFailed ? `${key}.corrupt-${unique()}.json.bad-${unique()}` : `${key}.tmp.bad-${unique()}`);
           }
         } catch { manifestNeedsCheck = true; return lastSeen = json; }
       }
@@ -151,7 +178,7 @@ export const localStore = {
         verify(key, json, validateManifestJson, 'Manifest verification failed');
         window.localStorage.removeItem(name);
       }
-      manifestNeedsCheck = false;
+      manifestNeedsCheck = inspectPendingStoryRemovals(json).unreadableCount > 0;
       return lastSeen = json;
     }
     manifestNeedsCheck = unreadable;
@@ -172,22 +199,24 @@ export const localStore = {
     resolved = readList('backups-resolved') ?? [];
     return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && !name.includes('.tmp.bad-') && (includeResolved || !resolved.includes(name))).sort().reverse();
   },
-  async migrateBackups(): Promise<void> {
+  async migrateBackups(repair = false): Promise<void> {
     if (typeof window === 'undefined') return;
+    const alreadyPending = backupMigrationNeedsCheck || window.localStorage.getItem(backupMigrationCheckKey) !== null;
+    let migrationFailed = false;
     for (const name of this.unresolvedBackupNames(true)) {
       const main = name.endsWith('.tmp') ? name.slice(0, -4) : name;
       let json: string | null, next: string;
       try {
         if (main !== name && window.localStorage.getItem(main) !== null) continue;
         json = window.localStorage.getItem(name);
-        if (json === null) continue;
-        next = backupWithoutNotes(json);
-      } catch {
-        if (name.includes('.bad-')) continue;
+      } catch { continue; } // A failed read keeps the source bytes untouched.
+      if (json === null || name.includes('.bad-')) continue;
+      try { next = backupWithoutNotes(json); }
+      catch {
         try {
           await this.disableSweep('unreadable-backup');
           quarantine(name, `${name}.bad-${unique()}`);
-        } catch { /* Quarantine failure must not block startup. */ }
+        } catch { migrationFailed = true; }
         continue;
       }
       try {
@@ -200,8 +229,13 @@ export const localStore = {
           verify(main, next, validateBackupJson, 'Backup verification failed');
           window.localStorage.removeItem(name);
         }
-      } catch { /* The original or verified stage remains; no startup lock or queue. */ }
+      } catch { migrationFailed = true; /* The original or verified stage remains for Repair. */ }
     }
+    backupMigrationNeedsCheck = migrationFailed || (alreadyPending && !repair);
+    if (migrationFailed) {
+      try { writeVerified(backupMigrationCheckKey, '1', (stored) => { if (stored !== '1') throw new Error('Invalid backup migration marker'); }, 'Backup migration marker verification failed'); }
+      catch { /* The in-memory check remains active for this launch. */ }
+    } else if (repair) backupMigrationNeedsCheck = false;
   },
   async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
     return this.unresolvedBackupNames(includeResolved).map((name) => {
@@ -217,7 +251,7 @@ export const localStore = {
     if (enableSweep && !this.needsCheck() && !this.corruptBackupExists()) for (const suffix of ['.tmp', '']) window.localStorage.removeItem(`${key}.sweep-disabled${suffix}`);
   },
   needsCheck(): boolean {
-    return manifestNeedsCheck || (typeof window !== 'undefined' && ([checkKey, `${checkKey}.tmp`].some((name) => window.localStorage.getItem(name) !== null) ||
+    return manifestNeedsCheck || backupMigrationNeedsCheck || (typeof window !== 'undefined' && ([checkKey, `${checkKey}.tmp`, backupMigrationCheckKey].some((name) => window.localStorage.getItem(name) !== null) ||
       unreadableLists.has('tombstones') || unreadableLists.has('protected-clips')));
   },
   unreadableProtectionLists(): ProtectionList[] {
@@ -234,6 +268,7 @@ export const localStore = {
   },
   async repairProtection(current: unknown[]): Promise<void> {
     if (typeof window === 'undefined') return;
+    await this.migrateBackups(true);
     const referenced = fileReferences(current);
     const pending = [...pendingProtectionLists(), ...[...unreadableLists].filter((name): name is ProtectionList => name === 'tombstones' || name === 'protected-clips')];
     // Keep the readable skip list until both replacement lists are verified.
@@ -247,6 +282,29 @@ export const localStore = {
     unreadableLists.delete('protected-clips');
     window.localStorage.removeItem(checkKey);
     window.localStorage.removeItem(`${checkKey}.tmp`);
+    if (!backupMigrationNeedsCheck) window.localStorage.removeItem(backupMigrationCheckKey);
+  },
+  async applyPendingStoryRemovals(entries: StoryRemoval[], current: unknown[], originalManifest: string): Promise<void> {
+    const json = await this.readManifest();
+    if (json !== originalManifest) throw new Error('Manifest changed during Repair');
+    const manifest = JSON.parse(json);
+    if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
+    const records = [...manifest.stories, ...current];
+    const liveIds = new Set(manifest.stories.map((record: { id?: unknown } | null) => record?.id));
+    const deleted = entries.filter((entry) => !liveIds.has(entry.id));
+    const removals = deleted.map((entry) => entry.id);
+    await this.writeTombstones([...this.tombstones(), ...removals], false, records);
+  },
+  async completePendingStoryRemovalRepair(originalManifest: string, rawValue: string, nextManifest: string): Promise<void> {
+    const current = window.localStorage.getItem(key);
+    if (current === null || current !== originalManifest || inspectPendingStoryRemovals(current).rawValue !== rawValue) throw new Error('Manifest changed during Repair');
+    if (inspectPendingStoryRemovals(nextManifest).unreadableCount > 0) throw new Error('Invalid repaired manifest');
+    const quarantine = `${key}.pending-story-removals.bad-${unique()}.json`;
+    writeVerified(quarantine, rawValue, (stored) => { JSON.parse(stored); }, 'Removal quarantine verification failed');
+    if (window.localStorage.getItem(key) !== originalManifest) throw new Error('Manifest changed during Repair');
+    writeVerified(key, nextManifest, validateManifestJson, 'Manifest verification failed');
+    lastSeen = nextManifest;
+    manifestNeedsCheck = false;
   },
   protectedClipPaths(): string[] {
     const paths = readList('protected-clips');
@@ -318,6 +376,9 @@ export const localStore = {
   },
   async writeManifest(json: string): Promise<void> {
     if (typeof window !== 'undefined') {
+      const current = window.localStorage.getItem(key);
+      if (current !== null && inspectPendingStoryRemovals(current).unreadableCount > 0) throw new Error('Pending Story removals need Repair');
+      if (inspectPendingStoryRemovals(json).unreadableCount > 0) throw new Error('Invalid pending Story removals');
       writeVerified(key, json, validateManifestJson, 'Manifest verification failed');
       lastSeen = json;
       manifestNeedsCheck = false;

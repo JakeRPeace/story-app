@@ -71,7 +71,8 @@ class Disk {
   parse(text, reviver) {
     const value = realParse(text, reviver);
     const valid = (Array.isArray(value) || Array.isArray(value?.stories));
-    if (valid) for (const [path, read] of this.reads) if (read === text && this.data.get(path) === text) {
+    if (valid || [...this.reads].some(([path, read]) => read === text && path.includes('pending-story-removals.bad-'))) for (const [path, read] of this.reads) if (read === text && this.data.get(path) === text &&
+      (valid || path.includes('pending-story-removals.bad-'))) {
       this.verified.set(path, text);
       this.log.push({ op: 'validate', path, text });
     }
@@ -80,7 +81,7 @@ class Disk {
   checkedReplacement(path, replacement) {
     const before = this.data.get(path);
     // Every manifest/backup overwrite must have a read-back AND parsed stage.
-    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path);
+    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) || path.includes('pending-story-removals.bad-');
     if (before !== undefined && document && replacement !== undefined) {
       const staged = [...this.data].some(([other, text]) => other !== path && text === replacement && this.verified.get(other) === text);
       if (!staged) this.violations.push(`I1: ${path} overwritten without a verified stage`);
@@ -331,14 +332,35 @@ function scenarios(platform) {
       final: async (world, disk) => {
         await final(world, disk, [one.id, two.id]);
         assert.equal(disk.data.has(backup), false);
-        assert.ok([...disk.data].some(([name, text]) => name.startsWith(backup + '.bad-') && text === '{broken'));
+        const badPrefix = platform === 'native' ? backup + '.bad-' : backup + '.json.bad-';
+        const marker = [...disk.data].find(([name, text]) => {
+          if (!name.startsWith(badPrefix)) return false;
+          try { const value = realParse(text); return value.quarantined === true && value.reason === 'parse-failed'; }
+          catch { return false; }
+        });
+        assert.ok(marker);
+        assert.deepEqual({ quarantined: realParse(marker[1]).quarantined, reason: realParse(marker[1]).reason }, { quarantined: true, reason: 'parse-failed' });
+        assert.equal(marker[1].includes('{broken'), false);
         assert.equal(world.repo.useLocalStories().needsCheck, false);
+        const loaded = await world.core.loadManifest(world.store);
+        const noOrphanClips = { ...world.store, listClipPaths: () => [] };
+        assert.equal((await world.core.restoreFromNewestBackup(noOrphanClips, loaded.records, now, one.bookshelfId)).restored, 0);
       },
     },
     {
       name: 'restore', seed: seed([one], [[backup, json([older, unique, unknown])]]),
       run: async world => { const loaded = await world.core.loadManifest(world.store); await world.core.restoreFromNewestBackup(world.store, loaded.records, now, one.bookshelfId); },
-      final: async (world, disk) => { await final(world, disk, [one.id, older.id, unique.id]); assert.ok(realParse(disk.data.get(manifest)).stories.some(story => story.id === unknown.id)); assert.equal(world.store.corruptBackupExists(), false); assert.equal(world.store.sweepDisabled(), false); assert.equal(realParse(disk.data.get(manifest)).stories.find(story => story.id === older.id).note, undefined); },
+      final: async (world, disk) => {
+        await final(world, disk, [one.id, older.id, unique.id]);
+        assert.ok(realParse(disk.data.get(manifest)).stories.some(story => story.id === unknown.id));
+        const failedParseMarker = (await world.store.listCorruptBackups(true)).find(item => {
+          try { const value = realParse(item.json); return value.quarantined === true && value.reason === 'parse-failed'; }
+          catch { return false; }
+        });
+        assert.equal(world.store.corruptBackupExists(), !!failedParseMarker);
+        assert.equal(world.store.sweepDisabled(), !!failedParseMarker);
+        assert.equal(realParse(disk.data.get(manifest)).stories.find(story => story.id === older.id).note, undefined);
+      },
     },
     {
       name: 'Repair protection', seed: seed([one, two], [[path('tombstones'), '{broken'], [path('protected-clips'), '{broken'], [backup, json([older])]]),
@@ -358,6 +380,36 @@ function scenarios(platform) {
         if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
       },
     },
+    ...['non-array', 'one-invalid-entry'].map(kind => {
+      const rawRemovalValue = kind === 'non-array'
+        ? '{ "not": "an array" }'
+        : `[ { "id": "${removed.id}", "paths": ${JSON.stringify(platform === 'native' ? [removed.media.relativePath] : [])} }, { "id": 7, "paths": [] } ]`;
+      const rawManifest = `{"version":2,"stories":[${JSON.stringify(one)}],"pendingStoryRemovals" : ${rawRemovalValue}}`;
+      return {
+        name: `Repair malformed removal log ${kind}`,
+        seed: seed([one], [[backup, json([removed])], [manifest, rawManifest]]), removed: kind === 'one-invalid-entry' ? [removed.id] : [],
+        run: async world => {
+          await world.repo.hydrateLocalStories();
+          if (world.repo.useLocalStories().needsCheck) {
+            assert.equal(await world.store.readManifest(), rawManifest);
+            await world.repo.repairProtection();
+          }
+        },
+        final: async (world, disk) => {
+          await final(world, disk, [one.id], [removed.id]);
+          const current = realParse(disk.data.get(manifest));
+          assert.equal(Object.hasOwn(current, 'pendingStoryRemovals'), false);
+          assert.ok(world.store.tombstones().includes(removed.id));
+          const quarantine = [...disk.data].find(([name, text]) => name.includes('pending-story-removals.bad-') && text === rawRemovalValue);
+          assert.ok(quarantine);
+          assert.equal(quarantine[1], rawRemovalValue);
+          assert.equal(world.repo.useLocalStories().needsCheck, false);
+          const loaded = await world.core.loadManifest(world.store);
+          const noOrphanClips = { ...world.store, listClipPaths: () => [] };
+          assert.equal((await world.core.restoreFromNewestBackup(noOrphanClips, loaded.records, now, one.bookshelfId)).restored, 0);
+        },
+      };
+    }),
     ...['discard', 'delete'].map(kind => ({
       name: kind, seed: seed([one, two, { ...removed, state: kind === 'discard' ? 'draft' : 'finished' }], [[backup, json([removed, older])]]), removed: [removed.id],
       run: async world => {
@@ -462,6 +514,12 @@ for (const platform of ['native', 'web']) {
     assert.equal(world.repo.useLocalStories().loadError, false, `${platform}: unreadable ${name}`);
     if (['manifest', 'protection', 'tombstones'].includes(name)) assert.equal(world.repo.useLocalStories().needsCheck, true);
     if (['camera', 'pending'].includes(name)) assert.equal(world.repo.useLocalStories().pendingTakeNeedsCheck, true);
+    if (name === 'backup') {
+      const retained = [...disk.data].find(([stored]) => stored === path || stored.startsWith(path + '.bad-'));
+      assert.ok(retained);
+      assert.equal(retained[1], json([story]), `${platform}: unreadable backup bytes are retained verbatim`);
+      assert.equal([...disk.data.values()].some(text => text.includes('parse-failed')), false);
+    }
   }
   if (platform === 'native') {
     const manifest = 'document/stories/manifest.json';
@@ -476,6 +534,16 @@ for (const platform of ['native', 'web']) {
     disk.assertSafe('Native unreadable manifest stage preserves its unique Story and media');
     assert.equal(world.store.corruptBackupExists(true), true);
     assert.equal(world.store.sweepDisabled(), true);
+    const pending = new Disk(platform, [[manifest, json([one])],
+      ['document/stories/pending-take.json.bad-17', '{broken'],
+      ['document/stories/pending-take.json.bad-recovery-local-test', '{broken'],
+      [`document/${one.media.relativePath}`, 'one-video']]);
+    const pendingWorld = boot(pending);
+    await assert.doesNotReject(pendingWorld.repo.hydrateLocalStories());
+    assert.equal(pendingWorld.repo.useLocalStories().pendingTakeNeedsCheck, true);
+    assert.equal(pending.data.get('document/stories/pending-take.json.bad-17'), '{broken');
+    assert.equal(pending.data.get('document/stories/pending-take.json.bad-recovery-local-test'), '{broken');
+    assert.equal([...pending.data.values()].some(text => text.includes('parse-failed')), false);
   }
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
   const story = record('one', platform);

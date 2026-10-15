@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -25,6 +25,7 @@ let pendingTake: PendingTake | null = null;
 let pendingTakeNeedsCheck = false;
 let needsCheck = false;
 let storageNeedsCheck = false;
+let pendingStoryRemovalRepair: PendingStoryRemovalRepairSummary | null = null;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -44,6 +45,7 @@ export type LocalStoriesSnapshot = {
   retryPendingTake(bookshelfId?: string): Promise<void>;
   discardPendingTake(): Promise<void>;
   needsCheck: boolean;
+  pendingStoryRemovalRepair: PendingStoryRemovalRepairSummary | null;
   restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   repairProtection(): Promise<void>;
@@ -149,6 +151,7 @@ async function readRecords() {
   protectionUnreadable = loaded.protectionUnreadable;
   needsCheck = loaded.needsCheck;
   storageNeedsCheck = loaded.storageNeedsCheck;
+  pendingStoryRemovalRepair = loaded.pendingRemovalRepair;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -248,11 +251,11 @@ export function startFreshKeepingFiles() {
 export function repairProtection(): Promise<void> {
   return mutate(async () => {
     const loaded = await readRecords();
-    if (storageNeedsCheck) return;
     await localStore.repairProtection([...loaded.records, ...loaded.unknown]);
-    stories = loaded.records;
-    unknownRecords = loaded.unknown;
-    await readRecords();
+    await repairRemovalLog(localStore, [...loaded.records, ...loaded.unknown]);
+    const repaired = await readRecords();
+    stories = repaired.records;
+    unknownRecords = repaired.unknown;
     notify();
   });
 }
@@ -637,6 +640,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     retryPendingTake,
     discardPendingTake,
     needsCheck,
+    pendingStoryRemovalRepair,
     restoreOlderStories,
     startFreshKeepingFiles,
     repairProtection,

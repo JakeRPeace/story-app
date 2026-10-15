@@ -106,7 +106,10 @@ export class Directory {
   assert.deepEqual(recovered.records, []);
   assert.equal(store.corruptBackupExists(), true);
   const backup = [...files.keys()].find(path => path.includes('manifest.corrupt-'));
-  assert.equal(files.get(backup), '{broken');
+  const parseFailedMarker = JSON.parse(files.get(backup));
+  assert.deepEqual({ quarantined: parseFailedMarker.quarantined, reason: parseFailedMarker.reason }, { quarantined: true, reason: 'parse-failed' });
+  assert.equal(files.get(backup).includes('{broken'), false);
+  assert.match(backup, /manifest\.corrupt-.*\.json\.bad-/);
   const verified = events.indexOf('read:' + backup.split('/').at(-1));
   assert.ok(verified >= 0 && verified < events.indexOf('delete:manifest.json'));
   assert.deepEqual(JSON.parse(files.get(manifest)), { version: 2, stories: [] });
@@ -114,7 +117,7 @@ export class Directory {
   assert.equal((await loadManifest(store)).recoveryNotice, true);
   const quarantinedBackups = await store.listCorruptBackups();
   assert.deepEqual(quarantinedBackups.map(backup => backup.json), backupsBefore.map(backup => backup.json));
-  assert.ok(quarantinedBackups[0].name.startsWith(backupsBefore[0].name + '.bad-'));
+  assert.equal(quarantinedBackups[0].name, backupsBefore[0].name); // A parse-failure marker is left out of migration.
   await cleanupManifest(store, [], [], Date.now());
   assert.equal(events.some(event => /delete:.*mp4/.test(event)), false);
   const record = { id: 'local-test', state: 'finished', media: null };
@@ -167,6 +170,37 @@ export class Directory {
   const backupPath = 'document/stories/manifest.corrupt-123.json';
   const backupName = backupPath.split('/').at(-1);
   const backupJson = records => JSON.stringify({ version: 99, stories: records });
+  for (const malformed of [
+    { label: 'non-array', raw: '{ "not": "an array" }', validCount: 0 },
+    { label: 'one invalid entry', raw: '[ { "id": "local-removed", "paths": ["stories/local-removed-take.mp4"] }, { "id": 7, "paths": [] } ]', validCount: 1 },
+  ]) {
+    const removed = {
+      ...valid, id: 'local-removed', state: 'finished', media: { kind: 'file', relativePath: 'stories/local-removed-take.mp4' },
+    };
+    const manifestJson = `{"version":1,"stories":[${JSON.stringify(valid)}],"pendingStoryRemovals" : ${malformed.raw}}`;
+    fresh([valid.media.relativePath, removed.media.relativePath], [[backupName, backupJson([removed])]], manifestJson);
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().loadError, false, `${malformed.label}: startup stays usable`);
+    assert.equal(repo.useLocalStories().needsCheck, true, `${malformed.label}: needs-check is set`);
+    assert.deepEqual(repo.useLocalStories().pendingStoryRemovalRepair, {
+      validEntryIds: malformed.validCount ? [removed.id] : [], unreadableCount: 1,
+    });
+    assert.equal(await store.readManifest(), manifestJson, `${malformed.label}: startup preserves the raw journal bytes`);
+    await assert.rejects(persistManifest(store, [valid]), NeedsCheckError);
+    assert.equal(await store.readManifest(), manifestJson, `${malformed.label}: other writes cannot drop the raw journal`);
+    assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0, `${malformed.label}: startup does not resurrect the deleted Story`);
+    assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
+
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false, `${malformed.label}: Repair clears needs-check`);
+    assert.equal(Object.hasOwn(JSON.parse(await store.readManifest()), 'pendingStoryRemovals'), false);
+    const quarantine = [...files].find(([name]) => name.includes('pending-story-removals.bad-'));
+    assert.ok(quarantine, `${malformed.label}: raw journal is quarantined`);
+    assert.equal(quarantine[1], malformed.raw, `${malformed.label}: quarantine retains the raw value bytes`);
+    assert.ok(store.tombstones().includes(removed.id), `${malformed.label}: backup Story stays tombstoned`);
+    assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0, `${malformed.label}: Repair does not permit resurrection`);
+    assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
+  }
   {
     const mock = fresh(['stories/one.mp4', valid.media.relativePath], [[backupName, backupJson([valid])]]);
     await mock.disableSweep('test');

@@ -21,8 +21,11 @@ export const STORY_NOTE_MAX_LENGTH = 280;
 /** Optional family content must never make an otherwise readable Story fail to load. */
 export function sanitizeStoryNote(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
-  // Keep line breaks, normalize carriage returns, and remove C0/C1 controls.
-  const clean = value.replace(/\r\n?/g, '\n').replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f]/g, '').trim();
+  // Keep line breaks, normalize carriage returns, and remove controls, bidi
+  // overrides, zero-width characters, and byte-order marks.
+  const clean = value.replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .trim();
   return Array.from(clean).slice(0, STORY_NOTE_MAX_LENGTH).join('').trimEnd() || undefined;
 }
 
@@ -34,12 +37,97 @@ function sanitizeRecordNote(value: unknown): unknown {
   return sanitized === undefined ? rest : { ...rest, note: sanitized };
 }
 
-type StoryRemoval = { id: string; paths: string[] };
+export type StoryRemoval = { id: string; paths: string[] };
+export type PendingStoryRemovalInspection = {
+  present: boolean;
+  validEntries: StoryRemoval[];
+  unreadableCount: number;
+  rawValue?: string;
+};
+
+function validStoryRemoval(entry: unknown): entry is StoryRemoval {
+  return !!entry && typeof entry === 'object' && !Array.isArray(entry) &&
+    typeof (entry as StoryRemoval).id === 'string' && Array.isArray((entry as StoryRemoval).paths) &&
+    (entry as StoryRemoval).paths.every((path: unknown) => typeof path === 'string');
+}
+
+function jsonStringEnd(json: string, start: number): number {
+  for (let index = start + 1; index < json.length; index++) {
+    if (json[index] === '\\') index++;
+    else if (json[index] === '"') return index + 1;
+  }
+  throw new Error('Invalid JSON string');
+}
+
+function jsonValueEnd(json: string, start: number): number {
+  const first = json[start];
+  if (first === '"') return jsonStringEnd(json, start);
+  if (first !== '{' && first !== '[') {
+    let index = start;
+    while (index < json.length && json[index] !== ',' && json[index] !== '}' && json[index] !== ']') index++;
+    while (index > start && /\s/.test(json[index - 1])) index--;
+    return index;
+  }
+  const closes = first === '{' ? '}' : ']';
+  let depth = 1;
+  for (let index = start + 1; index < json.length; index++) {
+    const char = json[index];
+    if (char === '"') index = jsonStringEnd(json, index) - 1;
+    else if (char === first) depth++;
+    else if (char === closes && --depth === 0) return index + 1;
+  }
+  throw new Error('Invalid JSON value');
+}
+
+/** Return the exact JSON value bytes for a top-level field. */
+function rawTopLevelFieldValue(json: string, wanted: string): string | undefined {
+  let index = 0;
+  while (/\s/.test(json[index] ?? '')) index++;
+  if (json[index++] !== '{') return undefined;
+  let found: string | undefined;
+  while (index < json.length) {
+    while (/\s/.test(json[index] ?? '')) index++;
+    if (json[index] === '}') return found;
+    if (json[index] !== '"') return undefined;
+    const keyEnd = jsonStringEnd(json, index);
+    const key = JSON.parse(json.slice(index, keyEnd));
+    index = keyEnd;
+    while (/\s/.test(json[index] ?? '')) index++;
+    if (json[index++] !== ':') return undefined;
+    while (/\s/.test(json[index] ?? '')) index++;
+    const valueStart = index;
+    const valueEnd = jsonValueEnd(json, valueStart);
+    if (key === wanted) found = json.slice(valueStart, valueEnd);
+    index = valueEnd;
+    while (/\s/.test(json[index] ?? '')) index++;
+    if (json[index] === ',') index++;
+    else if (json[index] === '}') return found;
+    else return undefined;
+  }
+  return undefined;
+}
+
+export function inspectPendingStoryRemovals(json: string): PendingStoryRemovalInspection {
+  const manifest: unknown = JSON.parse(json);
+  const value = manifest as { pendingStoryRemovals?: unknown } | null;
+  const present = !!value && typeof value === 'object' && Object.hasOwn(value, 'pendingStoryRemovals');
+  if (!present) return { present: false, validEntries: [], unreadableCount: 0 };
+  const entries = value?.pendingStoryRemovals;
+  const rawValue = rawTopLevelFieldValue(json, 'pendingStoryRemovals');
+  if (!Array.isArray(entries)) return { present: true, validEntries: [], unreadableCount: 1, rawValue };
+  const validEntries: StoryRemoval[] = [];
+  let unreadableCount = 0;
+  for (const entry of entries) {
+    if (validStoryRemoval(entry)) validEntries.push(entry);
+    else unreadableCount++;
+  }
+  return { present: true, validEntries, unreadableCount, rawValue };
+}
+
 function pendingStoryRemovals(value: unknown): StoryRemoval[] {
   const entries = (value as { pendingStoryRemovals?: unknown } | null)?.pendingStoryRemovals;
-  if (!Array.isArray(entries)) return [];
-  return entries.filter((entry): entry is StoryRemoval => !!entry && typeof entry.id === 'string' &&
-    Array.isArray(entry.paths) && entry.paths.every((path: unknown) => typeof path === 'string'));
+  if (!Array.isArray(entries) || !entries.every(validStoryRemoval)) return [];
+  return entries;
 }
 
 /** v1 records need no new fields. Preserve unknown records and all unrelated data. */
@@ -168,7 +256,9 @@ export interface ManifestStore {
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
-  migrateBackups(): Promise<void>;
+  applyPendingStoryRemovals?(entries: StoryRemoval[], current: unknown[], originalManifest: string): Promise<void>;
+  completePendingStoryRemovalRepair?(originalManifest: string, rawValue: string, nextManifest: string): Promise<void>;
+  migrateBackups(repair?: boolean): Promise<void>;
   corruptBackupExists(includeResolved?: boolean): boolean;
   sweepDisabled(): boolean;
   disableSweep(fingerprint: string): Promise<void>;
@@ -280,6 +370,14 @@ export async function persistManifest(store: ManifestStore, stories: unknown[], 
   let previous: unknown[] = [];
   let removals: StoryRemoval[] = [];
   let pendingRestoreBackups: string[] = [];
+  if (previousJson !== null) {
+    try {
+      if (inspectPendingStoryRemovals(previousJson).unreadableCount > 0) throw new NeedsCheckError();
+    } catch (error) {
+      if (error instanceof NeedsCheckError) throw error;
+      // The loader quarantines unreadable manifests before mutation.
+    }
+  }
   try {
     const parsed = previousJson === null ? null : JSON.parse(previousJson);
     if (Array.isArray(parsed?.stories)) previous = parsed.stories;
@@ -296,6 +394,23 @@ export async function persistManifest(store: ManifestStore, stories: unknown[], 
   pendingRestoreBackups = [...new Set([...pendingRestoreBackups, ...(restoreBackups ?? [])])];
   await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next, ...(removals.length ? { pendingStoryRemovals: removals } : {}), ...(pendingRestoreBackups.length ? { pendingRestoreBackups } : {}) }));
   if (removals.length) await replayStoryRemovals(store);
+}
+
+export type PendingStoryRemovalRepairSummary = { validEntryIds: string[]; unreadableCount: number };
+
+/** Apply readable removal intents, quarantine their malformed raw value, then clear the field. */
+export async function repairPendingStoryRemovals(store: ManifestStore, current: unknown[]): Promise<void> {
+  const original = await store.readManifest();
+  if (original === null) return;
+  const inspection = inspectPendingStoryRemovals(original);
+  if (!inspection.present || inspection.unreadableCount === 0) return;
+  if (inspection.rawValue === undefined || !store.applyPendingStoryRemovals || !store.completePendingStoryRemovalRepair) {
+    throw new Error('Pending Story removals could not be repaired');
+  }
+  await store.applyPendingStoryRemovals(inspection.validEntries, current, original);
+  const parsed = JSON.parse(original);
+  const { pendingStoryRemovals: _pending, ...rest } = parsed;
+  await store.completePendingStoryRemovalRepair(original, inspection.rawValue, JSON.stringify(rest));
 }
 
 /** Finish committed deletions after a kill between manifest, tombstones and media. */
@@ -351,6 +466,7 @@ export async function checkProtection(store: ManifestStore) {
 
 export async function loadManifest(store: ManifestStore) {
   let storageNeedsCheck = false;
+  let pendingRemovalRepair: PendingStoryRemovalRepairSummary | null = null;
   // Already migrated backups are read-only. Backup failures never block startup.
   try { await store.migrateBackups(); } catch { /* Keep the live manifest usable. */ }
   let json: string | null = null;
@@ -360,7 +476,16 @@ export async function loadManifest(store: ManifestStore) {
     try {
       // Migrate in memory; the next normal atomic write commits the new version.
       // Loading must not write around unreadable protection or recovery safeguards.
-      const manifest = migrateManifest(JSON.parse(json));
+      const parsed = JSON.parse(json);
+      const removalLog = inspectPendingStoryRemovals(json);
+      if (removalLog.unreadableCount > 0) {
+        storageNeedsCheck = true;
+        pendingRemovalRepair = {
+          validEntryIds: removalLog.validEntries.map((entry) => entry.id),
+          unreadableCount: removalLog.unreadableCount,
+        };
+      }
+      const manifest = migrateManifest(parsed);
       records = manifest.stories;
     } catch {
       // Quarantine must verify the copy before removing the original or allowing writes.
@@ -385,7 +510,7 @@ export async function loadManifest(store: ManifestStore) {
     recoveryPending ||= store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0;
     recoveryNotice ||= incident !== null && incident !== await store.noticeDismissed();
   } catch { storageNeedsCheck = recoveryPending = recoveryNotice = true; }
-  return { records, storageNeedsCheck, needsCheck: storageNeedsCheck || needsCheck, protectionUnreadable: protection.needsCheck, recoveryPending, recoveryNotice };
+  return { records, storageNeedsCheck, needsCheck: storageNeedsCheck || needsCheck, protectionUnreadable: protection.needsCheck, pendingRemovalRepair, recoveryPending, recoveryNotice };
 }
 
 export async function cleanupManifest(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number, sweep = true) {
