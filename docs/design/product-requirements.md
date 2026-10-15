@@ -441,6 +441,8 @@ Actions: **Keep Recording**, **Leave Recording**. Choosing to leave requires a s
 
 Actions: **Cancel**, **Discard**.
 
+**Draft expiry (A-06, Jake, 2026-10-15):** an unsent draft, including a recorded one, expires 14 days after it was created. From 3 days before, the owning Reader sees “This draft expires in 3 days” (“expires tomorrow” on the last day) with **Keep working**. Restored drafts never auto-expire; the pending take and drafts touched in the last 10 minutes are protected. See the [behavior spec](../plan/decisions.md#a-06-draft-expiry-behavior-spec).
+
 ### 9.14 Review and re-record
 
 **Purpose:** Give the Reader a final, low-pressure check before a Story becomes a keepsake.
