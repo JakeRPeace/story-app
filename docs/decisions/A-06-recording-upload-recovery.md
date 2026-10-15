@@ -4,7 +4,7 @@
 >
 > **Earlier status note:** Partly decided (Jake, 2026-10-14, relayed by Zidane): on-device parts in scope, upload parts deferred to the cloud milestone; specific values (14-day draft, 7-day server expiry, etc.) are recommendations, not yet approved. See the [decision register](../architecture/decision-register.md).
 
-**Status:** Freya proposal. Local draft expiry and the 3-day warning were approved by Jake on 2026-10-15 (see status note); the other detailed values (including the day-7 reminder) are not yet approved. The cloud upload behaviors are now in the next milestone; proposed numbers remain assumptions until device validation and review.
+**Status:** Freya proposal. Local draft expiry, the 3-day warning, and keeping the day-7 “Story waiting” reminder alongside it were approved by Jake on 2026-10-15 (see status note); the other detailed values are not yet approved. The cloud upload behaviors are now in the next milestone; proposed numbers remain assumptions until device validation and review.
 **Issue:** #11. **Related:** A-05 (#8, approved 2026-10-14, gated on legal review with A-08), A-07 (#13), A-08 (#12). Complements Garnet's [A-04](A-04-backend.md) and [A-08](A-08-region-residency-storage.md) memos (PR #31).
 **Source:** [Recording-recovery spike checklist](../testing/recording-recovery-spike.md) (scenario numbers below refer to it).
 
@@ -95,7 +95,7 @@ Each item: **default**, alternatives, tradeoffs (R = reliability, P = privacy, B
 - **Alt:** None reasonable; this is a build rule.
 
 ### 15. Local retention and expiry (#23)
-- **Default:** Delete local copy **as soon as the server confirms** the Story is created (checksum match). Discard and Record Again delete immediately. **Unsent drafts expire after 14 days on the device**, with a reminder on the Bookshelf from day 7 ("You have a Story waiting to be added"). Only one active draft per Reader per Bookshelf (Record Again replaces it).
+- **Default:** Delete local copy **as soon as the server confirms** the Story is created (checksum match). Discard and Record Again delete immediately. **Unsent drafts expire after 14 days on the device**, with a reminder on the Bookshelf from day 7 ("You have a Story waiting to be added"; kept alongside the 3-day expiry warning, decided by Jake, 2026-10-15). Only one active draft per Reader per Bookshelf (Record Again replaces it).
 - **Alt A:** 30-day device expiry (matches A-05 recovery window; more storage held).
 - **Alt B:** Never expire (most forgiving; holds sensitive media indefinitely).
 - **Tradeoffs:** 14 days balances T with P/B. Tunable.
@@ -125,5 +125,5 @@ Each item: **default**, alternatives, tradeoffs (R = reliability, P = privacy, B
 | 12 Corrupt | Validate; keep playable part; else delete with clear copy | Yes |
 | 13 Permission | Stop, keep draft, Settings prompt | Yes |
 | 14 App update | Relative paths + manifest; migration rule | Yes |
-| 15 Local | Delete on confirm; drafts expire 14 days, reminder day 7 | Yes |
+| 15 Local | Delete on confirm; drafts expire 14 days, reminder day 7 (kept with 3-day warning, decided by Jake, 2026-10-15) | Yes |
 | 16 Server purge | Incomplete uploads purged 7 days after last chunk | Yes |

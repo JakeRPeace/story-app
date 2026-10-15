@@ -60,7 +60,7 @@ Mux Free has a 10 stored-asset cap and 100,000 delivery minutes per month; basic
 4. **Backups:** ageing out within 30 days is acceptable if erasure is live immediately, restores reapply the deletion log before going live, and backups are encrypted, access-restricted, and used only for disaster recovery.
 5. **Vendor deletion windows:** unknown until confirmed in writing. Mux's public DPA gives 30 days to confirm deletion of account data at termination and excludes archived backups; no per-asset backup window is stated. Mux Data keeps pseudonymized views up to 100 days. Supabase backup retention depends on plan and point-in-time recovery. Require ≤30 days (≤35 at most) from each vendor or record the gap.
 6. **DPAs:** sign one with every processor before real family data (see "Processors and terms"). US-only users need no transfer terms; EU/UK users need DPF/SCCs.
-7. **Unfinished uploads:** 7 days on the server from the last chunk received, matching the A-06 memo (draft PR #32). The device keeps the Reader's copy for 14 days (reminder from day 7); a retry starts a fresh upload session with the same submission ID. Mux direct-upload timeout set to 7 days.
+7. **Unfinished uploads:** 7 days on the server from the last chunk received, matching the A-06 memo (draft PR #32). The device keeps the Reader's copy for 14 days (day-7 reminder plus 3-day expiry warning, decided by Jake, 2026-10-15); a retry starts a fresh upload session with the same submission ID. Mux direct-upload timeout set to 7 days.
 
 ## Questions for counsel
 
