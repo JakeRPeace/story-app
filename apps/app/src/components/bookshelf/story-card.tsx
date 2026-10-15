@@ -207,6 +207,8 @@ const styles = StyleSheet.create({
   },
   avatarFallback: {
     backgroundColor: Palette.thumbPersonal,
+    borderWidth: 1,
+    borderColor: Palette.thumbPersonalInk,
     alignItems: 'center',
     justifyContent: 'center',
   },
