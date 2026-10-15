@@ -1,0 +1,34 @@
+# Decisions
+
+This is a dated index. The [decision register](../architecture/decision-register.md) is the status source for architecture and product questions; follow each memo for rationale and consequences.
+
+| Date | Decision | Status |
+|---|---|---|
+| 2026-09-24 | **A-01 — Client:** React Native, Expo, and TypeScript remain the client direction, subject to device validation. See the [platform recommendation](../architecture/platform-recommendation.md). | In use; reliability validation remains |
+| 2026-10-14 | **A-02 — Platform:** web playback is in the first release; web is for watching, not recording. | Decided by Jake |
+| 2026-10-14 / 2026-10-15 | **A-03 — Auth:** first-release sign-in uses email magic links; Apple and Google can follow. Parent/Reader access is contextual to each Bookshelf. Same Supabase account on mobile/web and client-return callback are **Assumption (logged)** pending redirect validation. | Auth model decided; callback assumption logged |
+| 2026-10-14 | **A-04 — Backend history:** Jake set the current proof of concept to free and local-only. On 2026-10-15, Supabase + Mux became the next milestone, superseding local-only as the next step. The current app remains local until that work is built. See the [A-04 memo](../decisions/A-04-backend.md). | Current app local; next milestone decided |
+| 2026-10-14 | **A-05 — Deletion and retention:** Jake approved the proposed policy, gated on legal review with A-08. See the [decision register](../architecture/decision-register.md). | Approved default; legal gate remains |
+| 2026-10-14 | **A-06 — Recording recovery:** local safeguards apply to the current app; cloud upload recovery is now in the next milestone. Details remain subject to device validation. See the [A-06 memo](../decisions/A-06-recording-upload-recovery.md). | Scope and roadmap targets recorded |
+| 2026-10-14 | **A-07 — Support:** first release supports phones, not iPad/tablet layouts. Browser, OS, and accessibility baselines remain open. | Partly decided |
+| 2026-10-14 / 2026-10-15 | **A-08 — Privacy and operations:** previously deferred until launch; now a prerequisite for the cloud milestone. Freya's privacy answers are recorded, while Jake approval, written vendor terms, and counsel items remain open. See the [A-08 memo](../decisions/A-08-region-residency-storage.md). | Prerequisite; not cleared for real family data |
+| 2026-10-07 | **P-07 — Terms:** use Your Library, Bookshelf, Story, Reader, Parent, and Book. “Library” means the collection of Bookshelves, never one Bookshelf. | Decided by Jake |
+| 2026-10-07 | **Orientation and examples:** support portrait and landscape; landscape is a recommendation, never a requirement. PRD examples Bitsy and Jack are invented. Use synthetic fixture names such as Test Child A. | Decided by Jake |
+| 2026-10-15 | **Design direction:** Jake selected option A, “Watercolor Garden.” Use its cream paper, soft sage/blush washes, original painted garden details, Cormorant Garamond headings, and Lora body type. Follow PRD copy; do not copy the mockup's sample names or depict protected characters. See [design language](../design/design-language.md), [Bookshelf reference](assets/bookshelf.png), and [recording reference](assets/record.png). Sources: /workspace/design-options/README.md, /workspace/design-options/SPEC.md, /workspace/design-options/fonts/, and /workspace/design-options/a/*.html. | Decided by Jake |
+| 2026-10-15 | **Cloud milestone:** after navigation, UI, and draft note/playback work, build Supabase email magic-link Auth and database plus Mux video on free tiers. Keep the local StoryRepository and AuthProvider implementations behind their seams as fallbacks. A-08 and Freya's privacy sign-off gate use of family media in the cloud. | Decided by Jake; implementation not started |
+
+## Assumptions logged for implementation
+
+These are working assumptions, not new Jake decisions. Each has a dated row in /workspace/story-app-docs/assumptions-log.md and can be revised there.
+
+- **Assumption (logged): Design and accessibility.** Watercolor Garden is light-only in v1; body text meets WCAG 2.2 AA contrast, system font scaling is respected, touch targets remain at least 44 pt, and landscape uses a single scrollable column.
+- **Assumption (logged): Reader empty state.** “A Story from you would make this Bookshelf even more special. ❤️” with “Record a Story.”
+- **Assumption (logged): Unavailable navigation IDs.** Unknown Bookshelf and Story IDs show explicit unavailable copy and return actions; they never resolve to a default fixture.
+- **Assumption (logged): Watercolor fallback art.** Missing book covers use an original watercolor tile with a large initial and “Book” badge; Personal Stories use a heart and “Personal Story” badge.
+- **Assumption (logged): A-06 target behavior.** Use the memo's proposed local expiry, reminder, duration, segment, retry, and server-purge values as roadmap targets, subject to physical-device validation and later review.
+- **Assumption (logged): Cloud Auth and web session.** Use one Supabase account on mobile/web, return the magic-link session to the requesting client, and use the exact strings in the cloud roadmap item for success, expiry, access-denied, and network errors until copy review.
+- **Assumption (logged): Cloud Story attribution.** Keep a stable Reader ID and display-name snapshot on each submitted Story so attribution survives account deletion.
+- **Assumption (logged): Free-tier cap.** Keep the initial Mux proof within the 10 stored-asset Free-plan limit; do not add PAYG billing without a new approval.
+- **Assumption (logged): Provider fallback.** Keep local providers selectable behind the seams, but never switch to local fixture data after a cloud auth, permission, or network failure.
+
+See the [roadmap](roadmap.md), [progress tracker](progress.md), and [open questions](open-questions.md).

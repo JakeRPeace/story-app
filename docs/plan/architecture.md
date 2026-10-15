@@ -1,0 +1,41 @@
+# Architecture
+
+## Current app
+
+The checked-in app is a local proof of concept built with Expo Router, React Native, and TypeScript in [apps/app](../../apps/app/). Its current screens use synthetic fixtures and bundled sample media. The browser prototype remains a separate reference surface and must not be changed.
+
+The local StoryRepository and AuthProvider are the current implementations. They stay available as fallbacks behind their interfaces when the cloud providers are added. Local media uses app-managed storage, a manifest, backup/recovery safeguards, and cautious cleanup. Recording and draft operations stay behind RecordingRepository; playback goes through the existing media adapter.
+
+## Boundaries
+
+- **Story data:** screens use StoryRepository. The existing interface is synchronous, so the cloud work must make the repository contract asynchronous without coupling routes to Supabase. The local adapter remains usable.
+- **Authentication:** screens use AuthProvider/useAuth. The current provider supplies development identities; a Supabase provider will implement email magic-link sign-in behind the same seam.
+- **Recording and drafts:** camera capture stays in recording components. Local draft files and recovery remain behind RecordingRepository and the local store.
+- **Cloud API:** Supabase Auth and Postgres own accounts, memberships, Bookshelves, Stories, and Story-to-Bookshelf availability. Row-level security and server functions enforce Parent/Reader permissions.
+- **Video:** Mux owns the private media asset, encoding, and playback. Server functions issue direct-upload sessions and short-lived playback authorization. Mux API secrets never ship to clients. Do not enable Mux Data analytics for child or Story views.
+- **Fallback behavior:** local adapters remain selectable behind AuthProvider and StoryRepository. A cloud auth, permission, or network error must not silently switch to local fixture data or another identity. Assumption (logged); see the assumptions log.
+
+The current code touchpoints are [StoryRepository](../../apps/app/src/data/story-repository.ts), [local StoryRepository](../../apps/app/src/data/local-story-repository.ts), [RecordingRepository](../../apps/app/src/data/recording-repository.ts), [AuthProvider](../../apps/app/src/auth/auth-provider.tsx), and [domain types](../../apps/app/src/domain/types.ts).
+
+## Next milestone: Supabase + Mux
+
+After navigation, the Watercolor Garden UI pass, and the draft note/playback work, the next milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is the 2026-10-15 Jake decision and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams.
+
+The client will use a public Supabase URL and publishable key from environment configuration. Mux API credentials, signing keys, and webhook secrets stay only in Supabase Edge Function secrets. The client never receives permanent public media URLs. The server checks Bookshelf membership before returning Story data or short-lived playback authorization.
+
+Before real family media is used, the cloud milestone requires Freya's privacy sign-off, A-08 region and processor review, written provider deletion and backup terms, and a verified retention plan. The plan uses synthetic accounts and sample clips until those gates pass. The iOS local-copy backup exclusion must also be verified before real family recordings are retained on an iPhone.
+
+## Free-tier and privacy boundaries
+
+The pricing note estimates Supabase Free at $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress; projects pause after one week of inactivity. Videos stay in Mux, so Supabase Storage is for metadata only. Mux Free has a 10 stored-asset cap and 100,000 free delivery minutes per month. The proof-of-integration scope stays within 10 stored assets. A 50-video pilot exceeds the Mux Free asset cap: the pricing note estimates 250 stored minutes at about $0.60, covered by a $20 monthly PAYG credit, but PAYG requires a card. Assumption (logged); see [pricing comparison](/workspace/story-app-docs/backend-pricing.md) and [progress](progress.md).
+
+A-08 remains a prerequisite before real family data: confirm region, processor DPAs and subprocessors, per-asset deletion and backup windows, encrypted database backup retention, and restore-time tombstone handling. The current plan is US-only for the invite beta per Freya's review, pending Jake's approval and counsel where noted. Do not infer that a free plan satisfies A-05/A-08 backup or deletion requirements.
+
+## Recording and privacy
+
+- Ordinary local unsent drafts use the current 14-day expiry from creation and a proposed day-7 reminder. Restored and recovered drafts never auto-expire; only explicit user action deletes them. These are the A-06 roadmap targets, subject to physical-device evidence.
+- A finished local draft remains on-device until the cloud server confirms finalization; failed upload does not delete it. Discard and re-record remove only the draft's own accounted media. Recovery flags, corrupt backups, and protected clips fail closed against sweeping.
+- Server-side incomplete upload data expires 7 days after the last chunk; the Reader's local draft remains for 14 days, with a reminder from day 7. Global erasure follows A-05: live access removed immediately, full erasure within 30 days, encrypted database backups age out by day 30, and restores reapply deletion tombstones before serving data.
+- No real family media, real child names, or production credentials in fixtures, tests, logs, screenshots, or documents.
+
+See the [PRD](../product-requirements.md), [platform recommendation](../architecture/platform-recommendation.md), [A-04](../decisions/A-04-backend.md), [A-05/A-06 register entries](../architecture/decision-register.md), and [A-08 memo](../decisions/A-08-region-residency-storage.md).

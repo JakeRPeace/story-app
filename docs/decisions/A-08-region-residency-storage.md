@@ -1,9 +1,9 @@
 # A-08 Region, data residency, backups, and storage: recommendation memo
 
-> **Status note:** Deferred 2026-10-14 (Jake) until a launch; not needed for the local-only proof of concept. See the [decision register](../architecture/decision-register.md).
+> **Status note:** Updated 2026-10-15 (Jake): A-08 is now a prerequisite for the next Supabase + Mux cloud milestone. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14  
-**Status:** Recommendation for Jake. Privacy points reviewed by Freya on 2026-10-14 (see 'Privacy confirmations'). Legal points are marked **Counsel** and need legal review; not legal advice.  
+**Status:** Freya-reviewed recommendation; Jake approval and vendor/counsel gates remain. Privacy points were reviewed by Freya on 2026-10-14 (see “Privacy confirmations”). Legal points are marked **Counsel** and need legal review; not legal advice.
 **Register entry:** [A-08](../architecture/decision-register.md) ("Needed before the first production vertical slice")  
 **Related:** [A-04 backend memo](A-04-backend.md) (recommends Supabase + Mux)
 
@@ -40,17 +40,11 @@
 
 Before real family data: a DPA with each processor (Supabase, Mux, email provider, push provider, error monitoring) and a subprocessor list with region and deletion window. No ad or analytics SDKs on media or child screens. Logs and error reports carry IDs only, never media URLs, file names, or people's names.
 
-## Cost and tradeoffs
+## Cost and free-tier cross-check (2026-10-15)
 
-No pricing pages were fetched; all costs are **estimate needed** once A-06 sets length/quality and the beta size is known.
+The detailed comparison is in /workspace/story-app-docs/backend-pricing.md. Supabase Free is $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress, but projects pause after one week inactive. The comparison does not establish that Supabase Free meets the proposed encrypted daily backup, 30-day retention, or restore requirements; confirm the exact plan behavior before real family data.
 
-| | Recommended: US, 30-day backups | Alt 1: EU / split | Alt 2: Self-managed, 90-day |
-|---|---|---|---|
-| Fit with A-05 30-day erasure | Good | Good | Poor without crypto-shredding |
-| Fit with A-04 (Supabase + Mux) | Good | Depends on vendor EU support | Poor |
-| GDPR residency comfort | Fair (needs transfer terms) | Good | Depends on region |
-| Disaster recovery | Fair | Fair | Strong |
-| Storage cost drivers | Minutes stored, renditions, minutes streamed: estimate needed | Same, plus second region | Lower unit cost, more ops: estimate needed |
+Mux Free has a 10 stored-asset cap and 100,000 delivery minutes per month; basic encoding is free. A 50-video pilot exceeds the asset cap. The pricing note estimates 250 stored minutes at $0.60, covered by the $20 monthly PAYG credit, but PAYG requires a card. Delivery beyond 100,000 minutes is $0.0008/minute for the first 500,000. These are planning figures, not approval for paid usage. See the linked pricing note and the cloud milestone in [the roadmap](../plan/roadmap.md).
 
 ## What it unblocks
 
