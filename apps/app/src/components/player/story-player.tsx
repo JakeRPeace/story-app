@@ -18,7 +18,7 @@ import {
   setMediaFocusable,
   subscribeToMediaElement,
 } from '@/components/player/media-element';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 
 /**
@@ -229,9 +229,9 @@ const styles = StyleSheet.create({
   stage: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: Spacing.three,
+    borderRadius: Radii.lg,
     overflow: 'hidden',
-    backgroundColor: '#000000',
+    backgroundColor: Palette.black,
   },
   videoFrame: {
     position: 'absolute',
@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: 'rgba(0, 0, 0, 1)',
+    backgroundColor: Palette.black,
   },
   overlayContent: {
     flexGrow: 1,
@@ -261,35 +261,35 @@ const styles = StyleSheet.create({
     padding: Spacing.three,
   },
   eyebrow: {
-    color: '#FFFFFF',
+    color: Palette.white,
     fontSize: 13,
     lineHeight: 18,
-    fontWeight: 700,
+    fontFamily: FontFamily.sansBold,
     letterSpacing: 1,
     textTransform: 'uppercase',
     opacity: 0.85,
   },
   overlayTitle: {
-    color: '#FFFFFF',
+    color: Palette.white,
     fontSize: 18,
     lineHeight: 24,
-    fontWeight: 700,
+    fontFamily: FontFamily.serif,
     fontStyle: 'italic',
     textAlign: 'center',
   },
   overlayBody: {
-    color: '#FFFFFF',
+    color: Palette.white,
     fontSize: 14,
     lineHeight: 20,
-    fontWeight: 500,
+    fontFamily: FontFamily.sansMedium,
     textAlign: 'center',
     marginBottom: Spacing.two,
   },
   theEnd: {
-    color: '#FFFFFF',
+    color: Palette.white,
     fontSize: 24,
     lineHeight: 32,
-    fontWeight: 700,
+    fontFamily: FontFamily.serif,
     marginBottom: Spacing.two,
   },
   playScrim: {
@@ -301,13 +301,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
-    backgroundColor: 'rgba(0, 0, 0, 0.35)',
+    backgroundColor: Palette.scrim,
   },
   playCircle: {
     width: 72,
     height: 72,
-    borderRadius: 36,
-    backgroundColor: '#FFFFFF',
+    borderRadius: Radii.pill * 1.5,
+    backgroundColor: Palette.white,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -318,19 +318,19 @@ const styles = StyleSheet.create({
     borderTopWidth: 14,
     borderBottomWidth: 14,
     borderLeftWidth: 22,
-    borderTopColor: 'transparent',
-    borderBottomColor: 'transparent',
-    borderLeftColor: '#1B1B1F',
+    borderTopColor: `${Palette.black}00`,
+    borderBottomColor: `${Palette.black}00`,
+    borderLeftColor: Palette.ink,
   },
   playLabel: {
-    color: '#FFFFFF',
+    color: Palette.white,
     fontSize: 16,
     lineHeight: 24,
-    fontWeight: 700,
+    fontFamily: FontFamily.sansBold,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.half,
-    borderRadius: Spacing.three,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.playerChrome,
     overflow: 'hidden',
   },
   pressed: {
