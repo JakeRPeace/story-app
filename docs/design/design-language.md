@@ -1,7 +1,7 @@
 # Family Story — Design language (v1)
 
 **Status:** Draft spec for token implementation. Docs only.
-**Rule:** Every item cites its source. Where the docs say nothing, the item is marked **Assumption (gap)** with a proposal for Jake to review. If this spec and the PRD disagree, the PRD wins (README, "UX reference" note).
+**Rule:** Every item cites its source. Where the docs say nothing, the item is marked **Assumption (gap)** with a proposal for Jake to review. If this spec and the PRD disagree, the PRD wins (README.md L109).
 
 Sources used:
 - `docs/product-requirements.md` (PRD)
@@ -14,9 +14,9 @@ Sources used:
 
 | Constraint | Source |
 |---|---|
-| **Phones only** in v1. No iPad or tablet layout. | DR A-07 (open, iPad question); decided by Jake 2026-10-14 in issue #13, recorded in `story-app-docs/assumptions-log.md` |
+| **Phones only** in v1. No iPad or tablet layout. | `docs/architecture/decision-register.md` A-07 (partly decided per #27: phones only, no iPad; issue #13) |
 | **Portrait and landscape** both supported, never locked. Landscape is recommended for recording, never required. | DR, "Decisions already reflected", 2026-10-07 entry; PRD §9.12 |
-| **Web playback is in v1.** Web is for watching and listening, not recording. | DR A-02; Platform "Platform intent"; decided by Jake 2026-10-14 in issue #9 |
+| **Web playback is in v1.** Web is for watching and listening, not recording. | `docs/architecture/decision-register.md` A-02 (decided per #27; issue #9); Platform "Platform intent" |
 | Web playback must be responsive and accessible. | Platform, "Why this fits" ("make web playback responsive, accessible") |
 | Internet is required for playback and upload in the MVP. | PRD §13; DR "Decisions already reflected" |
 
@@ -34,13 +34,13 @@ Values come from `dist/style.css` line 6 (`:root`) unless another line is given.
 | `muted` | `#68635e` | Secondary text, dates, captions | style.css L6 |
 | `berry` | `#83515d` | Brand and primary action fill, eyebrows, icons | style.css L6, L26 (`.primary`) |
 | `berry-pressed` | `#6f3e4b` | Primary hover or pressed state | style.css L27 |
-| `rose` | `#aa6e7b` | Hearts, accents, progress accent, notice rule | style.css L6, L16, L42 |
-| `clay` | `#9b695e` | Focus outline, text-button hover | style.css L6, L47 |
+| `rose` | `#aa6e7b` | Hearts, accents, progress accent, notice rule | style.css L6, L16, L37 (notice rule), L42 |
+| `clay` | `#9b695e` | Focus outline, text-button hover | style.css L6, L10 (text-button hover), L47 (focus) |
 | `sage` | `#657b68` | Status dot, quiet positive accent | style.css L6, L25 |
 | `camel` | `#c7a47e` | Warm neutral accent | style.css L6 |
 | `paper` | `#fffaf1` | App surface (phone, dialogs) | style.css L6 |
 | `page` | `#f3eadb` | Page background (web) | style.css L7 |
-| `pink` | `#f5e1e3` | Notice and hover tint | style.css L6 |
+| `pink` | `#f5e1e3` (notice background `#f5e4e3`) | Hover tint; notice background | style.css L6; L37 (`.notice`) |
 | `green` | `#e3e9df` | Secondary button, tabs, pills | style.css L6, L28 |
 | `card` | `#fffaf2` / border `#e2d3bf` | Story card | style.css L33 |
 | `thumb-personal` | `#f0d6db` on `#784b58` | Personal Story fallback art | style.css L35 |
@@ -50,7 +50,7 @@ Values come from `dist/style.css` line 6 (`:root`) unless another line is given.
 | `player-chrome` | `#37353a` | Player control bar | style.css L41 |
 | `scrim` | `#302a2a99` | Dialog backdrop | style.css L46 |
 
-- **Assumption (gap): contrast.** No doc sets a contrast target, and DR A-07 leaves accessibility open. Proposal: WCAG 2.2 AA (4.5:1 for body text, 3:1 for large text and UI). Check `muted` on `paper` before shipping.
+- **Assumption (gap): contrast.** No doc sets a contrast target, and DR A-07 is only partly decided (phones only, no iPad; browsers and accessibility still open). Proposal: WCAG 2.2 AA (4.5:1 for body text, 3:1 for large text and UI). Check `muted` on `paper` before shipping.
 - **Assumption (gap): dark mode.** No doc mentions it. Proposal: light theme only in v1. The player's own surface stays dark.
 
 ## 4. Typography
@@ -63,11 +63,11 @@ Values come from `dist/style.css` line 6 (`:root`) unless another line is given.
 | Small labels and eyebrows | 11–12px, weight 700, letter-spacing 1.5–2px, `berry` | style.css L2 (`.mini-label`, `.eyebrow`) |
 | Card text | Title 14px bold; meta 12px `muted` | style.css L2 (`.story b`, `.story small`) |
 
-- **Assumption (gap): text scaling.** DR A-07 leaves text scaling open. Proposal: respect OS Dynamic Type and font scale, with layouts that wrap rather than truncate titles.
+- **Assumption (gap): text scaling.** DR A-07 is only partly decided (phones only, no iPad); text scaling is still open. Proposal: respect OS Dynamic Type and font scale, with layouts that wrap rather than truncate titles.
 
 ## 5. Spacing scale
 
-No doc defines a spacing scale. The prototype's values cluster on 4px steps: 8, 10, 12, 16, 20, 22, and 24px (style.css L2: `.top`, `#app`, `.story`, `.choice`).
+No doc defines a spacing scale. The prototype mostly uses 4px steps (8, 12, 16, 20, 24px) plus the off-scale values 10 and 22px (style.css L2: `.top`, `#app`, `.story`, `.choice`). The proposed scale below maps 10→8 or 12 and 22→24.
 
 - **Assumption (gap): spacing scale.** Proposal: `4, 8, 12, 16, 24, 32, 48`, with a phone screen gutter of 22→24px (`#app` padding, L2). Minimum touch target 44×44pt, because PRD §3 asks for low friction for older or less technical family members (see also DR A-07).
 
@@ -100,7 +100,7 @@ No doc defines a spacing scale. The prototype's values cluster on 4px steps: 8, 
 |---|---|
 | Talk about memories, not media management. Never say upload, file, permissions, or database to users. | PRD §3, principle 1 |
 | Use simple, warm language with no technical vocabulary. | PRD §3, principle 7 |
-| Keep the child at the center. Name them: "Bitsy's Bookshelf", "Read to Bitsy". | PRD §3, principle 5; §9.4 |
+| Keep the child at the center. Name them: "Bitsy's Bookshelf", "read to Bitsy". | PRD §3, principle 5; §9.4 |
 | Bookshelf tagline: **"Stories from loved ones"** | PRD §9.4 header; README note (supersedes ux-reference screen 15) |
 | Reassure; never imply something is lost: "Your Story is still here." | PRD §13 |
 | Attribute Readers as "Read by Grandma". | PRD §9.4, §9.16 |
@@ -112,7 +112,7 @@ No doc defines a spacing scale. The prototype's values cluster on 4px steps: 8, 
 
 | Variant | Spec | Source |
 |---|---|---|
-| Primary | `berry` fill, white 14/600 text, `radius-md`, padding 15px, full width on phone, `shadow-button` | style.css L2, L26 |
+| Primary | `berry` fill, white 14/600 text, `radius-md`, padding 15px 12px, full width on phone, `shadow-button` | style.css L2, L26 |
 | Secondary | `green` fill, `#354b38` text | style.css L28 |
 | Text | Transparent, underlined, `muted` | style.css L2 (`.text-btn`) |
 | Focus | 3px outline in `clay`, 4px offset | style.css L2, L47 |
@@ -128,7 +128,7 @@ Labels use the PRD's exact copy, for example **+ Add a Story**, **Record a Story
 ### Bookshelf
 
 - Header: "**Bitsy's Bookshelf**" with "*Stories from loved ones*" (PRD §9.4).
-- Tabs: **Stories** is the default. Parents also get **Readers**. Use the segmented `green` track with a selected `paper` pill (PRD §9.4; style.css L40).
+- Tabs: **Stories** is the default. Parents also get **Readers**. Use the segmented `green` track with a selected `card` (`#fffaf2`) pill (PRD §9.4; style.css L40).
 - A Parent's primary action is **+ Add a Story**. A Reader sees **Your Stories** and **Record a Story** (PRD §9.4).
 - **Assumption (gap): landscape layout.** No doc covers Bookshelf in landscape. Proposal: one column with a readable max width (about 600px). Use two columns only if width is at least 600pt.
 
@@ -139,7 +139,7 @@ Labels use the PRD's exact copy, for example **+ Add a Story**, **Record a Story
 - Player bar: `player-chrome` fill, white controls, `rose` progress accent, `radius-md` (style.css L41–42).
 - **Up Next** (another Story on *this* Bookshelf; PRD §7): "Up Next" / *title* / "Read by …". Actions: **Play Next Story** (primary) and **Back to Bookshelf** (secondary).
 - **The End**: "The End ❤️" in Lora, large (prototype `.end-art` 64px, style.css L2). Actions: **Watch Again** and **Back to Bookshelf**.
-- **Error card**: "We couldn't play this Story right now." / "Check your connection and try again." Action: **Try Again**. The rest of the Bookshelf must stay usable (PRD §13).
+- **Error card**: "We couldn't play this Story right now." / "Check your connection and try again." Action: **Try Again**. The rest of the Bookshelf must stay usable (copy: PRD §9.16; rest of Bookshelf usable: PRD §13).
 - **Assumption (gap): end-state and error surfaces.** No doc sets their visual treatment. Proposal: a centered `paper` card with `radius-xl` over a dimmed video. The error card uses a `rose` left rule like `.notice` (style.css L37), not alarm red.
 
 ### Empty states
