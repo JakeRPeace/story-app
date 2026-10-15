@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { cleanupManifest, loadManifest, persistManifest, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { cleanupManifest, loadManifest, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -19,6 +19,7 @@ let stories: LocalStoryRecord[] = [];
 let unknownRecords: unknown[] = [];
 let loadError = false;
 let recoveryNotice = false;
+let recoveryPending = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -26,6 +27,9 @@ export type LocalStoriesSnapshot = {
   hydrated: boolean;
   loadError: boolean;
   recoveryNotice: boolean;
+  recoveryPending: boolean;
+  restoreOlderStories(): Promise<{ restored: number; skipped: number }>;
+  startFreshKeepingFiles(): Promise<void>;
   dismissRecoveryNotice(): Promise<void>;
   retryLoad(): Promise<void>;
 };
@@ -97,31 +101,12 @@ function mutate<T>(operation: () => Promise<T>): Promise<T> {
   return result;
 }
 
-function valid(value: unknown): value is LocalStoryRecord {
-  const record = value as LocalStoryRecord;
-  return (
-    !!record &&
-    typeof record.id === 'string' &&
-    /^local-[a-z0-9-]+$/.test(record.id) &&
-    typeof record.readerId === 'string' &&
-    typeof record.bookshelfId === 'string' &&
-    ['draft', 'finished'].includes(record.state) &&
-    Number.isFinite(Date.parse(record.createdAt)) &&
-    Number.isFinite(Date.parse(record.updatedAt)) &&
-    (record.media === null ||
-      (record.media?.kind === 'sample' &&
-        sampleClipByKey[record.media.sampleKey] !== undefined) ||
-      (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
-        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
-        record.media.relativePath.startsWith(`stories/${record.id}-`)))
-  );
-}
-
 let hydration: Promise<void> | undefined;
 
 async function readRecords() {
   const loaded = await loadManifest(localStore);
   recoveryNotice = loaded.recoveryNotice;
+  recoveryPending = loaded.recoveryPending;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -163,6 +148,25 @@ export async function dismissRecoveryNotice(): Promise<void> {
   if (incident) await localStore.dismissRecoveryNotice(incident);
   recoveryNotice = false;
   notify();
+}
+
+export function restoreOlderStories() {
+  return mutate(async () => {
+    const result = await restoreFromNewestBackup(localStore, [...stories, ...unknownRecords], Date.now());
+    const loaded = await readRecords();
+    stories = loaded.records;
+    unknownRecords = loaded.unknown;
+    notify();
+    return result;
+  });
+}
+
+export function startFreshKeepingFiles() {
+  return mutate(async () => {
+    await startFresh(localStore);
+    recoveryNotice = recoveryPending = false;
+    notify();
+  });
 }
 
 export class DraftExistsError extends Error {
@@ -328,6 +332,9 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     hydrated,
     loadError,
     recoveryNotice,
+    recoveryPending,
+    restoreOlderStories,
+    startFreshKeepingFiles,
     dismissRecoveryNotice,
     retryLoad,
   };

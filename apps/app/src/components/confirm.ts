@@ -17,3 +17,12 @@ export function confirmRecordAgain(): Promise<boolean> {
     ], { cancelable: true, onDismiss: () => resolve(false) });
   });
 }
+
+export function confirmStartFresh(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert('Start fresh?', "Your older Stories stay saved, but we'll stop trying to show them.", [
+      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Start fresh', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}

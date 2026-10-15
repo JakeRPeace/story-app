@@ -23,12 +23,23 @@ export const localStore = {
     window.localStorage.removeItem(key);
     lastSeen = null;
   },
+  unresolvedBackupNames(): string[] {
+    if (typeof window === 'undefined') return [];
+    let resolved: string[] = [];
+    try { resolved = JSON.parse(window.localStorage.getItem(`${key}.backups-resolved`) ?? '[]'); } catch { /* Keep recovery enabled. */ }
+    return Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`) && !resolved.includes(name)).sort().reverse();
+  },
+  async listCorruptBackups(): Promise<{ name: string; json: string }[]> {
+    return this.unresolvedBackupNames().map((name) => ({ name, json: window.localStorage.getItem(name)! }));
+  },
+  async clearRecoveryFlags(): Promise<void> {
+    if (typeof window === 'undefined') return;
+    const names = Object.keys(window.localStorage).filter((name) => name.startsWith(`${key}.corrupt-`));
+    window.localStorage.setItem(`${key}.backups-resolved`, JSON.stringify(names));
+    window.localStorage.removeItem(`${key}.sweep-disabled`);
+  },
   corruptBackupExists(): boolean {
-    if (typeof window === 'undefined') return false;
-    for (let index = 0; index < window.localStorage.length; index++) {
-      if (window.localStorage.key(index)?.startsWith(`${key}.corrupt`)) return true;
-    }
-    return false;
+    return this.unresolvedBackupNames().length > 0;
   },
   sweepDisabled(): boolean {
     return typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null;
@@ -38,12 +49,7 @@ export const localStore = {
   },
   async recoveryIncident(): Promise<string | null> {
     if (typeof window === 'undefined') return null;
-    const backups: string[] = [];
-    for (let index = 0; index < window.localStorage.length; index++) {
-      const name = window.localStorage.key(index);
-      if (name?.startsWith(`${key}.corrupt-`)) backups.push(name);
-    }
-    return backups.sort().at(-1) ?? window.localStorage.getItem(`${key}.sweep-disabled`);
+    return this.unresolvedBackupNames()[0] ?? window.localStorage.getItem(`${key}.sweep-disabled`);
   },
   async noticeDismissed(): Promise<string | null> {
     return typeof window === 'undefined' ? null : window.localStorage.getItem(`${key}.notice-dismissed`);

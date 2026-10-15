@@ -21,6 +21,10 @@ export const localStore = {
     const selected = file.exists ? file : temporary;
     if (!selected.exists) return null;
     const json = await selected.text();
+    if (!file.exists) {
+      try { JSON.parse(json); } catch { return json; }
+      await temporary.move(file);
+    }
     return json;
   },
 
@@ -39,10 +43,30 @@ export const localStore = {
     }
   },
 
-  corruptBackupExists(): boolean {
+  unresolvedBackups(): File[] {
     const dir = directory();
-    return dir.exists && dir.list().some((entry) =>
-      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name));
+    const marker = new File(dir, 'backups-resolved.json');
+    let resolved: string[] = [];
+    try { if (marker.exists) resolved = JSON.parse(marker.textSync()); } catch { /* Keep recovery enabled. */ }
+    return dir.exists ? dir.list().filter((entry): entry is File =>
+      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name) && !resolved.includes(entry.name))
+      .sort((a, b) => b.name.localeCompare(a.name)) : [];
+  },
+
+  async listCorruptBackups(): Promise<{ name: string; json: string }[]> {
+    return Promise.all(this.unresolvedBackups().map(async (file) => ({ name: file.name, json: await file.text() })));
+  },
+
+  async clearRecoveryFlags(): Promise<void> {
+    directory().create({ intermediates: true, idempotent: true });
+    const names = directory().list().filter((entry) => /^manifest\.corrupt-.*\.json$/.test(entry.name)).map((entry) => entry.name);
+    new File(directory(), 'backups-resolved.json').write(JSON.stringify(names));
+    const marker = new File(directory(), 'sweep-disabled.json');
+    if (marker.exists) marker.delete();
+  },
+
+  corruptBackupExists(): boolean {
+    return this.unresolvedBackups().length > 0;
   },
 
   sweepDisabled(): boolean {
@@ -56,9 +80,8 @@ export const localStore = {
 
   async recoveryIncident(): Promise<string | null> {
     const dir = directory();
-    const backups = dir.exists ? dir.list().filter((entry) =>
-      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name)).map((entry) => entry.name).sort() : [];
-    if (backups.length) return backups[backups.length - 1];
+    const backup = this.unresolvedBackups()[0];
+    if (backup) return backup.name;
     const marker = new File(dir, 'sweep-disabled.json');
     return marker.exists ? marker.text() : null;
   },

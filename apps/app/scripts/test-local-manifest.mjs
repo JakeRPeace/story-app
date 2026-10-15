@@ -28,10 +28,11 @@ export class File {
   get name() { return this.uri.split('/').at(-1); }
   get exists() { return files.has(this.uri); }
   get size() { events.push('size:' + this.name); return Buffer.byteLength(files.get(this.uri) ?? ''); }
-  async text() { return files.get(this.uri); }
+  textSync() { return files.get(this.uri); }
+  async text() { return this.textSync(); }
   write(text) { files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
   delete() { events.push('delete:' + this.name); files.delete(this.uri); }
-  async move(target) { files.set(target.uri, files.get(this.uri)); files.delete(this.uri); this.uri = target.uri; }
+  async move(target) { events.push('move:' + this.name); files.set(target.uri, files.get(this.uri)); files.delete(this.uri); this.uri = target.uri; }
 }
 export class Directory {
   constructor(parent, name) { this.uri = parent + '/' + name; }
@@ -40,7 +41,8 @@ export class Directory {
   list() { return [...files.keys()].filter(path => path.startsWith(this.uri + '/')).map(path => new File(path)); }
 }
 `);
-  const { loadManifest, cleanupManifest, persistManifest } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { canCleanUp } = await import(pathToFileURL(join(directory, 'sweep-policy.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const { files, events, reset } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
@@ -60,6 +62,9 @@ export class Directory {
   const verified = events.indexOf('size:' + backup.split('/').at(-1));
   assert.ok(verified >= 0 && verified < events.indexOf('delete:manifest.json'));
   assert.deepEqual(JSON.parse(files.get(manifest)), { version: 1, stories: [] });
+  const backupsBefore = await store.listCorruptBackups();
+  assert.equal((await loadManifest(store)).recoveryNotice, true);
+  assert.deepEqual(await store.listCorruptBackups(), backupsBefore);
   await cleanupManifest(store, [], [], Date.now());
   assert.equal(events.some(event => /delete:.*mp4/.test(event)), false);
   const record = { id: 'local-test', state: 'finished', media: null };
@@ -92,6 +97,68 @@ export class Directory {
   assert.equal(events.includes('delete:manifest.json'), false);
   assert.equal(events.includes('write:manifest.json.tmp'), false);
   assert.equal(events.some(event => /delete:.*mp4/.test(event)), false);
+  const now = Date.now();
+  const valid = {
+    id: 'local-test', readerId: 'reader-test', bookshelfId: 'bookshelf-test', state: 'finished',
+    createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
+    media: { kind: 'file', relativePath: 'stories/local-test-take.mp4' },
+  };
+  seed(JSON.stringify({ version: 1, stories: [] }));
+  const backupPath = 'document/stories/manifest.corrupt-123.json';
+  files.set(backupPath, JSON.stringify({ version: 99, stories: [valid,
+    { ...valid, id: 'local-missing', media: { kind: 'file', relativePath: 'stories/local-missing-take.mp4' } },
+    { invalid: true }] }));
+  files.set('document/' + valid.media.relativePath, 'clip');
+  await store.disableSweep('test');
+  assert.deepEqual(await restoreFromNewestBackup(store, [], now), { restored: 1, skipped: 2 });
+  assert.equal(canCleanUp({ manifest: 'ok', clipPaths: store.listClipPaths(), corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() }), true);
+  assert.equal(store.corruptBackupExists(), false);
+  assert.equal(store.sweepDisabled(), false);
+  assert.equal((await loadManifest(store)).recoveryPending, false);
+  assert.ok(files.has(backupPath));
+  await cleanupManifest(store, [valid], [], now);
+  assert.equal(files.has('document/stories/one.mp4'), false);
+  assert.ok(files.has('document/' + valid.media.relativePath));
+
+  seed(JSON.stringify({ version: 1, stories: [] }));
+  files.set(backupPath, '{broken');
+  await store.disableSweep('test');
+  await startFresh(store);
+  assert.equal(canCleanUp({ manifest: 'ok', clipPaths: store.listClipPaths(), corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() }), true);
+  assert.equal(store.corruptBackupExists(), false);
+  assert.equal(store.sweepDisabled(), false);
+  assert.ok(files.has(backupPath));
+  await cleanupManifest(store, [], [], now);
+  assert.equal(files.has('document/stories/one.mp4'), false);
+
+  seed(JSON.stringify({ version: 1, stories: [] }));
+  files.set(backupPath, '{broken');
+  await store.disableSweep('test');
+  const expired = { ...valid, state: 'draft', createdAt: new Date(now - 15 * 86400000).toISOString() };
+  files.set('document/' + valid.media.relativePath, 'clip');
+  assert.deepEqual(await cleanupManifest(store, [expired], [], now), []);
+  assert.equal(files.has('document/' + valid.media.relativePath), false);
+  assert.ok(files.has('document/stories/one.mp4'));
+  assert.ok(events.indexOf('write:manifest.json.tmp') < events.indexOf('delete:local-test-take.mp4'));
+
+  files.set('document/' + valid.media.relativePath, 'clip');
+  const failingStore = { ...store, async writeManifest() { throw new Error('Write failed'); } };
+  await assert.rejects(cleanupManifest(failingStore, [expired], [], now), /Write failed/);
+  assert.ok(files.has('document/' + valid.media.relativePath));
+
+  // Lenient array restore preserves current records on id collisions.
+  files.set(backupPath, JSON.stringify([valid, { ...valid, id: 'local-other', media: null }]));
+  assert.deepEqual(await restoreFromNewestBackup(store, [{ ...valid, durationMs: 123 }], now), { restored: 1, skipped: 1 });
+  assert.equal(JSON.parse(files.get(manifest)).stories[0].durationMs, 123);
+
+  seed(null);
+  const temporaryJson = JSON.stringify({ version: 1, stories: [valid] });
+  files.set(manifest + '.tmp', temporaryJson);
+  assert.deepEqual((await loadManifest(store)).records, [valid]);
+  assert.equal(files.get(manifest), temporaryJson);
+  assert.equal(files.has(manifest + '.tmp'), false);
+  assert.ok(events.includes('move:manifest.json.tmp'));
+  assert.equal(events.includes('write:manifest.json.tmp'), false);
   console.info('Local manifest integration tests passed');
 } finally {
   await rm(directory, { recursive: true, force: true });

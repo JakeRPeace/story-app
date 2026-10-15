@@ -11,9 +11,31 @@ export type ManifestRecord = {
   media: { kind: 'file'; relativePath: string } | { kind: 'sample'; sampleKey: string } | null;
 };
 
+export function validManifestRecord(value: unknown): value is ManifestRecord {
+  const record = value as ManifestRecord;
+  return (
+    !!record &&
+    typeof record.id === 'string' &&
+    /^local-[a-z0-9-]+$/.test(record.id) &&
+    typeof record.readerId === 'string' &&
+    typeof record.bookshelfId === 'string' &&
+    ['draft', 'finished'].includes(record.state) &&
+    Number.isFinite(Date.parse(record.createdAt)) &&
+    Number.isFinite(Date.parse(record.updatedAt)) &&
+    (record.media === null ||
+      (record.media?.kind === 'sample' &&
+        record.media.sampleKey === 'sample-recording') ||
+      (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
+        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
+        record.media.relativePath.startsWith(`stories/${record.id}-`)))
+  );
+}
+
 export const DRAFT_RETENTION_DAYS = 14;
 
 export interface ManifestStore {
+  listCorruptBackups(): Promise<{ name: string; json: string }[]>;
+  clearRecoveryFlags(): Promise<void>;
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
@@ -51,13 +73,12 @@ export async function loadManifest(store: ManifestStore) {
     await persistManifest(store, []);
   }
   const incident = await store.recoveryIncident();
-  return { records, recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
+  return { records, recoveryPending: store.corruptBackupExists() || store.sweepDisabled(), recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
 }
 
 export async function cleanupManifest(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number) {
   const clipPaths = store.listClipPaths();
   const allowed = canCleanUp({ manifest: 'ok', clipPaths, corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() });
-  if (!allowed) return stories;
   const cutoff = now - DRAFT_RETENTION_DAYS * 86400000;
   const removed: ManifestRecord[] = [];
   const kept: ManifestRecord[] = [];
@@ -73,7 +94,7 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
     } else kept.push(record);
   }
   // Persist before deleting anything, so failed cleanup retains loaded records and files.
-  if (removed.length) await persistManifest(store, kept, unknownRecords);
+  await persistManifest(store, kept, unknownRecords);
   const referenced = new Set(kept.flatMap((record) =>
     record.media?.kind === 'file' ? [record.media.relativePath] : []));
   // Unknown records may belong to a newer schema; retain their referenced files too.
@@ -81,8 +102,39 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
     const path = (record as { media?: { relativePath?: unknown } } | null)?.media?.relativePath;
     if (typeof path === 'string') referenced.add(path);
   }
+  for (const record of removed) {
+    if (record.media?.kind === 'file' && !referenced.has(record.media.relativePath)) {
+      store.deleteClip(record.media.relativePath);
+    }
+  }
   for (const path of orphanClips(clipPaths, referenced, allowed)) {
     store.deleteClip(path);
   }
   return kept;
+}
+
+export async function restoreFromNewestBackup(store: ManifestStore, current: unknown[], _now: number) {
+  const backup = (await store.listCorruptBackups())[0];
+  let records: unknown[] = [];
+  try {
+    const parsed = JSON.parse(backup?.json ?? 'null');
+    records = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.stories) ? parsed.stories : [];
+  } catch { /* Unreadable backups stay safely stored. */ }
+  const merged = [...current];
+  const ids = new Set(current.map((record) => (record as { id?: unknown } | null)?.id));
+  let restored = 0;
+  for (const record of records) {
+    if (!validManifestRecord(record) || ids.has(record.id) ||
+      (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath))) continue;
+    merged.push(record);
+    ids.add(record.id);
+    restored++;
+  }
+  await persistManifest(store, merged);
+  await store.clearRecoveryFlags();
+  return { restored, skipped: records.length - restored };
+}
+
+export async function startFresh(store: ManifestStore) {
+  await store.clearRecoveryFlags();
 }
