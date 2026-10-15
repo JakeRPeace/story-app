@@ -69,7 +69,7 @@ export default function RecordScreen() {
                   testID="record-again"
                   disabled={busy || !bookshelf}
                   onPress={() => void act(async () => {
-                    if (!bookshelf || !await confirmDiscard()) return;
+                    if (!bookshelf) return;
                     const created = await createDraft(reader.id, bookshelf.id, { replace: true });
                     if (__DEV__) await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
                   })}

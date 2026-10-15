@@ -21,8 +21,6 @@ export const localStore = {
     const selected = file.exists ? file : temporary;
     if (!selected.exists) return null;
     const json = await selected.text();
-    // Keep the fallback until it has been promoted by the next successful write.
-    if (file.exists && temporary.exists) temporary.delete();
     return json;
   },
 
@@ -30,6 +28,24 @@ export const localStore = {
     const dir = directory();
     dir.create({ intermediates: true, idempotent: true });
     new File(dir, `manifest.corrupt-${Date.now()}.json`).write(json);
+    for (const name of ['manifest.json', 'manifest.json.tmp']) {
+      const file = new File(dir, name);
+      if (file.exists) file.delete();
+    }
+  },
+
+  corruptBackupExists(): boolean {
+    const dir = directory();
+    return dir.exists && dir.list().some((entry) =>
+      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name));
+  },
+
+  async manifestReferences(path: string): Promise<boolean> {
+    for (const name of ['manifest.json', 'manifest.json.tmp']) {
+      const file = new File(directory(), name);
+      if (file.exists && (await file.text()).includes(path)) return true;
+    }
+    return false;
   },
 
   async writeManifest(json: string): Promise<void> {
@@ -37,6 +53,7 @@ export const localStore = {
     dir.create({ intermediates: true, idempotent: true });
     const temporary = new File(dir, 'manifest.json.tmp');
     temporary.write(json);
+    // Leave the temporary manifest available for recovery if promotion fails.
     await temporary.move(new File(dir, 'manifest.json'), { overwrite: true });
   },
 

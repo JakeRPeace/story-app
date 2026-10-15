@@ -50,7 +50,7 @@ export default function StoryPlayerScreen() {
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
-            ) : !hydrated ? (
+            ) : !story && !hydrated ? (
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
