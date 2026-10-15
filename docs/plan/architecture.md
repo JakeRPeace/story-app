@@ -29,7 +29,7 @@ Before real family media is used, the cloud milestone requires Freya's privacy s
 
 The pricing note estimates Supabase Free at $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress; projects pause after one week of inactivity. Videos stay in Mux, so Supabase Storage is for metadata only. Mux Free has a 10 stored-asset cap and 100,000 free delivery minutes per month. The proof-of-integration scope stays within 10 stored assets. A 50-video pilot exceeds the Mux Free asset cap: the pricing note estimates 250 stored minutes at about $0.60, covered by a $20 monthly PAYG credit, but PAYG requires a card. Assumption (logged); see [pricing comparison](../decisions/backend-pricing.md) and [progress](progress.md).
 
-A-08 remains a prerequisite before real family data: confirm region, processor DPAs and subprocessors, per-asset deletion and backup windows, encrypted database backup retention, and restore-time tombstone handling. The current plan is US-only for the invite beta per Freya's review, pending Jake's approval and counsel where noted. Do not infer that a free plan satisfies A-05/A-08 backup or deletion requirements.
+A-08 remains a prerequisite before real family data: confirm region, processor DPAs and subprocessors, per-asset deletion and backup windows, encrypted database backup retention, and restore-time tombstone handling. Jake approved the US-only invite beta with A-05 retention rules (2026-10-15, relayed by Zidane); Freya and counsel sign-off are still required before real family media. Mux's 10-asset free cap is fine for testing; paying for more needs Jake. Do not infer that a free plan satisfies A-05/A-08 backup or deletion requirements.
 
 ## Recording and privacy
 

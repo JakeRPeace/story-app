@@ -35,6 +35,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #37 On-device camera recording (B2b) | Done | [PR #37](https://github.com/ali-peace/story-app/pull/37) | Added camera capture, interruption handling, and pending-take recovery. |
 | #38 Native stack headers instead of in-screen Back links | Done | [PR #38](https://github.com/ali-peace/story-app/pull/38) | Added native stack headers/back behavior, deep-link stack anchor, light-mode lock, and haptics. Full Your Library and multi-Bookshelf navigation remain future work. |
 | #39 Draft review: take playback + optional note to listener | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) | Merged 2026-10-15. Draft review playback and optional listener note are in product; PRD requirement added in the plan follow-up. |
+| #40 Project plan (docs/plan) + backend decisions | Done | [PR #40](https://github.com/ali-peace/story-app/pull/40) | Merged 2026-10-15. Docs-only project plan and related backend decision docs. |
 
 ## Roadmap work
 

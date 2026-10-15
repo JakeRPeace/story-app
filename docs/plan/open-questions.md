@@ -11,4 +11,4 @@ None right now.
 Not open questions; Zidane will raise these with Jake.
 
 - Issues #8, #9, #10 and #13 are still open although their decisions are recorded in the [register](../architecture/decision-register.md). Close them?
-- Approve the PRD's **Assumption (logged)** product changes: email-only invites with a 7-day expiry; in-app-only Parent notifications; removed-Reader access behavior; the Story delete wording.
+- Approve the PRD's **Assumption (logged)** product changes: email-only invites with a 7-day expiry; in-app-only Parent notifications; removed-Reader access behavior. (P-05 already covers Story delete confirmation and Recently Deleted Undo.)

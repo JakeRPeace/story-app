@@ -1,9 +1,9 @@
 # A-08 Region, data residency, backups, and storage: recommendation memo
 
-> **Status note:** Not decided. A-08 is a prerequisite for the Supabase + Mux cloud milestone (Jake, 2026-10-15, relayed by Zidane); this memo is a recommendation awaiting Jake, Freya and counsel. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
+> **Status note:** Jake's product defaults are decided (2026-10-15, relayed by Zidane): US-only invite beta with A-05 retention rules. Still gated on Freya and counsel sign-off before real family media — those gates are not decided. Mux's 10-asset free cap is fine for testing; paying for more needs Jake. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must still be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
 
-**Date:** 2026-10-14  
-**Status:** Freya-reviewed recommendation; Jake approval and vendor/counsel gates remain. Privacy points were reviewed by Freya on 2026-10-14 (see “Privacy confirmations”). Legal points are marked **Counsel** and need legal review; not legal advice.
+**Date:** 2026-10-14 (product defaults updated 2026-10-15)  
+**Status:** Jake product defaults decided (US-only invite beta + A-05 retention); Freya and counsel/vendor gates remain. Privacy points were reviewed by Freya on 2026-10-14 (see “Privacy confirmations”). Legal points are marked **Counsel** and need legal review; not legal advice.
 **Register entry:** [A-08](../architecture/decision-register.md) ("Needed before the first production vertical slice")  
 **Related:** [A-04 backend memo](A-04-backend.md) (recommends Supabase + Mux)
 
