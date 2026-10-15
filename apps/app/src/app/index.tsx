@@ -12,6 +12,12 @@ import { ThemedView } from '@/components/themed-view';
 import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
 
+// TODO(A-03): delete when real auth lands
+const DevLoginPanel = __DEV__
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
+  : null;
+
 export default function BookshelfScreen() {
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
@@ -28,6 +34,7 @@ export default function BookshelfScreen() {
       <SafeAreaView style={styles.screen}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
+            {DevLoginPanel && <DevLoginPanel />}
             {bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
