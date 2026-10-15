@@ -712,15 +712,15 @@ Potential future directions, intentionally excluded from MVP:
 
 These decisions are not blockers to the product model but should be resolved before final UX and build planning.
 
-1. **Account access options:** Which sign-in methods beyond the minimum should be offered, if any?
+1. **Account access options:** Decided 2026-10-14 (A-03): email magic-link sign-in first; Apple and Google sign-in later.
 2. **Invitation channel behavior:** What exact sending channels are supported initially, and what should invitation expiration duration be?
 3. **Public-domain book source behavior:** Which rights-cleared source will provide search results and cover art; how should territorial eligibility and multiple editions be presented?
 4. **Manual-book visual fallback:** What exact cover/card treatment should represent a manually entered book without cover art?
 5. **Parent notification detail:** Should notifications explicitly state “Ali has been notified” to the Reader after a successful submission?
 6. **Story deletion confirmation:** What exact confirmation language and safeguards should be used for irreversible global Story deletion?
 7. **Maximum recording length and size expectations:** Any product limits must be set deliberately, with a clear Reader-facing explanation.
-8. **Privacy and retention policy:** What should happen to account data, profiles, and Stories under permanent account deletion or other legal/privacy requests beyond the MVP behavior defined here?
-9. **Accessibility and supported-device requirements:** Define formal requirements for captions, screen readers, text sizing, hearing/vision needs, and minimum supported devices.
+8. **Privacy and retention policy:** What should happen to account data, profiles, and Stories under permanent account deletion or other legal/privacy requests beyond the MVP behavior defined here? A default was approved 2026-10-14 (A-05) but remains gated on legal review.
+9. **Accessibility and supported-device requirements:** Define formal requirements for captions, screen readers, text sizing, hearing/vision needs, and minimum supported devices. Decided 2026-10-14 (A-07): phones only, no iPad, in the first release.
 
 ## 17. Concise End-to-End Happy Path
 
