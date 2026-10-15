@@ -114,7 +114,7 @@ No doc defines a spacing scale. The prototype mostly uses 4px steps (8, 12, 16, 
 |---|---|---|
 | Primary | `berry` fill, white 14/600 text, `radius-md`, padding 15px 12px, full width on phone, `shadow-button` | style.css L2, L26 |
 | Secondary | `green` fill, `#354b38` text | style.css L28 |
-| Text | Transparent, underlined, `muted` | style.css L2 (`.text-btn`) |
+| Text | Transparent, underlined, `muted`. Tertiary actions only; never the primary or secondary action on a screen such as The End | style.css L2 (`.text-btn`) |
 | Focus | 3px outline in `clay`, 4px offset | style.css L2, L47 |
 
 Labels use the PRD's exact copy, for example **+ Add a Story**, **Record a Story**, **Try Again** (PRD §9.4, §9.16).
@@ -138,7 +138,7 @@ Labels use the PRD's exact copy, for example **+ Add a Story**, **Record a Story
 - Outside full screen, show the Reader image, Reader name, Story title, and date.
 - Player bar: `player-chrome` fill, white controls, `rose` progress accent, `radius-md` (style.css L41–42).
 - **Up Next** (another Story on *this* Bookshelf; PRD §7): "Up Next" / *title* / "Read by …". Actions: **Play Next Story** (primary) and **Back to Bookshelf** (secondary).
-- **The End**: "The End ❤️" in Lora, large (prototype `.end-art` 64px, style.css L2). Actions: **Watch Again** and **Back to Bookshelf**.
+- **The End**: "The End ❤️" in Lora, large (prototype `.end-art` 64px, style.css L2). Actions: **Watch Again** (primary) and **Back to Bookshelf** (secondary, `green` filled).
 - **Error card**: "We couldn't play this Story right now." / "Check your connection and try again." Action: **Try Again**. The rest of the Bookshelf must stay usable (copy: PRD §9.16; rest of Bookshelf usable: PRD §13).
 - **Assumption (gap): end-state and error surfaces.** No doc sets their visual treatment. Proposal: a centered `paper` card with `radius-xl` over a dimmed video. The error card uses a `rose` left rule like `.notice` (style.css L37), not alarm red.
 

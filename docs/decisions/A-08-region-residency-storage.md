@@ -1,0 +1,78 @@
+# A-08 Region, data residency, backups, and storage: recommendation memo
+
+**Date:** 2026-10-14  
+**Status:** Recommendation for Jake. Privacy points reviewed by Freya on 2026-10-14 (see 'Privacy confirmations'). Legal points are marked **Counsel** and need legal review; not legal advice.  
+**Register entry:** [A-08](../architecture/decision-register.md) ("Needed before the first production vertical slice")  
+**Related:** [A-04 backend memo](A-04-backend.md) (recommends Supabase + Mux)
+
+## Context and constraints
+
+| Constraint | Source |
+|---|---|
+| Set operating region, residency needs, video retention/backup, storage cost envelope, and scale; these constrain provider choice | Register A-08 |
+| A-05 retention default is approved but gated on A-08 and legal review (COPPA/GDPR, child-data ownership, backup retention) | Register A-05; PRD §16 item 8 |
+| Erasure deletes media everywhere: thumbnails, playback versions, CDN and offline copies; 30-day recovery window; formal erasure within 30 days; restores reapply later deletions | Register A-05 |
+| A child has no account; the Parent's account/device is used for child viewing | Register, "Decisions already reflected in the product baseline"; PRD §4 "Child" |
+| Parent account deletion removes their Library, Bookshelves, and child data | Register A-05 |
+| Private media, no public permanent URLs; playback only after authorization | Platform rec, "A suitable initial architecture boundary" item 4 |
+| Unfinished uploads expire on a schedule set with A-06 | Register A-05; A-06 |
+| No real family media in testing | Spike checklist, "Privacy rules for the spike" |
+
+## Recommended default
+
+**Single US region for launch (one US region for the Supabase project and US storage for Mux media (Mux processes in the US; confirm the storage region and subprocessors in writing)), no residency guarantees beyond that, encrypted daily database backups retained at most 30 days, and video originals plus renditions kept for the life of the Story with no separate media backup. Encryption in transit (TLS 1.2+) and at rest (provider AES-256) for the database, media, and backups; backups stay in the same US jurisdiction; media only through short-lived signed playback URLs.**
+
+- **Region:** US, US-first invite-only beta. EU/UK families are not targeted at launch. If any are invited, the app needs US-hosting transfer terms (DPF/SCCs + UK addendum), a GDPR notice, and likely a DPIA (Counsel). An EU region is only needed if the EU becomes a target market.
+- **Account holder for child data:** the Parent is the account holder and controls the child's name, avatar, and Bookshelf; the child has no account (baseline). Treat COPPA as applying: get verifiable parental consent from the Parent when they create a Bookshelf, before any Story is added. A Story showing a child is both the Reader's and the child's data; either the Reader or the Parent can have it fully deleted (Counsel: COPPA applicability, consent method, and state biometric laws; we never do face or voice recognition).
+- **Backups:** encrypted database backups expire within 30 days. Erasure is live immediately; backup copies are access-restricted, never used except for disaster recovery, and age out by day 30 (Counsel: confirm that ageing out is acceptable under GDPR and CCPA), consistent with A-05's 30-day formal erasure. Restores reapply a deletion log (A-05).
+- **Media:** the video service's asset is the only media copy; deleting it removes renditions and thumbnails; signed playback URLs are short-lived so CDN copies expire. Deleted-asset and backup retention at Mux and Supabase must be confirmed in writing as ≤30 days; record any gap before real family data. No Mux Data viewer SDK, or IDs only (no titles or names). Offline copies on family phones are deleted on next sync (A-05).
+- **Unfinished uploads:** expire after a short window 7 days after the last chunk received, server and vendor (Mux direct-upload timeout set to 7 days); never transcoded or put on a CDN. The device keeps the Reader's own draft for 14 days (A-06 memo, draft PR #32 for #11).
+- **Scale envelope:** plan for a beta of tens of households; revisit at real usage.
+
+## Alternatives
+
+1. **EU region (or EU + US split) from day one.** Simplifies GDPR residency questions for EU families; adds operational cost and may limit vendors; split regions complicate shared Bookshelves across countries.
+2. **Self-managed storage with longer backups (e.g. object storage with versioning and 90-day backups).** Stronger disaster recovery; conflicts with A-05's 30-day erasure unless backups are purged or crypto-shredded, and conflicts with the A-04 default.
+
+## Processors and terms
+
+Before real family data: a DPA with each processor (Supabase, Mux, email provider, push provider, error monitoring) and a subprocessor list with region and deletion window. No ad or analytics SDKs on media or child screens. Logs and error reports carry IDs only, never media URLs, file names, or people's names.
+
+## Cost and tradeoffs
+
+No pricing pages were fetched; all costs are **estimate needed** once A-06 sets length/quality and the beta size is known.
+
+| | Recommended: US, 30-day backups | Alt 1: EU / split | Alt 2: Self-managed, 90-day |
+|---|---|---|---|
+| Fit with A-05 30-day erasure | Good | Good | Poor without crypto-shredding |
+| Fit with A-04 (Supabase + Mux) | Good | Depends on vendor EU support | Poor |
+| GDPR residency comfort | Fair (needs transfer terms) | Good | Depends on region |
+| Disaster recovery | Fair | Fair | Strong |
+| Storage cost drivers | Minutes stored, renditions, minutes streamed: estimate needed | Same, plus second region | Lower unit cost, more ops: estimate needed |
+
+## What it unblocks
+
+- Lifts the legal gate on A-05 once Freya and legal confirm, so deletion can be built.
+- Confirms A-04 provider regions and backup settings.
+- Production deployment and P-06 backup/restore ownership.
+
+## Privacy confirmations (Freya, 2026-10-14)
+
+1. **Region:** US only for the invite-only US beta. Invited EU/UK families stay on US hosting with transfer terms (DPF or SCCs plus UK addendum), a GDPR-ready notice, and probably a DPIA. Add an EU region only if the EU becomes a target market.
+2. **Account holder and consent:** the Parent is the account holder and contact for the child's name, avatar, and Bookshelf. Treat COPPA as applying; get verifiable parental consent when the Parent creates the Bookshelf, before any Reader can add Stories.
+3. **Whose data:** a Reader's recording of a child is both the Reader's (face, voice) and the child's. Either the Reader (A-05 "Also delete my Stories" or support) or the Parent (delete the Story) can trigger full deletion without the other's consent. Rule: no face or voice recognition, ever, without a new decision.
+4. **Backups:** ageing out within 30 days is acceptable if erasure is live immediately, restores reapply the deletion log before going live, and backups are encrypted, access-restricted, and used only for disaster recovery.
+5. **Vendor deletion windows:** unknown until confirmed in writing. Mux's public DPA gives 30 days to confirm deletion of account data at termination and excludes archived backups; no per-asset backup window is stated. Mux Data keeps pseudonymized views up to 100 days. Supabase backup retention depends on plan and point-in-time recovery. Require ≤30 days (≤35 at most) from each vendor or record the gap.
+6. **DPAs:** sign one with every processor before real family data (see "Processors and terms"). US-only users need no transfer terms; EU/UK users need DPF/SCCs.
+7. **Unfinished uploads:** 7 days on the server from the last chunk received, matching the A-06 memo (draft PR #32). The device keeps the Reader's copy for 14 days (reminder from day 7); a retry starts a fresh upload session with the same submission ID. Mux direct-upload timeout set to 7 days.
+
+## Questions for counsel
+
+1. COPPA applicability (directed to children, or actual knowledge of under-13 data) and which consent method counts as verifiable.
+2. Joint Reader/child data, and whether face/voice video counts as biometric under state laws (Illinois BIPA, Texas, Washington) when no templates are extracted.
+3. Whether backups ageing out within 30 days is acceptable under GDPR/UK GDPR and CCPA/CPRA.
+4. Whether a vendor backup window longer than 30 days is acceptable.
+5. Whether a few EU/UK beta families need an EU/UK representative or a DPIA before beta.
+6. Minimum DPA terms, and COPPA requirements for third-party operators.
+
+**Jake: approve / change** — Approve a single US region, 30-day backup expiry, and single-copy media at the video service, pending Freya's confirmations? ______
