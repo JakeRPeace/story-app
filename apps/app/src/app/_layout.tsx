@@ -60,6 +60,7 @@ export default function RootLayout() {
             headerTitleStyle: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
           }}>
           <Stack.Screen name="index" options={{ title: 'Bookshelf', headerShown: false }} />
+          <Stack.Screen name="auth/callback" options={{ title: 'Sign in', headerShown: false }} />
           <Stack.Screen
             name="record"
             options={{

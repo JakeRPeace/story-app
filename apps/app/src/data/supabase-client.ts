@@ -18,8 +18,8 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
 
   return createClient(url, anonKey, {
     auth: {
-      autoRefreshToken: true,
-      detectSessionInUrl: Platform.OS === 'web',
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
       flowType: 'pkce',
       persistSession: true,
       ...(nativeStorage ? { storage: nativeStorage } : {}),

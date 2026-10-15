@@ -1,0 +1,58 @@
+import type { BookshelfSummary, StorySummary } from './story-repository';
+import { bookshelfName, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+
+export type SupabaseBookshelfRecord = {
+  id: string;
+  child_name: string | null;
+};
+
+export type SupabaseStoryRecord = {
+  id: string;
+  story_type: 'book-reading' | 'personal';
+  title: string | null;
+  author: string | null;
+  prompt: string | null;
+  created_at: string;
+};
+
+export type SupabaseStoryLinkRecord = {
+  stories: SupabaseStoryRecord | SupabaseStoryRecord[] | null;
+};
+
+function nonBlank(value: string | null | undefined): string | undefined {
+  const trimmed = value?.trim();
+  return trimmed || undefined;
+}
+
+export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSummary {
+  const childName = nonBlank(row.child_name);
+  return {
+    id: row.id,
+    childName,
+    name: bookshelfName(childName),
+  };
+}
+
+export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
+  const storedTitle = nonBlank(row.title);
+  const prompt = nonBlank(row.prompt);
+  const title =
+    row.story_type === 'book-reading'
+      ? (storedTitle ?? 'Untitled Book')
+      : (storedTitle ?? prompt ?? PERSONAL_STORY_FALLBACK_TITLE);
+
+  return {
+    id: row.id,
+    type: row.story_type,
+    title,
+    author: nonBlank(row.author),
+    readerName: READER_FALLBACK_NAME,
+    readerNameMissing: true,
+    createdAt: row.created_at,
+  };
+}
+
+export function mapStoryLinkRecord(row: SupabaseStoryLinkRecord): StorySummary | undefined {
+  const story = Array.isArray(row.stories) ? row.stories[0] : row.stories;
+  return story ? mapStoryRecord(story) : undefined;
+}

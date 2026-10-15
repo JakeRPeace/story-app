@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
-    "scheme": "app",
+    "scheme": "com.alipeace.familystory",
     "userInterfaceStyle": "light",
     "android": {
       "adaptiveIcon": {

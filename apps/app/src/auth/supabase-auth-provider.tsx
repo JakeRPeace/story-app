@@ -1,10 +1,11 @@
 import { useEffect, useState, type PropsWithChildren } from 'react';
 import * as Linking from 'expo-linking';
-import { Platform } from 'react-native';
-import type { Session as SupabaseSession } from '@supabase/supabase-js';
+import { AppState, type AppStateStatus } from 'react-native';
+import type { Session as SupabaseSession, SupabaseClient } from '@supabase/supabase-js';
 
 import { AuthContext } from '@/auth/auth-context';
 import type { AuthContextValue, Session } from '@/auth/types';
+import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { getSupabaseClient } from '@/data/supabase-client';
 
 function appSession(session: SupabaseSession | null): Session | null {
@@ -17,31 +18,25 @@ function appSession(session: SupabaseSession | null): Session | null {
   };
 }
 
-function callbackCode(url: string): string | undefined {
-  try {
-    return new URL(url).searchParams.get('code') ?? undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function completeNativeCallback(url: string): Promise<void> {
-  const code = callbackCode(url);
-  if (!code) return;
-
-  const client = await getSupabaseClient();
-  const { error } = await client.auth.exchangeCodeForSession(code);
-  if (error) throw new Error('The sign-in link could not be completed');
-}
-
 export function SupabaseAuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthContextValue['status']>('loading');
   const [session, setSession] = useState<Session | null>(null);
 
   useEffect(() => {
     let mounted = true;
-    let removeUrlListener: (() => void) | undefined;
     let unsubscribeAuth: (() => void) | undefined;
+    let authClient: SupabaseClient | undefined;
+
+    const syncAutoRefresh = (nextState: AppStateStatus | null) => {
+      if (!authClient) return;
+      if (nextState === 'active') {
+        void authClient.auth.startAutoRefresh();
+      } else {
+        void authClient.auth.stopAutoRefresh();
+      }
+    };
+
+    const appStateSubscription = AppState.addEventListener('change', syncAutoRefresh);
 
     const updateSession = (next: SupabaseSession | null) => {
       if (!mounted) return;
@@ -54,27 +49,11 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
       try {
         const client = await getSupabaseClient();
         if (!mounted) return;
+        authClient = client;
+        syncAutoRefresh(AppState.currentState);
 
         const { data } = client.auth.onAuthStateChange((_event, next) => updateSession(next));
         unsubscribeAuth = () => data.subscription.unsubscribe();
-
-        if (Platform.OS !== 'web') {
-          const listener = Linking.addEventListener('url', ({ url }) => {
-            void completeNativeCallback(url).catch(() => {
-              updateSession(null);
-            });
-          });
-          removeUrlListener = () => listener.remove();
-
-          const initialUrl = await Linking.getInitialURL();
-          if (initialUrl) {
-            try {
-              await completeNativeCallback(initialUrl);
-            } catch {
-              updateSession(null);
-            }
-          }
-        }
 
         const { data: sessionData, error } = await client.auth.getSession();
         updateSession(error ? null : sessionData.session);
@@ -85,7 +64,8 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
 
     return () => {
       mounted = false;
-      removeUrlListener?.();
+      appStateSubscription.remove();
+      if (authClient) void authClient.auth.stopAutoRefresh();
       unsubscribeAuth?.();
     };
   }, []);
@@ -97,13 +77,14 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     requestMagicLink: async (email) => {
       try {
         const client = await getSupabaseClient();
+        const emailRedirectTo = resolveAuthRedirectUrl(
+          process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL,
+          () => Linking.createURL('/auth/callback'),
+        );
         const { error } = await client.auth.signInWithOtp({
           email: email.trim(),
           options: {
-            emailRedirectTo:
-              Platform.OS === 'web'
-                ? 'http://localhost:8081/auth/callback'
-                : Linking.createURL('auth/callback'),
+            emailRedirectTo,
           },
         });
         if (error) throw new Error('The sign-in link could not be sent');
