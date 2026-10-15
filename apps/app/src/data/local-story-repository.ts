@@ -120,6 +120,8 @@ export function hydrateLocalStories(): Promise<void> {
   return hydration ??= (async () => {
     loadError = false;
     try {
+      const swept = localStore.sweepCameraCache();
+      if (swept !== undefined) log('camera cache swept', swept);
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
@@ -243,7 +245,7 @@ export function saveDraftClip(
     if ('sampleKey' in clip && !sampleClipByKey[clip.sampleKey]) throw new Error('Unknown sample');
     const media: NonNullable<LocalStoryRecord['media']> =
       'sourceUri' in clip
-        ? { kind: 'file', relativePath: await localStore.copyClipIn(clip.sourceUri, id) }
+        ? { kind: 'file', relativePath: await localStore.moveClipIn(clip.sourceUri, id) }
         : { kind: 'sample', sampleKey: clip.sampleKey };
     try {
       await persist(
@@ -252,14 +254,27 @@ export function saveDraftClip(
         ),
       );
     } catch (error) {
-      if (media.kind === 'file' && !localStore.corruptBackupExists() && !localStore.sweepDisabled() && !await localStore.manifestReferences(media.relativePath)) {
-        localStore.deleteClip(media.relativePath);
-      }
+      if ('sourceUri' in clip) await localStore.restoreSource(clip.sourceUri).catch(() => {});
       throw error;
     }
-    if ('sourceUri' in clip) localStore.deleteSource(clip.sourceUri);
-    if (draft.media?.kind === 'file') deleteMedia(draft);
+    try {
+      if ('sourceUri' in clip) localStore.deleteSource(clip.sourceUri);
+      if (draft.media?.kind === 'file') deleteMedia(draft);
+    } catch { log('saved media cleanup deferred', id); }
     log('saved', id);
+  });
+}
+
+export const rememberPendingRecording = (uri?: string) => localStore.rememberPendingRecording(uri);
+
+export async function discardPendingRecording(sourceUri: string) {
+  // Discard an untouched cache source even when storage cannot accept manifest writes.
+  if (localStore.sourceExists(sourceUri)) return localStore.deleteSource(sourceUri);
+  return mutate(async () => {
+    // Replace a failed temporary manifest before rolling an imported take back to cache.
+    await persist(stories);
+    await localStore.restoreSource(sourceUri);
+    localStore.deleteSource(sourceUri);
   });
 }
 

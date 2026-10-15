@@ -23,7 +23,7 @@ export const events = [];
 export const moveFaults = {};
 export let wrongSize = false;
 export function reset(bad) { files.clear(); events.length = 0; wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
-export const Paths = { document: 'document' };
+export const Paths = { document: 'document', cache: { uri: 'cache' } };
 export class File {
   constructor(parent, name) { this.uri = name ? (parent.uri ?? parent) + '/' + name : parent; }
   get name() { return this.uri.split('/').at(-1); }
@@ -41,16 +41,24 @@ export class File {
       target.delete();
     }
     if (moveFaults.interrupted) throw new Error('Move interrupted');
+    if (moveFaults.clipPromotion && target.name.endsWith('.mp4')) {
+      delete moveFaults.clipPromotion;
+      throw new Error('Clip move interrupted');
+    }
     files.set(target.uri, moveFaults.destinationText ?? files.get(this.uri));
     if (!moveFaults.leaveSource) files.delete(this.uri);
     this.uri = target.uri;
   }
 }
 export class Directory {
-  constructor(parent, name) { this.uri = parent + '/' + name; }
+  constructor(parent, name) { this.uri = (parent.uri ?? parent) + (name ? '/' + name : ''); }
   get exists() { return true; }
   create() {}
-  list() { return [...files.keys()].filter(path => path.startsWith(this.uri + '/')).map(path => new File(path)); }
+  list() {
+    const prefix = this.uri + '/';
+    const names = [...new Set([...files.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))];
+    return names.map(name => [...files.keys()].some(path => path.startsWith(prefix + name + '/')) ? new Directory(this, name) : new File(prefix + name));
+  }
 }
 `);
   const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
@@ -359,6 +367,45 @@ export class Directory {
   assert.equal(files.has(manifest + '.tmp'), false);
   assert.ok(events.includes('move:manifest.json.tmp'));
   assert.equal(events.includes('write:manifest.json.tmp'), false);
+
+  // Synthetic bytes only: moved imports survive failures and can be retried without copying.
+  {
+    reset();
+    const uri = 'cache/Camera/take.mov';
+    files.set(uri, 'synthetic-clip');
+    moveFaults.clipPromotion = true;
+    await assert.rejects(store.moveClipIn(uri, 'local-test'), /Clip move interrupted/);
+    assert.equal(files.get(uri), 'synthetic-clip');
+    assert.equal([...files.keys()].some(path => path.startsWith('document/stories/')), false);
+    const imported = await store.moveClipIn(uri, 'local-test');
+    assert.equal(files.has(uri), false);
+    assert.equal(files.get('document/' + imported), 'synthetic-clip');
+    await store.restoreSource(uri); // A manifest failure before any reference was written.
+    assert.equal(files.get(uri), 'synthetic-clip');
+    assert.equal(files.has('document/' + imported), false);
+    const retry = await store.moveClipIn(uri, 'local-retry');
+    assert.ok(retry.startsWith('stories/local-retry-'));
+    files.set(manifest + '.tmp', JSON.stringify({ stories: [{ media: { relativePath: retry } }] }));
+    await store.restoreSource(uri); // A failed promotion must retain the referenced import.
+    assert.equal(files.has(uri), false);
+    assert.equal(await store.moveClipIn(uri, 'local-retry'), retry);
+    await store.writeManifest(JSON.stringify({ version: 1, stories: [{ media: { relativePath: retry } }] }));
+    store.deleteSource(uri); // Commit cleanup must leave the durable media alone.
+    assert.equal(files.get('document/' + retry), 'synthetic-clip');
+  }
+  {
+    reset();
+    for (const path of ['Camera/pending.mov', 'Camera/stray.mp4', 'Camera/nested/stray.MOV', 'Camera/photo.jpg', 'other/kept.mp4']) files.set('cache/' + path, 'synthetic');
+    store.rememberPendingRecording('cache/Camera/pending.mov');
+    assert.equal(store.sweepCameraCache(), 2);
+    assert.equal(files.has('cache/Camera/pending.mov'), true);
+    assert.equal(files.has('cache/Camera/photo.jpg'), true);
+    assert.equal(files.has('cache/other/kept.mp4'), true);
+    files.set('cache/Camera/later.mp4', 'synthetic');
+    assert.equal(store.sweepCameraCache(), undefined);
+    assert.equal(files.has('cache/Camera/later.mp4'), true);
+    store.rememberPendingRecording();
+  }
 
   // Exercise actual web resolution: Start fresh retains keys; only fully restored backups are deleted.
   const { localStore: web } = await import(pathToFileURL(join(directory, 'local-store.web.mjs')));

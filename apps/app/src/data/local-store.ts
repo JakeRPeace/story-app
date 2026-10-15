@@ -10,10 +10,42 @@ import { File, Directory, Paths } from 'expo-file-system';
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
   /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
+const cacheFilename = (uri: string) => {
+  const prefix = `${Paths.cache.uri.replace(/\/$/, '')}/`;
+  const normalized = new File(uri).uri;
+  return normalized.startsWith(prefix) ? normalized.slice(prefix.length) : undefined;
+};
+// Retry protection and imports live only in memory, indexed by relative cache filename.
+let pendingRetrySource: string | undefined;
+const pendingImports = new Map<string, string>();
+let cameraCacheSwept = false;
 
 export const localStore = {
   mergeBeforeWrite: false,
   subscribe(_listener: () => void) {},
+  rememberPendingRecording(uri?: string) {
+    pendingRetrySource = uri ? cacheFilename(uri) : undefined;
+  },
+  sweepCameraCache(): number | undefined {
+    if (cameraCacheSwept) return;
+    cameraCacheSwept = true;
+    let count = 0;
+    const visit = (dir: Directory) => {
+      if (!dir.exists) return;
+      for (const entry of dir.list()) {
+        try {
+          if (entry instanceof Directory) visit(entry);
+          else if (/\.(mp4|mov)$/i.test(entry.name) && cacheFilename(entry.uri) !== pendingRetrySource) {
+            entry.delete();
+            count++;
+          }
+        } catch { /* Try the remaining cache entries. */ }
+      }
+    };
+    // SDK 57 expo-camera writes .mp4 (Android) / .mov (iOS) under cache/Camera.
+    try { visit(new Directory(Paths.cache, 'Camera')); } catch { /* Cache may be inaccessible. */ }
+    return count;
+  },
 
   async readManifest(): Promise<string | null> {
     const file = new File(directory(), 'manifest.json');
@@ -150,28 +182,52 @@ export const localStore = {
     if (leftover.exists) leftover.delete();
   },
 
-  async copyClipIn(sourceUri: string, storyId: string): Promise<string> {
+  async moveClipIn(sourceUri: string, storyId: string): Promise<string> {
+    const key = cacheFilename(sourceUri);
+    if (!key) throw new Error('Invalid camera source');
+    await this.restoreSource(sourceUri);
     const takeId = Date.now().toString(36) + Math.random().toString(36).slice(2);
-    const relativePath = `stories/${storyId}-${takeId}.mp4`;
+    const relativePath = pendingImports.get(key) ?? `stories/${storyId}-${takeId}.mp4`;
+    if (!relativePath.startsWith(`stories/${storyId}-`)) throw new Error('Pending take belongs to another draft');
     const destination = clip(relativePath);
     const temporary = clip(`${relativePath}.tmp`);
     if (!destination || !temporary) throw new Error('Invalid Story id');
     directory().create({ intermediates: true, idempotent: true });
+    if (destination.exists && destination.size > 0) return relativePath;
+    pendingImports.set(key, relativePath);
     try {
-      await new File(sourceUri).copy(temporary);
-      if (!temporary.exists || temporary.size <= 0) throw new Error('Clip copy failed');
+      // SDK 57 File.move supports same-volume cache -> document renames: budget 1x.
+      const source = new File(sourceUri);
+      const size = temporary.exists ? temporary.size : source.size;
+      if (!temporary.exists) await source.move(temporary);
+      if (!temporary.exists || size <= 0 || temporary.size !== size) throw new Error('Clip verification failed');
       await temporary.move(destination);
+      if (!destination.exists || destination.size !== size) throw new Error('Clip verification failed');
       return relativePath;
     } catch (error) {
-      if (temporary.exists) temporary.delete();
-      if (destination.exists) destination.delete();
+      await this.restoreSource(sourceUri).catch(() => {});
       throw error;
     }
   },
 
+  async restoreSource(sourceUri: string): Promise<void> {
+    const key = cacheFilename(sourceUri);
+    const path = key && pendingImports.get(key);
+    if (!path || await this.manifestReferences(path)) return;
+    const source = new File(sourceUri);
+    const moved = [clip(path), clip(`${path}.tmp`)].find((file) => file?.exists);
+    if (moved && !source.exists) await moved.move(source);
+    if (source.exists) pendingImports.delete(key!);
+  },
+
+  sourceExists(sourceUri: string): boolean { return new File(sourceUri).exists; },
+
   deleteSource(sourceUri: string): void {
     const source = new File(sourceUri);
     if (source.exists) source.delete();
+    const key = cacheFilename(sourceUri);
+    if (key) pendingImports.delete(key);
+    pendingRetrySource = undefined;
   },
 
   listClipPaths(): string[] {

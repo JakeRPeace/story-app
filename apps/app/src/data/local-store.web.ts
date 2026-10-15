@@ -11,6 +11,9 @@ export const localStore = {
       if (event.key === key || event.key === null) listener();
     });
   },
+  rememberPendingRecording(_uri?: string): void {},
+  sweepCameraCache(): number | undefined { return undefined; },
+  async restoreSource(_sourceUri: string): Promise<void> {},
   async readManifest(): Promise<string | null> {
     lastSeen = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
     return lastSeen;
@@ -81,9 +84,10 @@ export const localStore = {
       lastSeen = json;
     }
   },
-  async copyClipIn(_sourceUri: string, _storyId: string): Promise<string> {
+  async moveClipIn(_sourceUri: string, _storyId: string): Promise<string> {
     throw new Error('Clips are not stored on web');
   },
+  sourceExists(_sourceUri: string): boolean { return false; },
   deleteSource(_sourceUri: string): void {},
   listClipPaths(): string[] { return []; },
   resolveClipUri(_relativePath: string): string | undefined { return undefined; },

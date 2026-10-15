@@ -11,6 +11,7 @@ export function useStoryRepository() {
 export {
   createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft, restoreOlderStories, startFreshKeepingFiles,
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
+  rememberPendingRecording, discardPendingRecording,
 } from './local-story-repository';
 export type { RecordingRepository } from './recording-repository';
 export type { RestoreResult } from './local-manifest-core';

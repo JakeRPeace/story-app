@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Platform, ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -7,7 +7,6 @@ import { confirmDiscard, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
 import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
 import { CameraRecorder } from '@/components/record/camera-recorder';
-import { PermissionGate } from '@/components/record/permission-gate';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
 import {
@@ -26,23 +25,29 @@ export default function RecordScreen() {
   const bookshelf = storyRepository.getDefaultBookshelf();
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const [busy, setBusy] = useState(false);
+  const [cameraBusy, setCameraBusy] = useState(false);
   const [error, setError] = useState(false);
   const [newTake, setNewTake] = useState(false);
   const [interruptedReview, setInterruptedReview] = useState(false);
   const pending = useRef(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   async function act(operation: () => Promise<void>) {
-    if (pending.current) return;
+    if (pending.current || !mountedRef.current) return;
     pending.current = true;
     setBusy(true);
     setError(false);
     try {
       await operation();
     } catch {
-      setError(true);
+      if (mountedRef.current) setError(true);
     } finally {
       pending.current = false;
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
@@ -62,7 +67,7 @@ export default function RecordScreen() {
         disabled={busy}
         onPress={() => void act(async () => {
           await finishDraft(draft.id);
-          router.replace(`/story/${draft.id}`);
+          if (mountedRef.current) router.replace(`/story/${draft.id}`);
         })}
       />
       <PlayerButton
@@ -71,7 +76,7 @@ export default function RecordScreen() {
         disabled={busy || !bookshelf}
         onPress={() => void act(async () => {
           if (!bookshelf) return;
-          if (await confirmRecordAgain()) {
+          if (await confirmRecordAgain() && mountedRef.current) {
             setInterruptedReview(false);
             setNewTake(true);
           }
@@ -82,9 +87,9 @@ export default function RecordScreen() {
         testID="discard-story"
         disabled={busy}
         onPress={() => void act(async () => {
-          if (!await confirmDiscard()) return;
+          if (!await confirmDiscard() || !mountedRef.current) return;
           await discardDraft(draft.id);
-          router.replace('/');
+          if (mountedRef.current) router.replace('/');
         })}
       />
     </>
@@ -99,16 +104,14 @@ export default function RecordScreen() {
           <>
             <ThemedText type="title">Record a Story</ThemedText>
             <ThemedText>Stories can be up to 30 minutes.</ThemedText>
-            {draft?.media && !newTake ? (
-              interruptedReview && Platform.OS !== 'web'
-                ? <PermissionGate>{review}</PermissionGate>
-                : review
+            {draft?.media && !newTake && !cameraBusy ? (
+              review
             ) : (
               <>
                 {newTake && (
                   <>
                     <ThemedText>Your last take is kept until you save a new one.</ThemedText>
-                    <PlayerButton label="Keep last take" disabled={busy} onPress={() => setNewTake(false)} />
+                    <PlayerButton label="Keep last take" disabled={busy || cameraBusy} onPress={() => setNewTake(false)} />
                   </>
                 )}
                 {Platform.OS === 'web' ? (
@@ -118,6 +121,7 @@ export default function RecordScreen() {
                     readerId={reader.id}
                     bookshelfId={bookshelf.id}
                     reuseExistingDraft={newTake}
+                    onBusyChange={setCameraBusy}
                     onSaved={({ interrupted }) => {
                       setInterruptedReview(interrupted);
                       setNewTake(false);
@@ -132,7 +136,7 @@ export default function RecordScreen() {
                     label="Use sample clip"
                     testID="use-sample-clip"
                     variant={Platform.OS === 'web' ? 'onMediaPrimary' : 'themed'}
-                    disabled={busy || !bookshelf}
+                    disabled={busy || cameraBusy || !bookshelf}
                     onPress={() => void act(async () => {
                       if (!bookshelf) return;
                       const created = await createDraft(
@@ -141,6 +145,7 @@ export default function RecordScreen() {
                         newTake ? { reuseExistingDraft: true } : undefined,
                       );
                       await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
+                      if (!mountedRef.current) return;
                       setInterruptedReview(false);
                       setNewTake(false);
                     })}

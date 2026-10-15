@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { Camera, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 
@@ -9,13 +9,20 @@ import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 export function PermissionGate({
   children,
   onPermissionLost,
+  holdOpen = false,
 }: {
   children: ReactNode;
   onPermissionLost?: () => void;
+  holdOpen?: boolean;
 }) {
   const [cameraPermission, requestCameraPermission, getCameraPermission] = useCameraPermissions();
   const [microphonePermission, requestMicrophonePermission, getMicrophonePermission] = useMicrophonePermissions();
   const [requesting, setRequesting] = useState(false);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const refreshPermissions = useCallback(async () => {
     const current = await Promise.allSettled([
@@ -24,7 +31,9 @@ export function PermissionGate({
     ]);
     const camera = current[0].status === 'fulfilled' ? current[0].value : undefined;
     const microphone = current[1].status === 'fulfilled' ? current[1].value : undefined;
-    if (camera && microphone && (!camera.granted || !microphone.granted)) onPermissionLost?.();
+    if (!mountedRef.current) return;
+    // Settings revocation usually kills the process; only recordAsync can confirm a saved take.
+    if (camera?.granted === false || microphone?.granted === false) onPermissionLost?.();
     await Promise.allSettled([getCameraPermission(), getMicrophonePermission()]);
   }, [getCameraPermission, getMicrophonePermission, onPermissionLost]);
 
@@ -35,8 +44,12 @@ export function PermissionGate({
     return () => subscription.remove();
   }, [refreshPermissions]);
 
+  useEffect(() => {
+    if (cameraPermission?.granted === false || microphonePermission?.granted === false) onPermissionLost?.();
+  }, [cameraPermission, microphonePermission, onPermissionLost]);
+
   async function askForPermissions() {
-    if (requesting) return;
+    if (requesting || !mountedRef.current) return;
     setRequesting(true);
     try {
       try {
@@ -44,15 +57,19 @@ export function PermissionGate({
       } catch {
         // Still ask for microphone access, in the requested order.
       }
+      if (!mountedRef.current) return;
       try {
         await requestMicrophonePermission();
       } catch {
         // The settings card below explains how to try again.
       }
     } finally {
-      setRequesting(false);
+      if (mountedRef.current) setRequesting(false);
     }
   }
+
+  // Keep CameraView alive until recordAsync settles and its returned URI has been saved.
+  if (holdOpen) return <>{children}</>;
 
   if (!cameraPermission || !microphonePermission) {
     return (
@@ -70,7 +87,7 @@ export function PermissionGate({
       <View style={styles.card}>
         <ThemedText type="subtitle" style={styles.heading}>Before you record</ThemedText>
         <ThemedText>
-          We&apos;ll ask to use your camera and microphone so your family can see and hear you. Your Story stays on this phone.
+          We&apos;ll ask to use your camera and microphone so your family can see and hear you. Your Story is saved on this phone.
         </ThemedText>
         <PlayerButton
           label="Continue"

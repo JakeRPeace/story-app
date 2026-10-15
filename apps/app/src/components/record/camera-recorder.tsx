@@ -4,29 +4,33 @@ import { CameraView } from 'expo-camera';
 import { Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
+import { confirmDiscard } from '@/components/confirm';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { createDraft, saveDraftClip } from '@/data';
+import { createDraft, saveDraftClip, discardDraft, getActiveDraft, hydrateLocalStories, rememberPendingRecording, discardPendingRecording } from '@/data';
 import { PermissionGate } from './permission-gate';
+import { recordingMinutes, recordingWarning } from './recording-budget';
 
 const DEFAULT_MAX_SECONDS = 30 * 60;
-const LOW_STORAGE_BYTES = 1_500_000_000;
-const RECORDING_BYTES_PER_SECOND = 2_500_000 / 8;
-const SAVE_ERROR = "That recording couldn't be saved. Please record again.";
+const SAVE_ERROR = "We couldn't save your Story yet.";
+const TAKE_ERROR = "That take couldn't be saved. Please record again.";
+type PendingTake = { uri: string; durationMs: number; interrupted: boolean };
 
 type CameraRecorderProps = {
   readerId: string;
   bookshelfId: string;
   reuseExistingDraft?: boolean;
+  onBusyChange: (busy: boolean) => void;
   onSaved: (result: { interrupted: boolean }) => void;
 };
 
-export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSaved }: CameraRecorderProps) {
+export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBusyChange, onSaved }: CameraRecorderProps) {
   const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [recording, setRecording] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [pendingTake, setPendingTake] = useState<PendingTake | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
   const [maxDuration, setMaxDuration] = useState(DEFAULT_MAX_SECONDS);
   const [storageNote, setStorageNote] = useState('');
@@ -53,6 +57,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
   }, []);
 
   const stopForPermissionLoss = useCallback(() => {
+    if (mountedRef.current) setCameraReady(false);
     if (!recordingRef.current) return;
     interruptedRef.current = true;
     stopRecording();
@@ -77,14 +82,15 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
   useEffect(() => {
     if (!recording) return;
     const timer = setInterval(() => {
-      setElapsedMs(Math.min(Date.now() - startedAtRef.current, maxDuration * 1000));
+      if (mountedRef.current) setElapsedMs(Math.min(Date.now() - startedAtRef.current, maxDuration * 1000));
     }, 1000);
     return () => clearInterval(timer);
   }, [maxDuration, recording]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active' || !recordingRef.current) return;
+      if (state !== 'background' || !recordingRef.current) return;
+      // A kill mid-recording loses the take until segment recording exists (A-06 #1).
       interruptedRef.current = true;
       stopRecording();
     });
@@ -100,30 +106,87 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
     };
   }, [stopRecording, unlockOrientation]);
 
-  async function startRecording() {
-    if (operationRef.current || recordingRef.current || saving) return;
+  async function saveTake(take: PendingTake) {
+    if (mountedRef.current) {
+      setSaving(true);
+      setMessage('');
+    }
+    let draft: Awaited<ReturnType<typeof createDraft>> | undefined;
+    try {
+      draft = await createDraft(readerId, bookshelfId, reuseExistingDraft ? { reuseExistingDraft: true } : undefined);
+      await saveDraftClip(draft.id, { sourceUri: take.uri }, take.durationMs);
+      rememberPendingRecording();
+      if (mountedRef.current) {
+        setPendingTake(null);
+        onSaved({ interrupted: take.interrupted });
+      }
+    } catch {
+      if (draft && !draft.media && !getActiveDraft(readerId, bookshelfId)?.media) {
+        await discardDraft(draft.id).catch(() => {});
+      }
+      if (mountedRef.current) setMessage(SAVE_ERROR);
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
+  }
+
+  async function retrySave() {
+    if (operationRef.current || !pendingTake || !mountedRef.current) return;
     operationRef.current = true;
+    onBusyChange(true);
+    try {
+      await saveTake(pendingTake);
+    } catch {
+      if (mountedRef.current) setMessage(SAVE_ERROR);
+    } finally {
+      operationRef.current = false;
+      if (mountedRef.current) onBusyChange(false);
+    }
+  }
+
+  async function discardTake() {
+    if (operationRef.current || !pendingTake || !mountedRef.current) return;
+    operationRef.current = true;
+    onBusyChange(true);
+    try {
+      if (await confirmDiscard() && mountedRef.current) {
+        await discardPendingRecording(pendingTake.uri);
+        if (mountedRef.current) {
+          setPendingTake(null);
+          setMessage('');
+        }
+      }
+    } catch {
+      if (mountedRef.current) setMessage(SAVE_ERROR);
+    } finally {
+      operationRef.current = false;
+      if (mountedRef.current) onBusyChange(false);
+    }
+  }
+
+  async function startRecording() {
+    if (operationRef.current || recordingRef.current || saving || pendingTake || !mountedRef.current) return;
+    operationRef.current = true;
+    onBusyChange(true);
     setMessage('');
     setStorageNote('');
     let began = false;
     try {
-      let limit = DEFAULT_MAX_SECONDS;
-      const freeBytes = Paths.availableDiskSpace;
-      if (Number.isFinite(freeBytes) && freeBytes < LOW_STORAGE_BYTES) {
-        const minutes = Math.max(1, Math.floor(freeBytes / RECORDING_BYTES_PER_SECOND / 60));
-        limit = Math.min(DEFAULT_MAX_SECONDS, minutes * 60);
+      await hydrateLocalStories(); // The launch cache sweep must finish before recording.
+      if (!mountedRef.current) return;
+      const minutes = recordingMinutes(Paths.availableDiskSpace, 1); // Same-volume File.move; see local-store.
+      if (minutes === 0) {
+        setMessage('Your phone is too full to record right now. Free up some space and try again.');
+        return;
+      }
+      const limit = minutes * 60;
+      if (minutes < 30) {
         setStorageNote(`Your phone is almost full. You can record about ${minutes} minutes.`);
       }
       setMaxDuration(limit);
 
-      const draft = await createDraft(
-        readerId,
-        bookshelfId,
-        reuseExistingDraft ? { reuseExistingDraft: true } : undefined,
-      );
-      if (!mountedRef.current) return;
-
       await lockCurrentOrientation();
+      if (!mountedRef.current) return;
       const camera = cameraRef.current;
       if (!camera) throw new Error('Camera is not ready');
 
@@ -135,7 +198,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
       setRecording(true);
       began = true;
 
-      const result = await camera.recordAsync({ maxDuration: limit });
+      const result = await camera.recordAsync({ maxDuration: limit, maxFileSize: minutes * 75_000_000, codec: 'avc1' });
       recordingRef.current = false;
       const durationMs = Math.max(1, Math.min(Date.now() - startedAtRef.current, limit * 1000));
       if (mountedRef.current) {
@@ -143,24 +206,25 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
         setElapsedMs(durationMs);
       }
       if (!result?.uri) {
-        if (mountedRef.current) setMessage(SAVE_ERROR);
+        if (mountedRef.current) setMessage(TAKE_ERROR);
         return;
       }
 
-      if (mountedRef.current) setSaving(true);
-      await saveDraftClip(draft.id, { sourceUri: result.uri }, durationMs);
-      await unlockOrientation();
-      onSaved({ interrupted: interruptedRef.current });
+      const take = { uri: result.uri, durationMs, interrupted: interruptedRef.current };
+      rememberPendingRecording(result.uri);
+      if (mountedRef.current) setPendingTake(take);
+      await saveTake(take);
     } catch {
-      if (mountedRef.current) setMessage(began ? SAVE_ERROR : 'We could not start the camera. Please try again.');
+      if (mountedRef.current) setMessage(began ? TAKE_ERROR : 'We could not start the camera. Please try again.');
     } finally {
       recordingRef.current = false;
       if (mountedRef.current) {
         setRecording(false);
         setSaving(false);
       }
-      operationRef.current = false;
       await unlockOrientation();
+      operationRef.current = false;
+      if (mountedRef.current) onBusyChange(false);
     }
   }
 
@@ -173,11 +237,11 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
 
   const elapsedSeconds = Math.floor(elapsedMs / 1000);
   const remainingSeconds = Math.max(0, maxDuration - elapsedSeconds);
-  const showTimeWarning = recording && remainingSeconds <= 5 * 60;
+  const timeWarning = recording && recordingWarning(maxDuration, elapsedSeconds);
 
   return (
-    <PermissionGate onPermissionLost={stopForPermissionLoss}>
-      <View style={styles.content}>
+    <View style={styles.content}>
+      <PermissionGate holdOpen={recording || saving} onPermissionLost={stopForPermissionLoss}>
         {!!storageNote && <ThemedText style={styles.storageNote}>{storageNote}</ThemedText>}
         <View style={styles.preview}>
           <CameraView
@@ -185,9 +249,10 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
             mode="video"
             facing="front"
             videoQuality="720p"
+            videoBitrate={10_000_000}
             style={styles.camera}
-            onCameraReady={() => setCameraReady(true)}
-            onMountError={() => setMessage('We could not open the camera. Please try again.')}
+            onCameraReady={() => { if (mountedRef.current) setCameraReady(true); }}
+            onMountError={() => { if (mountedRef.current) setMessage('We could not open the camera. Please try again.'); }}
           />
           {!cameraReady && (
             <View style={styles.loading} pointerEvents="none">
@@ -201,20 +266,24 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onSa
               {formatTime(elapsedSeconds)}
             </ThemedText>
             <ThemedText>{formatTime(remainingSeconds)} remaining</ThemedText>
-            {showTimeWarning && <ThemedText style={styles.warning}>5 minutes left</ThemedText>}
+            {!!timeWarning && <ThemedText style={styles.warning}>{timeWarning}</ThemedText>}
             <ThemedText>Keep the app open while you record.</ThemedText>
           </View>
         )}
-        {saving && <ThemedText>Saving your Story…</ThemedText>}
-        {!!message && <ThemedText style={styles.error}>{message}</ThemedText>}
-        <PlayerButton
+        {!pendingTake && <PlayerButton
           label={recording ? 'Stop' : 'Start recording'}
           variant="onMediaPrimary"
           disabled={!cameraReady || saving}
           onPress={recording ? confirmStop : () => void startRecording()}
-        />
-      </View>
-    </PermissionGate>
+        />}
+      </PermissionGate>
+      {saving && <ThemedText>Saving your Story…</ThemedText>}
+      {!!message && <ThemedText style={styles.error}>{message}</ThemedText>}
+      {pendingTake && !saving && <>
+        <PlayerButton label="Try saving again" testID="retry-save" variant="onMediaPrimary" onPress={() => void retrySave()} />
+        <PlayerButton label="Discard" onPress={() => void discardTake()} />
+      </>}
+    </View>
   );
 }
 
