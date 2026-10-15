@@ -15,11 +15,11 @@ The Expo Router app is in [apps/app](../../apps/app/). Current screens cover the
 
 ## Next work
 
-There are no open PRs. The planned work without a PR is:
+In flight: [PR #39](https://github.com/ali-peace/story-app/pull/39) (draft review: take playback + optional note to listener) is an open draft, waiting on Beatrix's recheck. #36, #37 and #38 (navigation and HIG pass) are merged. Remaining planned work:
 
 - Your Library → Bookshelf → Story product navigation, including multiple Bookshelves and preserving the originating Bookshelf in Player navigation. PR #38 added stack navigation for the current fixture routes.
 - A Watercolor Garden UI pass, including the design language, tokens, and fonts.
-- Draft status and review playback for saved or recovered drafts. Listener-facing notes are outside the current MVP scope pending a PRD change.
+- Draft status and review playback for saved or recovered drafts: in progress in PR #39. Its listener note goes beyond the current PRD, so a PRD change is still needed (see roadmap item 3).
 - The next backend milestone: Supabase email magic-link Auth and database plus Mux video on free tiers, behind the existing seams. This supersedes local-only as the next step, while the local repository remains the fallback implementation.
 
 The Watercolor Garden direction was selected on 2026-10-15; see [decisions](decisions.md) and the [reference images](assets/bookshelf.png) and [record screen](assets/record.png). The full sequence and gates are in the [roadmap](roadmap.md), and current PR/blocker status is in [progress](progress.md).
