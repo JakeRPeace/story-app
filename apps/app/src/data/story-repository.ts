@@ -152,8 +152,7 @@ export const fixtureStoryRepository: StoryRepository = {
   },
 };
 
-/** The repository the app uses today. Swap here when a backend exists. */
-export const storyRepository: StoryRepository = fixtureStoryRepository;
+// The app-wide repository is exported from src/data/index.ts.
 
 const STORY_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
   month: 'long',

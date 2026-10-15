@@ -10,11 +10,15 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { hydrateLocalStories } from '@/data/local-story-repository';
 import { AuthProvider } from '@/auth/auth-provider';
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
+  useEffect(() => {
+    void hydrateLocalStories().catch(() => console.info('[local-stories] hydration failed'));
+  }, []);
   const [loaded, error] = useFonts({
     Lora_500Medium,
     Lora_500Medium_Italic,

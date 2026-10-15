@@ -9,7 +9,8 @@ import { StoryPlayer } from '@/components/player/story-player';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
-import { storyRepository } from '@/data/story-repository';
+import { useLocalStories } from '@/data/local-story-repository';
+import { storyRepository } from '@/data';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -32,11 +33,14 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  * (newest first) until Your Library lets a person arrive from another Bookshelf.
  */
 export default function StoryPlayerScreen() {
+  const { repository, hydrated } = useLocalStories();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const story = id ? storyRepository.getStory(id) : undefined;
-  const bookshelf = storyRepository.getDefaultBookshelf();
+  const story = id ? repository.getStory(id) : undefined;
+  const bookshelf = repository.getDefaultBookshelf();
   const nextStory =
-    story && bookshelf ? storyRepository.getNextStory(bookshelf.id, story.id) : undefined;
+    story && bookshelf ? repository.getNextStory(bookshelf.id, story.id) : undefined;
+
+  if (!story && !hydrated) return null;
 
   return (
     <ThemedView style={styles.screen}>
