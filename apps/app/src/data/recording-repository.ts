@@ -1,7 +1,8 @@
 import type { LocalStoryRecord } from './local-story-repository';
+import type { RestoreResult } from './local-manifest-core';
 
 export interface RecordingRepository {
-  restoreOlderStories(): Promise<{ restored: number; skipped: number }>;
+  restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord>;
   saveDraftClip(id: string, clip: { sourceUri: string } | { sampleKey: string }, durationMs: number): Promise<void>;

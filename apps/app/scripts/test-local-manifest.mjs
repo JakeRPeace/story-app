@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
 try {
-  for (const name of ['sweep-policy', 'local-manifest-core', 'local-store']) {
+  for (const name of ['sweep-policy', 'local-manifest-core', 'local-store', 'local-store.web']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -16,23 +16,35 @@ try {
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'expo-file-system'", "'./filesystem.mjs'"));
   }
-  // Exercise the native store's actual quarantine and marker implementation.
+  // Exercise the native store with iOS-style overwrite and interrupted moves.
   await writeFile(join(directory, 'filesystem.mjs'), `
 export const files = new Map();
 export const events = [];
+export const moveFaults = {};
 export let wrongSize = false;
-export function reset(bad) { files.clear(); events.length = 0; wrongSize = bad; }
+export function reset(bad) { files.clear(); events.length = 0; wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
 export const Paths = { document: 'document' };
 export class File {
   constructor(parent, name) { this.uri = name ? (parent.uri ?? parent) + '/' + name : parent; }
   get name() { return this.uri.split('/').at(-1); }
   get exists() { return files.has(this.uri); }
   get size() { events.push('size:' + this.name); return Buffer.byteLength(files.get(this.uri) ?? ''); }
-  textSync() { return files.get(this.uri); }
+  get modificationTime() { return 1770000000000; }
+  textSync() { events.push('read:' + this.name); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
   async text() { return this.textSync(); }
   write(text) { files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
   delete() { events.push('delete:' + this.name); files.delete(this.uri); }
-  async move(target) { events.push('move:' + this.name); files.set(target.uri, files.get(this.uri)); files.delete(this.uri); this.uri = target.uri; }
+  async move(target, options = {}) {
+    events.push('move:' + this.name);
+    if (target.exists) {
+      if (!options.overwrite) throw new Error('Destination exists');
+      target.delete();
+    }
+    if (moveFaults.interrupted) throw new Error('Move interrupted');
+    files.set(target.uri, moveFaults.destinationText ?? files.get(this.uri));
+    if (!moveFaults.leaveSource) files.delete(this.uri);
+    this.uri = target.uri;
+  }
 }
 export class Directory {
   constructor(parent, name) { this.uri = parent + '/' + name; }
@@ -41,11 +53,11 @@ export class Directory {
   list() { return [...files.keys()].filter(path => path.startsWith(this.uri + '/')).map(path => new File(path)); }
 }
 `);
-  const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
-  const { canCleanUp } = await import(pathToFileURL(join(directory, 'sweep-policy.mjs')));
+  const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
-  const { files, events, reset } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
+  const { files, events, moveFaults, reset } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
+  const protection = 'document/stories/protected-clips.json';
   const seed = (json, bad = false) => {
     reset(bad);
     if (json !== null) files.set(manifest, json);
@@ -103,33 +115,130 @@ export class Directory {
     createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
     media: { kind: 'file', relativePath: 'stories/local-test-take.mp4' },
   };
-  seed(JSON.stringify({ version: 1, stories: [] }));
+  const fresh = (clips = [], backups = [], json = JSON.stringify({ version: 1, stories: [] })) => {
+    reset(false);
+    if (json !== null) files.set(manifest, json);
+    for (const path of clips) files.set('document/' + path, 'clip');
+    for (const [name, records] of backups) files.set('document/stories/' + name, records);
+    return { ...store };
+  };
+  const clean = async (mock, sweep = true) => {
+    const { records } = await loadManifest(mock);
+    return cleanupManifest(mock, records.filter(validManifestRecord), records.filter(record => !validManifestRecord(record)), now, sweep);
+  };
   const backupPath = 'document/stories/manifest.corrupt-123.json';
-  files.set(backupPath, JSON.stringify({ version: 99, stories: [valid,
-    { ...valid, id: 'local-missing', media: { kind: 'file', relativePath: 'stories/local-missing-take.mp4' } },
-    { invalid: true }] }));
-  files.set('document/' + valid.media.relativePath, 'clip');
-  await store.disableSweep('test');
-  assert.deepEqual(await restoreFromNewestBackup(store, [], now), { restored: 1, skipped: 2 });
-  assert.equal(canCleanUp({ manifest: 'ok', clipPaths: store.listClipPaths(), corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() }), true);
-  assert.equal(store.corruptBackupExists(), false);
-  assert.equal(store.sweepDisabled(), false);
-  assert.equal((await loadManifest(store)).recoveryPending, false);
-  assert.ok(files.has(backupPath));
-  await cleanupManifest(store, [valid], [], now);
-  assert.equal(files.has('document/stories/one.mp4'), false);
-  assert.ok(files.has('document/' + valid.media.relativePath));
-
-  seed(JSON.stringify({ version: 1, stories: [] }));
-  files.set(backupPath, '{broken');
-  await store.disableSweep('test');
-  await startFresh(store);
-  assert.equal(canCleanUp({ manifest: 'ok', clipPaths: store.listClipPaths(), corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() }), true);
-  assert.equal(store.corruptBackupExists(), false);
-  assert.equal(store.sweepDisabled(), false);
-  assert.ok(files.has(backupPath));
-  await cleanupManifest(store, [], [], now);
-  assert.equal(files.has('document/stories/one.mp4'), false);
+  const backupName = backupPath.split('/').at(-1);
+  const backupJson = records => JSON.stringify({ version: 99, stories: records });
+  {
+    const mock = fresh(['stories/one.mp4', valid.media.relativePath], [[backupName, backupJson([valid])]]);
+    await mock.disableSweep('test');
+    await startFresh(mock, []);
+    assert.deepEqual(new Set(mock.protectedClipPaths()), new Set(mock.listClipPaths()));
+    assert.equal(mock.sweepDisabled(), false);
+    assert.equal(mock.corruptBackupExists(), false);
+    assert.ok(files.has(backupPath));
+    await clean(mock); await clean(mock);
+    assert.equal(mock.listClipPaths().length, 2);
+    assert.equal((await loadManifest(mock)).recoveryPending, true);
+    files.set('document/stories/new.mp4', 'clip');
+    await clean(mock);
+    assert.equal(files.has('document/stories/new.mp4'), false);
+    // Protection blocks deletion, and still permits a later restore.
+    assert.equal((await restoreFromNewestBackup(mock, [], now, 'bookshelf-test')).restored, 1);
+    await clean(mock, false); await clean(mock);
+    assert.equal(mock.listClipPaths().length, 2);
+  }
+  for (const backups of [[[backupName, '{broken']], []]) {
+    const mock = fresh(['stories/one.mp4'], backups, null);
+    await loadManifest(mock);
+    assert.deepEqual(await restoreFromNewestBackup(mock, [], now, 'bookshelf-test'), { restored: 0, carried: 0, unresolvedClips: 1, cleared: false });
+    await clean(mock); await clean(mock);
+    assert.equal(mock.sweepDisabled(), true);
+    assert.equal(mock.corruptBackupExists(), backups.length > 0);
+    assert.ok(files.has('document/stories/one.mp4'));
+  }
+  {
+    const mock = fresh(['stories/one.mp4'], [[backupName, '{broken']]);
+    mock.writeProtectedClips = async () => { throw new Error('Protection failed'); };
+    await mock.disableSweep('test');
+    await assert.rejects(startFresh(mock, []), /Protection failed/);
+    await clean(mock); await clean(mock);
+    assert.equal(mock.corruptBackupExists(), true);
+    assert.equal(mock.sweepDisabled(), true);
+    assert.ok(files.has('document/stories/one.mp4'));
+  }
+  {
+    const other = { ...valid, id: 'local-other', durationMs: 456, media: { kind: 'file', relativePath: 'stories/local-other-take.mp4' } };
+    const invalid = { ...valid, id: 'local-invalid', state: 'future', media: { kind: 'file', relativePath: 'stories/local-invalid-take.mp4' } };
+    const mock = fresh([valid.media.relativePath, other.media.relativePath, invalid.media.relativePath], [
+      [backupName, backupJson([valid, { ...other, durationMs: 123 }])], ['manifest.corrupt-456.json', backupJson([other, invalid])],
+    ]);
+    await mock.disableSweep('test');
+    assert.deepEqual(await restoreFromNewestBackup(mock, [], now, 'bookshelf-test'), { restored: 2, carried: 1, unresolvedClips: 0, cleared: true });
+    assert.ok(JSON.parse(files.get(manifest)).stories.some(record => JSON.stringify(record) === JSON.stringify(invalid)));
+    assert.equal(JSON.parse(files.get(manifest)).stories.find(record => record.id === other.id).durationMs, 456);
+    await clean(mock, false); await clean(mock);
+    assert.equal(mock.listClipPaths().length, 3);
+    assert.equal(mock.sweepDisabled(), false);
+    assert.equal(mock.corruptBackupExists(), false);
+  }
+  {
+    const mock = fresh([valid.media.relativePath, 'stories/unmatched.mp4'], [[backupName, backupJson([valid])]]);
+    assert.deepEqual(await restoreFromNewestBackup(mock, [], now, 'bookshelf-test'), { restored: 1, carried: 0, unresolvedClips: 1, cleared: false });
+    await clean(mock, false); await clean(mock);
+    assert.equal(mock.listClipPaths().length, 2);
+    assert.equal(mock.sweepDisabled(), true);
+    assert.equal(mock.corruptBackupExists(), true);
+  }
+  {
+    const invalid = { ...valid, state: 'future' };
+    const mock = fresh([valid.media.relativePath], [[backupName, backupJson([invalid])]]);
+    assert.deepEqual(await restoreFromNewestBackup(mock, [], now, 'bookshelf-test'), { restored: 0, carried: 1, unresolvedClips: 0, cleared: false });
+    await clean(mock); await clean(mock);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [invalid]);
+    assert.ok(files.has('document/' + valid.media.relativePath));
+    assert.equal(mock.sweepDisabled(), true);
+  }
+  {
+    const mock = fresh([valid.media.relativePath], [], null);
+    await loadManifest(mock);
+    assert.equal(mock.sweepDisabled(), true);
+    assert.deepEqual(await restoreFromNewestBackup(mock, [], now, 'bookshelf-rebuilt'), { restored: 1, carried: 0, unresolvedClips: 0, cleared: true });
+    const [rebuilt] = JSON.parse(files.get(manifest)).stories;
+    assert.equal(rebuilt.readerId, 'unknown-reader');
+    assert.equal(rebuilt.bookshelfId, 'bookshelf-rebuilt');
+    assert.equal(rebuilt.state, 'finished');
+    assert.equal(rebuilt.createdAt, new Date(1770000000000).toISOString());
+    assert.equal(rebuilt.updatedAt, rebuilt.createdAt);
+    await clean(mock, false); await clean(mock);
+    assert.ok(files.has('document/' + valid.media.relativePath));
+  }
+  {
+    const missing = { ...valid, media: { kind: 'file', relativePath: 'stories/local-test-missing.mp4' } };
+    const mock = fresh([valid.media.relativePath], [[backupName, backupJson([missing])]]);
+    assert.equal((await restoreFromNewestBackup(mock, [], now, 'bookshelf-test')).cleared, false);
+    assert.equal(JSON.parse(files.get(manifest)).stories[0].readerId, valid.readerId);
+    assert.deepEqual((await mock.listCorruptBackups()).map(backup => backup.name), [backupName]);
+    await clean(mock, false); await clean(mock);
+    assert.ok(files.has('document/' + valid.media.relativePath));
+  }
+  {
+    const current = { ...valid, durationMs: 123 };
+    const mock = fresh([valid.media.relativePath], [[backupName, backupJson([valid])]], JSON.stringify({ version: 1, stories: [current] }));
+    assert.deepEqual(await restoreFromNewestBackup(mock, [current], now, 'bookshelf-test'), { restored: 0, carried: 0, unresolvedClips: 0, cleared: false });
+    assert.equal(mock.corruptBackupExists(), true); // An unused backup is never resolved.
+    await clean(mock, false); await clean(mock);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [current]);
+  }
+  {
+    const mock = fresh([valid.media.relativePath], [], backupJson([valid]).replace('99', '1'));
+    files.set('document/stories/orphan.mp4', 'clip');
+    await clean(mock, false);
+    assert.ok(files.has('document/stories/orphan.mp4'));
+    await clean(mock); await clean(mock);
+    assert.equal(files.has('document/stories/orphan.mp4'), false);
+    assert.equal(events.filter(event => event === 'write:manifest.json.tmp').length, 0);
+  }
 
   seed(JSON.stringify({ version: 1, stories: [] }));
   files.set(backupPath, '{broken');
@@ -146,9 +255,100 @@ export class Directory {
   await assert.rejects(cleanupManifest(failingStore, [expired], [], now), /Write failed/);
   assert.ok(files.has('document/' + valid.media.relativePath));
 
+  {
+    const mock = fresh([valid.media.relativePath, 'stories/protected.mp4']);
+    await persistManifest(mock, [expired]);
+    await startFresh(mock, [expired]);
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/protected.mp4']);
+    await clean(mock); await clean(mock);
+    assert.ok(files.has('document/stories/protected.mp4'));
+    assert.equal(files.has('document/' + valid.media.relativePath), false);
+    await mock.writeProtectedClips([valid.media.relativePath, ...mock.protectedClipPaths()]);
+    files.set('document/' + valid.media.relativePath, 'clip');
+    await persistManifest(mock, [expired]);
+    await clean(mock); await clean(mock);
+    assert.ok(files.has('document/' + valid.media.relativePath));
+  }
+
+  {
+    const protectedPaths = ['stories/one.mp4', 'stories/two.mp4'];
+    const mock = fresh([...protectedPaths, 'stories/orphan.mp4']);
+    files.set(protection + '.tmp', JSON.stringify(protectedPaths));
+    assert.deepEqual(mock.protectedClipPaths(), protectedPaths);
+    await clean(mock); await clean(mock);
+    for (const path of protectedPaths) assert.ok(files.has('document/' + path));
+    assert.equal(events.some(event => /^delete:(one|two)\.mp4$/.test(event)), false);
+    assert.equal(files.has('document/stories/orphan.mp4'), false);
+  }
+  {
+    const mock = fresh(['stories/one.mp4', 'stories/two.mp4', 'stories/three.mp4']);
+    assert.deepEqual(mock.protectedClipPaths(), []);
+    files.set(protection, JSON.stringify(['stories/one.mp4', 'stories/two.mp4']));
+    files.set(protection + '.tmp', JSON.stringify(['stories/two.mp4', 'stories/three.mp4']));
+    assert.deepEqual(mock.protectedClipPaths(), mock.listClipPaths());
+    await clean(mock);
+    assert.equal(events.some(event => /^delete:.*\.mp4$/.test(event)), false);
+  }
+  // Either invalid protection file aborts both draft cleanup and orphan sweeping.
+  for (const name of [protection, protection + '.tmp']) {
+    for (const json of ['{broken', '{}', '["stories/one.mp4",42]']) {
+      const mock = fresh([valid.media.relativePath, 'stories/orphan.mp4']);
+      await persistManifest(mock, [expired]);
+      files.set(protection, '[]');
+      files.set(protection + '.tmp', '[]');
+      files.set(name, json);
+      events.length = 0;
+      assert.throws(() => mock.protectedClipPaths());
+      await assert.rejects(cleanupManifest(mock, [expired], [], now));
+      assert.deepEqual(JSON.parse(files.get(manifest)).stories, [expired]);
+      assert.equal(mock.listClipPaths().length, 2);
+      assert.equal(events.some(event => /^(write|move|delete):/.test(event)), false);
+    }
+  }
+  {
+    const mock = fresh([valid.media.relativePath, 'stories/orphan.mp4']);
+    await persistManifest(mock, [expired]);
+    events.length = 0;
+    const error = new Error('Protection unavailable');
+    mock.protectedClipPaths = () => { throw error; };
+    await assert.rejects(cleanupManifest(mock, [expired], [], now), error);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [expired]);
+    assert.equal(mock.listClipPaths().length, 2);
+    assert.equal(events.some(event => /^(write|move|delete):/.test(event)), false);
+  }
+  {
+    const mock = fresh(['stories/protected.mp4']);
+    files.set(protection, '[]');
+    moveFaults.interrupted = true;
+    await assert.rejects(mock.writeProtectedClips(mock.listClipPaths()), /Move interrupted/);
+    assert.equal(files.has(protection), false);
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/protected.mp4']);
+    await clean(mock);
+    assert.ok(files.has('document/stories/protected.mp4'));
+  }
+  {
+    const mock = fresh();
+    moveFaults.leaveSource = true;
+    const paths = ['stories/protected.mp4'];
+    await mock.writeProtectedClips(paths);
+    assert.deepEqual(JSON.parse(files.get(protection)), paths);
+    assert.equal(files.has(protection + '.tmp'), false);
+    const verified = events.indexOf('read:protected-clips.json');
+    assert.ok(verified >= 0 && verified < events.indexOf('delete:protected-clips.json.tmp'));
+  }
+  {
+    const mock = fresh();
+    moveFaults.leaveSource = true;
+    moveFaults.destinationText = '[]';
+    await assert.rejects(mock.writeProtectedClips(['stories/protected.mp4']), /Clip protection verification failed/);
+    assert.deepEqual(JSON.parse(files.get(protection + '.tmp')), ['stories/protected.mp4']);
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/protected.mp4']);
+    assert.equal(events.includes('delete:protected-clips.json.tmp'), false);
+  }
+
   // Lenient array restore preserves current records on id collisions.
-  files.set(backupPath, JSON.stringify([valid, { ...valid, id: 'local-other', media: null }]));
-  assert.deepEqual(await restoreFromNewestBackup(store, [{ ...valid, durationMs: 123 }], now), { restored: 1, skipped: 1 });
+  fresh([], [[backupName, JSON.stringify([valid, { ...valid, id: 'local-other', media: null }])]]);
+  assert.deepEqual(await restoreFromNewestBackup(store, [{ ...valid, durationMs: 123 }], now, 'bookshelf-test'), { restored: 1, carried: 0, unresolvedClips: 0, cleared: true });
   assert.equal(JSON.parse(files.get(manifest)).stories[0].durationMs, 123);
 
   seed(null);
@@ -159,6 +359,44 @@ export class Directory {
   assert.equal(files.has(manifest + '.tmp'), false);
   assert.ok(events.includes('move:manifest.json.tmp'));
   assert.equal(events.includes('write:manifest.json.tmp'), false);
+
+  // Exercise actual web resolution: Start fresh retains keys; only fully restored backups are deleted.
+  const { localStore: web } = await import(pathToFileURL(join(directory, 'local-store.web.mjs')));
+  const key = 'familystory.localStories.v1';
+  const webFresh = () => {
+    const storage = Object.defineProperties({}, {
+      getItem: { value(name) { return this[name] ?? null; } },
+      setItem: { value(name, json) { this[name] = json; } },
+      removeItem: { value(name) { delete this[name]; } },
+    });
+    globalThis.window = { localStorage: storage };
+    return storage;
+  };
+  {
+    const storage = webFresh();
+    storage[`${key}.corrupt-123`] = backupJson([{ ...valid, media: { kind: 'sample', sampleKey: 'sample-recording' } }]);
+    await web.disableSweep('test');
+    await startFresh(web, []);
+    assert.ok(storage[`${key}.corrupt-123`]);
+    assert.equal((await loadManifest(web)).recoveryPending, true);
+    await clean(web); await clean(web);
+    assert.equal((await restoreFromNewestBackup(web, [], now, 'bookshelf-test')).restored, 1);
+    assert.equal(storage[`${key}.corrupt-123`], undefined);
+    await clean(web, false); await clean(web);
+  }
+  {
+    const storage = webFresh();
+    const sample = { ...valid, media: { kind: 'sample', sampleKey: 'sample-recording' } };
+    storage[`${key}.corrupt-123`] = backupJson([sample]);
+    storage[`${key}.corrupt-456`] = backupJson([sample, { invalid: true }]);
+    assert.deepEqual(await restoreFromNewestBackup(web, [], now, 'bookshelf-test'), { restored: 1, carried: 1, unresolvedClips: 0, cleared: false });
+    assert.ok(storage[`${key}.corrupt-123`]); // Unused older duplicate remains unresolved.
+    assert.ok(storage[`${key}.corrupt-456`]); // Carried unknown data is not fully restored.
+    assert.deepEqual((await web.listCorruptBackups()).map(backup => backup.name), [`${key}.corrupt-123`]);
+    await clean(web, false); await clean(web);
+    assert.deepEqual(JSON.parse(storage[key]).stories, [sample, { invalid: true }]);
+  }
+  delete globalThis.window;
   console.info('Local manifest integration tests passed');
 } finally {
   await rm(directory, { recursive: true, force: true });

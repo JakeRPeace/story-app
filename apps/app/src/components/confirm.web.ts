@@ -7,5 +7,5 @@ export async function confirmRecordAgain(): Promise<boolean> {
 }
 
 export async function confirmStartFresh(): Promise<boolean> {
-  return window.confirm("Start fresh?\nYour older Stories stay saved, but we'll stop trying to show them.");
+  return window.confirm("Start fresh?\nYour older recordings stay saved in this browser, but we'll stop trying to show them.");
 }

@@ -36,6 +36,8 @@ export default function BookshelfScreen() {
   const { session } = useAuth();
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
+  const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
+  const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
 
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
@@ -86,15 +88,16 @@ export default function BookshelfScreen() {
             )}
             {(recoveryNotice || (recoveryPending && showRecovery)) && (
               <View style={styles.list}>
-                <ThemedText>{Platform.OS === 'web'
-                  ? "Some older Stories couldn't be shown. They're kept safely in this browser and nothing was deleted."
-                  : "Some older Stories couldn't be shown. They're kept safely on this phone and nothing was deleted."}</ThemedText>
-                <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy} onPress={() => {
+                <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>
+                <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
+                  if (!bookshelf) return;
                   setBusy(true);
-                  void restoreOlderStories().then(({ restored }) => {
-                    setRestoreMessage(restored ? `We brought back ${restored} Stories.` : "We couldn't bring back any Stories.");
+                  void restoreOlderStories(bookshelf.id).then(({ restored, unresolvedClips }) => {
+                    setRestoreMessage(restored > 0
+                      ? `We brought back ${restored} ${restored === 1 ? 'Story' : 'Stories'}.${unresolvedClips ? ` Some older recordings are still saved ${savedLocation}.` : ''}`
+                      : restoreFailed);
                     setShowRecovery(false);
-                  }).catch(() => setError(true)).finally(() => setBusy(false));
+                  }).catch(() => setRestoreMessage(restoreFailed)).finally(() => setBusy(false));
                 }} />
                 <PlayerButton label="Start fresh" testID="start-fresh" disabled={busy} onPress={() => {
                   void (async () => {
