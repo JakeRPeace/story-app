@@ -58,7 +58,7 @@ export function RecoveredRecordingCard({ record, number, signedInReaderId, busy,
       ) : (
         <ThemedText>{`Waiting for ${readerName} to add this.`}</ThemedText>
       )}
-      <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} disabled={busy || discardBlocked} onPress={onDiscard} />
+      <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} variant="destructive" disabled={busy || discardBlocked} onPress={onDiscard} />
     </View>
   );
 }

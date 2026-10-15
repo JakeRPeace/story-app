@@ -17,7 +17,9 @@ export function StoryNote({ story }: { story: Pick<StorySummary, 'note' | 'reade
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Palette.page,
+    backgroundColor: Palette.card,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
     borderRadius: Radii.md,
     padding: SpacingScale.md,
     gap: SpacingScale.sm,

@@ -66,7 +66,7 @@ export function DraftReview({ source, listenerName, note, onChangeNote, busy }: 
           }}
           textAlignVertical="top"
           style={styles.input}
-          selectionColor={Palette.berry}
+          selectionColor={Palette.sageButton}
         />
         <ThemedText
           type="small"
@@ -88,8 +88,10 @@ const styles = StyleSheet.create({
   preview: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
     backgroundColor: Palette.playerChrome,
   },
   video: {
@@ -98,16 +100,21 @@ const styles = StyleSheet.create({
   },
   note: {
     gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
   },
   input: {
     minHeight: 112,
     padding: SpacingScale.md,
     borderWidth: 1,
     borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
+    borderRadius: Radii.lg,
     backgroundColor: Palette.card,
     color: Palette.ink,
-    fontFamily: FontFamily.sans,
+    fontFamily: FontFamily.body,
     fontSize: 16,
     lineHeight: 24,
   },

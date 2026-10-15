@@ -52,6 +52,8 @@ The values below are sampled from option A's HTML. Keep watercolor washes decora
 
 Use white or warm-paper text on the sage primary button only after verifying the chosen button shade meets the control contrast target. Do not use muted or watercolor accent colors for small body text without checking contrast.
 
+**Implementation contrast check (2026-10-15):** The app uses `muted` `#6c6757` (5.23:1 on paper `#faf6eb`, 5.10:1 on page `#f8f3e7`), a darkened primary button fill `#566b4a` (5.84:1 with white text), and secondary green text `#3d5138` on `#e2e9d9` (6.94:1). The record berry `#bd6d69` is a text-free control surface with 3.41:1 contrast against the page. Error text `#7a3948` on blush notice `#f4e1dc` is 6.64:1; the rose notice rule `#9e5c60` is 4.01:1 against that background. Card fills use solid warm paper `#fffdf7`, an allowed alternative to the sampled translucent fill. Wash colors remain decorative and are never used for text or controls.
+
 ## Typography
 
 | Role | Typeface | Guidance |
@@ -61,6 +63,8 @@ Use white or warm-paper text on the sage primary button only after verifying the
 | Secondary emphasis | Lora Italic | Use sparingly for subtitles and gentle supporting lines. |
 
 The option A font files are CormorantGaramond.ttf, Lora.ttf, and Lora-Italic.ttf. Load fonts before showing branded screens and use Georgia/serif fallbacks on web. Replace the current Lora + DM Sans setup from PR #28 in apps/app/src/app/_layout.tsx, apps/app/src/constants/theme.ts, apps/app/src/components/themed-text.tsx, and apps/app/src/global.css. Use the licensed local font assets or an SDK-compatible font package; do not fetch fonts at runtime.
+
+The app font package setup loads Lora Regular, Medium, SemiBold, Bold, and Medium Italic for body, control, and tagline roles; Cormorant Garamond Medium, SemiBold, and Medium Italic cover display and heading roles.
 
 Option A specifies a minimum readable size of 13px in its mockup brief. Keep dates and small labels at or above 13px where possible; do not shrink required controls or Story titles to fit. Respect system text scaling and allow titles and instructions to wrap.
 

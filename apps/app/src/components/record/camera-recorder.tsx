@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { CameraView } from 'expo-camera';
 import { Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -8,7 +8,7 @@ import { confirmDiscard } from '@/components/confirm';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { createDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
 import { maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
@@ -251,6 +251,7 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
   const elapsedSeconds = Math.floor(elapsedMs / 1000);
   const remainingSeconds = Math.max(0, maxDuration - elapsedSeconds);
   const timeWarning = recording && recordingWarning(maxDuration, elapsedSeconds);
+  const recordDisabled = !cameraReady || saving || (!recording && needsCheck);
 
   return (
     <View style={styles.content}>
@@ -285,18 +286,31 @@ export function CameraRecorder({ readerId, bookshelfId, reuseExistingDraft, onBu
             <ThemedText>Keep the app open while you record.</ThemedText>
           </View>
         )}
-        {!pendingTake && <PlayerButton
-          label={recording ? 'Stop' : 'Start recording'}
-          variant="onMediaPrimary"
-          disabled={!cameraReady || saving || (!recording && needsCheck)}
-          onPress={recording ? confirmStop : () => void startRecording()}
-        />}
+        {!pendingTake && (
+          <View style={styles.recordControl}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={recording ? 'Stop recording' : 'Start recording'}
+              disabled={recordDisabled}
+              onPress={recording ? confirmStop : () => void startRecording()}
+              style={({ pressed }) => [
+                styles.recordTarget,
+                pressed && !recordDisabled && styles.recordPressed,
+                recordDisabled && styles.recordDisabled,
+              ]}>
+              <View style={styles.recordButton}>
+                <View style={recording ? styles.stopMark : styles.recordDot} />
+              </View>
+            </Pressable>
+            <ThemedText style={styles.recordCaption}>{recording ? 'Tap to stop' : 'Tap to start'}</ThemedText>
+          </View>
+        )}
       </PermissionGate>
       {saving && <ThemedText>Saving your Story…</ThemedText>}
       {!!message && <ThemedText style={styles.error}>{message}</ThemedText>}
       {pendingTake && !saving && <>
         <PlayerButton label="Try saving again" testID="retry-save" variant="onMediaPrimary" disabled={needsCheck} onPress={() => void retrySave()} />
-        <PlayerButton label="Discard" disabled={needsCheck} onPress={() => void discardTake()} />
+        <PlayerButton label="Discard" variant="destructive" disabled={needsCheck} onPress={() => void discardTake()} />
       </>}
     </View>
   );
@@ -317,7 +331,9 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 400,
     overflow: 'hidden',
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
+    borderWidth: 2,
+    borderColor: Palette.cardBorder,
     backgroundColor: Palette.playerChrome,
   },
   camera: {
@@ -333,11 +349,55 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SpacingScale.xs,
     padding: SpacingScale.md,
-    borderRadius: Radii.md,
     backgroundColor: Palette.green,
+    borderRadius: Radii.lg,
+  },
+  recordControl: {
+    alignItems: 'center',
+    gap: SpacingScale.xs,
+  },
+  recordTarget: {
+    width: SpacingScale.touchTarget + 32,
+    height: SpacingScale.touchTarget + 32,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recordButton: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.recordBerry,
+    borderWidth: 3,
+    borderColor: Palette.card,
+    ...Shadows.button,
+  },
+  recordDot: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: Palette.card,
+  },
+  stopMark: {
+    width: 22,
+    height: 22,
+    borderRadius: 3,
+    backgroundColor: Palette.card,
+  },
+  recordCaption: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: Palette.muted,
+  },
+  recordPressed: {
+    opacity: 0.76,
+  },
+  recordDisabled: {
+    opacity: 0.5,
   },
   elapsed: {
-    fontFamily: FontFamily.sansSemiBold,
+    fontFamily: FontFamily.bodySemiBold,
     fontSize: 32,
     lineHeight: 40,
     fontVariant: ['tabular-nums'],
@@ -347,7 +407,7 @@ const styles = StyleSheet.create({
   },
   warning: {
     color: Palette.error,
-    fontFamily: FontFamily.sansSemiBold,
+    fontFamily: FontFamily.bodySemiBold,
   },
   error: {
     color: Palette.error,

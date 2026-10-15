@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
@@ -107,6 +107,7 @@ export default function RecordScreen() {
       <PlayerButton
         label="Discard"
         testID="discard-story"
+        variant="destructive"
         disabled={busy || needsCheck}
         onPress={() => void act(async () => {
           if (needsCheck || !await confirmDiscard() || !mountedRef.current) return;
@@ -136,6 +137,11 @@ export default function RecordScreen() {
             <>
               <ThemedText type="title">Record a Story</ThemedText>
               <ThemedText>Stories can be up to 30 minutes.</ThemedText>
+              {Platform.OS !== 'web' && (
+                <View style={styles.tipCard}>
+                  <ThemedText type="small">Your Story is saved on this phone.</ThemedText>
+                </View>
+              )}
               {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
               {pendingTakeWriteFailed && (
                 <>
@@ -146,7 +152,7 @@ export default function RecordScreen() {
                         await retryPendingTake(bookshelf?.id);
                         hapticSuccess();
                       })} />
-                      <PlayerButton label="Discard" disabled={busy || needsCheck} onPress={() => void act(async () => {
+                      <PlayerButton label="Discard" variant="destructive" disabled={busy || needsCheck} onPress={() => void act(async () => {
                         if (await confirmDiscard()) {
                           await discardPendingTake();
                           hapticLightImpact();
@@ -189,7 +195,7 @@ export default function RecordScreen() {
                     <PlayerButton
                       label="Use sample clip"
                       testID="use-sample-clip"
-                      variant={Platform.OS === 'web' ? 'onMediaPrimary' : 'themed'}
+                      variant="onMediaSecondary"
                       disabled={busy || cameraBusy || !bookshelf || needsCheck}
                       onPress={() => void act(async () => {
                         if (!bookshelf || needsCheck) return;
@@ -219,10 +225,17 @@ export default function RecordScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.paper,
+    backgroundColor: Palette.page,
   },
   content: {
     padding: SpacingScale.gutter,
     gap: SpacingScale.lg,
+  },
+  tipCard: {
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: SpacingScale.md,
+    backgroundColor: Palette.card,
   },
 });

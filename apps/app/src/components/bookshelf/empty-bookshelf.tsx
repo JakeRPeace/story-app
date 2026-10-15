@@ -9,6 +9,8 @@ type EmptyBookshelfProps = {
   bookshelfName: string;
   /** Undefined when the child's name is missing; copy then says "your child". */
   childName?: string;
+  isReader?: boolean;
+  onRecordStory?: () => void;
   onAddStory?: () => void;
   onInvite?: () => void;
 };
@@ -21,9 +23,32 @@ type EmptyBookshelfProps = {
 export function EmptyBookshelf({
   bookshelfName,
   childName,
+  isReader = false,
+  onRecordStory,
   onAddStory,
   onInvite,
 }: EmptyBookshelfProps) {
+  if (isReader) {
+    return (
+      <ThemedView type="backgroundElement" style={styles.container}>
+        <ThemedText type="default" style={[styles.heading, styles.centered]}>
+          A Story from you would make this Bookshelf even more special. ❤️
+        </ThemedText>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Record a Story"
+          accessibilityState={{ disabled: !onRecordStory }}
+          disabled={!onRecordStory}
+          onPress={onRecordStory}
+          style={({ pressed }) => [styles.target, pressed && styles.pressed, !onRecordStory && styles.disabled]}>
+          <ThemedView type="backgroundSelected" style={styles.button}>
+            <ThemedText type="smallBold" style={styles.buttonLabel}>Record a Story</ThemedText>
+          </ThemedView>
+        </Pressable>
+      </ThemedView>
+    );
+  }
+
   // One name check for both fallbacks, so an empty or blank name can't produce "read to ."
   const name = childName?.trim() || undefined;
   const readTo = name ?? 'your child';
@@ -88,10 +113,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SpacingScale.lg,
     padding: SpacingScale.xl,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
+    ...Shadows.tab,
   },
   heading: {
-    fontFamily: FontFamily.serif,
+    fontFamily: FontFamily.displaySemiBold,
     textAlign: 'center',
   },
   centered: {
@@ -106,17 +132,17 @@ const styles = StyleSheet.create({
     minHeight: SpacingScale.touchTarget,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: Palette.berry,
+    backgroundColor: Palette.sageButton,
     ...Shadows.button,
   },
   buttonLabel: {
     color: Palette.white,
     fontSize: 14,
-    fontFamily: FontFamily.sansSemiBold,
+    fontFamily: FontFamily.bodySemiBold,
   },
   secondary: {
     color: Palette.greenText,
-    fontFamily: FontFamily.sansSemiBold,
+    fontFamily: FontFamily.bodySemiBold,
     fontSize: 14,
     textAlign: 'center',
   },

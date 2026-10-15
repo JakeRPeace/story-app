@@ -22,15 +22,15 @@ const styles = StyleSheet.create({
     gap: SpacingScale.xs,
   },
   title: {
-    fontFamily: FontFamily.serif,
-    fontSize: 27,
-    lineHeight: 35,
-    color: Palette.ink,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 32,
+    lineHeight: 40,
+    color: Palette.leaf,
   },
   tagline: {
     fontSize: 15,
     lineHeight: 15 * 1.65,
     color: Palette.muted,
-    fontFamily: FontFamily.serifItalic,
+    fontFamily: FontFamily.bodyItalic,
   },
 });

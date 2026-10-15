@@ -95,7 +95,7 @@ export default function StoryPlayerScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.paper,
+    backgroundColor: Palette.page,
   },
   scrollContent: {
     alignItems: 'center',
@@ -131,7 +131,7 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
   },
   readBy: {
-    fontFamily: FontFamily.sans,
+    fontFamily: FontFamily.body,
     color: Palette.muted,
   },
 });
