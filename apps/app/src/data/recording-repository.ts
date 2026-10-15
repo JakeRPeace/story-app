@@ -1,5 +1,6 @@
 import type { LocalStoryRecord } from './local-story-repository';
 import type { RestoreResult } from './local-manifest-core';
+import type { StorySummary } from './story-repository';
 
 export interface RecordingRepository {
   recoverPendingTake(bookshelfId: string): Promise<void>;
@@ -13,7 +14,8 @@ export interface RecordingRepository {
   keepRecoveredRecording(id: string, readerId: string): Promise<void>;
   createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord>;
   saveDraftClip(id: string, clip: { sourceUri: string } | { sampleKey: string }, durationMs: number): Promise<void>;
-  finishDraft(id: string, readerId?: string): Promise<void>;
+  finishDraft(id: string, readerId?: string, options?: { note?: string }): Promise<void>;
+  getDraftPlaybackSource(id: string): StorySummary['playbackSource'];
   discardDraft(id: string): Promise<void>;
   getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
   listRecoveredRecordings(): LocalStoryRecord[];

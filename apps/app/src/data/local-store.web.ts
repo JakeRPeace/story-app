@@ -1,4 +1,4 @@
-import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, removeStoryNotesFromBackup, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
@@ -186,6 +186,21 @@ export const localStore = {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(key, json);
       lastSeen = json;
+    }
+  },
+  async removeStoryNotes(ids: string[]): Promise<void> {
+    if (typeof window === 'undefined') return;
+    for (const name of this.unresolvedBackupNames(true)) {
+      const json = window.localStorage.getItem(name);
+      if (json === null) continue;
+      const redacted = removeStoryNotesFromBackup(json, ids);
+      if (redacted === json) continue;
+      const temporary = `${name}.note-erasure`;
+      window.localStorage.setItem(temporary, redacted);
+      if (window.localStorage.getItem(temporary) !== redacted) throw new Error('Story note erasure failed');
+      window.localStorage.setItem(name, redacted);
+      if (window.localStorage.getItem(name) !== redacted) throw new Error('Story note erasure failed');
+      window.localStorage.removeItem(temporary);
     }
   },
   async moveClipIn(_sourceUri: string, _storyId: string): Promise<string> {

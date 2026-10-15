@@ -6,7 +6,7 @@
  * NSURLIsExcludedFromBackupKey on stories/.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, removeStoryNotesFromBackup, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
@@ -526,6 +526,23 @@ export const localStore = {
     await temporary.move(new File(dir, 'manifest.json'), { overwrite: true });
     const leftover = new File(dir, 'manifest.json.tmp');
     if (leftover.exists) leftover.delete();
+  },
+
+  async removeStoryNotes(ids: string[]): Promise<void> {
+    for (const backup of this.unresolvedBackups(true)) {
+      if (!backup.exists) continue;
+      const json = await backup.text();
+      const redacted = removeStoryNotesFromBackup(json, ids);
+      if (redacted === json) continue;
+      // Keep a verified, discoverable recovery copy until replacement is verified.
+      // An interrupted overwrite must not lose unrelated Stories in the backup.
+      const temporary = new File(directory(), backup.name.replace(/\.json$/, '.note-erasure.json'));
+      temporary.write(redacted);
+      if (await temporary.text() !== redacted) throw new Error('Story note erasure failed');
+      await temporary.copy(backup, { overwrite: true });
+      if (await backup.text() !== redacted) throw new Error('Story note erasure failed');
+      temporary.delete();
+    }
   },
 
   async moveClipIn(sourceUri: string, storyId: string): Promise<string> {

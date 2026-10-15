@@ -10,8 +10,60 @@ export type ManifestRecord = {
   createdAt: string;
   updatedAt: string;
   durationMs?: number;
+  /** Private family content; never include in diagnostics. */
+  note?: string;
   media: { kind: 'file'; relativePath: string } | { kind: 'sample'; sampleKey: string } | null;
 };
+
+export const MANIFEST_VERSION = 2;
+export const STORY_NOTE_MAX_LENGTH = 280;
+
+/** Optional family content must never make an otherwise readable Story fail to load. */
+export function sanitizeStoryNote(value: unknown): string | undefined {
+  return typeof value === 'string' ? value.trim().slice(0, STORY_NOTE_MAX_LENGTH).trimEnd() || undefined : undefined;
+}
+
+function sanitizeRecordNote(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !Object.hasOwn(value, 'note')) return value;
+  const { note, ...rest } = value as Record<string, unknown>;
+  const sanitized = sanitizeStoryNote(note);
+  if (sanitized !== undefined && sanitized === note) return value;
+  return sanitized === undefined ? rest : { ...rest, note: sanitized };
+}
+
+/** v1 records need no new fields. Preserve unknown records and all unrelated data. */
+export function migrateManifest(value: unknown): { version: number; stories: unknown[] } {
+  const manifest = value as { version?: unknown; stories?: unknown } | null;
+  if (!manifest || (manifest.version !== 1 && manifest.version !== MANIFEST_VERSION) || !Array.isArray(manifest.stories)) {
+    throw new Error('Invalid manifest');
+  }
+  return { version: MANIFEST_VERSION, stories: manifest.stories.map(sanitizeRecordNote) };
+}
+
+/** Erase only the removed Stories' notes; retain recovery metadata and every other Story. */
+export function removeStoryNotesFromBackup(json: string, ids: readonly string[]): string {
+  let parsed;
+  let records: unknown[];
+  try {
+    parsed = JSON.parse(json);
+    records = Array.isArray(parsed) ? parsed : parsed?.stories;
+    if (!Array.isArray(records)) throw new Error('Invalid backup');
+  } catch {
+    // Do not report successful erasure while a matching unreadable backup remains.
+    if (ids.some((id) => json.includes(id))) throw new Error('Story backup needs a check');
+    return json;
+  }
+  let changed = false;
+  const next = records.map((record) => {
+    if (!record || typeof record !== 'object' || Array.isArray(record)) return record;
+    const value = record as Record<string, unknown>;
+    if (typeof value.id !== 'string' || !ids.includes(value.id) || !Object.hasOwn(value, 'note')) return record;
+    const { note: _note, ...rest } = value;
+    changed = true;
+    return rest;
+  });
+  return changed ? JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next }) : json;
+}
 
 export function validManifestRecord(value: unknown): value is ManifestRecord {
   const record = value as ManifestRecord;
@@ -87,6 +139,7 @@ export interface ManifestStore {
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
+  removeStoryNotes(ids: string[]): Promise<void>;
   corruptBackupExists(includeResolved?: boolean): boolean;
   sweepDisabled(): boolean;
   disableSweep(fingerprint: string): Promise<void>;
@@ -192,7 +245,22 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
 }
 
 export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = []) {
-  await store.writeManifest(JSON.stringify({ version: 1, stories: [...stories, ...unknownRecords] }));
+  const next = [...stories, ...unknownRecords].map(sanitizeRecordNote);
+  const previousJson = await store.readManifest();
+  let previous: unknown[] = [];
+  try {
+    const parsed = previousJson === null ? null : JSON.parse(previousJson);
+    if (Array.isArray(parsed?.stories)) previous = parsed.stories;
+  } catch { /* The loader quarantines unreadable manifests before mutation. */ }
+  const ids = new Set(next.map((record) => recordInfo(record)?.id));
+  const removedIds = previous.flatMap((record) => {
+    const id = recordInfo(record)?.id;
+    return typeof id === 'string' && !ids.has(id) ? [id] : [];
+  });
+  // This also covers expiry, replacement, discard and any erase-all write.
+  // Redact backups before committing removal, so failed erasure retains the live Story.
+  if (removedIds.length) await store.removeStoryNotes(removedIds);
+  await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next }));
 }
 
 export async function checkProtection(store: ManifestStore) {
@@ -213,9 +281,9 @@ export async function loadManifest(store: ManifestStore) {
   let records: unknown[] = [];
   if (json !== null) {
     try {
-      const manifest = JSON.parse(json);
-      if (manifest?.version !== 1 || !Array.isArray(manifest.stories)) throw new Error('Invalid manifest');
-      records = manifest.stories;
+      // Migrate in memory; the next normal atomic write commits the new version.
+      // Loading must not write around unreadable protection or recovery safeguards.
+      records = migrateManifest(JSON.parse(json)).stories;
     } catch {
       // Quarantine must verify the copy before removing the original or allowing writes.
       await store.quarantineManifest(json);
@@ -291,7 +359,7 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     let records: unknown[];
     try {
       const parsed = JSON.parse(backup.json);
-      records = Array.isArray(parsed) ? parsed : parsed?.stories;
+      records = (Array.isArray(parsed) ? parsed : parsed?.stories)?.map(sanitizeRecordNote);
       if (!Array.isArray(records)) throw new Error('Invalid backup');
     } catch { parseFailed = true; continue; }
     let used = 0;

@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -496,7 +496,7 @@ export function assignRecoveredRecordingReader(id: string, readerId: string): Pr
   });
 }
 
-async function finishRecording(draft: LocalStoryRecord, readerId?: string): Promise<void> {
+async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string }): Promise<void> {
   if ((draft.recovered || draft.readerId === 'unknown-reader') &&
     (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
     throw new Error('Only the assigned Reader can add this recording');
@@ -506,7 +506,13 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string): Prom
   }
   await persist(
     stories.map((s) =>
-      s === draft ? { ...s, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
+      s === draft ? {
+        ...s,
+        ...(options ? { note: sanitizeStoryNote(options.note) } : {}),
+        recovered: undefined,
+        state: 'finished',
+        updatedAt: new Date().toISOString(),
+      } : s,
     ),
   );
   log('finished', draft.id);
@@ -518,8 +524,8 @@ export function keepRecoveredRecording(id: string, readerId: string): Promise<vo
 }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string, readerId?: string): Promise<void> {
-  return mutate(() => finishRecording(draftById(id), readerId));
+export function finishDraft(id: string, readerId?: string, options?: { note?: string }): Promise<void> {
+  return mutate(() => finishRecording(draftById(id), readerId, options));
 }
 
 /** A-06: remove the draft atomically before deleting its media; log ids only. */
@@ -533,6 +539,32 @@ export function discardDraft(id: string): Promise<void> {
   });
 }
 
+/** Remove the entire Story, including its note, before deleting its media. */
+export function deleteStory(id: string): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const record = stories.find((s) => s.id === id);
+    if (!record) throw new Error('Saved Story unavailable');
+    await persist(stories.filter((s) => s !== record));
+    await deleteMedia(record);
+    log('deleted', id);
+  });
+}
+
+function recordingPlaybackSource(record: LocalStoryRecord): StorySummary['playbackSource'] {
+  return record.media?.kind === 'sample'
+    ? sampleClipByKey[record.media.sampleKey]
+    : record.media?.kind === 'file'
+      ? localStore.resolveClipUri(record.media.relativePath)
+      : undefined;
+}
+
+/** Resolve saved takes through the data boundary, including bundled web samples. */
+export function getDraftPlaybackSource(id: string): StorySummary['playbackSource'] {
+  const draft = stories.find((record) => record.id === id && record.state === 'draft');
+  return draft ? recordingPlaybackSource(draft) : undefined;
+}
+
 function localSummary(record: LocalStoryRecord): StorySummary {
   const reader = people.find((p) => p.id === record.readerId);
   const name = reader?.displayName.trim();
@@ -544,12 +576,8 @@ function localSummary(record: LocalStoryRecord): StorySummary {
     readerNameMissing: !name,
     readerImageUrl: reader?.profileImageUrl,
     createdAt: record.createdAt,
-    playbackSource:
-      record.media?.kind === 'sample'
-        ? sampleClipByKey[record.media.sampleKey]
-        : record.media?.kind === 'file'
-          ? localStore.resolveClipUri(record.media.relativePath)
-          : undefined,
+    playbackSource: recordingPlaybackSource(record),
+    note: record.note,
   };
 }
 
@@ -557,6 +585,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
 function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
   const repository: StoryRepository = {
     ...fixtureStoryRepository,
+    deleteStory,
     listStories(bookshelfId) {
       return [
         ...fixtureStoryRepository.listStories(bookshelfId),
@@ -612,6 +641,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
 /** Read the latest snapshot outside React (for example, static route generation). */
 export const localStoryRepository: StoryRepository = {
   ...fixtureStoryRepository,
+  deleteStory,
   listStories: (bookshelfId) => snapshot.repository.listStories(bookshelfId),
   getStory: (id) => snapshot.repository.getStory(id),
   getNextStory: (bookshelfId, id) => snapshot.repository.getNextStory(bookshelfId, id),
