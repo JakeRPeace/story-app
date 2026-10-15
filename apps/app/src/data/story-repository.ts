@@ -43,6 +43,8 @@ export type StorySummary = {
   createdAt: string;
   /** Undefined when the Story has nothing playable; the Player shows its error state. */
   playbackSource?: StoryPlaybackSource;
+  /** Optional private message from the Reader to the listener. */
+  note?: string;
 };
 
 export interface StoryRepository {
@@ -53,6 +55,8 @@ export interface StoryRepository {
   listStories(bookshelfId: string): StorySummary[];
   /** A visible Story on any accessible Bookshelf; undefined otherwise (e.g. still uploading). */
   getStory(storyId: string): StorySummary | undefined;
+  /** Delete a locally saved Story and its family content. Sample Stories are read-only. */
+  deleteStory(storyId: string): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): string[];
   /**
@@ -110,6 +114,7 @@ function toSummary(story: Story): StorySummary {
     readerImageUrl: reader?.profileImageUrl,
     createdAt: story.createdAt,
     playbackSource: sampleMediaByStoryId[story.id] ?? story.videoUrl,
+    note: story.note,
   };
 }
 
@@ -136,6 +141,10 @@ export const fixtureStoryRepository: StoryRepository = {
   getStory(storyId) {
     const story = fixtures.stories.find((s) => s.id === storyId);
     return story && isStoryVisible(story, accessibleBookshelfIds()) ? toSummary(story) : undefined;
+  },
+
+  async deleteStory() {
+    throw new Error('Sample Stories cannot be deleted');
   },
 
   listStoryIds() {

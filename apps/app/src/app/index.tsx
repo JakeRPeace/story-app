@@ -37,7 +37,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -176,7 +176,12 @@ export default function BookshelfScreen() {
             )}
             {needsCheck && (
               <View style={styles.protectionCard}>
-                <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>
+                {pendingStoryRemovalRepair ? (
+                  <>
+                    <ThemedText>{`The removal log has ${pendingStoryRemovalRepair.validEntryIds.length} readable ${pendingStoryRemovalRepair.validEntryIds.length === 1 ? 'request' : 'requests'} and ${pendingStoryRemovalRepair.unreadableCount} unreadable ${pendingStoryRemovalRepair.unreadableCount === 1 ? 'entry' : 'entries'}. Nothing will be restored while this check is open.`}</ThemedText>
+                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won&apos;t delete recordings.</ThemedText>
+                  </>
+                ) : <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>}
                 <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>
                 <PlayerButton label="Repair" testID="repair-protection" disabled={busy} onPress={() => {
                   setBusy(true);

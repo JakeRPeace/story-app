@@ -1,0 +1,117 @@
+import { useEvent } from 'expo';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { useRef } from 'react';
+import { Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
+
+import { ThemedText } from '@/components/themed-text';
+import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { STORY_NOTE_MAX_LENGTH } from '@/data';
+import type { StorySummary } from '@/data/story-repository';
+
+/** A paused preview and an optional family note, held in memory until Finish. */
+export function DraftReview({ source, listenerName, note, onChangeNote, busy }: {
+  source: StorySummary['playbackSource'];
+  listenerName?: string;
+  note: string;
+  onChangeNote(note: string): void;
+  busy: boolean;
+}) {
+  const player = useVideoPlayer(source ?? null);
+  const { status } = useEvent(player, 'statusChange', { status: player.status });
+  const input = useRef<TextInput>(null);
+  const label = `Note to ${listenerName?.trim() || 'your listener'}`;
+  const hint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
+  const noteLength = Array.from(note).length;
+  const videoLabel = 'Review your recorded Story';
+
+  return (
+    <View style={styles.content}>
+      <View
+        style={styles.preview}
+        {...(Platform.OS === 'web' ? { role: 'group' as const, 'aria-label': videoLabel } : null)}>
+        <VideoView
+          player={player}
+          style={styles.video}
+          nativeControls
+          contentFit="contain"
+          fullscreenOptions={{ enable: true }}
+          playsInline
+          accessibilityLabel={Platform.OS === 'web' ? undefined : videoLabel}
+          testID="draft-preview"
+        />
+      </View>
+      {(source === undefined || status === 'error') && (
+        <ThemedText>We couldn&apos;t play this take. You can still finish or record again.</ThemedText>
+      )}
+      <View style={styles.note}>
+        <ThemedText type="smallBold">{label} (optional)</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">{hint}</ThemedText>
+        <TextInput
+          ref={input}
+          testID="story-note-input"
+          accessibilityLabel={label}
+          accessibilityHint={hint}
+          value={note}
+          onChangeText={(value) => onChangeNote(Array.from(value).slice(0, STORY_NOTE_MAX_LENGTH).join(''))}
+          editable={!busy}
+          multiline
+          returnKeyType={Platform.OS === 'web' ? undefined : 'done'}
+          enterKeyHint="done"
+          submitBehavior="blurAndSubmit"
+          // React Native Web 0.21 still uses this prop for multiline Enter handling.
+          blurOnSubmit={Platform.OS === 'web' ? true : undefined}
+          onSubmitEditing={() => {
+            input.current?.blur();
+            Keyboard.dismiss();
+          }}
+          textAlignVertical="top"
+          style={styles.input}
+          selectionColor={Palette.berry}
+        />
+        <ThemedText
+          type="small"
+          themeColor="textSecondary"
+          style={styles.counter}
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={`${noteLength} of ${STORY_NOTE_MAX_LENGTH} characters used`}>
+          {`${noteLength}/${STORY_NOTE_MAX_LENGTH}`}
+        </ThemedText>
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  content: {
+    gap: SpacingScale.lg,
+  },
+  preview: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    borderRadius: Radii.lg,
+    overflow: 'hidden',
+    backgroundColor: Palette.playerChrome,
+  },
+  video: {
+    width: '100%',
+    height: '100%',
+  },
+  note: {
+    gap: SpacingScale.sm,
+  },
+  input: {
+    minHeight: 112,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.md,
+    backgroundColor: Palette.card,
+    color: Palette.ink,
+    fontFamily: FontFamily.sans,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  counter: {
+    alignSelf: 'flex-end',
+  },
+});

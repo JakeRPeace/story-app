@@ -10,7 +10,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 
-import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, DRAFT_RETENTION_DAYS, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -24,6 +24,8 @@ let protectionUnreadable = false;
 let pendingTake: PendingTake | null = null;
 let pendingTakeNeedsCheck = false;
 let needsCheck = false;
+let storageNeedsCheck = false;
+let pendingStoryRemovalRepair: PendingStoryRemovalRepairSummary | null = null;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -43,6 +45,7 @@ export type LocalStoriesSnapshot = {
   retryPendingTake(bookshelfId?: string): Promise<void>;
   discardPendingTake(): Promise<void>;
   needsCheck: boolean;
+  pendingStoryRemovalRepair: PendingStoryRemovalRepairSummary | null;
   restoreOlderStories(bookshelfId: string): Promise<RestoreResult>;
   startFreshKeepingFiles(): Promise<void>;
   repairProtection(): Promise<void>;
@@ -82,7 +85,11 @@ const log = (action: string, id?: string) => {
 };
 
 async function deleteMedia(record: LocalStoryRecord, includeId = true) {
-  const allowed = await localStore.appendTombstones([...(includeId ? [record.id] : []), ...fileReferences([record])]);
+  const entries = [...(includeId ? [record.id] : []), ...fileReferences([record])];
+  // A durable removal replay may already have committed these entries and
+  // deleted the clip. Avoid immediately pruning that new deletion history.
+  const protection = await checkProtection(localStore);
+  const allowed = !protection.needsCheck && (entries.every((entry) => protection.tombstones.has(entry)) || await localStore.appendTombstones(entries));
   if (allowed && record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
   await refreshProtection();
   notify();
@@ -91,7 +98,7 @@ async function deleteMedia(record: LocalStoryRecord, includeId = true) {
 async function refreshProtection() {
   const protection = await checkProtection(localStore);
   const changed = needsCheck !== protection.needsCheck;
-  needsCheck = protection.needsCheck;
+  needsCheck = storageNeedsCheck || protection.needsCheck;
   protectionUnreadable = protection.needsCheck;
   if (needsCheck) recoveryPending = true;
   return changed;
@@ -143,6 +150,8 @@ async function readRecords() {
   recoveryPending = loaded.recoveryPending;
   protectionUnreadable = loaded.protectionUnreadable;
   needsCheck = loaded.needsCheck;
+  storageNeedsCheck = loaded.storageNeedsCheck;
+  pendingStoryRemovalRepair = loaded.pendingRemovalRepair;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -157,15 +166,15 @@ export function hydrateLocalStories(): Promise<void> {
       } catch {
         pendingTakeNeedsCheck = true;
         pendingTake = null;
-        await localStore.quarantinePendingTake();
+        try { await localStore.quarantinePendingTake(); } catch { /* The unreadable marker still protects the cache. */ }
       }
       if (pendingTake && !localStore.pendingTakeFilesExist(pendingTake)) {
         localStore.clearPendingTake();
         log('pending dropped', pendingTake.draftId);
         pendingTake = null;
       }
-      await localStore.checkCameraCache();
-      pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
+      try { await localStore.checkCameraCache(); } catch { pendingTakeNeedsCheck = true; }
+      pendingTakeNeedsCheck ||= localStore.pendingTakeNeedsCheck();
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
@@ -178,7 +187,7 @@ export function hydrateLocalStories(): Promise<void> {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
       if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
-      await cleanupExpiredDrafts();
+      try { await cleanupExpiredDrafts(); } catch { /* Keep loaded Stories available when maintenance must wait. */ }
     } catch {
       loadError = true;
       log('load failed');
@@ -243,9 +252,10 @@ export function repairProtection(): Promise<void> {
   return mutate(async () => {
     const loaded = await readRecords();
     await localStore.repairProtection([...loaded.records, ...loaded.unknown]);
-    stories = loaded.records;
-    unknownRecords = loaded.unknown;
-    await readRecords();
+    await repairRemovalLog(localStore, [...loaded.records, ...loaded.unknown]);
+    const repaired = await readRecords();
+    stories = repaired.records;
+    unknownRecords = repaired.unknown;
     notify();
   });
 }
@@ -496,7 +506,7 @@ export function assignRecoveredRecordingReader(id: string, readerId: string): Pr
   });
 }
 
-async function finishRecording(draft: LocalStoryRecord, readerId?: string): Promise<void> {
+async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string }): Promise<void> {
   if ((draft.recovered || draft.readerId === 'unknown-reader') &&
     (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
     throw new Error('Only the assigned Reader can add this recording');
@@ -506,7 +516,13 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string): Prom
   }
   await persist(
     stories.map((s) =>
-      s === draft ? { ...s, recovered: undefined, state: 'finished', updatedAt: new Date().toISOString() } : s,
+      s === draft ? {
+        ...s,
+        ...(options ? { note: sanitizeStoryNote(options.note) } : {}),
+        recovered: undefined,
+        state: 'finished',
+        updatedAt: new Date().toISOString(),
+      } : s,
     ),
   );
   log('finished', draft.id);
@@ -518,8 +534,8 @@ export function keepRecoveredRecording(id: string, readerId: string): Promise<vo
 }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string, readerId?: string): Promise<void> {
-  return mutate(() => finishRecording(draftById(id), readerId));
+export function finishDraft(id: string, readerId?: string, options?: { note?: string }): Promise<void> {
+  return mutate(() => finishRecording(draftById(id), readerId, options));
 }
 
 /** A-06: remove the draft atomically before deleting its media; log ids only. */
@@ -533,6 +549,32 @@ export function discardDraft(id: string): Promise<void> {
   });
 }
 
+/** Remove the entire Story, including its note, before deleting its media. */
+export function deleteStory(id: string): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const record = stories.find((s) => s.id === id);
+    if (!record) throw new Error('Saved Story unavailable');
+    await persist(stories.filter((s) => s !== record));
+    await deleteMedia(record);
+    log('deleted', id);
+  });
+}
+
+function recordingPlaybackSource(record: LocalStoryRecord): StorySummary['playbackSource'] {
+  return record.media?.kind === 'sample'
+    ? sampleClipByKey[record.media.sampleKey]
+    : record.media?.kind === 'file'
+      ? localStore.resolveClipUri(record.media.relativePath)
+      : undefined;
+}
+
+/** Resolve saved takes through the data boundary, including bundled web samples. */
+export function getDraftPlaybackSource(id: string): StorySummary['playbackSource'] {
+  const draft = stories.find((record) => record.id === id && record.state === 'draft');
+  return draft ? recordingPlaybackSource(draft) : undefined;
+}
+
 function localSummary(record: LocalStoryRecord): StorySummary {
   const reader = people.find((p) => p.id === record.readerId);
   const name = reader?.displayName.trim();
@@ -544,12 +586,8 @@ function localSummary(record: LocalStoryRecord): StorySummary {
     readerNameMissing: !name,
     readerImageUrl: reader?.profileImageUrl,
     createdAt: record.createdAt,
-    playbackSource:
-      record.media?.kind === 'sample'
-        ? sampleClipByKey[record.media.sampleKey]
-        : record.media?.kind === 'file'
-          ? localStore.resolveClipUri(record.media.relativePath)
-          : undefined,
+    playbackSource: recordingPlaybackSource(record),
+    note: record.note,
   };
 }
 
@@ -557,6 +595,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
 function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
   const repository: StoryRepository = {
     ...fixtureStoryRepository,
+    deleteStory,
     listStories(bookshelfId) {
       return [
         ...fixtureStoryRepository.listStories(bookshelfId),
@@ -601,6 +640,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
     retryPendingTake,
     discardPendingTake,
     needsCheck,
+    pendingStoryRemovalRepair,
     restoreOlderStories,
     startFreshKeepingFiles,
     repairProtection,
@@ -612,6 +652,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
 /** Read the latest snapshot outside React (for example, static route generation). */
 export const localStoryRepository: StoryRepository = {
   ...fixtureStoryRepository,
+  deleteStory,
   listStories: (bookshelfId) => snapshot.repository.listStories(bookshelfId),
   getStory: (id) => snapshot.repository.getStory(id),
   getNextStory: (bookshelfId, id) => snapshot.repository.getNextStory(bookshelfId, id),

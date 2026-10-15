@@ -10,8 +10,176 @@ export type ManifestRecord = {
   createdAt: string;
   updatedAt: string;
   durationMs?: number;
+  /** Private family content; never include in diagnostics. */
+  note?: string;
   media: { kind: 'file'; relativePath: string } | { kind: 'sample'; sampleKey: string } | null;
 };
+
+export const MANIFEST_VERSION = 2;
+export const STORY_NOTE_MAX_LENGTH = 280;
+
+/** Optional family content must never make an otherwise readable Story fail to load. */
+export function sanitizeStoryNote(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  // Keep line breaks, normalize carriage returns, and remove controls, bidi
+  // overrides, zero-width characters, and byte-order marks.
+  const clean = value.replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+    .trim();
+  return Array.from(clean).slice(0, STORY_NOTE_MAX_LENGTH).join('').trimEnd() || undefined;
+}
+
+function sanitizeRecordNote(value: unknown): unknown {
+  if (!validManifestRecord(value) || !Object.hasOwn(value, 'note')) return value;
+  const { note, ...rest } = value as Record<string, unknown>;
+  const sanitized = sanitizeStoryNote(note);
+  if (sanitized !== undefined && sanitized === note) return value;
+  return sanitized === undefined ? rest : { ...rest, note: sanitized };
+}
+
+export type StoryRemoval = { id: string; paths: string[] };
+export type PendingStoryRemovalInspection = {
+  present: boolean;
+  validEntries: StoryRemoval[];
+  unreadableCount: number;
+  rawValue?: string;
+};
+
+function validStoryRemoval(entry: unknown): entry is StoryRemoval {
+  return !!entry && typeof entry === 'object' && !Array.isArray(entry) &&
+    typeof (entry as StoryRemoval).id === 'string' && Array.isArray((entry as StoryRemoval).paths) &&
+    (entry as StoryRemoval).paths.every((path: unknown) => typeof path === 'string');
+}
+
+function jsonStringEnd(json: string, start: number): number {
+  for (let index = start + 1; index < json.length; index++) {
+    if (json[index] === '\\') index++;
+    else if (json[index] === '"') return index + 1;
+  }
+  throw new Error('Invalid JSON string');
+}
+
+function jsonValueEnd(json: string, start: number): number {
+  const first = json[start];
+  if (first === '"') return jsonStringEnd(json, start);
+  if (first !== '{' && first !== '[') {
+    let index = start;
+    while (index < json.length && json[index] !== ',' && json[index] !== '}' && json[index] !== ']') index++;
+    while (index > start && /\s/.test(json[index - 1])) index--;
+    return index;
+  }
+  const closes = first === '{' ? '}' : ']';
+  let depth = 1;
+  for (let index = start + 1; index < json.length; index++) {
+    const char = json[index];
+    if (char === '"') index = jsonStringEnd(json, index) - 1;
+    else if (char === first) depth++;
+    else if (char === closes && --depth === 0) return index + 1;
+  }
+  throw new Error('Invalid JSON value');
+}
+
+/** Return the exact JSON value bytes for a top-level field. */
+function rawTopLevelFieldValue(json: string, wanted: string): string | undefined {
+  let index = 0;
+  while (/\s/.test(json[index] ?? '')) index++;
+  if (json[index++] !== '{') return undefined;
+  let found: string | undefined;
+  while (index < json.length) {
+    while (/\s/.test(json[index] ?? '')) index++;
+    if (json[index] === '}') return found;
+    if (json[index] !== '"') return undefined;
+    const keyEnd = jsonStringEnd(json, index);
+    const key = JSON.parse(json.slice(index, keyEnd));
+    index = keyEnd;
+    while (/\s/.test(json[index] ?? '')) index++;
+    if (json[index++] !== ':') return undefined;
+    while (/\s/.test(json[index] ?? '')) index++;
+    const valueStart = index;
+    const valueEnd = jsonValueEnd(json, valueStart);
+    if (key === wanted) found = json.slice(valueStart, valueEnd);
+    index = valueEnd;
+    while (/\s/.test(json[index] ?? '')) index++;
+    if (json[index] === ',') index++;
+    else if (json[index] === '}') return found;
+    else return undefined;
+  }
+  return undefined;
+}
+
+export function inspectPendingStoryRemovals(json: string): PendingStoryRemovalInspection {
+  const manifest: unknown = JSON.parse(json);
+  const value = manifest as { pendingStoryRemovals?: unknown } | null;
+  const present = !!value && typeof value === 'object' && Object.hasOwn(value, 'pendingStoryRemovals');
+  if (!present) return { present: false, validEntries: [], unreadableCount: 0 };
+  const entries = value?.pendingStoryRemovals;
+  const rawValue = rawTopLevelFieldValue(json, 'pendingStoryRemovals');
+  if (!Array.isArray(entries)) return { present: true, validEntries: [], unreadableCount: 1, rawValue };
+  const validEntries: StoryRemoval[] = [];
+  let unreadableCount = 0;
+  for (const entry of entries) {
+    if (validStoryRemoval(entry)) validEntries.push(entry);
+    else unreadableCount++;
+  }
+  return { present: true, validEntries, unreadableCount, rawValue };
+}
+
+function pendingStoryRemovals(value: unknown): StoryRemoval[] {
+  const entries = (value as { pendingStoryRemovals?: unknown } | null)?.pendingStoryRemovals;
+  if (!Array.isArray(entries) || !entries.every(validStoryRemoval)) return [];
+  return entries;
+}
+
+/** v1 records need no new fields. Preserve unknown records and all unrelated data. */
+export function migrateManifest(value: unknown): { version: number; stories: unknown[] } {
+  const manifest = value as { version?: unknown; stories?: unknown } | null;
+  if (!manifest || (manifest.version !== 1 && manifest.version !== MANIFEST_VERSION) || !Array.isArray(manifest.stories)) {
+    throw new Error('Invalid manifest');
+  }
+  return { version: MANIFEST_VERSION, stories: manifest.stories.map(sanitizeRecordNote) };
+}
+
+/** Validate the envelope, retaining records owned by future schema versions. */
+export function validateManifestJson(json: string): void {
+  migrateManifest(JSON.parse(json));
+}
+
+export function backupRecords(json: string): unknown[] {
+  const value = JSON.parse(json);
+  const records = Array.isArray(value) ? value : value?.stories;
+  if (!Array.isArray(records)) throw new Error('Invalid backup');
+  return records;
+}
+
+export function validateBackupJson(json: string): void { backupRecords(json); }
+
+export function validateStringListJson(json: string): void {
+  const values: unknown = JSON.parse(json);
+  if (!Array.isArray(values) || !values.every((value) => typeof value === 'string')) throw new Error('Invalid list');
+}
+
+function withoutRecordNote(record: unknown): unknown {
+  if (!record || typeof record !== 'object' || Array.isArray(record) || !Object.hasOwn(record, 'note')) return record;
+  const { note: _note, ...rest } = record as Record<string, unknown>;
+  return rest;
+}
+
+/** Backups retain all Story metadata, including future records, but never notes. */
+export function backupWithoutNotes(json: string): string {
+  const parsed = JSON.parse(json);
+  const records: unknown[] = Array.isArray(parsed) ? parsed : parsed?.stories;
+  if (!Array.isArray(records)) throw new Error('Invalid backup');
+  const next = records.map(withoutRecordNote);
+  return next.every((record, index) => record === records[index]) ? json :
+    JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next });
+}
+
+/** Notes do not belong to recovery copies. Live stages can require exact coverage. */
+export function backupCovers(json: string, other: string, preserveNotes = false): boolean {
+  const serialize = (record: unknown) => JSON.stringify(preserveNotes ? record : withoutRecordNote(record));
+  const records = new Set(backupRecords(json).map(serialize));
+  return backupRecords(other).every((record) => records.has(serialize(record)));
+}
 
 export function validManifestRecord(value: unknown): value is ManifestRecord {
   const record = value as ManifestRecord;
@@ -24,8 +192,8 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
-    Number.isFinite(Date.parse(record.createdAt)) &&
-    Number.isFinite(Date.parse(record.updatedAt)) &&
+    typeof record.createdAt === 'string' && Number.isFinite(Date.parse(record.createdAt)) &&
+    typeof record.updatedAt === 'string' && Number.isFinite(Date.parse(record.updatedAt)) &&
     (record.media === null ||
       (record.media?.kind === 'sample' &&
         record.media.sampleKey === 'sample-recording') ||
@@ -82,11 +250,15 @@ export interface ManifestStore {
   tombstones(): string[];
   appendTombstones(values: string[]): Promise<boolean>;
   needsCheck(): boolean;
+  unreadableProtectionLists?(): ProtectionList[];
   quarantineProtection(names: ProtectionList[]): Promise<void>;
   repairProtection(current: unknown[]): Promise<void>;
   readManifest(): Promise<string | null>;
   quarantineManifest(json: string): Promise<void>;
   writeManifest(json: string): Promise<void>;
+  applyPendingStoryRemovals?(entries: StoryRemoval[], current: unknown[], originalManifest: string): Promise<void>;
+  completePendingStoryRemovalRepair?(originalManifest: string, rawValue: string, nextManifest: string): Promise<void>;
+  migrateBackups(repair?: boolean): Promise<void>;
   corruptBackupExists(includeResolved?: boolean): boolean;
   sweepDisabled(): boolean;
   disableSweep(fingerprint: string): Promise<void>;
@@ -96,6 +268,7 @@ export interface ManifestStore {
   listClipPaths(): string[];
   clipModificationTime?(path: string): number | null | undefined;
   resolveClipUri(path: string): string | undefined;
+  manifestReferences?(path: string): Promise<boolean>;
   deleteClip(path: string): void;
 }
 
@@ -191,8 +364,89 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
   });
 }
 
-export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = []) {
-  await store.writeManifest(JSON.stringify({ version: 1, stories: [...stories, ...unknownRecords] }));
+export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = [], restoreBackups?: string[]) {
+  const next = [...stories, ...unknownRecords].map(sanitizeRecordNote);
+  const previousJson = await store.readManifest();
+  let previous: unknown[] = [];
+  let removals: StoryRemoval[] = [];
+  let pendingRestoreBackups: string[] = [];
+  if (previousJson !== null) {
+    try {
+      if (inspectPendingStoryRemovals(previousJson).unreadableCount > 0) throw new NeedsCheckError();
+    } catch (error) {
+      if (error instanceof NeedsCheckError) throw error;
+      // The loader quarantines unreadable manifests before mutation.
+    }
+  }
+  try {
+    const parsed = previousJson === null ? null : JSON.parse(previousJson);
+    if (Array.isArray(parsed?.stories)) previous = parsed.stories;
+    removals = pendingStoryRemovals(parsed);
+    if (Array.isArray(parsed?.pendingRestoreBackups)) pendingRestoreBackups = parsed.pendingRestoreBackups.filter((name: unknown): name is string => typeof name === 'string');
+  } catch { /* The loader quarantines unreadable manifests before mutation. */ }
+  const ids = new Set(next.map((record) => recordInfo(record)?.id));
+  const removed = previous.filter((record): record is ManifestRecord => validManifestRecord(record) && !ids.has(record.id));
+  const protection = removed.length ? await checkProtection(store) : null;
+  if (protection?.needsCheck) throw new NeedsCheckError();
+  // Record only paths whose deletion was authorized at commit time. Existing
+  // keep-files protection survives expiry; Repair must not protect a pending deletion.
+  removals = [...removals, ...removed.map((record) => ({ id: record.id, paths: [...fileReferences([record])].filter((path) => !protection?.paths.has(path)) }))];
+  pendingRestoreBackups = [...new Set([...pendingRestoreBackups, ...(restoreBackups ?? [])])];
+  await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next, ...(removals.length ? { pendingStoryRemovals: removals } : {}), ...(pendingRestoreBackups.length ? { pendingRestoreBackups } : {}) }));
+  if (removals.length) await replayStoryRemovals(store);
+}
+
+export type PendingStoryRemovalRepairSummary = { validEntryIds: string[]; unreadableCount: number };
+
+/** Apply readable removal intents, quarantine their malformed raw value, then clear the field. */
+export async function repairPendingStoryRemovals(store: ManifestStore, current: unknown[]): Promise<void> {
+  const original = await store.readManifest();
+  if (original === null) return;
+  const inspection = inspectPendingStoryRemovals(original);
+  if (!inspection.present || inspection.unreadableCount === 0) return;
+  if (inspection.rawValue === undefined || !store.applyPendingStoryRemovals || !store.completePendingStoryRemovalRepair) {
+    throw new Error('Pending Story removals could not be repaired');
+  }
+  await store.applyPendingStoryRemovals(inspection.validEntries, current, original);
+  const parsed = JSON.parse(original);
+  const { pendingStoryRemovals: _pending, ...rest } = parsed;
+  await store.completePendingStoryRemovalRepair(original, inspection.rawValue, JSON.stringify(rest));
+}
+
+/** Finish committed deletions after a kill between manifest, tombstones and media. */
+async function replayStoryRemovals(store: ManifestStore): Promise<void> {
+  try {
+    const json = await store.readManifest();
+    if (json === null) return;
+    const manifest = JSON.parse(json);
+    const removals = pendingStoryRemovals(manifest);
+    if (!removals.length) return;
+    let remainingRemovals = removals;
+    if (removals.length) {
+      const referenced = fileReferences(manifest.stories);
+      const liveIds = new Set(manifest.stories.map((record: unknown) => recordInfo(record)?.id));
+      const deleted = removals.filter((entry) => !liveIds.has(entry.id));
+      const paths = [...new Set(deleted.flatMap((entry) => entry.paths))].filter((path) => !referenced.has(path));
+      if (await store.appendTombstones([...deleted.map((entry) => entry.id), ...paths])) {
+        // Replays are idempotent; no clip is deleted before durable tombstones.
+        const protection = await checkProtection(store);
+        if (!protection.needsCheck) {
+          if (paths.some((path) => protection.paths.has(path))) await store.writeProtectedClips([...protection.paths].filter((path) => !paths.includes(path)));
+          for (const path of paths) store.deleteClip(path);
+          if (paths.every((path) => !store.resolveClipUri(path))) remainingRemovals = [];
+        }
+      }
+    }
+    if (remainingRemovals.length === removals.length) return;
+    // Another browser tab may have committed Stories during deletion.
+    // Leave its manifest and journal intact for the next load.
+    const current = await store.readManifest();
+    if (current !== json) return;
+    const { pendingStoryRemovals: _removals, ...rest } = manifest;
+    await store.writeManifest(JSON.stringify({ ...rest, ...(remainingRemovals.length ? { pendingStoryRemovals: remainingRemovals } : {}) }));
+  } catch {
+    // Durable removal intent survives failed IO without blocking startup.
+  }
 }
 
 export async function checkProtection(store: ManifestStore) {
@@ -200,35 +454,63 @@ export async function checkProtection(store: ManifestStore) {
   const bad: ProtectionList[] = [];
   try { paths = new Set(store.protectedClipPaths()); } catch { bad.push('protected-clips'); }
   try { tombstones = new Set(store.tombstones()); } catch { bad.push('tombstones'); }
+  for (const name of store.unreadableProtectionLists?.() ?? []) if (!bad.includes(name)) bad.push(name);
   if (bad.length) {
     // A failed quarantine still blocks this action; keep the original for a retry.
     try { await store.quarantineProtection(bad); } catch { /* Fail closed. */ }
   }
-  const needsCheck = bad.length > 0 || store.needsCheck();
+  let needsCheck = bad.length > 0;
+  try { needsCheck ||= store.needsCheck(); } catch { needsCheck = true; }
   return { paths, tombstones, needsCheck };
 }
 
 export async function loadManifest(store: ManifestStore) {
-  const json = await store.readManifest();
+  let storageNeedsCheck = false;
+  let pendingRemovalRepair: PendingStoryRemovalRepairSummary | null = null;
+  // Already migrated backups are read-only. Backup failures never block startup.
+  try { await store.migrateBackups(); } catch { /* Keep the live manifest usable. */ }
+  let json: string | null = null;
+  try { json = await store.readManifest(); } catch { storageNeedsCheck = true; }
   let records: unknown[] = [];
   if (json !== null) {
     try {
-      const manifest = JSON.parse(json);
-      if (manifest?.version !== 1 || !Array.isArray(manifest.stories)) throw new Error('Invalid manifest');
+      // Migrate in memory; the next normal atomic write commits the new version.
+      // Loading must not write around unreadable protection or recovery safeguards.
+      const parsed = JSON.parse(json);
+      const removalLog = inspectPendingStoryRemovals(json);
+      if (removalLog.unreadableCount > 0) {
+        storageNeedsCheck = true;
+        pendingRemovalRepair = {
+          validEntryIds: removalLog.validEntries.map((entry) => entry.id),
+          unreadableCount: removalLog.unreadableCount,
+        };
+      }
+      const manifest = migrateManifest(parsed);
       records = manifest.stories;
     } catch {
       // Quarantine must verify the copy before removing the original or allowing writes.
-      await store.quarantineManifest(json);
-      await persistManifest(store, []);
+      try {
+        await store.quarantineManifest(json);
+        await persistManifest(store, []);
+      } catch { storageNeedsCheck = true; }
     }
-  } else {
-    const clips = store.listClipPaths();
-    if (clips.length) await store.disableSweep(`missing-${clips.length}`);
-    await persistManifest(store, []);
+  } else if (!storageNeedsCheck) {
+    try {
+      const clips = store.listClipPaths();
+      if (clips.length) await store.disableSweep(`missing-${clips.length}`);
+      await persistManifest(store, []);
+    } catch { storageNeedsCheck = true; }
   }
+  await replayStoryRemovals(store);
   const protection = await checkProtection(store);
-  const incident = protection.needsCheck ? 'protection needs check' : await store.recoveryIncident();
-  return { records, needsCheck: protection.needsCheck, protectionUnreadable: protection.needsCheck, recoveryPending: protection.needsCheck || store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0, recoveryNotice: incident !== null && incident !== await store.noticeDismissed() };
+  const needsCheck = storageNeedsCheck || protection.needsCheck;
+  let recoveryPending = needsCheck, recoveryNotice = needsCheck;
+  try {
+    const incident = needsCheck ? 'storage needs check' : await store.recoveryIncident();
+    recoveryPending ||= store.corruptBackupExists(true) || store.sweepDisabled() || protection.paths.size > 0;
+    recoveryNotice ||= incident !== null && incident !== await store.noticeDismissed();
+  } catch { storageNeedsCheck = recoveryPending = recoveryNotice = true; }
+  return { records, storageNeedsCheck, needsCheck: storageNeedsCheck || needsCheck, protectionUnreadable: protection.needsCheck, pendingRemovalRepair, recoveryPending, recoveryNotice };
 }
 
 export async function cleanupManifest(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number, sweep = true) {
@@ -266,7 +548,7 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   if (!await store.appendTombstones([...removed.map((record) => record.id), ...deleted])) return kept;
   // Deleting expired-draft clips while recovery flags are set is intentional:
   // they were referenced only by the removed expired record, never protected or unreferenced.
-  for (const path of deleted) if (!protectedPaths.has(path)) store.deleteClip(path);
+  for (const path of deleted) if (!protectedPaths.has(path) && !await store.manifestReferences?.(path)) store.deleteClip(path);
   return kept;
 }
 
@@ -278,6 +560,8 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   }
   // A failed write or empty recovery must leave sweeping disabled across launches.
   await store.disableSweep('restore');
+  const before = JSON.parse(await store.readManifest() ?? 'null');
+  const pendingRestoreBackups: string[] = Array.isArray(before?.pendingRestoreBackups) ? before.pendingRestoreBackups.filter((name: unknown) => typeof name === 'string') : [];
   const merged = [...current];
   const ids = new Set(current.map((record) => recordInfo(record)?.id));
   const tombstones = previousProtection.tombstones;
@@ -290,9 +574,14 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   for (const backup of backups) {
     let records: unknown[];
     try {
-      const parsed = JSON.parse(backup.json);
-      records = Array.isArray(parsed) ? parsed : parsed?.stories;
+      const parsed = JSON.parse(backupWithoutNotes(backup.json));
+      records = (Array.isArray(parsed) ? parsed : parsed?.stories)?.map(sanitizeRecordNote);
       if (!Array.isArray(records)) throw new Error('Invalid backup');
+      // A kill before manifest promotion can leave the restore journal only in
+      // an archived stage. Its records and completion intent travel together.
+      if (Array.isArray(parsed?.pendingRestoreBackups)) for (const name of parsed.pendingRestoreBackups) {
+        if (typeof name === 'string' && !pendingRestoreBackups.includes(name)) pendingRestoreBackups.push(name);
+      }
     } catch { parseFailed = true; continue; }
     let used = 0;
     for (const record of records) {
@@ -322,12 +611,22 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     merged.push({ id, readerId: backupReaderIds.get(id) ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
     mergedIds.add(id); referenced.add(path); restored++;
   }
-  if (restored || carried) await persistManifest(store, merged);
+  if (restored || carried) await persistManifest(store, merged, [], [...pendingRestoreBackups, ...usedNames]);
   await store.writeProtectedClips([...previousProtection.paths].filter((path) => !referenced.has(path)));
   const unresolved = store.listClipPaths().filter((path) => !referenced.has(path));
   const protection = await checkProtection(store);
-  if (restored > 0 && !parseFailed && !protection.needsCheck && unresolved.every((path) => protection.paths.has(path))) {
-    await store.clearRecoveryFlags(usedNames, true);
+  if ((restored > 0 || pendingRestoreBackups.length > 0 || (!carried && !store.corruptBackupExists())) && !parseFailed && !protection.needsCheck && unresolved.every((path) => protection.paths.has(path))) {
+    // A committed restore can be retried after a kill before flag removal.
+    // Include stages archived during that attempt when every record is covered.
+    const originalNames = new Set(backups.map((backup) => backup.name));
+    const completed = (await store.listCorruptBackups(true)).filter((backup) =>
+      (!originalNames.has(backup.name) || pendingRestoreBackups.length > 0) && backupCovers(JSON.stringify({ stories: merged }), backup.json)).map((backup) => backup.name);
+    await store.clearRecoveryFlags([...new Set([...pendingRestoreBackups, ...usedNames, ...completed])], true);
+    const committed = await store.readManifest();
+    if (committed !== null && Object.hasOwn(JSON.parse(committed), 'pendingRestoreBackups')) {
+      const { pendingRestoreBackups: _pending, ...manifest } = JSON.parse(committed);
+      await store.writeManifest(JSON.stringify(manifest));
+    }
   }
   return { restored, carried, unresolvedClips: unresolved.length, cleared: !store.corruptBackupExists() && !store.sweepDisabled() };
 }

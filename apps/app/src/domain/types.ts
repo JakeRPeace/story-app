@@ -60,6 +60,8 @@ type StoryBase = {
   bookshelfIds: string[];
   /** Playback source; added with the Story Player milestone. */
   videoUrl?: string;
+  /** Optional private message from the Reader to the listener. */
+  note?: string;
 };
 
 /** A reading of one public-domain Book; the Book is required. */

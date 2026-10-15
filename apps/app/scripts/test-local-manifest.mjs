@@ -106,13 +106,18 @@ export class Directory {
   assert.deepEqual(recovered.records, []);
   assert.equal(store.corruptBackupExists(), true);
   const backup = [...files.keys()].find(path => path.includes('manifest.corrupt-'));
-  assert.equal(files.get(backup), '{broken');
-  const verified = events.indexOf('size:' + backup.split('/').at(-1));
+  const parseFailedMarker = JSON.parse(files.get(backup));
+  assert.deepEqual({ quarantined: parseFailedMarker.quarantined, reason: parseFailedMarker.reason }, { quarantined: true, reason: 'parse-failed' });
+  assert.equal(files.get(backup).includes('{broken'), false);
+  assert.match(backup, /manifest\.corrupt-.*\.json\.bad-/);
+  const verified = events.indexOf('read:' + backup.split('/').at(-1));
   assert.ok(verified >= 0 && verified < events.indexOf('delete:manifest.json'));
-  assert.deepEqual(JSON.parse(files.get(manifest)), { version: 1, stories: [] });
+  assert.deepEqual(JSON.parse(files.get(manifest)), { version: 2, stories: [] });
   const backupsBefore = await store.listCorruptBackups();
   assert.equal((await loadManifest(store)).recoveryNotice, true);
-  assert.deepEqual(await store.listCorruptBackups(), backupsBefore);
+  const quarantinedBackups = await store.listCorruptBackups();
+  assert.deepEqual(quarantinedBackups.map(backup => backup.json), backupsBefore.map(backup => backup.json));
+  assert.equal(quarantinedBackups[0].name, backupsBefore[0].name); // A parse-failure marker is left out of migration.
   await cleanupManifest(store, [], [], Date.now());
   assert.equal(events.some(event => /delete:.*mp4/.test(event)), false);
   const record = { id: 'local-test', state: 'finished', media: null };
@@ -140,7 +145,7 @@ export class Directory {
   assert.equal((await loadManifest(store)).recoveryNotice, false);
 
   seed('{broken', true);
-  await assert.rejects(loadManifest(store), /Backup verification failed/);
+  assert.equal((await loadManifest(store)).needsCheck, true); // Startup flags a failed quarantine and keeps the original.
   assert.equal(files.get(manifest), '{broken');
   assert.equal(events.includes('delete:manifest.json'), false);
   assert.equal(events.includes('write:manifest.json.tmp'), false);
@@ -165,6 +170,57 @@ export class Directory {
   const backupPath = 'document/stories/manifest.corrupt-123.json';
   const backupName = backupPath.split('/').at(-1);
   const backupJson = records => JSON.stringify({ version: 99, stories: records });
+  for (const malformed of [
+    { label: 'non-array', raw: '{ "not": "an array" }', validCount: 0 },
+    { label: 'one invalid entry', raw: '[ { "id": "local-removed", "paths": ["stories/local-removed-take.mp4"] }, { "id": 7, "paths": [] } ]', validCount: 1 },
+  ]) {
+    const removed = {
+      ...valid, id: 'local-removed', state: 'finished', media: { kind: 'file', relativePath: 'stories/local-removed-take.mp4' },
+    };
+    const manifestJson = `{"version":1,"stories":[${JSON.stringify(valid)}],"pendingStoryRemovals" : ${malformed.raw}}`;
+    fresh([valid.media.relativePath, removed.media.relativePath], [[backupName, backupJson([removed])]], manifestJson);
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().loadError, false, `${malformed.label}: startup stays usable`);
+    assert.equal(repo.useLocalStories().needsCheck, true, `${malformed.label}: needs-check is set`);
+    assert.deepEqual(repo.useLocalStories().pendingStoryRemovalRepair, {
+      validEntryIds: malformed.validCount ? [removed.id] : [], unreadableCount: 1,
+    });
+    assert.equal(await store.readManifest(), manifestJson, `${malformed.label}: startup preserves the raw journal bytes`);
+    await assert.rejects(persistManifest(store, [valid]), NeedsCheckError);
+    assert.equal(await store.readManifest(), manifestJson, `${malformed.label}: other writes cannot drop the raw journal`);
+    assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0, `${malformed.label}: startup does not resurrect the deleted Story`);
+    assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
+
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false, `${malformed.label}: Repair clears needs-check`);
+    assert.equal(Object.hasOwn(JSON.parse(await store.readManifest()), 'pendingStoryRemovals'), false);
+    const quarantine = [...files].find(([name]) => name.includes('pending-story-removals.bad-'));
+    assert.ok(quarantine, `${malformed.label}: raw journal is quarantined`);
+    assert.equal(quarantine[1], malformed.raw, `${malformed.label}: quarantine retains the raw value bytes`);
+    assert.ok(store.tombstones().includes(removed.id), `${malformed.label}: backup Story stays tombstoned`);
+    assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0, `${malformed.label}: Repair does not permit resurrection`);
+    assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
+  }
+  {
+    const keptPath = 'stories/local-start-fresh-kept.mp4';
+    const removed = { ...valid, id: 'local-start-fresh-removal', media: { kind: 'file', relativePath: keptPath } };
+    const rawRemovals = JSON.stringify([{ id: removed.id, paths: [keptPath] }, { id: 7, paths: [] }]);
+    const cleanManifest = JSON.stringify({ version: 1, stories: [valid] });
+    const corruptManifest = JSON.stringify({ version: 1, stories: [valid], pendingStoryRemovals: JSON.parse(rawRemovals) });
+    fresh([valid.media.relativePath, keptPath], [[backupName, backupJson([removed])]], cleanManifest);
+    await startFresh(store, [valid]);
+    assert.ok(store.protectedClipPaths().includes(keptPath), 'Start fresh keeps the orphan clip protected');
+    files.set(manifest, corruptManifest);
+    await repo.retryLoad();
+    assert.deepEqual(repo.useLocalStories().pendingStoryRemovalRepair, {
+      validEntryIds: [removed.id], unreadableCount: 1,
+    });
+
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false);
+    assert.ok(files.has(`document/${keptPath}`), 'Repair never deletes a Start-fresh-kept clip named by a corrupt log entry');
+    assert.ok(store.protectedClipPaths().includes(keptPath), 'Repair never unprotects a Start-fresh-kept clip');
+  }
   {
     const mock = fresh(['stories/one.mp4', valid.media.relativePath], [[backupName, backupJson([valid])]]);
     await mock.disableSweep('test');
@@ -377,13 +433,13 @@ export class Directory {
     assert.deepEqual(mock.protectedClipPaths(), []);
     files.set(protection, JSON.stringify(['stories/one.mp4', 'stories/two.mp4']));
     files.set(protection + '.tmp', JSON.stringify(['stories/two.mp4', 'stories/three.mp4']));
-    assert.deepEqual(mock.protectedClipPaths(), ['stories/one.mp4', 'stories/two.mp4']);
-    assert.equal(files.has(protection + '.tmp'), false);
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/one.mp4', 'stories/two.mp4', 'stories/three.mp4']);
+    assert.equal(files.has(protection + '.tmp'), true);
     await clean(mock);
-    assert.equal(files.has('document/stories/three.mp4'), false);
+    assert.equal(files.has('document/stories/three.mp4'), true);
     assert.ok(files.has('document/stories/one.mp4') && files.has('document/stories/two.mp4'));
   }
-  // A valid main wins; a valid temporary list is used only when the main is invalid.
+  // Both readable protection candidates survive an interrupted update.
   for (const name of [protection, protection + '.tmp']) {
     for (const json of ['{broken', '{}', '["stories/one.mp4",42]']) {
       const mock = fresh([valid.media.relativePath, 'stories/orphan.mp4']);
@@ -393,7 +449,7 @@ export class Directory {
       assert.deepEqual(mock.protectedClipPaths(), [valid.media.relativePath]);
       await clean(mock);
       assert.ok(files.has('document/' + valid.media.relativePath));
-      assert.equal(files.has('document/stories/orphan.mp4'), false);
+      assert.equal(files.has('document/stories/orphan.mp4'), true); // Flag the unreadable candidate until Repair.
     }
   }
   for (const bad of [null, '{broken']) for (const expected of ['marker', 'resolved-backup']) {
@@ -463,6 +519,7 @@ export class Directory {
   {
     const mock = fresh(['stories/protected.mp4']);
     files.set(protection, '[]');
+    files.set('document/stories/protected-clips-expected.json', '1');
     moveFaults.interrupted = true;
     await assert.rejects(mock.writeProtectedClips(mock.listClipPaths()), /Move interrupted/);
     assert.equal(files.has(protection), false);
@@ -484,10 +541,11 @@ export class Directory {
     const mock = fresh(['stories/protected.mp4']);
     moveFaults.leaveSource = true;
     moveFaults.destinationText = '[]';
+    files.set('document/stories/protected-clips-expected.json', '1');
     await assert.rejects(mock.writeProtectedClips(['stories/protected.mp4']), /Clip protection verification failed/);
     assert.deepEqual(JSON.parse(files.get(protection + '.tmp')), ['stories/protected.mp4']);
     assert.equal(events.includes('delete:protected-clips.json.tmp'), false);
-    assert.deepEqual(mock.protectedClipPaths(), []); // The parsed main still wins.
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/protected.mp4']); // The verified stage still protects its take.
   }
 
   // Lenient array restore preserves current records on id collisions.
@@ -1639,6 +1697,7 @@ export const jsx = (type, props = {}) => typeof type === 'function' ? type(props
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = value => [value, () => {}], useRef = value => ({ current: value });
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
+export const useHeaderHeight = () => 64;
 export const useLocalStories = () => uiState.snapshot;
 export const useAuth = () => ({ session: { identity: { id: uiState.readerId, role: 'reader' } } });
 export const router = { replace() {} }, clearAutoplayRequest = () => {};
@@ -1646,10 +1705,12 @@ export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const Alert = { alert: (...args) => uiState.alerts.push(args) };
 export const Platform = { get OS() { return uiState.os; } }, StyleSheet = { create: value => value };
 export const Palette = {}, Radii = {}, SpacingScale = {}, BookshelfMaxWidth = 100;
-export const Pressable = 'Pressable', ScrollView = 'ScrollView', View = 'View', SafeAreaView = 'SafeAreaView';
+export const Pressable = 'Pressable', ScrollView = 'ScrollView', View = 'View', SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView';
+export const Keyboard = { dismiss() {} };
 export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', StoryCard = 'StoryCard';
-export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder';
+export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder', DraftReview = 'DraftReview';
+export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlaybackSource(...args);
 export const createDraft = (...args) => uiState.repo.createDraft(...args);
 export const saveDraftClip = (...args) => uiState.repo.saveDraftClip(...args);
 export const finishDraft = (...args) => uiState.repo.finishDraft(...args);

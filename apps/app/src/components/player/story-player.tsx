@@ -9,6 +9,7 @@ import {
   PlayerLinkButton,
 } from '@/components/player/player-buttons';
 import { consumeAutoplay, requestAutoplay } from '@/components/player/autoplay-intent';
+import { StoryNote } from '@/components/story-note';
 import {
   hasMediaError,
   playMedia,
@@ -34,7 +35,16 @@ type Phase = 'ready' | 'playing' | 'ended';
  * the Play, Up Next, The End and error states overlay the player instead of
  * shifting the page.
  */
-export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextStory?: StorySummary }) {
+export function StoryPlayer({ story, nextStory, showNote = true }: { story: StorySummary; nextStory?: StorySummary; showNote?: boolean }) {
+  return (
+    <View style={styles.content}>
+      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} />
+      {showNote && <StoryNote story={story} />}
+    </View>
+  );
+}
+
+function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory?: StorySummary }) {
   const source = story.playbackSource ?? null;
   const player = useVideoPlayer(source);
   const viewRef = useRef<VideoView>(null);
@@ -231,6 +241,9 @@ function Overlay({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  content: {
+    gap: SpacingScale.md,
+  },
   stage: {
     width: '100%',
     aspectRatio: 16 / 9,

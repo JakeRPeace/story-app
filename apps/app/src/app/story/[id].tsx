@@ -6,6 +6,7 @@ import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
+import { StoryNote } from '@/components/story-note';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
@@ -56,7 +57,7 @@ export default function StoryPlayerScreen() {
             ) : story ? (
               <View style={styles.storyLayout}>
                 <View style={styles.player}>
-                  <StoryPlayer story={story} nextStory={nextStory} />
+                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} showNote={false} />
                 </View>
                 <View style={[styles.meta, styles.details]}>
                   <ThemedText type="subtitle" accessibilityRole="header">
@@ -71,6 +72,7 @@ export default function StoryPlayerScreen() {
                     <ThemedText style={styles.readBy}>{`Read by ${story.readerName}`}</ThemedText>
                   </View>
                   <StoryDate isoDate={story.createdAt} />
+                  <StoryNote story={story} />
                 </View>
               </View>
             ) : (
