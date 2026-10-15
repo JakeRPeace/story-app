@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { confirmDiscard, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
-import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
+import { PlayerButton } from '@/components/player/player-buttons';
 import { CameraRecorder } from '@/components/record/camera-recorder';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
@@ -100,7 +100,7 @@ export default function RecordScreen() {
   ) : null;
 
   return (
-    <SafeAreaView style={styles.screen}>
+    <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
       <ScrollView contentContainerStyle={styles.content}>
         {!reader ? (
           <ThemedText>Sign in as a Reader to record a Story.</ThemedText>
@@ -176,7 +176,6 @@ export default function RecordScreen() {
           </>
         )}
         {error && <ThemedText>{draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
-        <BackToBookshelf />
       </ScrollView>
     </SafeAreaView>
   );

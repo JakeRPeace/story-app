@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
-import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
+import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -42,7 +42,7 @@ export default function StoryPlayerScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
             {loadError && (
@@ -71,9 +71,6 @@ export default function StoryPlayerScreen() {
                     <ThemedText style={styles.readBy}>{`Read by ${story.readerName}`}</ThemedText>
                   </View>
                   <StoryDate isoDate={story.createdAt} />
-                  <View style={styles.actions}>
-                    <BackToBookshelf />
-                  </View>
                 </View>
               </View>
             ) : (
@@ -84,9 +81,6 @@ export default function StoryPlayerScreen() {
                 <ThemedText themeColor="textSecondary">
                   It may have been removed from this Bookshelf.
                 </ThemedText>
-                <View style={styles.actions}>
-                  <BackToBookshelf />
-                </View>
               </View>
             )}
           </View>
@@ -128,10 +122,6 @@ const styles = StyleSheet.create({
     flexGrow: 2,
     flexShrink: 1,
     flexBasis: DETAILS_BASIS,
-  },
-  actions: {
-    alignItems: 'flex-start',
-    marginTop: SpacingScale.sm,
   },
   readerRow: {
     flexDirection: 'row',

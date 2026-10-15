@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Re
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
-  BackToBookshelf,
   PlayerButton,
   PlayerButtonRow,
   PlayerLinkButton,
@@ -198,7 +197,6 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
                   accessibilityLabel={`Play Next Story: ${nextStory.title}, read by ${nextStory.readerName}`}
                   variant="onMediaPrimary"
                 />
-                <BackToBookshelf variant="onMediaSecondary" />
               </PlayerButtonRow>
             </>
           ) : (
@@ -208,7 +206,6 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
               </Text>
               <PlayerButtonRow center>
                 <PlayerButton label="Watch Again" variant="onMediaPrimary" onPress={watchAgain} />
-                <BackToBookshelf variant="onMediaSecondary" />
               </PlayerButtonRow>
             </>
           )}

@@ -6,10 +6,10 @@ import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/t
 
 /**
  * Buttons for the Story Player. Every button is at least 44pt tall (Apple HIG,
- * WCAG 2.5.5). `themed` is a text action for use on the page; `onMedia`
- * variants use primary and secondary fills over the player.
+ * WCAG 2.5.5). `themed` is a text action for use on the page;
+ * `onMediaPrimary` uses a fill over the player.
  */
-export type PlayerButtonVariant = 'themed' | 'onMediaPrimary' | 'onMediaSecondary';
+export type PlayerButtonVariant = 'themed' | 'onMediaPrimary';
 
 type PlayerButtonProps = Omit<PressableProps, 'children' | 'style'> & {
   label: string;
@@ -17,18 +17,8 @@ type PlayerButtonProps = Omit<PressableProps, 'children' | 'style'> & {
 };
 
 export function PlayerButton({ label, variant = 'themed', ...pressableProps }: PlayerButtonProps) {
-  const face =
-    variant === 'themed'
-      ? undefined
-      : variant === 'onMediaPrimary'
-        ? styles.onMediaPrimary
-        : styles.onMediaSecondary;
-  const textColor =
-    variant === 'themed'
-      ? Palette.muted
-      : variant === 'onMediaPrimary'
-        ? Palette.white
-        : Palette.greenText;
+  const face = variant === 'onMediaPrimary' ? styles.onMediaPrimary : undefined;
+  const textColor = variant === 'onMediaPrimary' ? Palette.white : Palette.muted;
 
   return (
     <Pressable
@@ -67,10 +57,6 @@ export function PlayerLinkButton({
   );
 }
 
-export function BackToBookshelf({ variant }: { variant?: PlayerButtonVariant }) {
-  return <PlayerLinkButton href="/" dismissTo label="Back to Bookshelf" variant={variant} />;
-}
-
 /** Lays out a set of PlayerButtons, wrapping onto a new line when narrow. */
 export function PlayerButtonRow({ children, center }: { children: ReactNode; center?: boolean }) {
   return <View style={[styles.row, center && styles.rowCenter]}>{children}</View>;
@@ -92,9 +78,6 @@ const styles = StyleSheet.create({
   onMediaPrimary: {
     backgroundColor: Palette.berry,
     ...Shadows.button,
-  },
-  onMediaSecondary: {
-    backgroundColor: Palette.green,
   },
   label: {
     fontSize: 14,

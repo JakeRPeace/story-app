@@ -10,10 +10,15 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { FontFamily, Palette } from '@/constants/theme';
 import { hydrateLocalStories } from '@/data';
 import { AuthProvider } from '@/auth/auth-provider';
 
 SplashScreen.preventAutoHideAsync();
+
+export const unstable_settings = {
+  anchor: 'index',
+};
 
 export default function RootLayout() {
   useEffect(() => {
@@ -40,7 +45,26 @@ export default function RootLayout() {
     <ThemeProvider value={DefaultTheme}>
       <AnimatedSplashOverlay />
       <AuthProvider>
-        <Stack screenOptions={{ headerShown: false }} />
+        <Stack
+          screenOptions={{
+            headerStyle: { backgroundColor: Palette.paper },
+            headerTintColor: Palette.berry,
+            headerTitleStyle: { color: Palette.ink, fontFamily: FontFamily.serif },
+          }}>
+          <Stack.Screen name="index" options={{ title: 'Bookshelf', headerShown: false }} />
+          <Stack.Screen
+            name="record"
+            options={{
+              title: 'Record a Story',
+              headerBackTitle: 'Bookshelf',
+              headerShown: true,
+            }}
+          />
+          <Stack.Screen
+            name="story/[id]"
+            options={{ title: 'Story', headerBackTitle: 'Bookshelf', headerShown: true }}
+          />
+        </Stack>
       </AuthProvider>
     </ThemeProvider>
   );
