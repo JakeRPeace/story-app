@@ -2,7 +2,7 @@
 
 This roadmap specifies cold-startable work. The PRD is the source of truth for product behavior and copy. Current status is in [progress](progress.md); dated choices are in [decisions](decisions.md) and the [decision register](../architecture/decision-register.md).
 
-The next milestone after navigation, the Watercolor Garden UI pass, and draft status/review playback work is Supabase Auth and database plus Mux video on free tiers. The current local repository remains available behind the StoryRepository and AuthProvider seams. The cloud milestone may use synthetic data for integration work; real family media remains blocked by the privacy and retention gates below. Full Parent setup, invitations, book selection, sharing, and notification journeys are sequenced in items 9–12.
+Draft status/review playback (#39) is done. Next near-term items are the Watercolor Garden UI pass, then app icon/splash, then Your Library navigation as needed. The next cloud milestone is Supabase Auth and database plus Mux video on free tiers. The current local repository remains available behind the StoryRepository and AuthProvider seams. The cloud milestone may use synthetic data for integration work; real family media remains blocked by the privacy and retention gates below. Full Parent setup, invitations, book selection, sharing, and notification journeys are sequenced in items 9–12.
 
 All app verification commands below run from apps/app. The app package scripts checked for this plan are lint, test:sweep, and check:dev-login. The repository prototype checker is at ../../scripts/prototype-check.cjs relative to apps/app; there is no apps/app/scripts/prototype-check.cjs.
 
@@ -44,7 +44,7 @@ New app files:
 
 ### Behavior spec
 
-- **Deletion, recovery, expiry, retention:** Navigation adds no deletion action. Removing a Story from a Bookshelf removes only that availability link. Parent in-product management remains subject to the PRD; global-delete controls and copy remain open under P-05. Under A-05, either Parent or Reader may request formal erasure; a Reader can also request erasure through support. A-05's recovery window is 30 days; access is removed immediately, formal erasure completes within 30 days, backups expire within 30 days, and restores reapply deletion tombstones before becoming available. Ordinary local unsent drafts expire 14 days from creation; the day-7 reminder is planned; recovered/restored drafts never auto-expire. Do not show drafts as submitted Stories.
+- **Deletion, recovery, expiry, retention:** Navigation adds no deletion action. Removing a Story from a Bookshelf removes only that availability link. Parent in-product management remains subject to the PRD; global-delete uses P-05 confirm-then-Recently-Deleted Undo when that journey is built. Under A-05, either Parent or Reader may request formal erasure; a Reader can also request erasure through support. A-05's recovery window is 30 days; access is removed immediately, formal erasure completes within 30 days, backups expire within 30 days, and restores reapply deletion tombstones before becoming available. Ordinary local unsent drafts expire 14 days from creation; the day-7 reminder is planned; recovered/restored drafts never auto-expire. Do not show drafts as submitted Stories.
 - **Permissions:** Parent can view every Story on their Bookshelf, view/manage Readers, and add or remove Stories as allowed by the PRD. Reader can view and play only their own Stories on that Bookshelf and can add a Story. Role is contextual to the current Bookshelf.
 - **Reader attribution:** Story cards and Player retain the recording Reader's display name as “Read by [Reader name]”. Missing/blank name uses “Read by someone special”. Do not substitute the currently signed-in person for the original Reader.
 - **Offline and failure states:** Local Bookshelf navigation can render its local snapshot. Cloud playback requires internet. If media exists but playback fails, show “We couldn't play this Story right now.” / “Check your connection and try again.” / “Try Again”. If no playback source exists, show “We couldn't play this Story right now.” without connection advice or Retry; keep Back to Bookshelf available. Missing IDs show no Story details or media.
@@ -73,13 +73,14 @@ Run pnpm inside apps/app. Expo Go cannot load custom native modules; any new nat
 
 Jake selected option A, “Watercolor Garden,” on 2026-10-15. Update the design spec and replace the PR #28 Lora/DM Sans theme with Cormorant Garamond/Lora, then restyle the app. The selected HTML and the checked-in images are visual references, not fixed screen dimensions. The PRD wins over mockup copy; in particular, use “Stories from loved ones,” not “A library from loved ones.”
 
-References: [Watercolor Garden Bookshelf](assets/bookshelf.png) and [Watercolor Garden Record screen](assets/record.png). Source files: [README](assets/watercolor-garden/README.md) and [SPEC](assets/watercolor-garden/SPEC.md) (fonts not copied: 2.6 MB of OFL Google Fonts with no licence texts bundled; use the Google Fonts/Expo packages).
+References: [design-language.md](../design/design-language.md), [design-tokens.json](../design/design-tokens.json), [Watercolor Garden Bookshelf](assets/watercolor-garden/bookshelf.png) and [Record screen](assets/watercolor-garden/record.png). Source notes: [README](assets/watercolor-garden/README.md) and [SPEC](assets/watercolor-garden/SPEC.md) (use Google Fonts/Expo packages for Cormorant Garamond and Lora; do not invent a new visual direction).
 
 ### Exact files and modules
 
 Existing docs and app files:
 
 - docs/design/design-language.md
+- docs/design/design-tokens.json
 - apps/app/src/constants/theme.ts
 - apps/app/src/app/_layout.tsx
 - apps/app/src/components/themed-text.tsx
@@ -93,16 +94,19 @@ Existing docs and app files:
 - apps/app/src/components/player/autoplay-intent.ts, apps/app/src/components/player/media-element.ts, apps/app/src/components/player/media-element.web.ts, apps/app/src/components/player/player-buttons.tsx, apps/app/src/components/player/story-player.tsx
 - apps/app/package.json and apps/app/pnpm-lock.yaml, where font dependencies are updated.
 
-Existing references: docs/plan/assets/bookshelf.png and docs/plan/assets/record.png.
+Existing references: docs/plan/assets/watercolor-garden/bookshelf.png and docs/plan/assets/watercolor-garden/record.png.
 
 New files: none required. If local font binaries are used instead of an Expo-compatible font package, add them under apps/app/assets/fonts/ and include their license notices; list each new asset in the PR.
 
 ### Acceptance criteria
 
+- docs/design/design-language.md and docs/design/design-tokens.json remain the visual sources of truth (Ali already matched Watercolor Garden); do not invent a new direction.
 - docs/design/design-language.md records the dated Watercolor Garden decision, source files, palette, typography, shapes, copy rules, and both reference images.
 - Replace DM Sans UI/body type with Lora and use Cormorant Garamond for display/headings. Update the font loader, token names, themed text roles, web fallback, package manifest, and lockfile consistently.
-- Move semantic color tokens from PR #28 to the option A cream-paper, sage, blush, butter, and berry palette. Keep text/control colors contrast-safe; watercolor washes stay decorative.
-- Restyle Bookshelf, recording, permission, recovery, and Player surfaces consistently without changing their behavior or losing portrait/landscape support.
+- Move semantic color tokens from PR #28 to the option A cream-paper, sage, blush, butter, and berry palette from design-tokens.json. Keep text/control colors contrast-safe; watercolor washes stay decorative.
+- **Light-only first:** ship the light Watercolor Garden theme only (no dark palette in this pass); keep `userInterfaceStyle: light`.
+- **Contrast validation:** body/UI text meets WCAG 2.2 AA (4.5:1 normal text; 3:1 large text and UI components) against paper/card surfaces; record any adjusted token values in the PR.
+- Restyle Bookshelf, recording, draft review, permission, recovery, and Player surfaces consistently without changing their behavior or losing portrait/landscape support.
 - Use only original decorative flowers, leaves, vines, and abstract scenes. Do not reproduce protected book art, Beatrix Potter characters, or sample names from the mockup.
 - Keep the Reader record-first empty state, the Parent empty Bookshelf state, all error states, and Player actions readable and operable with system text scaling.
 
@@ -132,11 +136,37 @@ node ../../scripts/prototype-check.cjs
 
 Run pnpm inside apps/app. This is visual work; if an implementation adds a custom native module, Expo Go cannot load it and a development build is required. Do not use real family media or real child names. Never edit dist/.
 
+## 2b. App icon and splash (Jake option 1)
+
+### Context
+
+On 2026-10-15 Jake picked icon option 1 (book with blossoms) from the Codex v1 reference. Replace the current Expo/app icon, splash, and favicon treatment with that mark. Do not invent a new mark.
+
+Reference asset: [docs/plan/assets/v1.png](assets/v1.png). Decision: [decisions.md](decisions.md).
+
+### Exact files and modules
+
+- apps/app/app.json (icon, splash, adaptive icon, web favicon paths)
+- apps/app/assets/ brand/icon assets used by Expo
+- docs/plan/assets/v1.png (source reference; keep in docs)
+
+### Acceptance criteria
+
+- App icon, Android adaptive icon, splash image/background, and web favicon use Jake's option 1 (book with blossoms) derived from `docs/plan/assets/v1.png`.
+- Splash background stays on the Watercolor Garden paper/cream family; no Expo-blue leftover.
+- Icon reads clearly at small sizes; no real faces, child photos, or protected characters.
+- Light-only branding for this pass (matches Roadmap 2).
+- Verification: `pnpm exec expo export --platform web` from apps/app still succeeds; visual check of generated icon/splash outputs in the PR.
+
+### Gotchas
+
+Do not commit secrets in EAS profiles. Keep synthetic branding only. Coordinate with Roadmap 2 so splash colors match the restyled paper tokens when both land.
+
 ## 3. Draft status and review playback
 
 ### Context
 
-The Bookshelf can show a saved local draft with Finish and Discard actions, but it does not yet give the draft a clear status or a separate playback/review route. Submitted Stories are resolved through StoryRepository; unfinished and recovered recordings live in the local manifest and RecordingRepository. Keep those states separate. A Reader-written note to the child is not in the PRD data model or the merged Story type, so listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39.
+**Status: Done via [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged 2026-10-15).** Draft review playback and an optional listener note shipped. Submitted Stories remain resolved through StoryRepository; unfinished and recovered recordings stay in the local manifest and RecordingRepository. Listener notes are in product; see the PRD requirement citing #39.
 
 ### Exact files and modules
 
@@ -167,7 +197,7 @@ New app file: apps/app/src/app/draft.tsx. Use a query parameter for the local dr
 - An unknown Reader stays unassigned until “Choose Reader”; only the assigned/original Reader can add that recovered recording. A Parent cannot change the original Reader attribution by opening the review route.
 - Existing manifest backups, tombstones, protection flags, and expiry cleanup remain effective.
 - Sample clip and UI tests use bundled synthetic media only.
-- Listener notes are pending Jake's decision on #39: either add a PRD requirement or drop the note from #39 (see [open questions](open-questions.md)).
+- Optional listener note (max 280 characters) may be added at draft review and shown when watching; empty notes are omitted. See PRD and #39.
 
 ### Behavior spec
 
@@ -214,7 +244,7 @@ The [pricing comparison](../decisions/backend-pricing.md) gives these constraint
 ### Prerequisites
 
 - Freya's privacy sign-off on cloud family media, and written processor terms for Supabase, Mux, and the email provider. Confirm region, subprocessors, per-asset deletion/backups, and deletion windows in writing.
-- A-08 review: US-only beta and backup/storage settings are recommendations, not yet approved for real family data. Counsel items in A-08 remain for counsel.
+- A-08: Jake approved US-only invite beta with A-05 retention rules, gated on Freya and counsel sign-off. Mux's 10-asset free cap is fine for testing; paying for more needs Jake. Counsel items remain for counsel.
 - Counsel must confirm COPPA applicability, the verifiable-consent method and notice, consent withdrawal, and associated erasure behavior. The A-08 proposal is a gate, not approval to collect real data or ship the consent flow.
 - Compare free-tier limits with expected pilot size before creating real accounts. Use synthetic data and no more than 10 Mux stored assets for the first proof.
 - Keep Supabase URL and client publishable key in managed environment configuration; keep Mux API, signing, service-role, and webhook secrets only in server-function environment secrets. Never commit keys.
@@ -506,7 +536,7 @@ Run pnpm inside apps/app. Secure storage or encryption native modules need a dev
 
 ### Context
 
-The app has camera capture, local storage/recovery, and sample Story playback, but physical-device evidence is incomplete. A-07 has not set the supported OS, browser, and accessibility baseline. Collect evidence without claiming broader support than was tested and reviewed.
+The app has camera capture, local storage/recovery, and sample Story playback, but physical-device evidence is incomplete. A-07 baseline is decided (iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1). Collect evidence against that baseline without claiming broader support than was tested.
 
 ### Exact files and modules
 
@@ -527,7 +557,7 @@ New file: docs/testing/recording-playback-results.md if the existing recovery ch
 - Run applicable recording and recovery checklist scenarios on a physical iPhone and Android phone using development builds and synthetic media.
 - Validate native playback, Safari and the A-07 browser baseline, keyboard controls, screen-reader labels/actions, system text scaling, portrait and landscape phone layouts, and playback failure behavior.
 - Record device model, OS/browser version, app build, scenario, steps, result, and remaining failure. Screenshots/logs contain no real names, accounts, contact data, or family media.
-- If A-07 is unresolved, label results as observations and recommend a baseline; do not publish a support promise. Turn failures into concrete progress rows.
+- Compare results to the A-07 baseline; label any gaps honestly and turn failures into concrete progress rows. Do not claim support beyond tested devices/browsers.
 
 ### Behavior spec
 
@@ -616,7 +646,7 @@ The PRD includes Reader invitations, pending/accepted/expired/declined states, c
 
 ### Context
 
-The PRD includes public-domain book search, manual entry when a book is unavailable, and optional Personal Story prompts. No rights-cleared catalog source or territory has been selected. Search and manual entry are blocked until P-02 chooses both.
+The PRD includes public-domain book search, manual entry when a book is unavailable, and optional Personal Story prompts. P-02 is decided: Open Library, US only, with manual entry as the fallback. Search and manual entry share the same US public-domain eligibility rule.
 
 ### Exact files and modules
 
@@ -630,18 +660,18 @@ The PRD includes public-domain book search, manual entry when a book is unavaila
 - Search results include only books whose public-domain eligibility is supported for the selected territory; show title, author, cover where available, and source reference.
 - Manual entry applies the same territory/eligibility rule as catalog results and requires the PRD public-domain confirmation. It cannot be used to bypass a search result's rights restriction.
 - Personal Stories allow an optional PRD prompt or no prompt, and an optional title. Story type, Book, title, and prompt survive review, upload, card display, and playback as specified in item 4.
-- Until P-02 is decided and a rights-cleared source is configured, do not show production book search results or imply that manual entry has been legally approved.
+- Configure Open Library for US public-domain eligibility before showing production book search results; manual entry uses the same rule and the PRD public-domain confirmation.
 
 ### Behavior spec
 
-- **Eligibility:** The selected source and supported territory define one shared rule for search and manual entry. Do not surface copyrighted books or unsupported editions.
-- **Failure states:** A catalog outage permits eligible manual entry only after P-02 defines its validation rule; never silently change territory or treat an unverified book as eligible.
+- **Eligibility:** Open Library + US territory define one shared rule for search and manual entry. Do not surface copyrighted books or unsupported editions.
+- **Failure states:** A catalog outage may permit eligible manual entry under the same US public-domain rule; never silently change territory or treat an unverified book as eligible.
 
 ## 12. Story sharing, deletion, and Parent notifications
 
 ### Context
 
-The PRD includes adding an existing Story to other Bookshelves, removing availability from one Bookshelf, deleting a Story everywhere, and notifying the owning Parent. Build after items 4, 9, 10, and 11. A-05 defines deletion timing; the exact global-delete confirmation remains P-05. In-app Parent notification is **Assumption (logged)**.
+The PRD includes adding an existing Story to other Bookshelves, removing availability from one Bookshelf, deleting a Story everywhere, and notifying the owning Parent. Build after items 4, 9, 10, and 11. A-05 defines deletion timing; P-05 is decided (confirm screen that names the Story, then 30-day Undo through Recently Deleted). In-app Parent notification is **Assumption (logged)**.
 
 ### Exact files and modules
 
@@ -653,13 +683,13 @@ The PRD includes adding an existing Story to other Bookshelves, removing availab
 ### Acceptance criteria
 
 - A Parent can share one Story to another owned Bookshelf without duplicating media. An existing target link cannot be added twice. Removing from one Bookshelf does not remove access on other Bookshelves.
-- Global deletion immediately removes live access everywhere. Ordinary user deletion follows A-05's 30-day recovery window; formal erasure completes within 30 days and removes originals, renditions, thumbnails, CDN/offline copies, and later restores via tombstone replay. Exact confirmation and recovery controls stay blocked on P-05.
+- Global deletion immediately removes live access everywhere. Show a confirm screen that names the Story; offer 30-day Undo through Recently Deleted (P-05). Ordinary user deletion follows A-05's 30-day recovery window; formal erasure completes within 30 days and removes originals, renditions, thumbnails, CDN/offline copies, and later restores via tombstone replay.
 - Reader-submitted Stories are immutable to Readers. Ordinary Reader account deletion preserves Story attribution; formal erasure is a separate request and deletes the Reader's Stories under A-05.
 - The Parent receives one in-app notification per finalized Story, can mark it read, and tapping it opens that Story (**Assumption (logged)**). The notification names Reader, child, and Book/title when known. Reader confirmation stays in-app; no push/email is sent.
 
 ### Behavior spec
 
-- **Deletion and recovery:** Removing a Story–Bookshelf link changes only that link. Global deletion removes live access immediately and starts the A-05 recovery/erasure path; it is not immediately irreversible. Do not expose self-serve restoration until P-05 defines its controls.
+- **Deletion and recovery:** Removing a Story–Bookshelf link changes only that link. Global deletion removes live access immediately, shows the P-05 named confirm, and starts the A-05 recovery/erasure path with 30-day Undo via Recently Deleted.
 - **Notification delivery:** Event creation is idempotent on submission ID. In-app delivery, mark-read, and Story destination are **Assumption (logged)**; delivery must not notify the wrong Parent or disclose another Bookshelf's Story.
 - **Privacy gate:** Do not use real family media until the A-08/counsel/processor prerequisites and item 13 operations acceptance pass.
 
@@ -667,7 +697,7 @@ The PRD includes adding an existing Story to other Bookshelves, removing availab
 
 ### Context
 
-P-06 has no selected owner or production operating setup. A-08 requires verified deletion, backup, restore, and vendor behavior before real family media. This item produces operational ownership and runbooks before any real-data gate is cleared; owner assignment remains open in [For Jake](open-questions.md).
+P-06 is decided: Jake and Ali own operations; EAS for builds/releases; Supabase built-in backups; family email inbox for privacy requests. A-08 still requires Freya/counsel/vendor evidence before real family media. This item produces runbooks and rehearsals before any real-data gate is cleared.
 
 ### Exact files and modules
 
@@ -687,6 +717,6 @@ P-06 has no selected owner or production operating setup. A-08 requires verified
 
 ### Behavior spec
 
-- **Owner and gates:** Hosting and operational ownership remain P-06 until Jake assigns an owner and approves the operating setup. Freya/counsel/vendor confirmations remain A-08 gates; the roadmap does not treat free-tier availability as operational readiness.
+- **Owner and gates:** Jake and Ali own operations (P-06). Freya/counsel/vendor confirmations remain A-08 gates; the roadmap does not treat free-tier availability as operational readiness.
 - **Deletion and recovery:** Privacy requests follow the approved A-05/A-08 path. Restores replay tombstones before serving data. If vendor deletion evidence or restore integrity is unavailable, block real-data use and preserve the request for manual handling.
 - **Failure states:** Incident procedures define who disables uploads, how affected families are contacted, and how access is restored or erased after recovery. Do not put personal data in monitoring dashboards.

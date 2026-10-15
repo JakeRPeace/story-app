@@ -7,7 +7,7 @@
 ## Sources and references
 
 - Design decision sources: [README](../plan/assets/watercolor-garden/README.md), [SPEC](../plan/assets/watercolor-garden/SPEC.md), and the [Bookshelf](../plan/assets/watercolor-garden/bookshelf.png) and [Record](../plan/assets/watercolor-garden/record.png) mockups.
-- Checked-in visual references: [Bookshelf](../plan/assets/bookshelf.png) and [Record a Story](../plan/assets/record.png).
+- Checked-in visual references (same selected mockups): [Bookshelf](../plan/assets/watercolor-garden/bookshelf.png) and [Record a Story](../plan/assets/watercolor-garden/record.png).
 - Product rules and exact required copy: [MVP PRD](product-requirements.md), [decision register](../architecture/decision-register.md), and [P-07 terminology](../architecture/decision-register.md).
 
 The selected direction is an airy storybook garden: cream paper, soft sage and blush watercolor blooms, original hand-painted leaves and flowers, gently irregular rounded cards, Cormorant Garamond headings, and Lora body type. The 390×844 mockups are visual references, not fixed layout sizes.
@@ -18,7 +18,7 @@ The mockup sample names and content are not production fixtures. Use synthetic n
 
 | Constraint | Source |
 |---|---|
-| Phones only for the first release; no iPad/tablet layout. | A-07, decision register |
+| Phones only for the first release; no iPad/tablet layout. Minimums: iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1. | A-07, decision register |
 | Portrait and landscape are supported; landscape is recommended for Book Reading, never required. | PRD §9.12; decision register |
 | Web playback is in the first release; web does not record. | A-02, decision register |
 | Internet is required for cloud upload and playback; offline playback is future scope. | PRD §13; decision register |
