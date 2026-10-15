@@ -141,11 +141,13 @@ export const localStore = {
   clearPendingWriteFailed(): void {},
   pendingTakeUri(_take: PendingTake): string { return ''; },
   readPendingTake(): PendingTake | null { return null; },
+  pendingTakeMarkerExists(): boolean { return false; },
   async quarantinePendingTake(): Promise<void> {},
   pendingTakeFilesExist(_take: PendingTake): boolean { return false; },
   async writePendingTake(_take: PendingTake): Promise<void> {},
   clearPendingTake(): void {},
   deletePendingTakeFiles(_take: PendingTake): void {},
+  deletePendingTakeTemporary(_take: PendingTake): void {},
   sweepCameraCache(): number | undefined { return undefined; },
   async readManifest(): Promise<string | null> {
     if (typeof window === 'undefined') return lastSeen = null;

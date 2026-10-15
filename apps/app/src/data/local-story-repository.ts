@@ -182,8 +182,12 @@ export function hydrateLocalStories(): Promise<void> {
         const swept = localStore.sweepCameraCache();
         if (swept !== undefined) log('camera cache swept');
       }
-      if (!needsCheck && !pendingTakeNeedsCheck && pendingTake?.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
-        localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`))) {
+      const hasDurablePendingTake = !localStore.pendingWriteFailed() || localStore.pendingTakeMarkerExists();
+      if (!needsCheck && !pendingTakeNeedsCheck && hasDurablePendingTake && pendingTake && (
+        localStore.sourceExists(localStore.pendingTakeUri(pendingTake)) ||
+        (pendingTake.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
+          localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`)))
+      )) {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
       if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
@@ -428,6 +432,9 @@ async function importPendingTake() {
       }
     }
     localStore.deleteSource(localStore.pendingTakeUri(take));
+    if (take.importPath && fileReferences([...stories, ...unknownRecords]).has(take.importPath)) {
+      localStore.deletePendingTakeTemporary(take);
+    }
     localStore.clearPendingTake();
   } finally {
     pendingTake = localStore.readPendingTake();

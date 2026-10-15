@@ -1,13 +1,17 @@
-/** 10 Mbps is about 75 MB/minute; leave 200 MB for the phone. */
+/** 10 Mbps video + 128 kbps audio with 10% headroom, rounded up per minute. */
+export const RECORDING_BYTES_PER_MINUTE = Math.ceil((10_000_000 + 128_000) / 8 * 60 * 1.1);
+const RESERVED_FREE_BYTES = 200_000_000;
+
+/** Leave a fixed 200 MB reserve for the phone. */
 export function recordingMinutes(freeBytes: number | undefined, factor: 1 | 2): number {
-  // An unavailable storage reading should not prevent recording.
-  if (freeBytes === undefined || !Number.isFinite(freeBytes)) return 30;
-  return Math.max(0, Math.min(30, Math.floor((freeBytes - 200_000_000) / (75_000_000 * factor))));
+  // Unknown storage must fail closed so recording cannot consume the reserve.
+  if (freeBytes === undefined || !Number.isFinite(freeBytes)) return 0;
+  return Math.max(0, Math.min(30, Math.floor((freeBytes - RESERVED_FREE_BYTES) / (RECORDING_BYTES_PER_MINUTE * factor))));
 }
 
-/** 10 Mbps video + 128 kbps audio, with 10% headroom. */
+/** Match the budget rate so a full-length take stays within its allocated bytes. */
 export function maxRecordingFileSize(seconds: number): number {
-  return Math.ceil((10_000_000 + 128_000) / 8 * seconds * 1.1);
+  return Math.ceil(RECORDING_BYTES_PER_MINUTE * seconds / 60);
 }
 
 export function recordingWarning(limitSeconds: number, elapsedSeconds: number): string | undefined {

@@ -531,10 +531,12 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     if (record.id === pending?.draftId) { kept.push(record); continue; }
     let reason;
-    if (record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < cutoff) reason = 'expired';
+    // A draft that has any media is a saved take. Retention and duplicate cleanup
+    // may remove only media-less drafts so no startup sweep can discard a take.
+    if (record.state === 'draft' && record.media === null && !record.recovered && Date.parse(record.createdAt) < cutoff) reason = 'expired';
     else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
-    else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath)) reason = 'missing file';
-    else if (record.state === 'draft' && !record.recovered && kept.some((s) => s.state === 'draft' && !s.recovered &&
+    else if (record.state !== 'draft' && record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath)) reason = 'missing file';
+    else if (record.state === 'draft' && record.media === null && !record.recovered && kept.some((s) => s.state === 'draft' && s.media === null && !s.recovered &&
       s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
     if (reason) {
       removed.push(record);

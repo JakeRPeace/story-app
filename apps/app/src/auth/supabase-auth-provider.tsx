@@ -80,6 +80,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         const emailRedirectTo = resolveAuthRedirectUrl(
           process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL,
           () => Linking.createURL('/auth/callback'),
+          __DEV__,
         );
         const { error } = await client.auth.signInWithOtp({
           email: email.trim(),

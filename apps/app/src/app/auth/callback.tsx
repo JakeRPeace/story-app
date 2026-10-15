@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
 
@@ -10,17 +10,49 @@ import { getSupabaseClient } from '@/data/supabase-client';
 
 type CallbackStatus = 'loading' | 'complete' | 'error';
 
+function clearBrowserCodeParam() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  url.searchParams.delete('code');
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
+
+let bookshelfRedirectTimer: ReturnType<typeof setTimeout> | undefined;
+let callbackStatusAfterCodeClear: CallbackStatus | undefined;
+
+function scheduleBookshelfRedirect() {
+  if (bookshelfRedirectTimer) clearTimeout(bookshelfRedirectTimer);
+  bookshelfRedirectTimer = setTimeout(() => {
+    bookshelfRedirectTimer = undefined;
+    clearBrowserCodeParam();
+    callbackStatusAfterCodeClear = undefined;
+    router.replace('/');
+  }, 300);
+}
+
 export default function AuthCallbackScreen() {
   const { code: codeParam } = useLocalSearchParams<{ code?: string | string[] }>();
   const code = Array.isArray(codeParam) ? codeParam[0] : codeParam;
-  const [exchangeStatus, setExchangeStatus] = useState<CallbackStatus>('loading');
-  const status = code ? exchangeStatus : 'error';
+  const hasCodeParam = codeParam !== undefined;
+  const [exchangeStatus, setExchangeStatus] = useState<CallbackStatus>(() =>
+    code ? 'loading' : callbackStatusAfterCodeClear ?? 'error');
+  const status = exchangeStatus;
 
   useEffect(() => {
-    if (!code) return;
+    if (!hasCodeParam) return;
+
+    const clearCodeFromUrl = () => {
+      router.replace('/auth/callback');
+      clearBrowserCodeParam();
+    };
+
+    if (!code) {
+      callbackStatusAfterCodeClear = 'error';
+      clearCodeFromUrl();
+      return;
+    }
 
     let active = true;
-    let replaceTimer: ReturnType<typeof setTimeout> | undefined;
 
     void (async () => {
       try {
@@ -29,18 +61,23 @@ export default function AuthCallbackScreen() {
         if (error) throw new Error('Sign-in link could not be completed');
         if (!active) return;
 
+        callbackStatusAfterCodeClear = 'complete';
         setExchangeStatus('complete');
-        replaceTimer = setTimeout(() => router.replace('/'), 300);
+        scheduleBookshelfRedirect();
+        clearCodeFromUrl();
       } catch {
-        if (active) setExchangeStatus('error');
+        if (active) {
+          callbackStatusAfterCodeClear = 'error';
+          setExchangeStatus('error');
+          clearCodeFromUrl();
+        }
       }
     })();
 
     return () => {
       active = false;
-      if (replaceTimer) clearTimeout(replaceTimer);
     };
-  }, [code]);
+  }, [code, hasCodeParam]);
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -61,7 +98,10 @@ export default function AuthCallbackScreen() {
         {status === 'error' ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => router.replace('/')}
+            onPress={() => {
+              callbackStatusAfterCodeClear = undefined;
+              router.replace('/');
+            }}
             style={styles.button}>
             <ThemedText style={styles.buttonText}>Return to Bookshelf</ThemedText>
           </Pressable>

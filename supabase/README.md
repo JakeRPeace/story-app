@@ -66,8 +66,11 @@ Story-to-Bookshelf links, and a metadata-only recordings table. Every public
 table enables and forces RLS. Authenticated clients can read Bookshelves,
 membership rows visible to the caller, visible Stories, and authorized
 Story-to-Bookshelf links. Readers see only Stories they created on active
-Bookshelves; Parents can see Stories on their Bookshelves. Parent reads of
-Reader membership rows are deferred, matching the current migration policy.
+Bookshelves; Parents can see Stories on their Bookshelves. The membership policy
+lets a Reader see their own membership and Parent membership rows on an active
+Bookshelf; pending and removed Readers can see their own status row but cannot
+read that Bookshelf or its Stories. Parent reads of Reader membership rows are
+deferred, matching the current migration policy.
 The `recordings` table has no client grant or policy. No client write grants or
 policies exist;
 repository write calls fail with
@@ -92,10 +95,16 @@ Supabase project settings before any hosted use.
 ## Synthetic RLS test
 
 The seed includes only invented `@example.com` accounts and names, marked
-`TEST DATA ONLY`, with no media. It includes a parent-only Bookshelf and Story
-so the Reader checks prove that unrelated rows stay hidden.
+`TEST DATA ONLY`, with no media. The RLS test transaction adds a non-member,
+pending Reader, and removed Reader, plus one synthetic recording identifier.
+It includes a parent-only Bookshelf and Story so the Reader checks prove that
+unrelated rows stay hidden. The Reader must see exactly their own and the
+Parent membership rows on Bookshelf `...010`, Story `...020`, and its matching
+Story link; Bookshelf `...011` and Story `...021` stay hidden.
 
-With Docker and the Supabase CLI available, run from the repository root:
+This test requires Docker, the Supabase CLI, and `psql`. The local RLS script
+has **not been run live**. When those prerequisites are available, run from the
+repository root:
 
 ```sh
 supabase start
@@ -103,15 +112,17 @@ supabase db reset
 ./scripts/test-supabase-rls.sh
 ```
 
-The script uses `psql` against
+The script checks that Docker and the local Supabase stack are running, then
+uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. It exits
 non-zero on any mismatch. The SQL checks forced RLS on all five public tables,
-parent and Reader row counts, hidden parent-only data, and private definer
-ownership. It also verifies that anon has no SELECT grants, then grants SELECT
-inside a rolled-back transaction to prove anon receives zero rows under RLS.
-The same temporary grant checks that authenticated users still see zero
-recordings. No test grants or data changes survive the rollback.
+exact Parent and Reader row ids, non-member and inactive-member visibility, and
+insert/update/delete denial for the Reader and non-member on all five tables.
+It also checks private definer ownership and anon's lack of SELECT grants, then
+grants SELECT inside a rolled-back transaction to prove anon receives zero
+rows under RLS. The same temporary grant checks that authenticated users still
+see zero recordings. No test grants or data changes survive the rollback.
 
 Do not run `supabase db reset` against a hosted project. If Docker, Supabase CLI,
 or `psql` is unavailable, report the RLS test as not run; do not treat a static
