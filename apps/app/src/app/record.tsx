@@ -1,8 +1,9 @@
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Platform, ScrollView, StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { confirmDiscard } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
 import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
@@ -13,7 +14,7 @@ import {
   finishDraft,
   discardDraft,
   useLocalStories,
-} from '@/data/local-story-repository';
+} from '@/data';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
@@ -64,16 +65,28 @@ export default function RecordScreen() {
                   })}
                 />
                 <PlayerButton
+                  label="Record Again"
+                  testID="record-again"
+                  disabled={busy || !bookshelf}
+                  onPress={() => void act(async () => {
+                    if (!bookshelf || !await confirmDiscard()) return;
+                    const created = await createDraft(reader.id, bookshelf.id, { replace: true });
+                    if (__DEV__) await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
+                  })}
+                />
+                {!__DEV__ && <ThemedText>Recording with the camera is coming soon.</ThemedText>}
+                <PlayerButton
                   label="Discard"
                   testID="discard-story"
                   disabled={busy}
                   onPress={() => void act(async () => {
+                    if (!await confirmDiscard()) return;
                     await discardDraft(draft.id);
                     router.replace('/');
                   })}
                 />
               </>
-            ) : Platform.OS === 'web' || __DEV__ ? (
+            ) : __DEV__ ? (
               <PlayerButton
                 label="Use sample clip"
                 testID="use-sample-clip"
@@ -90,7 +103,7 @@ export default function RecordScreen() {
             )}
           </>
         )}
-        {error && <ThemedText>Your Story is still here. Please try again.</ThemedText>}
+        {error && <ThemedText>{draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
         <BackToBookshelf />
       </ScrollView>
     </SafeAreaView>

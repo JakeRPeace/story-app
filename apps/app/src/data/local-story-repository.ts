@@ -24,11 +24,15 @@ export type LocalStoryRecord = {
 export const DRAFT_RETENTION_DAYS = 14;
 
 let stories: LocalStoryRecord[] = [];
+let unknownRecords: unknown[] = [];
+let loadError = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
   getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
   hydrated: boolean;
+  loadError: boolean;
+  retryLoad(): Promise<void>;
 };
 
 const serverSnapshot = createSnapshot([], false);
@@ -58,7 +62,9 @@ function notify(hydrated = snapshot.hydrated) {
 }
 
 /** A-06: log action labels and ids only, never paths or Story content. */
-const log = (action: string, id: string) => console.info(`[local-stories] ${action}`, id);
+const log = (action: string, value?: string | number) => {
+  if (__DEV__) console.info(`[local-stories] ${action}`, ...(value === undefined ? [] : [value]));
+};
 
 function deleteMedia(record: LocalStoryRecord) {
   if (record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
@@ -66,7 +72,13 @@ function deleteMedia(record: LocalStoryRecord) {
 
 /** A-06: publish changes only after the atomic manifest write succeeds. */
 async function persist(next: LocalStoryRecord[]) {
-  await localStore.writeManifest(JSON.stringify({ version: 1, stories: next }));
+  if (localStore.mergeBeforeWrite) {
+    const stored = await readRecords();
+    const knownIds = new Set(stories.map((record) => record.id));
+    next = [...next, ...stored.records.filter((record) => !knownIds.has(record.id))];
+    unknownRecords = stored.unknown;
+  }
+  await localStore.writeManifest(JSON.stringify({ version: 1, stories: [...next, ...unknownRecords] }));
   stories = next;
   notify();
 }
@@ -74,12 +86,22 @@ async function persist(next: LocalStoryRecord[]) {
 let queue: Promise<unknown> = Promise.resolve();
 
 function mutate<T>(operation: () => Promise<T>): Promise<T> {
-  const result = queue.then(hydrateLocalStories).then(operation);
+  const result = queue.then(hydrateLocalStories).then(async () => {
+    if (loadError) throw new Error('Story storage unavailable');
+    if (localStore.mergeBeforeWrite) {
+      const loaded = await readRecords();
+      stories = loaded.records;
+      unknownRecords = loaded.unknown;
+      notify();
+    }
+    return operation();
+  });
   queue = result.catch(() => {});
   return result;
 }
 
-function valid(record: LocalStoryRecord): boolean {
+function valid(value: unknown): value is LocalStoryRecord {
+  const record = value as LocalStoryRecord;
   return (
     !!record &&
     typeof record.id === 'string' &&
@@ -92,57 +114,112 @@ function valid(record: LocalStoryRecord): boolean {
     (record.media === null ||
       (record.media?.kind === 'sample' &&
         sampleClipByKey[record.media.sampleKey] !== undefined) ||
-      (record.media?.kind === 'file' && record.media.relativePath === `stories/${record.id}.mp4`))
+      (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
+        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
+        record.media.relativePath.startsWith(`stories/${record.id}-`)))
   );
 }
 
 let hydration: Promise<void> | undefined;
 
-/** Load records with relative paths and apply A-06 14-day draft expiry. */
-export function hydrateLocalStories(): Promise<void> {
-  return hydration ??= (async () => {
-    const json = await localStore.readManifest();
-    try {
-      const manifest = JSON.parse(json ?? 'null');
-      stories =
-        manifest?.version === 1 && Array.isArray(manifest.stories)
-          ? manifest.stories.filter(valid)
-          : [];
-    } catch {
-      stories = [];
-    }
-    await cleanupExpiredDrafts();
-    notify(true);
-  })().catch(() => {
-    hydration = undefined;
-    throw new Error('Story storage unavailable');
-  });
+async function readRecords() {
+  const json = await localStore.readManifest();
+  if (json === null) return { records: [], unknown: [] };
+  let manifest;
+  try {
+    manifest = JSON.parse(json);
+    if (manifest?.version !== 1 || !Array.isArray(manifest.stories)) throw new Error('Invalid manifest');
+  } catch {
+    await localStore.quarantineManifest(json);
+    log('manifest quarantined');
+    return { records: [], unknown: [] };
+  }
+  return {
+    records: manifest.stories.filter(valid) as LocalStoryRecord[],
+    unknown: manifest.stories.filter((record: unknown) => !valid(record)) as unknown[],
+  };
 }
 
-/** A-06: expire drafts after 14 days and remove finished records with missing files. */
+/** Load durable records, preserving unknown data and publishing failures to screens. */
+export function hydrateLocalStories(): Promise<void> {
+  return hydration ??= (async () => {
+    loadError = false;
+    try {
+      const loaded = await readRecords();
+      stories = loaded.records;
+      unknownRecords = loaded.unknown;
+      await cleanupExpiredDrafts();
+    } catch {
+      loadError = true;
+      log('load failed');
+    }
+    notify(true);
+  })();
+}
+
+export function retryLoad(): Promise<void> {
+  hydration = undefined;
+  return hydrateLocalStories();
+}
+
+localStore.subscribe(() => {
+  queue = queue.then(retryLoad).catch(() => {});
+});
+
+/** Expire from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
 export async function cleanupExpiredDrafts(): Promise<void> {
   const cutoff = Date.now() - DRAFT_RETENTION_DAYS * 86400000;
-  const removed = stories.filter((s) =>
-    s.state === 'draft'
-      ? Date.parse(s.updatedAt) < cutoff
-      : s.media?.kind === 'file' && !localStore.resolveClipUri(s.media.relativePath),
-  );
-  if (removed.length) {
-    await persist(stories.filter((s) => !removed.includes(s)));
-    removed.forEach(deleteMedia);
+  const removed: LocalStoryRecord[] = [];
+  const kept: LocalStoryRecord[] = [];
+  for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
+    let reason;
+    if (record.state === 'draft' && Date.parse(record.createdAt) < cutoff) reason = 'expired';
+    else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
+    else if (record.media?.kind === 'file' && !localStore.resolveClipUri(record.media.relativePath)) reason = 'missing file';
+    else if (record.state === 'draft' && kept.some((s) => s.state === 'draft' &&
+      s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
+    if (reason) {
+      log(reason, record.id);
+      removed.push(record);
+    } else kept.push(record);
+  }
+  // Persist before deleting anything, so failed cleanup retains loaded records and files.
+  if (removed.length) await persist(kept);
+  const referenced = new Set(stories.flatMap((record) =>
+    record.media?.kind === 'file' ? [record.media.relativePath] : []));
+  // Unknown records may belong to a newer schema; retain their referenced files too.
+  for (const record of unknownRecords) {
+    const path = (record as { media?: { relativePath?: unknown } } | null)?.media?.relativePath;
+    if (typeof path === 'string') referenced.add(path);
+  }
+  let count = 0;
+  for (const path of localStore.listClipPaths()) {
+    if (!referenced.has(path)) {
+      localStore.deleteClip(path);
+      count++;
+    }
+  }
+  log('orphan swept', count);
+}
+
+export class DraftExistsError extends Error {
+  constructor() {
+    super('A draft already exists');
+    this.name = 'DraftExistsError';
   }
 }
 
 /** A-06: find the one active draft for a Reader on this Bookshelf. */
 export const getActiveDraft = (readerId: string, bookshelfId: string) =>
-  stories.find(
+  stories.filter(
     (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
-  );
+  ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
 
 /** A-06: replace the Reader's active draft on this Bookshelf; log ids only. */
-export function createDraft(readerId: string, bookshelfId: string): Promise<LocalStoryRecord> {
+export function createDraft(readerId: string, bookshelfId: string, options?: { replace?: boolean }): Promise<LocalStoryRecord> {
   return mutate(async () => {
     const previous = getActiveDraft(readerId, bookshelfId);
+    if (previous?.media && !options?.replace) throw new DraftExistsError();
     const now = new Date().toISOString();
     const draft: LocalStoryRecord = {
       id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
@@ -153,8 +230,10 @@ export function createDraft(readerId: string, bookshelfId: string): Promise<Loca
       updatedAt: now,
       media: null,
     };
-    await persist([...stories.filter((s) => s !== previous), draft]);
-    if (previous) deleteMedia(previous);
+    const replaced = stories.filter((s) => s.state === 'draft' &&
+      s.readerId === readerId && s.bookshelfId === bookshelfId);
+    await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
+    replaced.forEach(deleteMedia);
     log('created', draft.id);
     return draft;
   });
@@ -162,7 +241,7 @@ export function createDraft(readerId: string, bookshelfId: string): Promise<Loca
 
 function draftById(id: string) {
   const draft = stories.find((s) => s.id === id && s.state === 'draft');
-  if (!draft) throw new Error('Draft unavailable');
+  if (!draft || getActiveDraft(draft.readerId, draft.bookshelfId) !== draft) throw new Error('Draft unavailable');
   return draft;
 }
 
@@ -180,14 +259,20 @@ export function saveDraftClip(
     if ('sampleKey' in clip && !sampleClipByKey[clip.sampleKey]) throw new Error('Unknown sample');
     const media: NonNullable<LocalStoryRecord['media']> =
       'sourceUri' in clip
-        ? { kind: 'file', relativePath: await localStore.importClip(clip.sourceUri, id) }
+        ? { kind: 'file', relativePath: await localStore.copyClipIn(clip.sourceUri, id) }
         : { kind: 'sample', sampleKey: clip.sampleKey };
-    await persist(
-      stories.map((s) =>
-        s === draft ? { ...s, media, durationMs, updatedAt: new Date().toISOString() } : s,
-      ),
-    );
-    if (draft.media?.kind === 'file' && media.kind !== 'file') deleteMedia(draft);
+    try {
+      await persist(
+        stories.map((s) =>
+          s === draft ? { ...s, media, durationMs, updatedAt: new Date().toISOString() } : s,
+        ),
+      );
+    } catch (error) {
+      if (media.kind === 'file') localStore.deleteClip(media.relativePath);
+      throw error;
+    }
+    if ('sourceUri' in clip) localStore.deleteSource(clip.sourceUri);
+    if (draft.media?.kind === 'file') deleteMedia(draft);
     log('saved', id);
   });
 }
@@ -273,6 +358,8 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
         (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
       ),
     hydrated,
+    loadError,
+    retryLoad,
   };
 }
 

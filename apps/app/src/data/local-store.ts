@@ -1,18 +1,37 @@
+/**
+ * Media stays in durable Paths.document/stories, not cache. In Expo Go on iOS,
+ * stories/ is included in iCloud device backup: SDK 57 exposes neither Application
+ * Support nor NSURLIsExcludedFromBackupKey, and Expo Go cannot add native modules.
+ * TODO(A-06): a dev build should add a small native module or config plugin to set
+ * NSURLIsExcludedFromBackupKey on stories/.
+ */
 import { File, Directory, Paths } from 'expo-file-system';
 
 const directory = () => new Directory(Paths.document, 'stories');
-
 const clip = (path: string) =>
-  /^stories\/[a-z0-9-]+\.mp4$/.test(path) ? new File(Paths.document, path) : undefined;
+  /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
 
 export const localStore = {
-  /** Read the A-06 manifest containing relative media paths. */
+  mergeBeforeWrite: false,
+  subscribe(_listener: () => void) {},
+
   async readManifest(): Promise<string | null> {
     const file = new File(directory(), 'manifest.json');
-    return file.exists ? file.text() : null;
+    const temporary = new File(directory(), 'manifest.json.tmp');
+    const selected = file.exists ? file : temporary;
+    if (!selected.exists) return null;
+    const json = await selected.text();
+    // Keep the fallback until it has been promoted by the next successful write.
+    if (file.exists && temporary.exists) temporary.delete();
+    return json;
   },
 
-  /** A-06: atomically replace the manifest via a temporary file. */
+  async quarantineManifest(json: string): Promise<void> {
+    const dir = directory();
+    dir.create({ intermediates: true, idempotent: true });
+    new File(dir, `manifest.corrupt-${Date.now()}.json`).write(json);
+  },
+
   async writeManifest(json: string): Promise<void> {
     const dir = directory();
     dir.create({ intermediates: true, idempotent: true });
@@ -21,27 +40,41 @@ export const localStore = {
     await temporary.move(new File(dir, 'manifest.json'), { overwrite: true });
   },
 
-  /** A-06: copy media into app storage and return its relative path. */
-  async importClip(sourceUri: string, storyId: string): Promise<string> {
-    const relativePath = `stories/${storyId}.mp4`;
+  async copyClipIn(sourceUri: string, storyId: string): Promise<string> {
+    const takeId = Date.now().toString(36) + Math.random().toString(36).slice(2);
+    const relativePath = `stories/${storyId}-${takeId}.mp4`;
     const destination = clip(relativePath);
-    if (!destination) throw new Error('Invalid Story id');
+    const temporary = clip(`${relativePath}.tmp`);
+    if (!destination || !temporary) throw new Error('Invalid Story id');
     directory().create({ intermediates: true, idempotent: true });
-    const source = new File(sourceUri);
-    if (source.uri === destination.uri) throw new Error('Expected a cache clip');
-    await source.copy(destination, { overwrite: true });
-    if (!destination.exists || destination.size <= 0) throw new Error('Clip copy failed');
-    source.delete();
-    return relativePath;
+    try {
+      await new File(sourceUri).copy(temporary);
+      if (!temporary.exists || temporary.size <= 0) throw new Error('Clip copy failed');
+      await temporary.move(destination);
+      return relativePath;
+    } catch (error) {
+      if (temporary.exists) temporary.delete();
+      if (destination.exists) destination.delete();
+      throw error;
+    }
   },
 
-  /** A-06: resolve a stored relative path only when its clip exists. */
+  deleteSource(sourceUri: string): void {
+    const source = new File(sourceUri);
+    if (source.exists) source.delete();
+  },
+
+  listClipPaths(): string[] {
+    const dir = directory();
+    return dir.exists ? dir.list().filter((entry) => entry instanceof File && /\.mp4(?:\.tmp)?$/.test(entry.name))
+      .map((entry) => `stories/${entry.name}`) : [];
+  },
+
   resolveClipUri(relativePath: string): string | undefined {
     const file = clip(relativePath);
     return file?.exists && file.size > 0 ? file.uri : undefined;
   },
 
-  /** A-06: delete media by relative path after its manifest record is removed. */
   deleteClip(relativePath: string): void {
     const file = clip(relativePath);
     if (file?.exists) file.delete();

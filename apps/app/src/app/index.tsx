@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { confirmDiscard } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { StoryCard } from '@/components/bookshelf/story-card';
@@ -16,7 +17,7 @@ import {
   finishDraft,
   discardDraft,
   useLocalStories,
-} from '@/data/local-story-repository';
+} from '@/data';
 
 // TODO(A-03): delete when real auth lands
 const DevLoginPanel = __DEV__
@@ -26,9 +27,10 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
-  const { repository: storyRepository, getActiveDraft } = useLocalStories();
+  const { repository: storyRepository, getActiveDraft, loadError, retryLoad } = useLocalStories();
   const finishing = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
   const { session } = useAuth();
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
@@ -43,24 +45,24 @@ export default function BookshelfScreen() {
     }, []),
   );
 
-  function handleFinishDraft() {
+  async function handleDraft(discard: boolean) {
     if (!draft || finishing.current) return;
     finishing.current = true;
     setBusy(true);
-    void finishDraft(draft.id)
-      .then(() => router.replace(`/story/${draft.id}`))
-      .catch(() => console.info('[local-stories] finish failed', draft.id))
-      .finally(() => {
-        finishing.current = false;
-        setBusy(false);
-      });
-  }
-
-  function handleDiscardDraft() {
-    if (!draft) return;
-    void discardDraft(draft.id).catch(() =>
-      console.info('[local-stories] discard failed', draft.id),
-    );
+    setError(false);
+    try {
+      if (discard) {
+        if (await confirmDiscard()) await discardDraft(draft.id);
+      } else {
+        await finishDraft(draft.id);
+        router.replace(`/story/${draft.id}`);
+      }
+    } catch {
+      setError(true);
+    } finally {
+      finishing.current = false;
+      setBusy(false);
+    }
   }
 
   return (
@@ -69,7 +71,12 @@ export default function BookshelfScreen() {
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
             {DevLoginPanel && <DevLoginPanel />}
-            {bookshelf ? (
+            {loadError ? (
+              <>
+                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
+                <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
+              </>
+            ) : bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {reader && (
@@ -80,6 +87,7 @@ export default function BookshelfScreen() {
                     variant="onMediaPrimary"
                   />
                 )}
+                {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
                 {draft?.media && (
                   <View style={styles.list}>
                     <ThemedText>Your Story is still here.</ThemedText>
@@ -88,13 +96,13 @@ export default function BookshelfScreen() {
                       testID="draft-finish"
                       variant="onMediaPrimary"
                       disabled={busy}
-                      onPress={handleFinishDraft}
+                      onPress={() => void handleDraft(false)}
                     />
                     <PlayerButton
                       label="Discard"
                       testID="draft-discard"
                       disabled={busy}
-                      onPress={handleDiscardDraft}
+                      onPress={() => void handleDraft(true)}
                     />
                   </View>
                 )}
