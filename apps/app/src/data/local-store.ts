@@ -6,11 +6,76 @@
  * NSURLIsExcludedFromBackupKey on stories/.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, removeStoryNotesFromBackup, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
+import { backupCovers, capTombstones, checkProtection, fileReferences, pruneTombstones, rebuildTombstones, removeStoryNotesFromBackup, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
   /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
+const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+const backupFile = () => new File(directory(), `manifest.corrupt-${unique()}.json`);
+let manifestNeedsCheck = false;
+let erasureNeedsCheck = false;
+const unreadableLists = new Set<string>();
+function erasureFiles(): File[] {
+  const dir = directory();
+  return dir.exists ? dir.list().filter((entry): entry is File => entry instanceof File && /\.note-erasure\.json(?:\.bad-.*)?$/.test(entry.name)) : [];
+}
+const erasureOriginal = (name: string) => {
+  const original = name.replace(/\.bad-.*$/, '');
+  return original.endsWith('.json.tmp.note-erasure.json') ? original.replace(/\.note-erasure\.json$/, '') : original.replace(/\.note-erasure\.json$/, '.json');
+};
+const validatePendingJson = (json: string) => {
+  if (!validPendingTake(JSON.parse(json))) throw new Error('Invalid pending take');
+};
+
+function verifyFile(file: File, json: string, validate: (json: string) => void, message: string): void {
+  const stored = file.textSync();
+  if (stored !== json) throw new Error(message);
+  validate(stored);
+}
+
+/** SDK 57 overwrites unlink first on iOS. The verified stage must stay readable
+ * across that gap; promotion is a same-directory rename, never an overwrite copy.
+ */
+async function writeVerified(file: File, json: string, validate: (json: string) => void, message: string, temporary = new File(`${file.uri}.tmp`)) {
+  validate(json);
+  directory().create({ intermediates: true, idempotent: true });
+  let retained: File | undefined;
+  if (temporary.exists) {
+    // An interrupted stage can be the sole copy of a Story. Rename it out of
+    // the way, including malformed bytes, instead of truncating it on retry.
+    let readable = false, covered = false;
+    try {
+      const staged = temporary.textSync();
+      validateBackupJson(staged);
+      readable = true;
+      if (file.name.startsWith('manifest.') && file.exists) {
+        const current = file.textSync();
+        validateBackupJson(current);
+        covered = backupCovers(current, staged);
+      }
+    } catch { /* Quarantine incomplete stages outside backup discovery. */ }
+    const aside = file.name.startsWith('manifest.') && readable ? backupFile() : new File(`${temporary.uri}.bad-${unique()}`);
+    const uri = temporary.uri;
+    if (covered) temporary.delete(); // The surviving main was just read and validated.
+    else await temporary.move(aside);
+    temporary = new File(uri);
+    if (!file.name.startsWith('manifest.') && file.name !== 'pending-take.json') retained = aside;
+  }
+  temporary.write(json);
+  await replaceWithVerified(temporary, file, json, validate, message);
+  if (retained?.exists) retained.delete();
+}
+
+async function replaceWithVerified(temporary: File, file: File, json: string, validate: (json: string) => void, message: string) {
+  const destination = new File(file.uri);
+  verifyFile(temporary, json, validate, message);
+  const temporaryUri = temporary.uri;
+  await temporary.move(destination, { overwrite: true });
+  verifyFile(destination, json, validate, message);
+  const leftover = new File(temporaryUri);
+  if (leftover.exists) leftover.delete();
+}
 const cacheFilename = (uri: string) => {
   const prefix = `${Paths.cache.uri.replace(/\/$/, '')}/Camera/`;
   const normalized = new File(uri).uri;
@@ -94,10 +159,9 @@ const protectionExpected = () => ['protected-clips.json', 'protected-clips.json.
 const checkMarker = () => new File(directory(), 'protection-needs-check.json');
 
 function pendingProtectionLists(): ProtectionList[] {
-  const marker = checkMarker();
-  if (!marker.exists) return [];
+  if (!listExists('protection-needs-check')) return [];
   try {
-    const names: unknown = JSON.parse(marker.textSync());
+    const names = readList('protection-needs-check');
     if (Array.isArray(names) && names.length && names.every((name) => name === 'protected-clips' || name === 'tombstones')) return names;
   } catch { /* An unreadable marker requires both lists to be repaired. */ }
   return ['protected-clips', 'tombstones'];
@@ -105,14 +169,19 @@ function pendingProtectionLists(): ProtectionList[] {
 
 function readList(name: string): string[] | null {
   const main = new File(directory(), `${name}.json`), temporary = new File(directory(), `${name}.json.tmp`);
-  for (const file of [main, temporary]) {
+  const values = new Set<string>();
+  let readable = false;
+  unreadableLists.delete(name);
+  const quarantined = name === 'tombstones' || name === 'protected-clips' ? quarantinedFiles(name) : [];
+  for (const file of [main, temporary, ...quarantined]) {
+    if (!file.exists) continue;
     let stored: unknown;
-    try { stored = JSON.parse(file.textSync()); } catch { continue; }
-    if (!Array.isArray(stored) || stored.some((value) => typeof value !== 'string')) continue;
-    if (file === main && temporary.exists) temporary.delete();
-    return stored;
+    try { stored = JSON.parse(file.textSync()); } catch { unreadableLists.add(name); continue; }
+    if (!Array.isArray(stored) || stored.some((value) => typeof value !== 'string')) { unreadableLists.add(name); continue; }
+    readable = true;
+    for (const value of stored) values.add(value);
   }
-  return null;
+  return readable ? [...values] : null;
 }
 
 async function writeList(name: string, values: string[]) {
@@ -121,12 +190,7 @@ async function writeList(name: string, values: string[]) {
   const json = JSON.stringify([...new Set(values)]);
   const temporary = new File(dir, `${name}.json.tmp`), file = new File(dir, `${name}.json`);
   const message = name === 'protected-clips' ? 'Clip protection verification failed' : name === 'tombstones' ? 'Tombstone verification failed' : 'Camera cache check verification failed';
-  temporary.write(json);
-  if (temporary.textSync() !== json) throw new Error(message);
-  await temporary.move(file, { overwrite: true });
-  if (!file.exists || file.textSync() !== json) throw new Error(message);
-  const leftover = new File(dir, `${name}.json.tmp`);
-  if (leftover.exists) leftover.delete();
+  await writeVerified(file, json, validateStringListJson, message, temporary);
 }
 
 async function manifestRecordsForTombstones(): Promise<unknown[]> {
@@ -134,10 +198,18 @@ async function manifestRecordsForTombstones(): Promise<unknown[]> {
   for (const name of ['manifest.json', 'manifest.json.tmp']) {
     const file = new File(directory(), name);
     if (!file.exists) continue;
-    const manifest = JSON.parse(await file.text());
-    if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
-    records.push(...manifest.stories);
+    try {
+      const json = await file.text();
+      validateManifestJson(json);
+      records.push(...JSON.parse(json).stories);
+    } catch { throw new Error('Manifest unreadable'); }
   }
+  // Batch recovery markers still own deletion history after a recovered draft
+  // is discarded, until the batch is retried or explicitly dismissed.
+  for (const file of quarantinedFiles('pending-take')) try {
+    const take: unknown = JSON.parse(file.textSync());
+    if (validPendingTake(take)) records.push({ id: take.draftId, media: take.importPath ? { relativePath: take.importPath } : null });
+  } catch { /* Unreadable markers already keep cache recovery blocked. */ }
   return records;
 }
 
@@ -182,17 +254,19 @@ export const localStore = {
     if (!validPendingTake(take) || !take.importPath) throw new Error('Invalid recovery take');
     directory().create({ intermediates: true, idempotent: true });
     const marker = recoveryMarker(take), json = JSON.stringify(take);
-    if (!marker.exists) marker.write(json);
-    if (marker.textSync() !== json) throw new Error('Recovery marker verification failed');
+    if (!marker.exists) await writeVerified(marker, json, validatePendingJson, 'Recovery marker verification failed');
+    verifyFile(marker, json, validatePendingJson, 'Recovery marker verification failed');
     const destination = clip(take.importPath)!, temporary = clip(`${take.importPath}.tmp`)!;
     const source = new File(this.pendingTakeUri(take));
     const size = source.exists ? source.size : destination.exists ? destination.size : temporary.size;
     if (size <= 0) throw new Error('No recording available');
     if (!destination.exists) {
       // Retain the camera original until the manifest has committed this recovered draft.
-      if (!temporary.exists || temporary.size !== size) await source.copy(temporary, { overwrite: true });
-      if (!temporary.exists || temporary.size !== size) throw new Error('Clip verification failed');
-      await temporary.move(destination);
+      if (temporary.exists && temporary.size !== size) await temporary.move(new File(`${temporary.uri}.bad-${unique()}`));
+      const stage = clip(`${take.importPath}.tmp`)!;
+      if (!stage.exists) await source.copy(stage);
+      if (!stage.exists || stage.size !== size) throw new Error('Clip verification failed');
+      await stage.move(destination);
     }
     if (!destination.exists || destination.size !== size) throw new Error('Clip verification failed');
     return take.importPath;
@@ -233,8 +307,11 @@ export const localStore = {
     if (take && validPendingTake(take)) failedPendingTake = take;
     directory().create({ intermediates: true, idempotent: true });
     const flag = pendingWriteFailureFlag();
-    if (failedPendingTake) flag.write(JSON.stringify(failedPendingTake));
-    else if (!flag.exists) flag.write('1');
+    if (!flag.exists) {
+      const json = failedPendingTake ? JSON.stringify(failedPendingTake) : '1';
+      flag.write(json);
+      verifyFile(flag, json, failedPendingTake ? validatePendingJson : JSON.parse, 'Pending write protection failed');
+    }
     if (!flag.exists) throw new Error('Pending write protection failed');
     pendingWriteFailurePersisted = true;
   },
@@ -255,7 +332,6 @@ export const localStore = {
       try {
         const take: unknown = JSON.parse(file.textSync());
         if (!validPendingTake(take)) continue;
-        if (file === main && temporary.exists) temporary.delete();
         return take;
       } catch { /* Try the other atomic-write candidate. */ }
     }
@@ -282,14 +358,7 @@ export const localStore = {
     if (!validPendingTake(take)) throw new Error('Invalid pending take');
     this.markPendingWriteFailed(take);
     directory().create({ intermediates: true, idempotent: true });
-    const json = JSON.stringify(take);
-    const temporary = new File(directory(), 'pending-take.json.tmp'), file = new File(directory(), 'pending-take.json');
-    temporary.write(json);
-    if (temporary.textSync() !== json) throw new Error('Pending take verification failed');
-    await temporary.move(file, { overwrite: true });
-    if (!file.exists || file.textSync() !== json) throw new Error('Pending take verification failed');
-    const leftover = new File(directory(), 'pending-take.json.tmp');
-    if (leftover.exists) leftover.delete();
+    await writeVerified(new File(directory(), 'pending-take.json'), JSON.stringify(take), validatePendingJson, 'Pending take verification failed');
     this.clearPendingWriteFailed();
   },
   clearPendingTake(): void {
@@ -335,38 +404,78 @@ export const localStore = {
   async readManifest(): Promise<string | null> {
     const file = new File(directory(), 'manifest.json');
     const temporary = new File(directory(), 'manifest.json.tmp');
-    const selected = file.exists ? file : temporary;
-    if (!selected.exists) return null;
-    const json = await selected.text();
-    if (!file.exists) {
-      try { JSON.parse(json); } catch { return json; }
-      await temporary.move(file);
+    let invalid: string | undefined;
+    let unreadable = false;
+    for (const candidate of [file, temporary]) {
+      if (!candidate.exists) continue;
+      let json: string;
+      try { json = await candidate.text(); } catch { unreadable = true; continue; }
+      try { validateManifestJson(json); } catch { invalid ??= json; continue; }
+      if (candidate === file && temporary.exists) {
+        let staged: string | undefined;
+        let unreadableStage = false;
+        try { staged = await temporary.text(); } catch { unreadableStage = true; }
+        if (staged !== undefined) try { validateManifestJson(staged); } catch { staged = undefined; }
+        try {
+          if (staged !== undefined && backupCovers(json, staged)) {
+            verifyFile(file, json, validateManifestJson, 'Manifest verification failed');
+            temporary.delete();
+          } else await temporary.move(staged === undefined && !unreadableStage ? new File(`${temporary.uri}.bad-${unique()}`) : backupFile());
+        } catch {
+          manifestNeedsCheck = true;
+          return json; // A blocked quarantine must not hide readable Stories.
+        }
+      }
+      if (candidate === temporary) {
+        // Preserve an unreadable main under a recovery name, without needing
+        // to read it, and never remove the valid stage on a failed promotion.
+        if (file.exists) await file.move(backupFile());
+        const destination = new File(directory(), 'manifest.json');
+        verifyFile(temporary, json, validateManifestJson, 'Manifest verification failed');
+        await temporary.move(destination);
+        verifyFile(destination, json, validateManifestJson, 'Manifest verification failed');
+      }
+      manifestNeedsCheck = false;
+      return json;
     }
-    return json;
+    manifestNeedsCheck = unreadable;
+    if (invalid !== undefined) return invalid;
+    if (unreadable) throw new Error('Manifest unreadable');
+    return null;
   },
 
   async quarantineManifest(json: string): Promise<void> {
+    manifestNeedsCheck = true;
     const dir = directory();
     dir.create({ intermediates: true, idempotent: true });
-    const original = new File(dir, 'manifest.json');
-    const selected = original.exists ? original : new File(dir, 'manifest.json.tmp');
-    const size = selected.size;
-    const backup = new File(dir, `manifest.corrupt-${Date.now()}-${Math.random().toString(36).slice(2)}.json`);
-    backup.write(json);
-    if (!backup.exists || backup.size !== size) throw new Error('Backup verification failed');
+    // Each candidate can contain different Stories. Quarantine them separately.
     for (const name of ['manifest.json', 'manifest.json.tmp']) {
       const file = new File(dir, name);
-      if (file.exists) file.delete();
+      if (!file.exists) continue;
+      let contents: string;
+      try { contents = await file.text(); } catch { await file.move(backupFile()); continue; }
+      const size = file.size;
+      const backup = backupFile();
+      // Corrupt JSON cannot be parsed: verify identical quarantined bytes. A
+      // readable envelope is additionally validated before retiring its source.
+      await writeVerified(backup, contents, (stored) => {
+        if (stored !== contents) throw new Error('Backup verification failed');
+        try { JSON.parse(contents); } catch { return; }
+        JSON.parse(stored);
+      }, 'Backup verification failed');
+      if (backup.size !== size) throw new Error('Backup verification failed');
+      file.delete();
     }
+    void json;
   },
 
   unresolvedBackups(includeResolved = false): File[] {
     const dir = directory();
     const marker = new File(dir, 'backups-resolved.json');
     let resolved: string[] = [];
-    try { if (marker.exists) resolved = JSON.parse(marker.textSync()); } catch { /* Keep recovery enabled. */ }
+    try { const values: unknown = JSON.parse(marker.textSync()); if (Array.isArray(values)) resolved = values.filter((value): value is string => typeof value === 'string'); } catch { /* Keep recovery enabled. */ }
     return dir.exists ? dir.list().filter((entry): entry is File =>
-      entry instanceof File && /^manifest\.corrupt-.*\.json$/.test(entry.name) && !entry.name.endsWith('.note-erasure.json') && (includeResolved || !resolved.includes(entry.name)))
+      entry instanceof File && /^manifest\.corrupt-.*\.json(?:\.tmp)?$/.test(entry.name) && !/\.note-erasure\.json(?:\.tmp)?$/.test(entry.name) && (includeResolved || !resolved.includes(entry.name)))
       .sort((a, b) => b.name.localeCompare(a.name)) : [];
   },
 
@@ -381,13 +490,20 @@ export const localStore = {
     directory().create({ intermediates: true, idempotent: true });
     const unresolved = new Set(this.unresolvedBackups().map((file) => file.name));
     const resolved = this.unresolvedBackups(true).filter((file) => !unresolved.has(file.name)).map((file) => file.name);
-    new File(directory(), 'backups-resolved.json').write(JSON.stringify([...new Set([...resolved, ...names])]));
-    const marker = new File(directory(), 'sweep-disabled.json');
-    if (enableSweep && !this.needsCheck() && !this.corruptBackupExists() && marker.exists) marker.delete();
+    await writeList('backups-resolved', [...resolved, ...names]);
+    if (enableSweep && !this.needsCheck() && !this.corruptBackupExists()) for (const name of ['sweep-disabled.json.tmp', 'sweep-disabled.json']) {
+      const marker = new File(directory(), name);
+      if (marker.exists) marker.delete();
+    }
   },
 
   needsCheck(): boolean {
-    return checkMarker().exists;
+    return manifestNeedsCheck || listExists('protection-needs-check') ||
+      unreadableLists.has('protected-clips') || unreadableLists.has('tombstones');
+  },
+
+  unreadableProtectionLists(): ProtectionList[] {
+    return [...unreadableLists].filter((name): name is ProtectionList => name === 'protected-clips' || name === 'tombstones');
   },
 
   async quarantineProtection(names: ProtectionList[]): Promise<void> {
@@ -396,8 +512,7 @@ export const localStore = {
     // Persist the block before moving anything, so a relaunch cannot enable deletion.
     const marker = checkMarker();
     const json = JSON.stringify([...new Set([...pendingProtectionLists(), ...names])]);
-    marker.write(json);
-    if (marker.textSync() !== json) throw new Error('Protection check verification failed');
+    await writeVerified(marker, json, validateStringListJson, 'Protection check verification failed');
     for (const name of names) for (const suffix of ['.json', '.json.tmp']) {
       const file = new File(dir, `${name}${suffix}`);
       if (!file.exists) continue;
@@ -412,7 +527,7 @@ export const localStore = {
 
   async repairProtection(current: unknown[]): Promise<void> {
     const referenced = fileReferences(current);
-    const pending = pendingProtectionLists();
+    const pending = [...pendingProtectionLists(), ...[...unreadableLists].filter((name): name is ProtectionList => name === 'tombstones' || name === 'protected-clips')];
     // Retain the current skip list too, so a failed repair can be retried.
     await this.quarantineProtection([...new Set<ProtectionList>([...pending, 'tombstones'])]);
     await this.writeProtectedClips(this.listClipPaths().filter((path) => !referenced.has(path)));
@@ -424,8 +539,12 @@ export const localStore = {
     const protectedPaths = new Set(this.protectedClipPaths());
     if (this.listClipPaths().some((path) => !referenced.has(path) && !protectedPaths.has(path))) throw new Error('Clip protection verification failed');
     for (const name of ['tombstones', 'protected-clips'] as const) for (const file of quarantinedFiles(name)) file.delete();
-    const marker = checkMarker();
-    if (marker.exists) marker.delete();
+    unreadableLists.delete('tombstones');
+    unreadableLists.delete('protected-clips');
+    for (const name of ['protection-needs-check.json.tmp', 'protection-needs-check.json']) {
+      const marker = new File(directory(), name);
+      if (marker.exists) marker.delete();
+    }
   },
 
   protectedClipPaths(): string[] {
@@ -443,7 +562,8 @@ export const localStore = {
 
   async writeProtectedClips(paths: string[]): Promise<void> {
     directory().create({ intermediates: true, idempotent: true });
-    new File(directory(), 'protected-clips-expected.json').write('1');
+    const expected = new File(directory(), 'protected-clips-expected.json');
+    if (!expected.exists) await writeVerified(expected, '1', JSON.parse, 'Protection marker verification failed');
     await writeList('protected-clips', paths.filter((path) => clip(path)?.exists));
   },
 
@@ -480,12 +600,15 @@ export const localStore = {
   },
 
   sweepDisabled(): boolean {
-    return this.needsCheck() || this.pendingTakeNeedsCheck() || this.protectionMissing() || new File(directory(), 'sweep-disabled.json').exists;
+    return this.needsCheck() || erasureNeedsCheck || this.pendingTakeNeedsCheck() || this.protectionMissing() || listExists('sweep-disabled');
   },
 
   async disableSweep(fingerprint: string): Promise<void> {
     directory().create({ intermediates: true, idempotent: true });
-    new File(directory(), 'sweep-disabled.json').write(fingerprint);
+    if (listExists('sweep-disabled')) return;
+    await writeVerified(new File(directory(), 'sweep-disabled.json'), fingerprint, (stored) => {
+      if (!stored) throw new Error('Invalid sweep marker');
+    }, 'Sweep marker verification failed');
   },
 
   async recoveryIncident(): Promise<string | null> {
@@ -493,17 +616,20 @@ export const localStore = {
     const backup = this.unresolvedBackups()[0];
     if (backup) return backup.name;
     const marker = new File(dir, 'sweep-disabled.json');
-    return marker.exists ? marker.text() : this.protectionMissing() ? 'protection missing' : null;
+    try { return marker.exists ? await marker.text() : this.protectionMissing() ? 'protection missing' : null; }
+    catch { return 'sweep marker needs check'; }
   },
 
   async noticeDismissed(): Promise<string | null> {
     const marker = new File(directory(), 'notice-dismissed.json');
-    return marker.exists ? marker.text() : null;
+    try { return marker.exists ? await marker.text() : null; } catch { return null; }
   },
 
   async dismissRecoveryNotice(incident: string): Promise<void> {
     directory().create({ intermediates: true, idempotent: true });
-    new File(directory(), 'notice-dismissed.json').write(incident);
+    await writeVerified(new File(directory(), 'notice-dismissed.json'), incident, (stored) => {
+      if (!stored) throw new Error('Invalid notice marker');
+    }, 'Notice verification failed');
   },
 
   async manifestReferences(path: string): Promise<boolean> {
@@ -518,28 +644,64 @@ export const localStore = {
   },
 
   async writeManifest(json: string): Promise<void> {
-    const dir = directory();
-    dir.create({ intermediates: true, idempotent: true });
-    const temporary = new File(dir, 'manifest.json.tmp');
-    temporary.write(json);
-    // Leave the temporary manifest available for recovery if promotion fails.
-    await temporary.move(new File(dir, 'manifest.json'), { overwrite: true });
-    const leftover = new File(dir, 'manifest.json.tmp');
-    if (leftover.exists) leftover.delete();
+    await writeVerified(new File(directory(), 'manifest.json'), json, validateManifestJson, 'Manifest verification failed');
+    manifestNeedsCheck = false;
   },
 
-  cleanupNoteErasureFiles(): void {
+  async cleanupNoteErasureFiles(): Promise<void> {
     const dir = directory();
+    erasureNeedsCheck = false;
     if (!dir.exists) return;
-    for (const entry of dir.list()) {
-      if (entry instanceof File && entry.name.endsWith('.note-erasure.json')) {
-        try { entry.delete(); } catch { /* Retry cleanup on the next load. */ }
+    for (const entry of erasureFiles()) {
+      try {
+        const json = await entry.text();
+        try { validateBackupJson(json); }
+        catch {
+          // Keep malformed stages for inspection, outside backup discovery.
+          if (!/\.bad-/.test(entry.name)) await entry.move(new File(`${entry.uri}.bad-${unique()}`));
+          erasureNeedsCheck = true;
+          continue;
+        }
+        const original = new File(dir, erasureOriginal(entry.name));
+        if (original.exists) {
+          let originalJson: string;
+          try { originalJson = await original.text(); validateBackupJson(originalJson); }
+          catch {
+            // A rename preserves even unreadable original bytes.
+            await original.move(backupFile());
+            originalJson = '';
+          }
+          if (originalJson) {
+            if (backupCovers(originalJson, json)) {
+              // Read and validate the surviving copy before retiring a stage.
+              verifyFile(original, originalJson, validateBackupJson, 'Backup verification failed');
+              entry.delete();
+            } else await entry.move(backupFile());
+            continue;
+          }
+        }
+        const destination = new File(dir, erasureOriginal(entry.name));
+        verifyFile(entry, json, validateBackupJson, 'Backup verification failed');
+        await entry.move(destination);
+        verifyFile(destination, json, validateBackupJson, 'Backup verification failed');
+      } catch {
+        erasureNeedsCheck = true;
+        try { if (entry.exists && /\.note-erasure\.json$/.test(entry.name)) await entry.move(backupFile()); } catch { /* Retry quarantine on the next load. */ }
       }
     }
   },
 
+  noteErasureNeedsCheck(): boolean { return erasureNeedsCheck; },
+
   async removeStoryNotes(ids: string[]): Promise<string[]> {
     const pending = new Set<string>();
+    await this.cleanupNoteErasureFiles();
+    // A stage that could not be retired may still contain a removed note.
+    // Never clear the durable queue merely because backup discovery excludes it.
+    for (const file of erasureFiles()) try {
+      const result = removeStoryNotesFromBackup(await file.text(), ids);
+      for (const id of [...result.pendingIds, ...result.scrubbedIds]) pending.add(id);
+    } catch { for (const id of ids) pending.add(id); }
     for (const backup of this.unresolvedBackups(true)) {
       let affected = ids;
       try {
@@ -550,12 +712,8 @@ export const localStore = {
         if (result.json === json) continue;
         // Only matching ids need a retry if this backup's write fails.
         affected = result.scrubbedIds;
-        const temporary = new File(directory(), backup.name.replace(/\.json$/, '.note-erasure.json'));
-        temporary.write(result.json);
-        if (await temporary.text() !== result.json) throw new Error('Story note erasure failed');
-        await temporary.copy(backup, { overwrite: true });
-        if (await backup.text() !== result.json) throw new Error('Story note erasure failed');
-        temporary.delete();
+        const temporary = new File(directory(), backup.name.endsWith('.json') ? backup.name.replace(/\.json$/, '.note-erasure.json') : `${backup.name}.note-erasure.json`);
+        await writeVerified(backup, result.json, validateBackupJson, 'Story note erasure failed', temporary);
       } catch {
         for (const id of affected) pending.add(id);
       }

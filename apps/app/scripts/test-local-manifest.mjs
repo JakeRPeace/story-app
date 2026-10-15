@@ -140,7 +140,7 @@ export class Directory {
   assert.equal((await loadManifest(store)).recoveryNotice, false);
 
   seed('{broken', true);
-  await assert.rejects(loadManifest(store), /Backup verification failed/);
+  assert.equal((await loadManifest(store)).needsCheck, true); // Startup flags a failed quarantine and keeps the original.
   assert.equal(files.get(manifest), '{broken');
   assert.equal(events.includes('delete:manifest.json'), false);
   assert.equal(events.includes('write:manifest.json.tmp'), false);
@@ -377,13 +377,13 @@ export class Directory {
     assert.deepEqual(mock.protectedClipPaths(), []);
     files.set(protection, JSON.stringify(['stories/one.mp4', 'stories/two.mp4']));
     files.set(protection + '.tmp', JSON.stringify(['stories/two.mp4', 'stories/three.mp4']));
-    assert.deepEqual(mock.protectedClipPaths(), ['stories/one.mp4', 'stories/two.mp4']);
-    assert.equal(files.has(protection + '.tmp'), false);
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/one.mp4', 'stories/two.mp4', 'stories/three.mp4']);
+    assert.equal(files.has(protection + '.tmp'), true);
     await clean(mock);
-    assert.equal(files.has('document/stories/three.mp4'), false);
+    assert.equal(files.has('document/stories/three.mp4'), true);
     assert.ok(files.has('document/stories/one.mp4') && files.has('document/stories/two.mp4'));
   }
-  // A valid main wins; a valid temporary list is used only when the main is invalid.
+  // Both readable protection candidates survive an interrupted update.
   for (const name of [protection, protection + '.tmp']) {
     for (const json of ['{broken', '{}', '["stories/one.mp4",42]']) {
       const mock = fresh([valid.media.relativePath, 'stories/orphan.mp4']);
@@ -393,7 +393,7 @@ export class Directory {
       assert.deepEqual(mock.protectedClipPaths(), [valid.media.relativePath]);
       await clean(mock);
       assert.ok(files.has('document/' + valid.media.relativePath));
-      assert.equal(files.has('document/stories/orphan.mp4'), false);
+      assert.equal(files.has('document/stories/orphan.mp4'), true); // Flag the unreadable candidate until Repair.
     }
   }
   for (const bad of [null, '{broken']) for (const expected of ['marker', 'resolved-backup']) {
@@ -463,6 +463,7 @@ export class Directory {
   {
     const mock = fresh(['stories/protected.mp4']);
     files.set(protection, '[]');
+    files.set('document/stories/protected-clips-expected.json', '1');
     moveFaults.interrupted = true;
     await assert.rejects(mock.writeProtectedClips(mock.listClipPaths()), /Move interrupted/);
     assert.equal(files.has(protection), false);
@@ -484,10 +485,11 @@ export class Directory {
     const mock = fresh(['stories/protected.mp4']);
     moveFaults.leaveSource = true;
     moveFaults.destinationText = '[]';
+    files.set('document/stories/protected-clips-expected.json', '1');
     await assert.rejects(mock.writeProtectedClips(['stories/protected.mp4']), /Clip protection verification failed/);
     assert.deepEqual(JSON.parse(files.get(protection + '.tmp')), ['stories/protected.mp4']);
     assert.equal(events.includes('delete:protected-clips.json.tmp'), false);
-    assert.deepEqual(mock.protectedClipPaths(), []); // The parsed main still wins.
+    assert.deepEqual(mock.protectedClipPaths(), ['stories/protected.mp4']); // The verified stage still protects its take.
   }
 
   // Lenient array restore preserves current records on id collisions.

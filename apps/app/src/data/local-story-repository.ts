@@ -25,6 +25,7 @@ let pendingTake: PendingTake | null = null;
 let pendingTakeNeedsCheck = false;
 let needsCheck = false;
 let noteScrubNeedsCheck = false;
+let storageNeedsCheck = false;
 
 export type LocalStoriesSnapshot = {
   repository: StoryRepository;
@@ -85,7 +86,11 @@ const log = (action: string, id?: string) => {
 };
 
 async function deleteMedia(record: LocalStoryRecord, includeId = true) {
-  const allowed = await localStore.appendTombstones([...(includeId ? [record.id] : []), ...fileReferences([record])]);
+  const entries = [...(includeId ? [record.id] : []), ...fileReferences([record])];
+  // A durable removal replay may already have committed these entries and
+  // deleted the clip. Avoid immediately pruning that new deletion history.
+  const protection = await checkProtection(localStore);
+  const allowed = !protection.needsCheck && (entries.every((entry) => protection.tombstones.has(entry)) || await localStore.appendTombstones(entries));
   if (allowed && record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
   await refreshProtection();
   notify();
@@ -94,11 +99,11 @@ async function deleteMedia(record: LocalStoryRecord, includeId = true) {
 async function refreshProtection() {
   const protection = await checkProtection(localStore);
   const changed = needsCheck !== protection.needsCheck;
-  needsCheck = protection.needsCheck;
+  needsCheck = storageNeedsCheck || protection.needsCheck;
   protectionUnreadable = protection.needsCheck;
   if (needsCheck) recoveryPending = true;
   try {
-    noteScrubNeedsCheck = pendingStoryNoteScrubs(JSON.parse(await localStore.readManifest() ?? 'null')).length > 0;
+    noteScrubNeedsCheck = pendingStoryNoteScrubs(JSON.parse(await localStore.readManifest() ?? 'null')).length > 0 || localStore.noteErasureNeedsCheck();
   } catch { /* Retain any note warning until the manifest can be read again. */ }
   return changed;
 }
@@ -150,6 +155,7 @@ async function readRecords() {
   protectionUnreadable = loaded.protectionUnreadable;
   needsCheck = loaded.needsCheck;
   noteScrubNeedsCheck = loaded.noteScrubNeedsCheck;
+  storageNeedsCheck = loaded.storageNeedsCheck;
   return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
 }
 
@@ -164,15 +170,15 @@ export function hydrateLocalStories(): Promise<void> {
       } catch {
         pendingTakeNeedsCheck = true;
         pendingTake = null;
-        await localStore.quarantinePendingTake();
+        try { await localStore.quarantinePendingTake(); } catch { /* The unreadable marker still protects the cache. */ }
       }
       if (pendingTake && !localStore.pendingTakeFilesExist(pendingTake)) {
         localStore.clearPendingTake();
         log('pending dropped', pendingTake.draftId);
         pendingTake = null;
       }
-      await localStore.checkCameraCache();
-      pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
+      try { await localStore.checkCameraCache(); } catch { pendingTakeNeedsCheck = true; }
+      pendingTakeNeedsCheck ||= localStore.pendingTakeNeedsCheck();
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
@@ -185,7 +191,7 @@ export function hydrateLocalStories(): Promise<void> {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
       if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
-      await cleanupExpiredDrafts();
+      try { await cleanupExpiredDrafts(); } catch { /* Keep loaded Stories available when maintenance must wait. */ }
     } catch {
       loadError = true;
       log('load failed');
@@ -249,6 +255,7 @@ export function startFreshKeepingFiles() {
 export function repairProtection(): Promise<void> {
   return mutate(async () => {
     const loaded = await readRecords();
+    if (storageNeedsCheck) return;
     await localStore.repairProtection([...loaded.records, ...loaded.unknown]);
     stories = loaded.records;
     unknownRecords = loaded.unknown;
@@ -260,6 +267,7 @@ export function repairProtection(): Promise<void> {
 /** Retry note erasure independently of recording protection or live removals. */
 export function repairStoryNotes(): Promise<void> {
   return mutate(async () => {
+    await localStore.cleanupNoteErasureFiles();
     await retryPendingStoryNoteScrubs(localStore);
     await refreshProtection();
     notify();
