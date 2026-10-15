@@ -1,7 +1,9 @@
 # A-08 Region, data residency, backups, and storage: recommendation memo
 
+> **Status note:** Not decided. A-08 is a prerequisite for the Supabase + Mux cloud milestone (Jake, 2026-10-15, relayed by Zidane); this memo is a recommendation awaiting Jake, Freya and counsel. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
+
 **Date:** 2026-10-14  
-**Status:** Recommendation for Jake. Privacy points reviewed by Freya on 2026-10-14 (see 'Privacy confirmations'). Legal points are marked **Counsel** and need legal review; not legal advice.  
+**Status:** Freya-reviewed recommendation; Jake approval and vendor/counsel gates remain. Privacy points were reviewed by Freya on 2026-10-14 (see “Privacy confirmations”). Legal points are marked **Counsel** and need legal review; not legal advice.
 **Register entry:** [A-08](../architecture/decision-register.md) ("Needed before the first production vertical slice")  
 **Related:** [A-04 backend memo](A-04-backend.md) (recommends Supabase + Mux)
 
@@ -23,10 +25,10 @@
 **Single US region for launch (one US region for the Supabase project and US storage for Mux media (Mux processes in the US; confirm the storage region and subprocessors in writing)), no residency guarantees beyond that, encrypted daily database backups retained at most 30 days, and video originals plus renditions kept for the life of the Story with no separate media backup. Encryption in transit (TLS 1.2+) and at rest (provider AES-256) for the database, media, and backups; backups stay in the same US jurisdiction; media only through short-lived signed playback URLs.**
 
 - **Region:** US, US-first invite-only beta. EU/UK families are not targeted at launch. If any are invited, the app needs US-hosting transfer terms (DPF/SCCs + UK addendum), a GDPR notice, and likely a DPIA (Counsel). An EU region is only needed if the EU becomes a target market.
-- **Account holder for child data:** the Parent is the account holder and controls the child's name, avatar, and Bookshelf; the child has no account (baseline). Treat COPPA as applying: get verifiable parental consent from the Parent when they create a Bookshelf, before any Story is added. A Story showing a child is both the Reader's and the child's data; either the Reader or the Parent can have it fully deleted (Counsel: COPPA applicability, consent method, and state biometric laws; we never do face or voice recognition).
+- **Account holder for child data:** the Parent is the account holder and controls the child's name, avatar, and Bookshelf; the child has no account (baseline). The proposed default is verifiable parental consent from the Parent when they create a Bookshelf, before any Story is added. The consent method, notice, withdrawal, and erasure flow require counsel review before implementation or real family media. A Story showing a child is both the Reader's and the child's data; either the Reader or the Parent can have it fully deleted (Counsel: COPPA applicability, consent method, and state biometric laws; we never do face or voice recognition).
 - **Backups:** encrypted database backups expire within 30 days. Erasure is live immediately; backup copies are access-restricted, never used except for disaster recovery, and age out by day 30 (Counsel: confirm that ageing out is acceptable under GDPR and CCPA), consistent with A-05's 30-day formal erasure. Restores reapply a deletion log (A-05).
 - **Media:** the video service's asset is the only media copy; deleting it removes renditions and thumbnails; signed playback URLs are short-lived so CDN copies expire. Deleted-asset and backup retention at Mux and Supabase must be confirmed in writing as ≤30 days; record any gap before real family data. No Mux Data viewer SDK, or IDs only (no titles or names). Offline copies on family phones are deleted on next sync (A-05).
-- **Unfinished uploads:** expire after a short window 7 days after the last chunk received, server and vendor (Mux direct-upload timeout set to 7 days); never transcoded or put on a CDN. The device keeps the Reader's own draft for 14 days (A-06 memo, draft PR #32 for #11).
+- **Unfinished uploads (cloud target):** expire 7 days after the last chunk received, on the server and vendor (Mux direct-upload timeout set to 7 days); never transcode or put them on a CDN. This is not current behavior because the app is local-only. The device keeps the Reader's own ordinary draft for 14 days (A-06 memo, draft PR #32 for #11).
 - **Scale envelope:** plan for a beta of tens of households; revisit at real usage.
 
 ## Alternatives
@@ -38,17 +40,11 @@
 
 Before real family data: a DPA with each processor (Supabase, Mux, email provider, push provider, error monitoring) and a subprocessor list with region and deletion window. No ad or analytics SDKs on media or child screens. Logs and error reports carry IDs only, never media URLs, file names, or people's names.
 
-## Cost and tradeoffs
+## Cost and free-tier cross-check (2026-10-15)
 
-No pricing pages were fetched; all costs are **estimate needed** once A-06 sets length/quality and the beta size is known.
+The detailed comparison is in [backend-pricing.md](backend-pricing.md). Supabase Free is $0 with 50,000 MAU, 500 MB database, 1 GB file storage, and 5 GB egress, but projects pause after one week inactive. The comparison does not establish that Supabase Free meets the proposed encrypted daily backup, 30-day retention, or restore requirements; confirm the exact plan behavior before real family data.
 
-| | Recommended: US, 30-day backups | Alt 1: EU / split | Alt 2: Self-managed, 90-day |
-|---|---|---|---|
-| Fit with A-05 30-day erasure | Good | Good | Poor without crypto-shredding |
-| Fit with A-04 (Supabase + Mux) | Good | Depends on vendor EU support | Poor |
-| GDPR residency comfort | Fair (needs transfer terms) | Good | Depends on region |
-| Disaster recovery | Fair | Fair | Strong |
-| Storage cost drivers | Minutes stored, renditions, minutes streamed: estimate needed | Same, plus second region | Lower unit cost, more ops: estimate needed |
+Mux Free has a 10 stored-asset cap and 100,000 delivery minutes per month; basic encoding is free. A 50-video pilot exceeds the asset cap. The pricing note estimates 250 stored minutes at $0.60, covered by the $20 monthly PAYG credit, but PAYG requires a card. Delivery beyond 100,000 minutes is $0.0008/minute for the first 500,000. These are planning figures, not approval for paid usage. See the linked pricing note and the cloud milestone in [the roadmap](../plan/roadmap.md).
 
 ## What it unblocks
 

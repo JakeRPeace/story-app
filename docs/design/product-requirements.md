@@ -1,0 +1,734 @@
+# Family Story App — MVP Product Requirements Document
+
+**Status:** Product specification for developer handoff  
+**Scope:** MVP  
+**Implementation note:** This document is intentionally implementation-neutral. The current client direction is React Native with Expo and TypeScript (A-01); this PRD makes no architectural, API, database, or code-level recommendations.
+
+## 1. Product Overview and Vision
+
+Family Story App makes it easy for loved ones to record themselves reading public-domain children's books or telling a personal story and place those video Stories on a child's Bookshelf. A parent can then watch those Stories with their child whenever they choose.
+
+The product is not a video-file manager. It is a personal, digital storytime collection: a way for grandparents, relatives, and family friends to feel present in a child's life even when they cannot be there in person.
+
+**Core value proposition:** *A storytime from someone you love, whenever you need it.*
+
+The product should make this feel effortless:
+
+> Pick a book or story prompt → record a Story → add it to a child's Bookshelf → watch together.
+
+## 2. Problem and Opportunity
+
+Families often live apart. Live calls can create connection, but require everyone to be available at the same time. Recorded readings are more flexible, yet large video files are difficult to send, receive, organize, and replay—especially for loved ones who are less comfortable with technology.
+
+Current workarounds include video calls, text or email attachments, shared cloud folders, and generic video-sharing services. They require coordination or make users think about files, storage, links, and downloads rather than the child and the story.
+
+The opportunity is to create a purpose-built, warm, low-friction experience that turns a recording into a lasting keepsake in a child's collection.
+
+## 3. Goals
+
+### Primary MVP goals
+
+- Let a Parent create a Bookshelf for a child without creating an account for the child.
+- Let a Parent invite loved ones to become Readers for one or more Bookshelves.
+- Let a Reader complete a book-reading or personal-story recording flow with confidence, even if they are not technically experienced.
+- Let a Parent and child easily discover and watch Stories.
+- Make recordings feel personal and safe, not like fragile files that can be lost.
+- Support multiple children and shared Stories without making the family manage duplicate videos.
+
+### Product principles
+
+1. **Optimize for memories, not media management.** People should think about children, loved ones, books, and Storytime—not uploads, files, permissions, or databases.
+2. **Make the next action obvious.** Especially for a first-time or less technical Reader, the experience should plainly answer what to do next.
+3. **Teach rather than control.** Offer helpful recording guidance, but do not impose rigid framing or orientation rules.
+4. **Protect the work people have done.** Once a recording is saved as a durable draft and reaches review, an upload failure or later app interruption must not lose it. Before that save point, recovery is best effort; a force-quit during active capture is not guaranteed to recover.
+5. **Keep the child at the center.** The visual and language hierarchy is child → Bookshelf → book → loved one.
+6. **Keep roles contextual.** A single person may be a Parent for one Bookshelf and a Reader for another; they should not have to select a permanent global role.
+7. **Prefer simple, warm language.** Avoid technical vocabulary in user-facing experiences.
+
+## 4. Target Users
+
+### Parent
+
+A parent or guardian who creates and manages a child's Bookshelf. The Parent wants an easy place to collect and watch storytime recordings with their child.
+
+### Reader
+
+A grandparent, relative, friend, or a Parent who records Stories. Readers may be less comfortable with technology and need a reassuring, guided experience.
+
+### Child
+
+The intended recipient of the Stories. In MVP, a child has no account and watches using a Parent's account/device.
+
+## 5. Terminology
+
+Use these terms consistently in product copy, designs, and requirements.
+
+| Term | Meaning |
+|---|---|
+| **Your Library** | The collection of Bookshelves a person can access. |
+| **Bookshelf** | One child's collection of Stories, e.g., **Bitsy's Bookshelf**. |
+| **Story** | One completed recording of a Reader: either a reading of a public-domain book or a personal story. |
+| **Reader** | A person who is allowed to add Stories to a specific Bookshelf. |
+| **Parent** | A person who owns and manages a Bookshelf. |
+| **Book** | The public-domain children's book associated with a Book Reading Story. |
+
+Avoid calling Stories “videos,” “files,” “uploads,” or “content” in normal customer-facing copy unless clarity requires it.
+
+## 6. MVP Scope
+
+### Included
+
+- Account creation, sign-in, and a basic personal profile.
+- Parent creation of a child and that child's Bookshelf.
+- Optional child photo/avatar and optional Reader profile image.
+- Your Library with access to one or more Bookshelves.
+- Parent invitation of Readers by email, including invitations to multiple Bookshelves (**Assumption (logged)**; phone invitations are not in the initial scope).
+- Invitation acceptance for new and existing accounts.
+- Reader and Parent Story creation: choose a Story type, then choose a public-domain book or personal-story prompt, record, review, and add a Story.
+- Public-domain book search and manual public-domain book entry.
+- Personal-story prompts with an option to record without a prompt.
+- Bookshelf browsing, Story playback, and next-Story navigation.
+- Parent management of Readers and Stories.
+- Parent sharing of an existing Story to another of their Bookshelves.
+- Parent notifications when a Story is successfully added.
+- Resilient upload states and retry behavior that preserve the original recording.
+
+### Explicit non-goals for MVP
+
+- Live video calling or group calls.
+- Child accounts or child log-in.
+- Public feeds, public discovery, social sharing, comments, reactions, or in-app messaging.
+- Video editing, filters, music, trimming, or replacement/editing of a submitted Story.
+- Favorites, playlists, recommendations, analytics for families, or advanced search/sorting.
+- Offline viewing/downloads.
+- Barcode scanning, automatic book recognition, book recommendations, or a copyrighted-book catalog.
+- Automatic access to future Bookshelves when a Parent adds another child.
+- Complex family trees, family groups, or household management.
+- Payments, subscriptions, or monetization.
+
+## 7. Information Architecture
+
+### Parent experience
+
+```text
+Your Library
+  ├─ Bitsy's Bookshelf
+  │   ├─ Stories (default)
+  │   │   └─ Story Player
+  │   ├─ Readers
+  │   │   ├─ Reader details
+  │   │   └─ Invite a Reader
+  │   └─ Add a Story
+  ├─ Add a Child
+  └─ Account/Profile
+```
+
+### Reader experience
+
+```text
+Your Library
+  ├─ Bitsy's Bookshelf
+  │   ├─ Your Stories
+  │   └─ Record a Story
+  ├─ Other Bookshelves to which the Reader has access
+  └─ Account/Profile
+```
+
+Your Library is the cross-child starting point. A Bookshelf is always a child-specific destination. When navigating within a Bookshelf, “Next Story” means the next Story available in that same Bookshelf—not the next Story in the entire Library.
+
+## 8. Core User Journeys
+
+### 8.1 Parent sets up Bitsy's Bookshelf
+
+1. Parent opens the app and creates or signs into an account.
+2. Parent is asked: **Who is this Bookshelf for?**
+3. Parent enters **Bitsy** and may add a photo/avatar.
+4. Parent creates **Bitsy's Bookshelf**.
+5. The Parent lands on the empty Bookshelf and can add their own first Story or invite a Reader.
+
+### 8.2 Parent invites a loved one
+
+1. Parent opens Bitsy's Bookshelf → Readers → invite action.
+2. Parent enters the loved one's name and email address. **Assumption (logged):** MVP invitations are email-only.
+3. Parent selects Bitsy's Bookshelf and may select additional existing Bookshelves.
+4. Parent sends the invitation.
+5. The invitee opens the invitation, signs in or creates an account, and accepts.
+6. The accepted Bookshelf or Bookshelves appear in the Reader's Your Library.
+
+### 8.3 Reader records a Story
+
+1. Reader opens Bitsy's Bookshelf (or chooses it from Your Library when multiple Bookshelves are available).
+2. Reader chooses **Record a Story**.
+3. Reader chooses **Read a Book** or **Tell a Story**.
+4. For a Book Reading, Reader chooses or searches the public-domain book collection; if it is not found, they may enter an eligible public-domain book manually. For a Personal Story, Reader selects an optional prompt or records freely.
+5. If the Reader began from Your Library, they choose a recipient Bookshelf after choosing the Story details; if they have access to only one Bookshelf, recipient selection is skipped.
+6. Reader sees a brief recording setup/tips screen and starts recording.
+7. A three-second countdown begins.
+8. Reader records, may pause, stop, or switch camera, then confirms they are finished.
+9. Reader reviews the Story, watches it if desired, and either records again or adds it to Bitsy's Bookshelf.
+10. The Story uploads with clear progress and warm status copy.
+11. On completion, Reader sees: **Your Story is on Bitsy's Bookshelf! ❤️** and taps **Done**.
+
+### 8.4 Parent and Bitsy watch a Story
+
+1. Parent opens Your Library → Bitsy's Bookshelf.
+2. Parent taps a Story card.
+3. The Story Player opens with a prominent Play action.
+4. Parent and Bitsy watch; at the end, they can play the next Story or return to the Bookshelf.
+
+### 8.5 Parent adds a second child and reuses Stories
+
+1. Parent selects **Add a Child** from Your Library and creates Jack's Bookshelf.
+2. The Parent sees a success prompt with options to add existing Stories from Bitsy's Bookshelf, invite someone to read to Jack, or do this later.
+3. If adding existing Stories, the Parent selects eligible Stories. Stories already on Jack's Bookshelf are not selectable again.
+4. Added Stories become available on Jack's Bookshelf without creating duplicate Stories.
+
+## 9. Screen Inventory and UX Requirements
+
+### 9.1 Welcome and account access
+
+**Purpose:** Communicate the emotional promise quickly and let a person create an account or sign in.
+
+**Required copy:**
+
+> **Stories from the people who love them.**  
+> Fill a Bookshelf with Stories from family and friends, wherever they are.
+
+Actions: **Create an Account**, **Log In**.
+
+### 9.2 Create first Bookshelf
+
+**Purpose:** Help a new Parent create the first child-specific collection.
+
+Heading: **Who is this Bookshelf for?**
+
+Inputs:
+
+- Child's name (required)
+- Photo/avatar (optional)
+
+Primary action: **Create Bookshelf**.
+
+### 9.3 Your Library
+
+**Purpose:** Show all Bookshelves the current person can access.
+
+Parent example:
+
+> **Your Library**  
+> **Bitsy's Bookshelf**  
+> 12 Stories · 5 Readers  
+> **Jack's Bookshelf**  
+> 6 Stories · 3 Readers  
+> **+ Add a Child**
+
+Reader example:
+
+> **Your Library**  
+> *Stories from the people you love*  
+> **Bitsy's Bookshelf**  
+> 8 Stories
+
+A Reader's count and list reflect only their own Stories. A Parent sees the Bookshelf's full collection and Reader count.
+
+### 9.4 Bookshelf — Stories
+
+**Purpose:** Be the central, personal home for one child's Stories.
+
+Header:
+
+> **Bitsy's Bookshelf**  
+> *Stories from loved ones*
+
+The default tab is **Stories**. For a Parent, a secondary **Readers** tab is available.
+
+Book Reading Story cards must use the book cover as the main visual when available, not a video thumbnail. Personal Story cards use a warm fallback visual treatment, such as the Reader profile image with a story-type badge. Each card shows:
+
+- Book cover from the book source, when available
+- Book title or Personal Story title
+- Reader profile image
+- Reader name, e.g., **Read by Grandma**
+- Date as secondary information
+
+Stories display newest first. No sorting or filtering is required for MVP.
+
+Parent primary action: **+ Add a Story**. It opens the same recording flow available to Readers.
+
+Reader view: show **Your Stories** on that Bookshelf plus **Record a Story**. Readers must not browse Stories made by other Readers.
+
+#### Empty Bookshelf — approved copy
+
+> **Bitsy's Bookshelf is waiting for its first Story. ❤️**  
+> Start with a Story of your own, or invite someone special to read to Bitsy.
+
+Primary: **Add Your First Story**  
+Secondary: **Invite Someone to Read to Bitsy**
+
+### 9.5 Bookshelf — Readers
+
+**Purpose:** Let the Parent see and manage people who can add Stories to this specific Bookshelf.
+
+Supporting copy:
+
+> The people who can add Stories to Bitsy's Bookshelf.
+
+Each Reader row shows name and Story count. The Parent can open Reader details, view that Reader's Stories, or remove access.
+
+The prominent action is **Invite a Reader**.
+
+Empty state:
+
+> **Who's reading to Bitsy?**  
+> Invite family and friends to add their own Stories.
+
+Action: **Invite a Reader**.
+
+### 9.6 Invite a Reader
+
+**Purpose:** Let a Parent invite a loved one to one or more selected Bookshelves.
+
+Required copy:
+
+> **Invite a loved one to read a Story to Bitsy**  
+> Add someone special to Bitsy's Bookshelf.
+
+Fields:
+
+- Name
+- Email
+- Bookshelves: Bitsy and any other existing child Bookshelves
+- **Select All** when multiple Bookshelves exist
+
+Primary action: **Send Invitation**.
+
+Use “read to Bitsy,” never “read for Bitsy.”
+
+### 9.7 Invitation acceptance
+
+For a recipient with an account:
+
+> **You've been invited to read to Bitsy! ❤️**  
+> Bitsy's Bookshelf is ready for a Story from you.
+
+Action: **Accept Invitation**.
+
+For a new person, accepting continues through account creation before adding the Bookshelf. On success:
+
+> **You're ready to read to Bitsy! ❤️**
+
+Primary action: **Record a Story**.
+
+### 9.8 Choose Story Type
+
+**Purpose:** Let the Reader choose the kind of keepsake they want to make.
+
+Heading: **What would you like to share?**
+
+Actions:
+
+- **Read a Book** — Record yourself reading a public-domain book.
+- **Tell a Story** — Share a personal memory, family story, or message for the child.
+
+### 9.9 Choose a Book
+
+**Purpose:** Capture the book before recording starts.
+
+Heading: **Find your book** or **What book are you reading?**
+
+The Reader can search and choose a result from the supported public-domain collection, displaying book cover, title, and author. If unavailable:
+
+> **Can't find your public-domain book?**  
+> **Enter it manually**
+
+Manual entry fields:
+
+- Book title (required)
+- Author (optional)
+- Confirmation that the Reader believes the book is public domain (required)
+
+Primary action: **Continue**.
+
+### 9.10 Tell a Story
+
+**Purpose:** Help a loved one share a personal keepsake without requiring a book.
+
+Heading: **What story would you like to tell?**
+
+The Reader can record freely or select an optional, low-pressure prompt. Example prompts:
+
+- **A favorite memory with Bitsy**
+- **Something that made you smile today**
+- **A story about when you were little**
+- **A message for a hard day**
+
+The Reader may give the Story an optional title. The primary action is **Continue**.
+
+### 9.11 Choose recipient Bookshelf
+
+**Purpose:** Identify who the Story is for after its Book or Personal Story details are selected.
+
+This screen appears only when the Reader has more than one eligible Bookshelf and starts from a general entry point. It asks:
+
+> **Who is this Story for?**
+
+When only one Bookshelf is available, skip this screen and use that Bookshelf automatically.
+
+### 9.12 Recording setup and first-time tips
+
+**Purpose:** Make a Reader feel ready without adding a mandatory lesson.
+
+Heading:
+
+> **Ready for story time?**
+
+Guidance:
+
+For a Book Reading:
+
+> Hold your book however feels natural. We recommend turning your phone sideways so Bitsy can see both you and the pages.
+
+For a Personal Story:
+
+> Find a cozy spot and share it however feels natural. Bitsy will love seeing and hearing you.
+
+Front camera is the default. Show an option to switch camera. Landscape is recommended, never required. For a Book Reading in portrait, show a dismissible tip:
+
+> **Tip: Turn your phone sideways so the book and your face are easier to see.**
+
+Primary action: **Start Recording**.
+
+An optional help view, shown only to first-time recorders (or available later from help), may use:
+
+> **A few tips for Story Time**  
+> **Turn your phone sideways** — Landscape makes it easier to see you and the book.  
+> **Hold the book naturally** — Don't worry about keeping it perfectly framed.  
+> **Find a cozy, well-lit spot** — Natural light works beautifully.  
+> **Find somewhere quiet** — Your voice is the most important part.  
+> **Most importantly, be yourself.** Bitsy will love hearing your voice.
+
+Action: **Got it — let's read!**
+
+### 9.13 Recording
+
+**Purpose:** Let the Reader make the Story with minimal distraction.
+
+On Start Recording, show a three-second countdown before capture begins. The recording screen must clearly indicate an active recording, for example **● Recording**, with an elapsed timer.
+
+Required controls:
+
+- Pause
+- Stop
+- Switch camera (available during recording)
+
+Recording guidance is permissive: during a Book Reading, the Reader can naturally show their face, move the book, turn pages, and switch their attention between the camera and book. During a Personal Story, the Reader can speak naturally without framing rules.
+
+If Stop is tapped, ask:
+
+> **Finish your Story?**
+
+Actions: **Keep Recording** and **Finish Story**.
+
+If the Reader attempts to leave while recording, warn:
+
+> **You're still recording**  
+> Are you sure you want to leave?
+
+Actions: **Keep Recording**, **Leave Recording**. Choosing to leave requires a second confirmation:
+
+> **Discard this Story?**
+
+Actions: **Cancel**, **Discard**.
+
+### 9.14 Review and re-record
+
+**Purpose:** Give the Reader a final, low-pressure check before a Story becomes a keepsake.
+
+Heading:
+
+> **Your Story is ready!**
+
+Show a preview and the selected Story details plus recipient, e.g., **The Tale of Peter Rabbit** / *For Bitsy*, or **A story about when I was little** / *For Bitsy*.
+
+Actions:
+
+- **Watch**
+- **Record Again**
+- **Add to Bitsy's Bookshelf**
+
+Choosing Record Again asks:
+
+> **Want to try again?**
+
+Action: **Record Again**. Confirmed re-recording discards the current recording and returns to recording. It should not create a clutter of drafts.
+
+### 9.15 Uploading, retry, and success
+
+**Purpose:** Make progress reassuring and understandable.
+
+Show actual upload progress alongside rotating Reader-perspective status lines such as:
+
+- **Dusting off the cover…**
+- **Turning the pages…**
+- **Gathering the storybooks…**
+- **Finding a cozy spot…**
+- **Gather your stuffies, it's story time!**
+- **Making a little magic…**
+- **Almost to the Bookshelf…**
+
+Example: **Dusting off the cover…** / *Adding your Story — 68%*.
+
+If the upload fails:
+
+> **Your Story is safe. ❤️**  
+> We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.
+
+Primary action: **Try Again**.
+
+Retry must resume or retry the existing submission; it must never send the Reader back to the camera or require re-recording. The product should preserve recordings through upload failures and, where possible, interruption/backgrounding.
+
+On success:
+
+> **Your Story is on Bitsy's Bookshelf! ❤️**  
+> Bitsy can watch it whenever she wants.
+
+Primary action: **Done**. A secondary **Watch Story** action may be present, but Done remains primary.
+
+### 9.16 Story Player
+
+**Purpose:** Create a simple, immersive storytime viewing experience.
+
+A Story opens from its card to a player with a prominent Play action. Do not require sound to start automatically. Controls are minimal:
+
+- Play/pause
+- Seek/scrub
+- Volume
+- Full-screen / exit full-screen
+
+When not full-screen, show Reader profile image, Reader name, Story title, and date. Example:
+
+> **The Tale of Peter Rabbit**  
+> **Read by Grandma**  
+> September 18, 2026
+
+At the end of a Story with another Story available on the current Bookshelf:
+
+> **Up Next**  
+> *The Velveteen Rabbit*  
+> Read by Aunt Sarah
+
+Actions: **Play Next Story**, **Back to Bookshelf**.
+
+At the end of the final Story:
+
+> **The End ❤️**
+
+Actions: **Watch Again**, **Back to Bookshelf**.
+
+If playback fails:
+
+> **We couldn't play this Story right now.**  
+> Check your connection and try again.
+
+Action: **Try Again**.
+
+## 10. Permissions and Business Rules
+
+### 10.1 Contextual roles
+
+One account can be both Parent and Reader. There is no permanent role selection.
+
+- A Parent owns and manages their own child’s Bookshelf.
+- The same person can record a Story for their own child.
+- That person can also be a Reader on someone else's Bookshelf.
+- Permissions are determined by the current Bookshelf relationship.
+
+### 10.2 Permission matrix
+
+| Action | Parent for current Bookshelf | Reader for current Bookshelf |
+|---|---:|---:|
+| View Bookshelf | Yes | Yes, own Stories only |
+| Watch Stories | All Stories | Own Stories only |
+| Record/add a Story | Yes | Yes |
+| View Readers | Yes | No |
+| Invite Readers | Yes | No |
+| Remove Reader access | Yes | No |
+| Remove a Story from this Bookshelf | Yes | No |
+| Delete a Story everywhere | Yes | No |
+| Add an existing Story to another Bookshelf | Yes | No |
+| Create child/Bookshelf | Yes | No |
+
+### 10.3 Reader access
+
+- A Reader relationship is between a person and a Bookshelf, not between a person and a family.
+- Readers can belong to multiple Bookshelves, including Bookshelves belonging to different families.
+- Inviting a Reader to Bitsy's Bookshelf does not grant access to any other Bookshelf unless selected in that invitation or invited later.
+- Creating a new Bookshelf for Jack does not automatically add existing Readers.
+- Readers see only their own Stories within a Bookshelf. They must not see other Readers' Stories or browse the Parent's full collection.
+- Removing a Reader removes their ability to access or add Stories on that Bookshelf. Their submitted Stories remain available to the Parent and child.
+- **Assumption (logged):** A removed Reader cannot access their own past Stories while removed. Re-inviting them restores their relationship and access to their own submitted Stories on that Bookshelf, without requiring another account.
+
+### 10.4 Invitations
+
+- An invitee without an account: invitation → accept → account creation → ready to record.
+- An invitee with an account: invitation → sign in → accepted Bookshelf(s) appear in Your Library.
+- Multiple Bookshelves in one invitation may be accepted in one flow.
+- If a Reader is already active on a selected Bookshelf, do not create a second relationship; show: **Grandma already has access to Bitsy's Bookshelf.**
+- If an invitation is pending, show: **An invitation is already waiting for Grandma.**
+- Parents can cancel a pending invitation and send a corrected one if contact information was entered incorrectly.
+- Expired invitations state that they are no longer active and direct the Reader to request a new invitation.
+- Declining an invitation creates no access; a Parent may invite the person again.
+- Do not attempt to infer that different email addresses belong to the same person. Separate accounts remain separate unless the person uses the same account.
+- **Assumption (logged):** An invitation expires seven days after issue. Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
+
+### 10.5 Bookshelf and Story sharing
+
+- Each Bookshelf belongs to one child and one Parent account.
+- A Story is one recording. It may appear on one or multiple Bookshelves.
+- Sharing a Story across Bookshelves must not duplicate the underlying Story/video.
+- When a Parent shares an existing Story, they select target Bookshelves. A Story already on a target Bookshelf must be shown as **Already on Jack's Bookshelf** and cannot be added again.
+- Removing a Story from Jack's Bookshelf removes Jack's access only; it remains on Bitsy's Bookshelf and every other Bookshelf where it is shared.
+- Siblings may watch a shared Story together. The player should not imply the Story belongs exclusively to a single child.
+
+### 10.6 Removal and deletion
+
+There are two distinct Parent-only actions:
+
+1. **Remove from Bookshelf:** removes the Story only from the current child's Bookshelf.
+2. **Delete Story:** removes live access to the Story everywhere it is available immediately. Under A-05, ordinary user deletion has a 30-day recovery window and formal erasure completes within 30 days; final erasure removes every copy. Exact confirmation and recovery controls remain P-05.
+
+True deletion has broader consequences and must be hard to reach, clearly named, and require explicit confirmation. It should not be the prominent player action.
+
+Deleting a Bookshelf removes it and its Story access from that Parent's Library. Stories shared with other Bookshelves remain there. Confirmation copy:
+
+> **Delete Bitsy's Bookshelf?**  
+> This will remove the Bookshelf and its Stories from your Library.  
+> Stories shared with other Bookshelves will remain there.
+
+Destructive action: **Delete Bookshelf**.
+
+### 10.7 Story lifecycle
+
+- A submitted Story is a finished keepsake, not an editable post.
+- A Story is either a **Book Reading** associated with one eligible public-domain Book or a **Personal Story** associated with an optional title and prompt.
+- The MVP must not offer, promote, or provide search results for copyrighted books. Any manually entered Book Reading must be limited to a book that is public domain in the product's supported territory.
+- After submission, the Reader can watch their own Story, see Bookshelves it was sent to, and record another Story.
+- A Reader cannot edit a submitted Story, change its Book or Personal Story details or recipient, remove it from a Bookshelf, delete it, or replace it.
+- If a Reader made a mistake, they record a new Story. The Parent can remove the incorrect Story from a Bookshelf.
+- Multiple recordings of the same book are allowed and meaningful; the same book does not mean a duplicate Story.
+- Accidental duplicate submission caused by retries/network behavior must result in only one Story and one user-facing success outcome.
+- Ordinary Reader account deletion keeps previously submitted Stories on Bookshelves and attributed to the Reader name where available. A formal erasure request, including opting into “Also delete my Stories,” deletes that Reader's Stories under A-05.
+- Changing a Parent or Reader email/phone must not affect their Bookshelves, Stories, or relationships.
+
+## 11. Product-Level Data Objects
+
+This section describes information the product needs to represent; it does not prescribe storage or technical design.
+
+| Object | Product-level information and relationships |
+|---|---|
+| **Person / Account** | Name, contact identity, profile image, and the Bookshelf relationships where the person is a Parent or Reader. |
+| **Child** | Name, optional photo/avatar, and one Bookshelf. The child has no account in MVP. |
+| **Bookshelf** | Child, owning Parent, its active/pending Reader relationships, and the Stories available on it. |
+| **Reader relationship** | Connects a Person to a Bookshelf; records status such as pending, active, removed, declined, or expired as needed for the product experience. |
+| **Invitation** | Invited name/contact, selected Bookshelves, status, and the ability to cancel/resend where appropriate. |
+| **Book** | Title, optional author, public-domain eligibility for the supported territory, book cover when available, and source reference when selected. Manually entered Books require a public-domain confirmation. |
+| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, Reader, creation date, upload/submission state, and Bookshelves where it is available. |
+| **Story–Bookshelf availability** | The relationship that determines which Bookshelves can access a Story. This enables sharing without duplication. |
+| **Notification** | Recipient, trigger, content, delivery/read state, and destination such as a newly added Story. |
+
+## 12. Notifications
+
+### MVP notification requirements
+
+- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. **Assumption (logged):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
+- The notification should name the Reader, child, and Book or Personal Story title when known. Example:
+
+> **Grandma just added a new Story to Bitsy's Bookshelf!**  
+> *The Tale of Peter Rabbit*
+
+- The Parent can mark the notification as read; tapping it opens the relevant Story.
+- A confirmation to the Reader after submission is required in-app; notification to the Reader is not required for MVP.
+
+## 13. Errors, Empty States, and Edge Cases
+
+### Recording and upload
+
+- If recording is interrupted after it has been saved as a durable draft, preserve it and communicate: **Your Story is still here.** Before that point, preservation is best effort and the app makes no force-quit recovery promise. On returning after a recoverable interruption, direct the Reader to the saved draft.
+- If a Reader loses connectivity while uploading, keep the recording safe and offer **Try Again**. Do not imply it is lost.
+- Internet access is required for MVP uploads and playback. Offline downloads are future scope.
+- If a public-domain book search finds no match, eligible manual entry must always be available.
+- A manually entered Book may not have a cover. The product needs a graceful fallback visual treatment rather than a broken or blank Story card.
+- A Personal Story must have a graceful fallback visual treatment and may not require a title or prompt.
+
+### Bookshelf and account states
+
+- A new Parent should see the approved empty Bookshelf state, not a generic “No items” message.
+- A Reader who has no Stories on a Bookshelf sees a welcoming record-first state and no other Readers' Stories.
+- If a Parent adds a child, offer reuse of existing Stories, invite someone to read to the new child, or defer.
+- If the same Story is already available on a Bookshelf, do not create a duplicate access entry.
+- If an individual cannot play one Story, they should still be able to use the rest of the Bookshelf.
+- If someone opens an expired or declined invitation, clearly explain the state and route them to request a new invitation rather than leaving a dead end.
+
+## 14. Success Metrics
+
+The MVP should be judged by whether it creates an ongoing family ritual, not only by downloads.
+
+### Activation and completion
+
+- Parent account to first Bookshelf created.
+- Parent invitation sent to Reader acceptance.
+- New Reader to first completed Story.
+- Recording started to Story successfully added.
+- Upload retry success rate.
+- Parent notification to Story playback.
+
+### Retention and engagement
+
+- Percentage of Readers who add a second Story.
+- Stories per active Bookshelf per month.
+- Percentage of active Bookshelves with more than one Reader.
+- Repeat Story playback and repeat family sessions, where measurable.
+
+### Quality and trust
+
+- Recording/upload failure rate.
+- Percentage of interrupted uploads ultimately completed without re-recording.
+- User-reported ease of recording, especially among less technical Readers.
+- Parent feedback that the Stories help their child feel connected to loved ones.
+
+## 15. Future Features
+
+Potential future directions, intentionally excluded from MVP:
+
+- Offline Story downloads for travel or no-connectivity viewing.
+- Favorites, playlists, recently watched, and filtering by Reader or Book.
+- Child-friendly viewing mode or child accounts, if appropriate.
+- Reactions, thank-yous, and family messaging.
+- Book barcode scanning, copyrighted-book support, and richer book discovery/recommendations.
+- More sophisticated book-cover fallback and book metadata handling.
+- Story collections, milestones, physical keepsakes, or printable library artifacts.
+- Captions, accessibility enhancements, and language features beyond baseline platform accessibility.
+- Optional editing tools after carefully considering the “finished keepsake” principle.
+
+## 16. Product Decisions: Open and Partly Decided
+
+These decisions are not blockers to the product model but should be resolved before final UX and build planning.
+
+1. **Account access options:** Decided 2026-10-14 (A-03): email magic-link sign-in first; Apple and Google sign-in later.
+2. **Invitation channel behavior:** Assumption (logged): use email invitations with a seven-day expiry; see §10.4. Revisit if delivery evidence or account matching requires a change.
+3. **Public-domain book source behavior:** Which rights-cleared source will provide search results and cover art; how should territorial eligibility and multiple editions be presented?
+4. **Manual-book visual fallback:** What exact cover/card treatment should represent a manually entered book without cover art?
+5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only by Assumption (logged), as described in §12.
+6. **Story deletion confirmation:** What exact confirmation language and safeguards should be used before starting global Story deletion? A-05 supplies the 30-day recovery and erasure timing.
+7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are Assumption (logged) pending physical-device measurement; use a clear Reader-facing explanation.
+8. **Privacy and retention policy:** What should happen to account data, profiles, and Stories under permanent account deletion or other legal/privacy requests beyond the MVP behavior defined here? A default was approved 2026-10-14 (A-05) but remains gated on legal review.
+9. **Accessibility and supported-device requirements:** Define formal requirements for captions, screen readers, text sizing, hearing/vision needs, and minimum supported devices. Decided 2026-10-14 (A-07): phones only, no iPad, in the first release.
+
+## 17. Concise End-to-End Happy Path
+
+Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, chooses Bitsy's Bookshelf, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, and taps **Add to Bitsy's Bookshelf**. The app reassures her while adding the Story, then confirms: **Your Story is on Bitsy's Bookshelf! ❤️** Grandma taps **Done**. Ali receives a notification, opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
+
+---
+
+## Appendix: Requirements Summary
+
+The MVP is successful when a Parent can set up Bitsy's Bookshelf, a loved one can record and safely add a Story with minimal help, and the Parent and child can return to a beautiful, personal collection of Stories again and again.

@@ -1,7 +1,9 @@
 # A-04 Backend shape and ownership: recommendation memo
 
+> **Status note:** Decided for the next milestone (Jake, 2026-10-15, relayed by Zidane): the next milestone after navigation, UI, and draft status/review playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
+
 **Date:** 2026-10-14  
-**Status:** Recommendation for Jake. Not approved; nothing here is built yet.  
+**Status:** Provider pair selected by Jake for the next milestone. No cloud service is built yet; A-08 and Freya/counsel privacy gates still apply before family media.
 **Register entry:** [A-04](../architecture/decision-register.md) ("Needed before the first production vertical slice"), issue #10  
 **Related:** [A-08 region, residency, and storage memo](A-08-region-residency-storage.md)
 
@@ -23,7 +25,7 @@
 
 The platform recommendation does not name a backend vendor; it asks for a replaceable backend with server-enforced authorization and private media (Platform rec, "A suitable initial architecture boundary"). The memo picks the lowest-effort shape that keeps that boundary.
 
-## Recommended default
+## Selected provider pair and architecture
 
 **Managed Postgres BaaS (Supabase) for accounts, data, and access rules, plus a dedicated video service (Mux) for upload, transcoding, and signed playback, with a thin server API layer (Supabase Edge Functions) in front of both.**
 
@@ -32,31 +34,18 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 - **Upload:** the API creates an upload session keyed by the client's idempotency key and returns a Mux direct-upload URL (resumable). A Mux webhook finalizes the Story once; duplicate keys return the existing Story (Platform rec item 6).
 - **Playback:** the API issues short-lived signed playback tokens only after a membership check; HLS works on iOS, Android, and web (A-02).
 - **Deletion:** one server-side deletion job removes the Mux asset (renditions and thumbnails), database rows, and records a tombstone so restores reapply it (A-05).
-- **Notifications:** API layer sends Parent notifications after finalization, deduplicated by Story ID (P-03 still decides the channel).
+- **Notifications:** API layer sends one Parent in-app notification after finalization, deduplicated by Story ID. In-app delivery and Story tap-through are **Assumption (logged)**; no push or email channel is planned for MVP.
 
 ## Alternatives
 
 1. **Firebase (Auth + Firestore + Cloud Storage + Functions) with Cloudflare Stream.** Strong mobile SDKs and magic-link auth. Firestore's document model and security rules fit contextual many-to-many memberships less naturally than SQL; region is fixed per project.
 2. **Custom API on a cloud provider (e.g. Node/TypeScript on AWS: Cognito or a library for auth, RDS Postgres, S3 multipart upload, MediaConvert + CloudFront signed URLs).** Most control over residency, backups, and deletion; much more to build and operate (transcoding pipeline, CDN signing, auth flows) before the first slice.
 
-## Cost and tradeoffs
+## Cost and free-tier cross-check (2026-10-15)
 
-Cost figures are **not** given: no pricing pages were fetched for this memo. Treat every cost line as **estimate needed** once A-08 sets scale.
+The detailed comparison is in [backend-pricing.md](backend-pricing.md). Supabase Free is $0 and lists 50,000 MAU, 500 MB database, 1 GB file storage, 5 GB egress, and a pause after one week without activity. Keep video out of Supabase Storage. The pricing note does not establish that Free provides A-08-compliant encrypted backups and restore controls; confirm before real family media.
 
-| | Recommended: Supabase + Mux | Alt 1: Firebase + Cloudflare Stream | Alt 2: Custom on AWS |
-|---|---|---|---|
-| Build effort to first slice | Low | Low | High |
-| Fit for membership rules | Good (SQL + row-level security) | Fair (document rules) | Good (your own code) |
-| Resumable upload + idempotency | Mux direct upload; idempotency in our API | Stream tus upload; idempotency in Functions | S3 multipart; all ours |
-| Signed web playback | Built in | Built in | Build with CloudFront signing |
-| Deletion across renditions/thumbnails | One asset delete per Story | One video delete per Story | We must track every object |
-| Backup/residency control (A-08) | Region chosen per project; media region per vendor (check) | Region per project; Stream is global edge (check) | Full control |
-| Lock-in | Moderate; Postgres is portable | Higher | Lowest |
-| Running cost | Estimate needed: per-minute encode/store/stream + DB tier | Estimate needed: per-minute store/deliver + usage | Estimate needed: lower unit cost, higher ops time |
-
-## Media storage region (Freya, 2026-10-14)
-
-Mux says it processes personal data in the US and uses the EU-US Data Privacy Framework for EU data; its EU ingest option (Germany) covers Mux Data viewer analytics, not stored video, and public docs show no selectable media storage region. **Assume Mux stores media in the US**, which fits A-08's US-only launch, and confirm the region and each subprocessor's region in writing. If EU residency is ever required, Mux may not fit (re-check, or use alternative 2 or an EU-capable provider). **Do not enable the Mux Data player SDK**; if it is ever enabled, send only opaque IDs, never titles, names, or Story metadata.
+Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; basic encoding is free, but the player has Mux branding. A 50-video/250-minute pilot exceeds the 10-asset cap. The pricing comparison estimates $0.60 storage for 250 minutes, covered by Mux's $20 monthly PAYG credit, but PAYG requires a card. The initial integration proof therefore stays within 10 stored assets until Jake approves a billing step. Supabase Pro starts at $25/month and is outside the free-tier milestone. Custom SMTP and its cost are also not included in the comparison.
 
 ## What it unblocks
 
@@ -68,8 +57,8 @@ Mux says it processes personal data in the US and uses the EU-US Data Privacy Fr
 
 1. Get Mux's media storage region, and each Mux subprocessor's region, in writing (see the storage note above).
 2. Can the video service's backups and deleted-asset retention meet A-05's 30-day erasure? Needs vendor confirmation.
-3. Web auth sub-questions from #10 remain open: how one person uses mobile and web, and how private web playback is authorized (Register A-03).
+3. Web auth will use the same Supabase account on mobile and web, with a magic-link callback to the requesting client and short-lived Mux playback tokens after membership checks. Wrong-client links are rejected, a different signed-in account must be confirmed before replacement, only allow-listed callback URLs are accepted, and unsafe return routes fall back to Your Library (**Assumption (logged)**; validate redirects before beta, see Register A-03).
 4. Maximum Story length and size (A-06) set the cost envelope.
 5. Who owns operations, monitoring, and backups (P-06)?
 
-**Jake: approve / change** — Approve Supabase + Mux with a thin API layer as the A-04 default? ______
+**Decision:** Supabase + Mux on free tiers for the next milestone (Jake, 2026-10-15, relayed by Zidane). A-08 privacy, region, backup, and vendor terms remain prerequisites before real family media.

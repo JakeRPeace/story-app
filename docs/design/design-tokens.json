@@ -1,0 +1,154 @@
+{
+  "name": "Family Story",
+  "status": "Source-labelled design values. Watercolor Garden is selected; the current app theme and browser prototype still use earlier values.",
+  "sources": {
+    "selectedDirection": "design-language.md",
+    "currentAppTheme": "../../apps/app/src/constants/theme.ts",
+    "legacyBrowserPrototype": "../../dist/style.css",
+    "productRequirements": "product-requirements.md"
+  },
+  "selectedDirection": {
+    "name": "Watercolor Garden",
+    "decisionDate": "2026-10-15",
+    "status": "Selected direction; color values are starting points in design-language.md and require contrast validation.",
+    "colors": {
+      "page": "#f8f3e7",
+      "paper": "#faf6eb",
+      "paperCard": "rgba(255,253,247,.9)",
+      "ink": "#433e35",
+      "inkStrong": "#3e3a32",
+      "leaf": "#465642",
+      "muted": "#817c68",
+      "sage": "#718567",
+      "sageLight": "#859873",
+      "sageWash": "#bfd0ad",
+      "blushWash": "#eed0c7",
+      "butterWash": "#ead9a9",
+      "leafLine": "#738765",
+      "flower": "#d78f88",
+      "recordBerry": "#bd6d69",
+      "playerChrome": "#37352e",
+      "error": "#7a3948"
+    },
+    "typography": {
+      "display": "Cormorant Garamond",
+      "body": "Lora",
+      "minimumReadableSize": "13px where possible",
+      "fallback": "Georgia / serif"
+    },
+    "layout": {
+      "baseSpacing": "4px",
+      "phoneGutter": "24px",
+      "minimumTouchTarget": "44pt",
+      "supportedOrientation": "Portrait and landscape; keep one readable, scrollable column"
+    },
+    "shape": {
+      "storyCardRadius": "18-20px",
+      "cameraPreview": "Organic corners with a thin warm outline"
+    },
+    "accessibility": {
+      "contrastTarget": "WCAG 2.2 AA: 4.5:1 normal text; 3:1 large text and UI",
+      "colorMode": "Light-only for the first Watercolor Garden implementation",
+      "textScaling": "Respect system font scaling"
+    }
+  },
+  "currentAppTheme": {
+    "status": "Currently applied values in the Expo app; older than the selected Watercolor Garden direction.",
+    "colors": {
+      "ink": "#302f32",
+      "muted": "#68635e",
+      "berry": "#83515d",
+      "berryPressed": "#6f3e4b",
+      "rose": "#aa6e7b",
+      "clay": "#9b695e",
+      "sage": "#657b68",
+      "camel": "#c7a47e",
+      "paper": "#fffaf1",
+      "page": "#f3eadb",
+      "pink": "#f5e1e3",
+      "notice": "#f5e4e3",
+      "green": "#e3e9df",
+      "greenText": "#354b38",
+      "card": "#fffaf2",
+      "cardBorder": "#e2d3bf",
+      "thumbPersonal": "#f0d6db",
+      "thumbPersonalInk": "#784b58",
+      "thumbBook": "#dce6d8",
+      "thumbBookInk": "#455c48",
+      "stop": "#f5dce0",
+      "stopInk": "#813f50",
+      "error": "#9b3f50",
+      "playerChrome": "#37353a",
+      "scrim": "#302a2a99",
+      "playScrim": "#00000059",
+      "playLabel": "#0000008c",
+      "white": "#ffffff",
+      "black": "#000000"
+    },
+    "spacing": {
+      "xs": 4,
+      "sm": 8,
+      "md": 12,
+      "lg": 16,
+      "xl": 24,
+      "xxl": 32,
+      "xxxl": 48,
+      "gutter": 24,
+      "touchTarget": "44pt default; 48pt Android"
+    },
+    "radii": {
+      "sm": 8,
+      "md": 12,
+      "lg": 14,
+      "xl": 20,
+      "pill": 24
+    },
+    "typography": {
+      "serif": "Lora_500Medium",
+      "serifItalic": "Lora_500Medium_Italic",
+      "sans": "DMSans_400Regular",
+      "sansMedium": "DMSans_500Medium",
+      "sansSemiBold": "DMSans_600SemiBold",
+      "sansBold": "DMSans_700Bold"
+    }
+  },
+  "legacyBrowserPrototype": {
+    "status": "Earlier chair-fabric-inspired prototype values; retained as design history, not the selected visual direction.",
+    "colors": {
+      "canvas": "#F3EADB",
+      "paper": "#FFFAF1",
+      "ink": "#302F32",
+      "muted": "#68635E",
+      "berry": "#83515D",
+      "berryHover": "#6F3E4B",
+      "rose": "#AA6E7B",
+      "roseSurface": "#F5E1E3",
+      "sage": "#657B68",
+      "sageSurface": "#E3E9DF",
+      "camel": "#C7A47E",
+      "clay": "#9B695E",
+      "wovenFleck": "#383B43",
+      "focusRing": "#AD7590"
+    },
+    "typography": {
+      "interface": "DM Sans, weights 400-700",
+      "display": "Lora, weights 400-600",
+      "bodySize": "16px",
+      "bodyLineHeight": 1.65
+    },
+    "shape": {
+      "buttonRadius": "12px",
+      "choiceCardRadius": "15px",
+      "pillRadius": "20px",
+      "phoneFrameRadius": "42px",
+      "focusOutline": "3px solid #AD7590",
+      "focusOffset": "4px"
+    },
+    "fabricPattern": {
+      "fleckSize": "1.25px 2.3px",
+      "tileSize": "17px 21px",
+      "opacity": 0.27,
+      "rotation": "-8deg"
+    }
+  }
+}

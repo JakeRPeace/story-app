@@ -1,7 +1,7 @@
 # Platform and architecture recommendation
 
 **Reviewed:** 2026-09-24  
-**Status:** Recommendation for discussion; no framework or infrastructure choice is locked.
+**Status:** Historical recommendation. A-01 selected React Native + Expo + TypeScript as the client direction; Jake selected Supabase + Mux for the next integration milestone on 2026-10-15. Production use remains gated by A-08. See the [current plan](../plan/README.md), [current state](../plan/current-state.md), and [architecture](../plan/architecture.md).
 
 ## Recommendation
 
@@ -9,7 +9,7 @@ Use **React Native with Expo and TypeScript** for the iOS and Android apps, and 
 
 Share product rules, API contracts, data types, and selected UI where that genuinely helps. Do not require the native apps and website to have identical screens. Expo supports web output through React Native for Web, and Expo Router can share route structure across iOS, Android, and web. Expo also permits web-specific React DOM components, so a web playback page can use browser semantics and controls where they are a better fit. ([Expo web](https://docs.expo.dev/workflow/web/), [Expo Router](https://docs.expo.dev/router/introduction/))
 
-This is a good time to agree on the platform boundary and test the riskiest technical assumption. It is too early to lock the cloud vendor, database schema, detailed API, or media pipeline. The current repository is a browser prototype, not a production client: its camera, sign-in, playback, notifications, and uploads are simulated. Preserve it as a product-flow reference while implementation begins in a real app structure.
+At the time of this 2026-09-24 review, it was too early to lock the cloud vendor, database schema, detailed API, or media pipeline. The repository then contained a simulated browser prototype. Since then, the Expo app has gained Bookshelf, recording, and Story Player routes, local repositories, camera capture, and sample playback. This paragraph and the phased recommendations below are historical rationale; use the current plan links above for implementation status.
 
 ## Why Expo and React Native fit this product
 
