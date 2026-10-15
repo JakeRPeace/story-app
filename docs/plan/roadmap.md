@@ -569,7 +569,7 @@ The current app has one synthetic Bookshelf. The PRD includes account/profile se
 - apps/app/src/app/index.tsx and apps/app/src/app/_layout.tsx
 - apps/app/src/domain/types.ts and the asynchronous StoryRepository contract introduced in item 4
 - New Your Library and Bookshelf routes/components, named in the implementation PR
-- docs/product-requirements.md §§8.1, 8.5, 9.2–9.4, and 10.1
+- docs/design/product-requirements.md §§8.1, 8.5, 9.2–9.4, and 10.1
 
 ### Acceptance criteria
 
@@ -596,7 +596,7 @@ The PRD includes Reader invitations, pending/accepted/expired/declined states, c
 - apps/app/src/domain/types.ts and Supabase invitation/membership migrations from item 4
 - New Parent Readers and invitation routes/components, named in the implementation PR
 - Supabase RLS and Edge Function authorization from item 4
-- docs/product-requirements.md §§8.2, 9.5, and 10.3–10.4
+- docs/design/product-requirements.md §§8.2, 9.5, and 10.3–10.4
 
 ### Acceptance criteria
 
@@ -623,7 +623,7 @@ The PRD includes public-domain book search, manual entry when a book is unavaila
 - apps/app/src/domain/types.ts and the Book/Story fields from item 4
 - New book catalog adapter and Reader book/prompt selection routes, named in the implementation PR
 - Supabase Book records/migrations introduced in item 4
-- docs/product-requirements.md §§8.3, 9.8–9.10, 10.7, and 11
+- docs/design/product-requirements.md §§8.3, 9.8–9.10, 10.7, and 11
 
 ### Acceptance criteria
 
@@ -648,7 +648,7 @@ The PRD includes adding an existing Story to other Bookshelves, removing availab
 - apps/app/src/domain/types.ts and Story–Bookshelf availability from item 4
 - New Parent Story-management and notification-center routes/components, named in the implementation PR
 - Supabase Story availability, deletion/tombstone functions, and RLS from item 4
-- docs/product-requirements.md §§8.5, 9.6, 10.5–10.7, and 12
+- docs/design/product-requirements.md §§8.5, 9.6, 10.5–10.7, and 12
 
 ### Acceptance criteria
 

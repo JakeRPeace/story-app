@@ -39,4 +39,4 @@ A-08 remains a prerequisite before real family data: confirm region, processor D
 - The current recorder requests 10 Mbps video at 720p. Until physical-device measurements establish the resulting file rate, use about 75 MB/min of video and about 2.51 GB for the 30-minute file-size guard as planning estimates; these bitrate and size estimates are Assumption (logged).
 - No real family media, real child names, or production credentials in fixtures, tests, logs, screenshots, or documents.
 
-See the [PRD](../product-requirements.md), [platform recommendation](../architecture/platform-recommendation.md), [A-04](../decisions/A-04-backend.md), [A-05/A-06 register entries](../architecture/decision-register.md), and [A-08 memo](../decisions/A-08-region-residency-storage.md).
+See the [PRD](../design/product-requirements.md), [platform recommendation](../architecture/platform-recommendation.md), [A-04](../decisions/A-04-backend.md), [A-05/A-06 register entries](../architecture/decision-register.md), and [A-08 memo](../decisions/A-08-region-residency-storage.md).

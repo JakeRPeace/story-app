@@ -79,7 +79,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 ├── assets/
 │   └── brand/       # Source app logo
 ├── archives/        # Packaged prototype snapshots
-├── docs/            # Product requirements, architecture, and project workflow
+├── docs/            # Product, design, architecture, and project workflow
 ├── dist/            # Browser prototype and hosting output
 │   ├── assets/
 │   │   └── design/  # UX reference used by the prototype
@@ -93,7 +93,10 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 
 ## Product and design references
 
-- [MVP product requirements](docs/product-requirements.md)
+- [Design archive, visual direction, and tokens](docs/design/README.md)
+- [MVP product requirements](docs/design/product-requirements.md)
+- [Selected Watercolor Garden visual direction](docs/design/design-language.md)
+- [Machine-readable design values](docs/design/design-tokens.json)
 - [Platform and architecture recommendation](docs/architecture/platform-recommendation.md)
 - [Pre-implementation decision register](docs/architecture/decision-register.md)
 - [Implementation tracking guide](docs/implementation-tracking.md)
@@ -106,4 +109,4 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
   </a>
 </p>
 
-> **Note:** This image is an early visual reference, and parts of its copy are out of date. Where it differs from the [PRD](docs/product-requirements.md), the PRD wins. Screen 15 still shows the old Bookshelf tagline, which is now "Stories from loved ones" (P-07 in the decision register). Screen 12's "You can close the app" isn't promised until A-06 is decided (issue #11).
+> **Note:** This image is an early visual reference, and parts of its copy and styling are out of date. Where it differs from the [PRD](docs/design/product-requirements.md), the PRD wins. Screen 15 still shows the old Bookshelf tagline; the approved line is "Stories from loved ones" (P-07 in the decision register). Screen 12's "You can close the app" is not an MVP promise; follow A-06 and the PRD's current upload guidance.

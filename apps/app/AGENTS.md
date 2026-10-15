@@ -1,5 +1,9 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
+## Family Story UI/UX references
+
+Before changing user-facing screens, read [`../../docs/design/README.md`](../../docs/design/README.md), [`../../docs/design/product-requirements.md`](../../docs/design/product-requirements.md), and [`../../docs/design/design-language.md`](../../docs/design/design-language.md). The selected Watercolor Garden direction has not yet been fully applied; use [`../../docs/design/design-tokens.json`](../../docs/design/design-tokens.json) to distinguish selected values from the older palette currently in `src/constants/theme.ts`.
+
 ## Expo has changed — do not trust your training data
 
 Expo ships breaking changes every SDK release. APIs you remember are likely renamed, moved, or removed. Before writing any code that touches an Expo, EAS, or React Native API:

@@ -5,7 +5,7 @@ Use this list to distinguish decisions needed for the first production slice fro
 **Last reviewed:** 2026-10-15
 **Companion:** [Platform and architecture recommendation](platform-recommendation.md)  
 **Current implementation (2026-10-15, master 32ef462 / PR #38):** the checked-in app is still local-only, with fixture Bookshelf, recording, and Story routes. **Next milestone (Jake, 2026-10-15):** Supabase email magic-link Auth and database plus Mux video on free tiers, after the navigation, UI, and draft status/review playback work; local providers remain available behind their seams.
-**Product baseline:** [MVP product requirements](../product-requirements.md)
+**Product baseline:** [MVP product requirements](../design/product-requirements.md)
 
 ## Needed before the first production vertical slice
 

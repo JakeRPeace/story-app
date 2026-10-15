@@ -8,7 +8,7 @@
 
 - Design decision sources: [README](../plan/assets/watercolor-garden/README.md), [SPEC](../plan/assets/watercolor-garden/SPEC.md), and the [Bookshelf](../plan/assets/watercolor-garden/bookshelf.png) and [Record](../plan/assets/watercolor-garden/record.png) mockups.
 - Checked-in visual references: [Bookshelf](../plan/assets/bookshelf.png) and [Record a Story](../plan/assets/record.png).
-- Product rules and exact required copy: [MVP PRD](../product-requirements.md), [decision register](../architecture/decision-register.md), and [P-07 terminology](../architecture/decision-register.md).
+- Product rules and exact required copy: [MVP PRD](product-requirements.md), [decision register](../architecture/decision-register.md), and [P-07 terminology](../architecture/decision-register.md).
 
 The selected direction is an airy storybook garden: cream paper, soft sage and blush watercolor blooms, original hand-painted leaves and flowers, gently irregular rounded cards, Cormorant Garamond headings, and Lora body type. The 390×844 mockups are visual references, not fixed layout sizes.
 

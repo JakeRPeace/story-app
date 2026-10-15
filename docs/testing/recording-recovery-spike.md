@@ -4,7 +4,7 @@
 **Status:** Checklist for the milestone 3 spike; not yet run.  
 **Owner:** Freya (privacy and media reliability), for Vivi to run on physical iOS and Android devices.  
 **Feeds:** [A-06 Recording and upload recovery contract](../architecture/decision-register.md) (issue #11)  
-**Sources:** [MVP product requirements](../product-requirements.md) (PRD), [Platform and architecture recommendation](../architecture/platform-recommendation.md) (Platform rec)
+**Sources:** [MVP product requirements](../design/product-requirements.md) (PRD), [Platform and architecture recommendation](../architecture/platform-recommendation.md) (Platform rec)
 
 ## Purpose
 

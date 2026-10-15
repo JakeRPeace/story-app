@@ -78,7 +78,7 @@ The durable information stays with its subject:
 
 | Information | Home | What belongs there |
 |---|---|---|
-| Product scope, user journeys, and copy | docs/product-requirements.md | Product behavior, roles, MVP boundaries, privacy expectations, and unresolved product questions |
+| Product scope, user journeys, and copy | docs/design/product-requirements.md | Product behavior, roles, MVP boundaries, privacy expectations, and unresolved product questions |
 | Architecture and decision status | docs/architecture/ and docs/decisions/ | Platform, provider boundaries, decisions, rationale, and prerequisites |
 | Current app and development commands | docs/plan/README.md and apps/app/README.md | Project orientation, how to run the app, and checks |
 | PR/roadmap status | docs/plan/progress.md | Merged PRs, work status, blockers, and remaining nits |
