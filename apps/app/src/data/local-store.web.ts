@@ -1,6 +1,16 @@
 const key = 'familystory.localStories.v1';
 let lastSeen: string | null | undefined;
 
+function readList(name: string): string[] | null {
+  try {
+    const values: unknown = typeof window === 'undefined' ? null : JSON.parse(window.localStorage.getItem(`${key}.${name}`) ?? 'null');
+    return Array.isArray(values) && values.every((value) => typeof value === 'string') ? values : null;
+  } catch { return null; }
+}
+
+const protectionExpected = () => typeof window !== 'undefined' && ['protected-clips', 'protected-clips-expected']
+  .some((name) => window.localStorage.getItem(`${key}.${name}`) !== null);
+
 export const localStore = {
   get mergeBeforeWrite() {
     return typeof window !== 'undefined' && window.localStorage.getItem(key) !== lastSeen;
@@ -32,37 +42,55 @@ export const localStore = {
   async listCorruptBackups(includeResolved = false): Promise<{ name: string; json: string }[]> {
     return this.unresolvedBackupNames(includeResolved).map((name) => ({ name, json: window.localStorage.getItem(name)! }));
   },
-  async clearRecoveryFlags(names: string[], enableSweep: boolean, deleteNames: string[] = []): Promise<void> {
+  async clearRecoveryFlags(names: string[], enableSweep: boolean): Promise<void> {
     if (typeof window === 'undefined') return;
     const unresolved = this.unresolvedBackupNames();
     const resolved = this.unresolvedBackupNames(true).filter((name) => !unresolved.includes(name));
     window.localStorage.setItem(`${key}.backups-resolved`, JSON.stringify([...new Set([...resolved, ...names])]));
-    for (const name of deleteNames) if (names.includes(name)) window.localStorage.removeItem(name);
     if (enableSweep && !this.corruptBackupExists()) window.localStorage.removeItem(`${key}.sweep-disabled`);
   },
   protectedClipPaths(): string[] {
-    const paths: unknown = typeof window === 'undefined' ? [] : JSON.parse(window.localStorage.getItem(`${key}.protected-clips`) ?? '[]');
-    if (!Array.isArray(paths) || paths.some((path) => typeof path !== 'string')) throw new Error('Invalid clip protection');
-    return paths;
+    const paths = readList('protected-clips');
+    if (paths === null && protectionExpected()) throw new Error('Clip protection unreadable');
+    return paths ?? [];
+  },
+  protectionMissing(): boolean {
+    if (typeof window === 'undefined' || readList('protected-clips') !== null) return false;
+    const missing = protectionExpected() || this.corruptBackupExists(true);
+    if (__DEV__ && missing) console.info('[local-stories] protection missing');
+    return missing;
   },
   async writeProtectedClips(paths: string[]): Promise<void> {
     if (typeof window === 'undefined') return;
-    const json = JSON.stringify(paths);
+    window.localStorage.setItem(`${key}.protected-clips-expected`, '1');
+    const json = JSON.stringify(paths.filter((path) => this.resolveClipUri(path)));
     window.localStorage.setItem(`${key}.protected-clips`, json);
     if (window.localStorage.getItem(`${key}.protected-clips`) !== json) throw new Error('Clip protection verification failed');
   },
+  tombstones(): string[] {
+    const values: unknown = typeof window === 'undefined' ? [] : JSON.parse(window.localStorage.getItem(`${key}.tombstones`) ?? '[]');
+    if (!Array.isArray(values) || values.some((value) => typeof value !== 'string')) throw new Error('Invalid tombstones');
+    return values;
+  },
+  async appendTombstones(values: string[]): Promise<void> {
+    if (typeof window === 'undefined' || !values.length) return;
+    const json = JSON.stringify([...new Set([...this.tombstones(), ...values])]);
+    window.localStorage.setItem(`${key}.tombstones`, json);
+    if (window.localStorage.getItem(`${key}.tombstones`) !== json) throw new Error('Tombstone verification failed');
+  },
+  olderRecordingsBytes(_referenced: Set<string>): number { return 0; },
   corruptBackupExists(includeResolved = false): boolean {
     return this.unresolvedBackupNames(includeResolved).length > 0;
   },
   sweepDisabled(): boolean {
-    return typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null;
+    return this.protectionMissing() || (typeof window !== 'undefined' && window.localStorage.getItem(`${key}.sweep-disabled`) !== null);
   },
   async disableSweep(fingerprint: string): Promise<void> {
     if (typeof window !== 'undefined') window.localStorage.setItem(`${key}.sweep-disabled`, fingerprint);
   },
   async recoveryIncident(): Promise<string | null> {
     if (typeof window === 'undefined') return null;
-    return this.unresolvedBackupNames()[0] ?? window.localStorage.getItem(`${key}.sweep-disabled`);
+    return this.unresolvedBackupNames()[0] ?? window.localStorage.getItem(`${key}.sweep-disabled`) ?? (this.protectionMissing() ? 'protection missing' : null);
   },
   async noticeDismissed(): Promise<string | null> {
     return typeof window === 'undefined' ? null : window.localStorage.getItem(`${key}.notice-dismissed`);

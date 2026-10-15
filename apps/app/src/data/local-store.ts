@@ -10,6 +10,34 @@ import { File, Directory, Paths } from 'expo-file-system';
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
   /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
+const protectionExpected = () => ['protected-clips.json', 'protected-clips.json.tmp', 'protected-clips-expected.json']
+  .some((name) => new File(directory(), name).exists);
+
+function readList(name: string): string[] | null {
+  const main = new File(directory(), `${name}.json`), temporary = new File(directory(), `${name}.json.tmp`);
+  for (const file of [main, temporary]) {
+    let stored: unknown;
+    try { stored = JSON.parse(file.textSync()); } catch { continue; }
+    if (!Array.isArray(stored) || stored.some((value) => typeof value !== 'string')) continue;
+    if (file === main && temporary.exists) temporary.delete();
+    return stored;
+  }
+  return null;
+}
+
+async function writeList(name: string, values: string[]) {
+  const dir = directory();
+  dir.create({ intermediates: true, idempotent: true });
+  const json = JSON.stringify([...new Set(values)]);
+  const temporary = new File(dir, `${name}.json.tmp`), file = new File(dir, `${name}.json`);
+  const message = name === 'protected-clips' ? 'Clip protection verification failed' : 'Tombstone verification failed';
+  temporary.write(json);
+  if (temporary.textSync() !== json) throw new Error(message);
+  await temporary.move(file, { overwrite: true });
+  if (!file.exists || file.textSync() !== json) throw new Error(message);
+  const leftover = new File(dir, `${name}.json.tmp`);
+  if (leftover.exists) leftover.delete();
+}
 
 export const localStore = {
   mergeBeforeWrite: false,
@@ -60,7 +88,7 @@ export const localStore = {
     }));
   },
 
-  async clearRecoveryFlags(names: string[], enableSweep: boolean, _deleteNames: string[] = []): Promise<void> {
+  async clearRecoveryFlags(names: string[], enableSweep: boolean): Promise<void> {
     directory().create({ intermediates: true, idempotent: true });
     const unresolved = new Set(this.unresolvedBackups().map((file) => file.name));
     const resolved = this.unresolvedBackups(true).filter((file) => !unresolved.has(file.name)).map((file) => file.name);
@@ -70,31 +98,37 @@ export const localStore = {
   },
 
   protectedClipPaths(): string[] {
-    const paths = new Set<string>();
-    // An interrupted iOS overwrite can leave only the temporary file.
-    for (const name of ['protected-clips.json', 'protected-clips.json.tmp']) {
-      const file = new File(directory(), name);
-      if (!file.exists) continue;
-      const stored: unknown = JSON.parse(file.textSync());
-      if (!Array.isArray(stored) || stored.some((path) => typeof path !== 'string')) throw new Error('Invalid clip protection');
-      for (const path of stored) paths.add(path);
-    }
-    return [...paths];
+    const paths = readList('protected-clips');
+    if (paths === null && protectionExpected()) throw new Error('Clip protection unreadable');
+    return paths ?? [];
+  },
+
+  protectionMissing(): boolean {
+    const missing = readList('protected-clips') === null &&
+      (protectionExpected() || this.corruptBackupExists(true));
+    if (__DEV__ && missing) console.info('[local-stories] protection missing');
+    return missing;
   },
 
   async writeProtectedClips(paths: string[]): Promise<void> {
-    const dir = directory();
-    dir.create({ intermediates: true, idempotent: true });
-    const json = JSON.stringify(paths);
-    const temporary = new File(dir, 'protected-clips.json.tmp');
-    temporary.write(json);
-    if (temporary.textSync() !== json) throw new Error('Clip protection verification failed');
-    const file = new File(dir, 'protected-clips.json');
-    await temporary.move(file, { overwrite: true });
-    // Verify the promoted file itself before discarding the recovery copy.
-    if (!file.exists || file.textSync() !== json) throw new Error('Clip protection verification failed');
-    const leftover = new File(dir, 'protected-clips.json.tmp');
-    if (leftover.exists) leftover.delete();
+    directory().create({ intermediates: true, idempotent: true });
+    new File(directory(), 'protected-clips-expected.json').write('1');
+    await writeList('protected-clips', paths.filter((path) => clip(path)?.exists));
+  },
+
+  tombstones(): string[] {
+    const values = readList('tombstones');
+    if (!values && ['tombstones.json', 'tombstones.json.tmp'].some((name) => new File(directory(), name).exists)) throw new Error('Invalid tombstones');
+    return values ?? [];
+  },
+
+  async appendTombstones(values: string[]): Promise<void> {
+    if (values.length) await writeList('tombstones', [...this.tombstones(), ...values]);
+  },
+
+  olderRecordingsBytes(referenced: Set<string>): number {
+    const paths = new Set([...this.protectedClipPaths(), ...this.listClipPaths().filter((path) => !referenced.has(path))]);
+    return [...paths].reduce((total, path) => total + (clip(path)?.size ?? 0), 0);
   },
 
   corruptBackupExists(includeResolved = false): boolean {
@@ -102,7 +136,7 @@ export const localStore = {
   },
 
   sweepDisabled(): boolean {
-    return new File(directory(), 'sweep-disabled.json').exists;
+    return this.protectionMissing() || new File(directory(), 'sweep-disabled.json').exists;
   },
 
   async disableSweep(fingerprint: string): Promise<void> {
@@ -115,7 +149,7 @@ export const localStore = {
     const backup = this.unresolvedBackups()[0];
     if (backup) return backup.name;
     const marker = new File(dir, 'sweep-disabled.json');
-    return marker.exists ? marker.text() : null;
+    return marker.exists ? marker.text() : this.protectionMissing() ? 'protection missing' : null;
   },
 
   async noticeDismissed(): Promise<string | null> {
@@ -163,6 +197,7 @@ export const localStore = {
       await temporary.move(destination);
       return relativePath;
     } catch (error) {
+      await this.appendTombstones([relativePath, `${relativePath}.tmp`]);
       if (temporary.exists) temporary.delete();
       if (destination.exists) destination.delete();
       throw error;
