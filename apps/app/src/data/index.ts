@@ -1,0 +1,18 @@
+import { useLocalStories, createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft } from './local-story-repository';
+import type { RecordingRepository } from './recording-repository';
+
+/** The seam to swap for a backend repository later. */
+export { localStoryRepository as storyRepository } from './local-story-repository';
+
+export function useStoryRepository() {
+  return useLocalStories().repository;
+}
+
+export {
+  createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft,
+  useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
+} from './local-story-repository';
+export type { RecordingRepository } from './recording-repository';
+
+export const recordingRepository: RecordingRepository = { createDraft, saveDraftClip, finishDraft, discardDraft, getActiveDraft };
+export const useRecordingRepository = () => recordingRepository;

@@ -4,12 +4,12 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
-import { BackToBookshelf } from '@/components/player/player-buttons';
+import { BackToBookshelf, PlayerButton } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
-import { storyRepository } from '@/data/story-repository';
+import { useLocalStories, storyRepository } from '@/data';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -32,18 +32,28 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  * (newest first) until Your Library lets a person arrive from another Bookshelf.
  */
 export default function StoryPlayerScreen() {
+  const { repository, hydrated, loadError, retryLoad } = useLocalStories();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const story = id ? storyRepository.getStory(id) : undefined;
-  const bookshelf = storyRepository.getDefaultBookshelf();
+  const story = id ? repository.getStory(id) : undefined;
+  const bookshelf = repository.getDefaultBookshelf();
   const nextStory =
-    story && bookshelf ? storyRepository.getNextStory(bookshelf.id, story.id) : undefined;
+    story && bookshelf ? repository.getNextStory(bookshelf.id, story.id) : undefined;
+
 
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
-            {story ? (
+            {loadError && (
+              <View style={styles.meta}>
+                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
+                <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
+              </View>
+            )}
+            {!story && !hydrated ? (
+              <ThemedText>Opening your Story…</ThemedText>
+            ) : story ? (
               <View style={styles.storyLayout}>
                 <View style={styles.player}>
                   <StoryPlayer story={story} nextStory={nextStory} />

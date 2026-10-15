@@ -1,8 +1,9 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { confirmDiscard } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { StoryCard } from '@/components/bookshelf/story-card';
@@ -10,7 +11,13 @@ import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
-import { storyRepository } from '@/data/story-repository';
+import { useAuth } from '@/auth/auth-provider';
+import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
+import {
+  finishDraft,
+  discardDraft,
+  useLocalStories,
+} from '@/data';
 
 // TODO(A-03): delete when real auth lands
 const DevLoginPanel = __DEV__
@@ -18,9 +25,18 @@ const DevLoginPanel = __DEV__
   ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
   : null;
 
+/** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export default function BookshelfScreen() {
+  const { repository: storyRepository, getActiveDraft, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice } = useLocalStories();
+  const finishing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+  const { session } = useAuth();
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
+
+  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
+  const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
 
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
   useFocusEffect(
@@ -29,15 +45,74 @@ export default function BookshelfScreen() {
     }, []),
   );
 
+  async function handleDraft(discard: boolean) {
+    if (!draft || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (discard) {
+        if (await confirmDiscard()) await discardDraft(draft.id);
+      } else {
+        await finishDraft(draft.id);
+        router.replace(`/story/${draft.id}`);
+      }
+    } catch {
+      setError(true);
+    } finally {
+      finishing.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
             {DevLoginPanel && <DevLoginPanel />}
+            {loadError && (
+              <View style={styles.list}>
+                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
+                <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
+              </View>
+            )}
+            {recoveryNotice && (
+              <View style={styles.list}>
+                <ThemedText>Some older saved Stories couldn&apos;t be opened. We kept a copy and nothing was deleted.</ThemedText>
+                <PlayerButton label="OK" testID="dismiss-recovery-notice" onPress={() => void dismissRecoveryNotice().catch(() => setError(true))} />
+              </View>
+            )}
             {bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
+                {reader && (
+                  <PlayerLinkButton
+                    href="/record"
+                    label="Record a Story"
+                    testID="record-story"
+                    variant="onMediaPrimary"
+                  />
+                )}
+                {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
+                {draft?.media && (
+                  <View style={styles.list}>
+                    <ThemedText>Your Story is still here.</ThemedText>
+                    <PlayerButton
+                      label="Finish"
+                      testID="draft-finish"
+                      variant="onMediaPrimary"
+                      disabled={busy}
+                      onPress={() => void handleDraft(false)}
+                    />
+                    <PlayerButton
+                      label="Discard"
+                      testID="draft-discard"
+                      disabled={busy}
+                      onPress={() => void handleDraft(true)}
+                    />
+                  </View>
+                )}
                 {stories.length === 0 ? (
                   <EmptyBookshelf bookshelfName={bookshelf.name} childName={bookshelf.childName} />
                 ) : (

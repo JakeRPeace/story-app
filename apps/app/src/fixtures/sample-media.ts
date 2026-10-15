@@ -12,3 +12,8 @@ export const sampleMediaByStoryId: Readonly<Record<string, number>> = {
   'story-velveteen-rabbit': require('@/assets/sample-media/story-velveteen-rabbit.mp4'),
   'story-when-grandma-was-little': require('@/assets/sample-media/story-when-grandma-was-little.mp4'),
 };
+
+export const sampleClipKeys = ['sample-recording'] as const;
+export const sampleClipByKey: Readonly<Record<string, number>> = {
+  'sample-recording': sampleMediaByStoryId['story-when-grandma-was-little'],
+};

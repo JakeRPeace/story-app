@@ -1,0 +1,342 @@
+import { useSyncExternalStore } from 'react';
+import { people } from '@/fixtures/family';
+import { sampleClipByKey } from '@/fixtures/sample-media';
+import {
+  fixtureStoryRepository,
+  PERSONAL_STORY_FALLBACK_TITLE,
+  READER_FALLBACK_NAME,
+  type StoryRepository,
+  type StorySummary,
+} from './story-repository';
+import { localStore } from './local-store';
+
+import { cleanupManifest, loadManifest, persistManifest, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+
+export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
+
+let stories: LocalStoryRecord[] = [];
+let unknownRecords: unknown[] = [];
+let loadError = false;
+let recoveryNotice = false;
+
+export type LocalStoriesSnapshot = {
+  repository: StoryRepository;
+  getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
+  hydrated: boolean;
+  loadError: boolean;
+  recoveryNotice: boolean;
+  dismissRecoveryNotice(): Promise<void>;
+  retryLoad(): Promise<void>;
+};
+
+const serverSnapshot = createSnapshot([], false);
+let snapshot = serverSnapshot;
+
+const listeners = new Set<() => void>();
+
+/** Subscribe to changes after A-06 manifest writes commit. */
+export const subscribeLocalStories = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+
+/** Read a stable snapshot until the next A-06 atomic manifest write. */
+const getLocalStoriesSnapshot = () => snapshot;
+const getServerSnapshot = () => serverSnapshot;
+
+/** Refresh screens after A-06 atomic manifest writes. */
+export const useLocalStories = (): LocalStoriesSnapshot =>
+  useSyncExternalStore(subscribeLocalStories, getLocalStoriesSnapshot, getServerSnapshot);
+
+function notify(hydrated = snapshot.hydrated) {
+  snapshot = createSnapshot(stories, hydrated);
+  listeners.forEach((listener) => listener());
+}
+
+/** A-06: log action labels and ids only, never paths or Story content. */
+const log = (action: string, value?: string | number) => {
+  if (__DEV__) console.info(`[local-stories] ${action}`, ...(value === undefined ? [] : [value]));
+};
+
+function deleteMedia(record: LocalStoryRecord) {
+  if (record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
+}
+
+/** A-06: publish changes only after the atomic manifest write succeeds. */
+async function persist(next: LocalStoryRecord[]) {
+  if (localStore.mergeBeforeWrite) {
+    const stored = await readRecords();
+    if (loadError) throw new Error('Story storage unavailable');
+    const knownIds = new Set(stories.map((record) => record.id));
+    next = [...next, ...stored.records.filter((record) => !knownIds.has(record.id))];
+    unknownRecords = stored.unknown;
+  }
+  await persistManifest(localStore, next, unknownRecords);
+  stories = next;
+  notify();
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+
+function mutate<T>(operation: () => Promise<T>): Promise<T> {
+  const result = queue.then(hydrateLocalStories).then(async () => {
+    if (loadError) throw new Error('Story storage unavailable');
+    if (localStore.mergeBeforeWrite) {
+      const loaded = await readRecords();
+      if (loadError) throw new Error('Story storage unavailable');
+      stories = loaded.records;
+      unknownRecords = loaded.unknown;
+      notify();
+    }
+    return operation();
+  });
+  queue = result.catch(() => {});
+  return result;
+}
+
+function valid(value: unknown): value is LocalStoryRecord {
+  const record = value as LocalStoryRecord;
+  return (
+    !!record &&
+    typeof record.id === 'string' &&
+    /^local-[a-z0-9-]+$/.test(record.id) &&
+    typeof record.readerId === 'string' &&
+    typeof record.bookshelfId === 'string' &&
+    ['draft', 'finished'].includes(record.state) &&
+    Number.isFinite(Date.parse(record.createdAt)) &&
+    Number.isFinite(Date.parse(record.updatedAt)) &&
+    (record.media === null ||
+      (record.media?.kind === 'sample' &&
+        sampleClipByKey[record.media.sampleKey] !== undefined) ||
+      (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
+        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
+        record.media.relativePath.startsWith(`stories/${record.id}-`)))
+  );
+}
+
+let hydration: Promise<void> | undefined;
+
+async function readRecords() {
+  const loaded = await loadManifest(localStore);
+  recoveryNotice = loaded.recoveryNotice;
+  return { records: loaded.records.filter(valid), unknown: loaded.records.filter((record) => !valid(record)) };
+}
+
+/** Load durable records, preserving unknown data and publishing failures to screens. */
+export function hydrateLocalStories(): Promise<void> {
+  return hydration ??= (async () => {
+    loadError = false;
+    try {
+      const loaded = await readRecords();
+      stories = loaded.records;
+      unknownRecords = loaded.unknown;
+      await cleanupExpiredDrafts();
+    } catch {
+      loadError = true;
+      log('load failed');
+    }
+    notify(true);
+  })();
+}
+
+export function retryLoad(): Promise<void> {
+  hydration = undefined;
+  return hydrateLocalStories();
+}
+
+localStore.subscribe(() => {
+  queue = queue.then(retryLoad).catch(() => {});
+});
+
+/** Expire from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
+export async function cleanupExpiredDrafts(): Promise<void> {
+  if (loadError) return;
+  const kept = await cleanupManifest(localStore, stories, unknownRecords, Date.now());
+  stories = kept;
+}
+
+export async function dismissRecoveryNotice(): Promise<void> {
+  const incident = await localStore.recoveryIncident();
+  if (incident) await localStore.dismissRecoveryNotice(incident);
+  recoveryNotice = false;
+  notify();
+}
+
+export class DraftExistsError extends Error {
+  constructor() {
+    super('A draft already exists');
+    this.name = 'DraftExistsError';
+  }
+}
+
+/** A-06: find the one active draft for a Reader on this Bookshelf. */
+export const getActiveDraft = (readerId: string, bookshelfId: string) =>
+  stories.filter(
+    (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
+  ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
+
+/** reuseExistingDraft returns the active draft without changing its saved take. */
+export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
+  return mutate(async () => {
+    const previous = getActiveDraft(readerId, bookshelfId);
+    if (previous?.media) {
+      if (!options?.reuseExistingDraft) throw new DraftExistsError();
+      return previous;
+    }
+    const now = new Date().toISOString();
+    const draft: LocalStoryRecord = {
+      id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      readerId,
+      bookshelfId,
+      state: 'draft',
+      createdAt: now,
+      updatedAt: now,
+      media: null,
+    };
+    const replaced = stories.filter((s) => s.state === 'draft' &&
+      s.readerId === readerId && s.bookshelfId === bookshelfId);
+    await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
+    replaced.forEach(deleteMedia);
+    log('created', draft.id);
+    return draft;
+  });
+}
+
+function draftById(id: string) {
+  const draft = stories.find((s) => s.id === id && s.state === 'draft');
+  if (!draft || getActiveDraft(draft.readerId, draft.bookshelfId) !== draft) throw new Error('Draft unavailable');
+  return draft;
+}
+
+/** A-06: save relative media paths with an atomic manifest write; log ids only. */
+export function saveDraftClip(
+  id: string,
+  clip: { sourceUri: string } | { sampleKey: string },
+  durationMs: number,
+) {
+  return mutate(async () => {
+    const draft = draftById(id);
+    if (!Number.isFinite(durationMs) || durationMs <= 0 || durationMs > 1800000) {
+      throw new Error('Invalid duration');
+    }
+    if ('sampleKey' in clip && !sampleClipByKey[clip.sampleKey]) throw new Error('Unknown sample');
+    const media: NonNullable<LocalStoryRecord['media']> =
+      'sourceUri' in clip
+        ? { kind: 'file', relativePath: await localStore.copyClipIn(clip.sourceUri, id) }
+        : { kind: 'sample', sampleKey: clip.sampleKey };
+    try {
+      await persist(
+        stories.map((s) =>
+          s === draft ? { ...s, media, durationMs, updatedAt: new Date().toISOString() } : s,
+        ),
+      );
+    } catch (error) {
+      if (media.kind === 'file' && !localStore.corruptBackupExists() && !localStore.sweepDisabled() && !await localStore.manifestReferences(media.relativePath)) {
+        localStore.deleteClip(media.relativePath);
+      }
+      throw error;
+    }
+    if ('sourceUri' in clip) localStore.deleteSource(clip.sourceUri);
+    if (draft.media?.kind === 'file') deleteMedia(draft);
+    log('saved', id);
+  });
+}
+
+/** A-06: finish via an atomic manifest write before publishing; log ids only. */
+export function finishDraft(id: string): Promise<void> {
+  return mutate(async () => {
+    const draft = draftById(id);
+    if (
+      !draft.media ||
+      (draft.media.kind === 'file' && !localStore.resolveClipUri(draft.media.relativePath))
+    ) {
+      throw new Error('Clip unavailable');
+    }
+    await persist(
+      stories.map((s) =>
+        s === draft ? { ...s, state: 'finished', updatedAt: new Date().toISOString() } : s,
+      ),
+    );
+    log('finished', id);
+  });
+}
+
+/** A-06: remove the draft atomically before deleting its media; log ids only. */
+export function discardDraft(id: string): Promise<void> {
+  return mutate(async () => {
+    const draft = draftById(id);
+    await persist(stories.filter((s) => s !== draft));
+    deleteMedia(draft);
+    log('discarded', id);
+  });
+}
+
+function localSummary(record: LocalStoryRecord): StorySummary {
+  const reader = people.find((p) => p.id === record.readerId);
+  const name = reader?.displayName.trim();
+  return {
+    id: record.id,
+    type: 'personal',
+    title: PERSONAL_STORY_FALLBACK_TITLE,
+    readerName: name || READER_FALLBACK_NAME,
+    readerNameMissing: !name,
+    readerImageUrl: reader?.profileImageUrl,
+    createdAt: record.createdAt,
+    playbackSource:
+      record.media?.kind === 'sample'
+        ? sampleClipByKey[record.media.sampleKey]
+        : record.media?.kind === 'file'
+          ? localStore.resolveClipUri(record.media.relativePath)
+          : undefined,
+  };
+}
+
+/** Capture records so each published snapshot remains consistent. */
+function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
+  const repository: StoryRepository = {
+    ...fixtureStoryRepository,
+    listStories(bookshelfId) {
+      return [
+        ...fixtureStoryRepository.listStories(bookshelfId),
+        ...records
+          .filter((s) => s.state === 'finished' && s.bookshelfId === bookshelfId)
+          .map(localSummary),
+      ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    },
+
+    getStory(id) {
+      const local = records.find((s) => s.id === id && s.state === 'finished');
+      return local ? localSummary(local) : fixtureStoryRepository.getStory(id);
+    },
+
+    getNextStory(bookshelfId, id) {
+      const merged = repository.listStories(bookshelfId);
+      const index = merged.findIndex((s) => s.id === id);
+      return index < 0 ? undefined : merged[index + 1];
+    },
+  };
+
+  return {
+    repository,
+    getActiveDraft: (readerId, bookshelfId) =>
+      records.find(
+        (s) => s.state === 'draft' && s.readerId === readerId && s.bookshelfId === bookshelfId,
+      ),
+    hydrated,
+    loadError,
+    recoveryNotice,
+    dismissRecoveryNotice,
+    retryLoad,
+  };
+}
+
+/** Read the latest snapshot outside React (for example, static route generation). */
+export const localStoryRepository: StoryRepository = {
+  ...fixtureStoryRepository,
+  listStories: (bookshelfId) => snapshot.repository.listStories(bookshelfId),
+  getStory: (id) => snapshot.repository.getStory(id),
+  getNextStory: (bookshelfId, id) => snapshot.repository.getNextStory(bookshelfId, id),
+};
