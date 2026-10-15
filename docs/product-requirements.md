@@ -708,7 +708,7 @@ Potential future directions, intentionally excluded from MVP:
 - Captions, accessibility enhancements, and language features beyond baseline platform accessibility.
 - Optional editing tools after carefully considering the “finished keepsake” principle.
 
-## 16. Open Product Decisions
+## 16. Product Decisions: Open and Partly Decided
 
 These decisions are not blockers to the product model but should be resolved before final UX and build planning.
 

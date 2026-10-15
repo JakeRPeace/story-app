@@ -5,7 +5,7 @@
 
 ## Recommendation
 
-Use **React Native with Expo and TypeScript** for the iOS and Android apps, and keep a deliberately small, authenticated **web watch experience** as an optional surface. The mobile apps own recording and the full Parent/Reader workflows. The web experience focuses on finding and playing Stories; it does not need to reproduce the recording flow.
+Use **React Native with Expo and TypeScript** for the iOS and Android apps, and ship a deliberately small, authenticated **web watch experience** in the first release (A-02, decided 2026-10-14: watching only, no recording). The mobile apps own recording and the full Parent/Reader workflows. The web experience focuses on finding and playing Stories; it does not need to reproduce the recording flow.
 
 Share product rules, API contracts, data types, and selected UI where that genuinely helps. Do not require the native apps and website to have identical screens. Expo supports web output through React Native for Web, and Expo Router can share route structure across iOS, Android, and web. Expo also permits web-specific React DOM components, so a web playback page can use browser semantics and controls where they are a better fit. ([Expo web](https://docs.expo.dev/workflow/web/), [Expo Router](https://docs.expo.dev/router/introduction/))
 
@@ -65,7 +65,7 @@ An initial structure can stay small:
 ```text
 .
 ├── apps/
-│   └── app/             # Expo Router app for iOS, Android, and possible web
+│   └── app/             # Expo Router app for iOS, Android, and web playback
 ├── assets/              # Shared brand assets
 ├── docs/                # PRD, architecture report, and decision register
 ├── dist/                # Existing browser prototype/hosting output
@@ -86,7 +86,7 @@ Once that passes and account, privacy, and backend choices are settled, the next
 ## Decisions agreed so far
 
 - **Working client choice:** React Native + Expo + TypeScript, agreed as the provisional direction. The camera/upload recovery proof remains a technical gate before committing to the production recorder.
-- **Platform intent:** iOS and Android are primary. Web is a possible lightweight watching/listening surface and is not expected to record Stories. Whether web ships in the first release and its exact signed-in actions remain open.
+- **Platform intent:** iOS and Android are primary. Web playback ships in the first release as a lightweight watching/listening surface and does not record Stories (A-02, decided 2026-10-14). Its exact signed-in actions and web auth remain open (A-03, #10).
 
 Next, settle the account/authentication and backend boundary, deletion/retention policy, and upload recovery contract before persisting real family media. Invitation delivery, book catalog, and notification details can wait until their features are scheduled.
 
