@@ -1,5 +1,5 @@
 /**
- * Below are the colors that are used in the app. The colors are defined in the light and dark mode.
+ * Below are the colors that are used in the app. Watercolor Garden v1 is light-only (Colors.dark mirrors light).
  * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
  */
 
@@ -25,8 +25,8 @@ export const Fonts = Platform.select({
     mono: 'monospace',
   },
   web: {
-    sans: 'var(--font-display)',
-    serif: 'var(--font-serif)',
+    sans: 'var(--font-body)',
+    serif: 'var(--font-display)',
     rounded: 'var(--font-rounded)',
     mono: 'var(--font-mono)',
   },
@@ -47,33 +47,39 @@ export const MaxContentWidth = 800;
 /** Readable width for list content such as Bookshelf Story cards (web, tablet landscape). */
 export const BookshelfMaxWidth = 600;
 
-/** Light theme colors; player surfaces remain dark. */
+/** Watercolor Garden palette. Watercolor washes are decorative only. */
 export const Palette = {
-  ink: '#302f32',
-  muted: '#68635e',
-  berry: '#83515d',
-  berryPressed: '#6f3e4b',
-  /** Accents only, never body text. */
-  rose: '#aa6e7b',
-  clay: '#9b695e',
-  sage: '#657b68',
-  camel: '#c7a47e',
-  paper: '#fffaf1',
-  page: '#f3eadb',
-  pink: '#f5e1e3',
-  notice: '#f5e4e3', // Notice background.
-  green: '#e3e9df',
-  greenText: '#354b38',
-  card: '#fffaf2',
-  cardBorder: '#e2d3bf',
-  thumbPersonal: '#f0d6db',
-  thumbPersonalInk: '#784b58',
+  ink: '#433e35',
+  inkStrong: '#3e3a32',
+  leaf: '#465642',
+  muted: '#6c6757',
+  sage: '#718567',
+  sageLight: '#859873',
+  sageButton: '#566b4a',
+  sageButtonPressed: '#46583d',
+  sageWash: '#bfd0ad',
+  blushWash: '#eed0c7',
+  butterWash: '#ead9a9',
+  leafLine: '#738765',
+  flower: '#d78f88',
+  recordBerry: '#bd6d69',
+  /** Contrast-safe rose accent for borders and small UI details. */
+  rose: '#9e5c60',
+  paper: '#faf6eb',
+  page: '#f8f3e7',
+  notice: '#f4e1dc',
+  green: '#e2e9d9',
+  greenText: '#3d5138',
+  card: '#fffdf7',
+  cardBorder: '#e4dac6',
+  thumbPersonal: '#eed0c7',
+  thumbPersonalInk: '#703f3f',
   thumbBook: '#dce6d8',
-  thumbBookInk: '#455c48',
+  thumbBookInk: '#3b5137',
   stop: '#f5dce0',
   stopInk: '#813f50',
-  error: '#9b3f50',
-  playerChrome: '#37353a',
+  error: '#7a3948',
+  playerChrome: '#37352e',
   scrim: '#302a2a99', // Dialog backdrop.
   playScrim: '#00000059', // 35% black play overlay.
   playLabel: '#0000008c', // 55% black play label background.
@@ -83,9 +89,9 @@ export const Palette = {
 
 const lightColors = {
   text: Palette.ink,
-  background: Palette.paper,
-  backgroundElement: Palette.green,
-  backgroundSelected: Palette.card,
+  background: Palette.page,
+  backgroundElement: Palette.card,
+  backgroundSelected: Palette.green,
   textSecondary: Palette.muted,
 } as const;
 
@@ -144,10 +150,16 @@ export const Shadows = {
 } satisfies Record<string, ViewStyle>;
 
 export const FontFamily = {
-  serif: 'Lora_500Medium',
-  serifItalic: 'Lora_500Medium_Italic',
-  sans: 'DMSans_400Regular',
-  sansMedium: 'DMSans_500Medium',
-  sansSemiBold: 'DMSans_600SemiBold',
-  sansBold: 'DMSans_700Bold',
+  body: webFontFallback('Lora_400Regular', 'var(--font-body)'),
+  bodyMedium: webFontFallback('Lora_500Medium', 'var(--font-body)'),
+  bodySemiBold: webFontFallback('Lora_600SemiBold', 'var(--font-body)'),
+  bodyBold: webFontFallback('Lora_700Bold', 'var(--font-body)'),
+  bodyItalic: webFontFallback('Lora_500Medium_Italic', 'var(--font-body)'),
+  displayMedium: webFontFallback('CormorantGaramond_500Medium', 'var(--font-display)'),
+  displaySemiBold: webFontFallback('CormorantGaramond_600SemiBold', 'var(--font-display)'),
+  displayItalic: webFontFallback('CormorantGaramond_500Medium_Italic', 'var(--font-display)'),
 } as const;
+
+function webFontFallback(loadedFont: string, webFallback: string) {
+  return Platform.select({ web: `${loadedFont}, ${webFallback}`, default: loadedFont }) ?? loadedFont;
+}

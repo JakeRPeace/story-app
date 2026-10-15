@@ -194,7 +194,7 @@ export default function BookshelfScreen() {
               <View testID="bookshelf-pending-take-unsaved" style={styles.protectionCard}>
                 <ThemedText>{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
                 <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => void handlePending(false)} />
-                <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
               </View>
             )}
             {pendingTakeNeedsCheck && (
@@ -248,7 +248,7 @@ export default function BookshelfScreen() {
             {bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
-                {reader && (
+                {reader && stories.length > 0 && (
                   <PlayerLinkButton
                     href="/record"
                     label="Record a Story"
@@ -262,7 +262,7 @@ export default function BookshelfScreen() {
                   <View style={styles.list}>
                     <ThemedText>A recording is waiting to be saved.</ThemedText>
                     <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
-                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
                   </View>
                 )}
                 {recovered.length > 0 && (
@@ -296,13 +296,23 @@ export default function BookshelfScreen() {
                     <PlayerButton
                       label="Discard"
                       testID="draft-discard"
+                      variant="destructive"
                       disabled={busy || needsCheck}
                       onPress={() => void handleDraft(true)}
                     />
                   </View>
                 )}
                 {stories.length === 0 ? (
-                  <EmptyBookshelf bookshelfName={bookshelf.name} childName={bookshelf.childName} />
+                  <EmptyBookshelf
+                    bookshelfName={bookshelf.name}
+                    childName={bookshelf.childName}
+                    isReader={!!reader}
+                    onRecordStory={
+                      reader && !pendingTake && !pendingTakeWriteFailed
+                        ? () => router.push('/record')
+                        : undefined
+                    }
+                  />
                 ) : (
                   <View style={styles.list}>
                     {stories.map((story) => (
@@ -324,7 +334,7 @@ export default function BookshelfScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.paper,
+    backgroundColor: Palette.page,
   },
   scrollContent: {
     alignItems: 'center',

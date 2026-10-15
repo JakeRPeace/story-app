@@ -46,8 +46,8 @@ export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
 
 const styles = StyleSheet.create({
   small: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     color: Palette.muted,
   },
   placeholder: {

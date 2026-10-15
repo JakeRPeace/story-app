@@ -213,6 +213,7 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
                   accessibilityLabel={`Play Next Story: ${nextStory.title}, read by ${nextStory.readerName}`}
                   variant="onMediaPrimary"
                 />
+                <BackToBookshelf />
               </PlayerButtonRow>
             </>
           ) : (
@@ -222,12 +223,25 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
               </Text>
               <PlayerButtonRow center>
                 <PlayerButton label="Watch Again" variant="onMediaPrimary" onPress={watchAgain} />
+                <BackToBookshelf />
               </PlayerButtonRow>
             </>
           )}
         </Overlay>
       ) : null}
     </View>
+  );
+}
+
+function BackToBookshelf() {
+  return (
+    <PlayerLinkButton
+      href="/"
+      dismissTo
+      label="Back to Bookshelf"
+      testID="back-to-bookshelf"
+      variant="onMediaSecondary"
+    />
   );
 }
 
@@ -276,17 +290,17 @@ const styles = StyleSheet.create({
     maxWidth: 520,
   },
   errorTitle: {
-    fontFamily: FontFamily.serifItalic,
+    fontFamily: FontFamily.displayItalic,
     fontSize: 16,
     lineHeight: 21,
-    color: Palette.ink,
+    color: Palette.inkStrong,
     textAlign: 'center',
   },
   errorBody: {
-    fontFamily: FontFamily.sans,
+    fontFamily: FontFamily.body,
     fontSize: 13,
     lineHeight: 18,
-    color: Palette.ink,
+    color: Palette.inkStrong,
     textAlign: 'center',
   },
   scrim: {
@@ -307,34 +321,34 @@ const styles = StyleSheet.create({
     padding: SpacingScale.sm,
   },
   eyebrow: {
-    color: Palette.ink,
+    color: Palette.leaf,
     fontSize: 13,
     lineHeight: 18,
-    fontFamily: FontFamily.sansBold,
+    fontFamily: FontFamily.bodyBold,
     letterSpacing: 1,
     textTransform: 'uppercase',
     opacity: 0.85,
   },
   overlayTitle: {
-    color: Palette.ink,
+    color: Palette.leaf,
     fontSize: 18,
     lineHeight: 24,
-    fontFamily: FontFamily.serifItalic,
+    fontFamily: FontFamily.displayItalic,
     textAlign: 'center',
   },
   overlayBody: {
     color: Palette.ink,
     fontSize: 14,
     lineHeight: 20,
-    fontFamily: FontFamily.sansMedium,
+    fontFamily: FontFamily.bodyMedium,
     textAlign: 'center',
     marginBottom: SpacingScale.sm,
   },
   theEnd: {
-    color: Palette.ink,
+    color: Palette.leaf,
     fontSize: 48,
     lineHeight: 62,
-    fontFamily: FontFamily.serif,
+    fontFamily: FontFamily.displaySemiBold,
     marginBottom: SpacingScale.sm,
   },
   playScrim: {
@@ -371,7 +385,7 @@ const styles = StyleSheet.create({
     color: Palette.white,
     fontSize: 16,
     lineHeight: 24,
-    fontFamily: FontFamily.sansSemiBold,
+    fontFamily: FontFamily.bodySemiBold,
     paddingHorizontal: SpacingScale.lg,
     paddingVertical: SpacingScale.xs,
     borderRadius: Radii.lg,

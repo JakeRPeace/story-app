@@ -6,19 +6,31 @@ import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/t
 
 /**
  * Buttons for the Story Player. Every button is at least 44pt tall (Apple HIG,
- * WCAG 2.5.5). `themed` is a text action for use on the page;
- * `onMediaPrimary` uses a fill over the player.
+ * WCAG 2.5.5). Primary and secondary actions use garden-green fills; tertiary
+ * actions use the muted underline treatment.
  */
-export type PlayerButtonVariant = 'themed' | 'onMediaPrimary';
+export type PlayerButtonVariant = 'onMediaPrimary' | 'onMediaSecondary' | 'tertiary' | 'destructive';
 
 type PlayerButtonProps = Omit<PressableProps, 'children' | 'style'> & {
   label: string;
   variant?: PlayerButtonVariant;
 };
 
-export function PlayerButton({ label, variant = 'themed', accessibilityLabel, ...pressableProps }: PlayerButtonProps) {
-  const face = variant === 'onMediaPrimary' ? styles.onMediaPrimary : undefined;
-  const textColor = variant === 'onMediaPrimary' ? Palette.white : Palette.muted;
+export function PlayerButton({ label, variant = 'onMediaSecondary', accessibilityLabel, ...pressableProps }: PlayerButtonProps) {
+  const face = variant === 'onMediaPrimary'
+    ? styles.onMediaPrimary
+    : variant === 'onMediaSecondary'
+      ? styles.onMediaSecondary
+      : variant === 'destructive'
+        ? styles.destructive
+        : undefined;
+  const textColor = variant === 'onMediaPrimary'
+    ? Palette.white
+    : variant === 'onMediaSecondary'
+      ? Palette.greenText
+      : variant === 'destructive'
+        ? Palette.error
+        : Palette.muted;
 
   return (
     <Pressable
@@ -26,7 +38,7 @@ export function PlayerButton({ label, variant = 'themed', accessibilityLabel, ..
       accessibilityLabel={accessibilityLabel ?? label}
       {...pressableProps}
       style={({ pressed }) => [styles.button, face, pressed && styles.pressed]}>
-      <Text style={[styles.label, variant === 'themed' && styles.textLabel, { color: textColor }]}>
+      <Text style={[styles.label, variant === 'tertiary' && styles.textLabel, { color: textColor }]}>
         {label}
       </Text>
     </Pressable>
@@ -77,13 +89,19 @@ const styles = StyleSheet.create({
     textDecorationLine: 'underline',
   },
   onMediaPrimary: {
-    backgroundColor: Palette.berry,
+    backgroundColor: Palette.sageButton,
     ...Shadows.button,
+  },
+  onMediaSecondary: {
+    backgroundColor: Palette.green,
+  },
+  destructive: {
+    backgroundColor: Palette.notice,
   },
   label: {
     fontSize: 14,
     lineHeight: 20,
-    fontFamily: FontFamily.sansSemiBold,
+    fontFamily: FontFamily.bodySemiBold,
     textAlign: 'center',
   },
   pressed: {

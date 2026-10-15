@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
@@ -156,15 +156,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     gap: SpacingScale.md,
     padding: SpacingScale.md,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
+    ...Shadows.tab,
   },
   pressed: {
     opacity: 0.7,
   },
   cover: {
-    width: 55,
-    height: 70,
-    borderRadius: Radii.sm,
+    width: 64,
+    height: 84,
+    borderRadius: Radii.md,
   },
   fallback: {
     alignItems: 'center',
@@ -175,11 +176,12 @@ const styles = StyleSheet.create({
   fallbackGlyph: {
     fontSize: 28,
     lineHeight: 34,
-    fontFamily: FontFamily.serif,
+    fontFamily: FontFamily.displaySemiBold,
   },
   fallbackBadge: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: FontFamily.bodySemiBold,
     textAlign: 'center',
   },
   details: {
@@ -188,16 +190,16 @@ const styles = StyleSheet.create({
     gap: SpacingScale.xs,
   },
   meta: {
-    fontSize: 12,
-    lineHeight: 16,
+    fontSize: 13,
+    lineHeight: 18,
     color: Palette.muted,
     flexShrink: 1,
   },
   title: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: Palette.ink,
-    fontFamily: FontFamily.sansBold,
+    fontSize: 17,
+    lineHeight: 23,
+    color: Palette.leaf,
+    fontFamily: FontFamily.displaySemiBold,
     flexShrink: 1,
   },
   readerRow: {
