@@ -179,8 +179,7 @@ export default function BookshelfScreen() {
                 {pendingStoryRemovalRepair ? (
                   <>
                     <ThemedText>{`The removal log has ${pendingStoryRemovalRepair.validEntryIds.length} readable ${pendingStoryRemovalRepair.validEntryIds.length === 1 ? 'request' : 'requests'} and ${pendingStoryRemovalRepair.unreadableCount} unreadable ${pendingStoryRemovalRepair.unreadableCount === 1 ? 'entry' : 'entries'}. Nothing will be restored while this check is open.`}</ThemedText>
-                    {pendingStoryRemovalRepair.validEntryIds.length > 0 && <ThemedText>{`Readable Story removals: ${pendingStoryRemovalRepair.validEntryIds.join(', ')}`}</ThemedText>}
-                    <ThemedText>Repair will finish the readable removals, save the unreadable log entry aside, and clear this check.</ThemedText>
+                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won&apos;t delete recordings.</ThemedText>
                   </>
                 ) : <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>}
                 <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>

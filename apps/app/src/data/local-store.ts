@@ -620,23 +620,11 @@ export const localStore = {
     if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
     const records = [...manifest.stories, ...current];
     const liveIds = new Set(manifest.stories.map((record: { id?: unknown } | null) => record?.id));
-    const referenced = fileReferences(records);
     const deleted = entries.filter((entry) => !liveIds.has(entry.id));
-    const paths = [...new Set(deleted.flatMap((entry) => entry.paths))].filter((path) => !referenced.has(path));
-    const removals = [...deleted.map((entry) => entry.id), ...paths];
-    await this.writeTombstones([...this.tombstones(), ...removals], false, records);
-    const protectedPaths = this.protectedClipPaths();
-    if (paths.some((path) => protectedPaths.includes(path))) {
-      await this.writeProtectedClips(protectedPaths.filter((path) => !paths.includes(path)));
-    }
-    const durableTombstones = new Set(this.tombstones());
-    const remainingProtection = new Set(this.protectedClipPaths());
-    for (const path of paths) {
-      if (referenced.has(path) || !durableTombstones.has(path) || remainingProtection.has(path)) continue;
-      const file = clip(path);
-      if (file?.exists) file.delete();
-      if (this.resolveClipUri(path)) throw new Error('Pending Story removal failed');
-    }
+    // Repair trusts only the Story ids for tombstones. The log may be corrupt,
+    // so its paths must never unprotect or delete media; the normal sweep is
+    // gated by protection and Start-fresh retention.
+    await this.writeTombstones([...this.tombstones(), ...deleted.map((entry) => entry.id)], false, records);
   },
 
   async completePendingStoryRemovalRepair(originalManifest: string, rawValue: string, nextManifest: string): Promise<void> {

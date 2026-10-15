@@ -24,7 +24,7 @@ export function sanitizeStoryNote(value: unknown): string | undefined {
   // Keep line breaks, normalize carriage returns, and remove controls, bidi
   // overrides, zero-width characters, and byte-order marks.
   const clean = value.replace(/\r\n?/g, '\n')
-    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, '')
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
     .trim();
   return Array.from(clean).slice(0, STORY_NOTE_MAX_LENGTH).join('').trimEnd() || undefined;
 }

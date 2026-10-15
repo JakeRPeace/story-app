@@ -202,6 +202,26 @@ export class Directory {
     assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
   }
   {
+    const keptPath = 'stories/local-start-fresh-kept.mp4';
+    const removed = { ...valid, id: 'local-start-fresh-removal', media: { kind: 'file', relativePath: keptPath } };
+    const rawRemovals = JSON.stringify([{ id: removed.id, paths: [keptPath] }, { id: 7, paths: [] }]);
+    const cleanManifest = JSON.stringify({ version: 1, stories: [valid] });
+    const corruptManifest = JSON.stringify({ version: 1, stories: [valid], pendingStoryRemovals: JSON.parse(rawRemovals) });
+    fresh([valid.media.relativePath, keptPath], [[backupName, backupJson([removed])]], cleanManifest);
+    await startFresh(store, [valid]);
+    assert.ok(store.protectedClipPaths().includes(keptPath), 'Start fresh keeps the orphan clip protected');
+    files.set(manifest, corruptManifest);
+    await repo.retryLoad();
+    assert.deepEqual(repo.useLocalStories().pendingStoryRemovalRepair, {
+      validEntryIds: [removed.id], unreadableCount: 1,
+    });
+
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false);
+    assert.ok(files.has(`document/${keptPath}`), 'Repair never deletes a Start-fresh-kept clip named by a corrupt log entry');
+    assert.ok(store.protectedClipPaths().includes(keptPath), 'Repair never unprotects a Start-fresh-kept clip');
+  }
+  {
     const mock = fresh(['stories/one.mp4', valid.media.relativePath], [[backupName, backupJson([valid])]]);
     await mock.disableSweep('test');
     await startFresh(mock, []);

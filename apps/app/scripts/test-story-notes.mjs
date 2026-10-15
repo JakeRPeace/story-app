@@ -289,8 +289,10 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
 
     // Bad optional values never quarantine or drop an otherwise valid Story.
     const bidiAndZeroWidth = [
+      '\u061c', '\u180e',
       ...Array.from({ length: 0x200f - 0x200b + 1 }, (_, index) => String.fromCodePoint(0x200b + index)),
       ...Array.from({ length: 0x202e - 0x202a + 1 }, (_, index) => String.fromCodePoint(0x202a + index)),
+      ...Array.from({ length: 0x2064 - 0x2060 + 1 }, (_, index) => String.fromCodePoint(0x2060 + index)),
       ...Array.from({ length: 0x2069 - 0x2066 + 1 }, (_, index) => String.fromCodePoint(0x2066 + index)),
       '\ufeff',
     ].join('');
