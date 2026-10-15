@@ -5,14 +5,14 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { StoryDate } from '@/components/bookshelf/story-date';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
 /** Warm fallback treatments for Stories without a book cover (PRD §9.4, §13; P-04 open). */
 const FALLBACK = {
-  'book-reading': { background: '#F6E3C8', foreground: '#6B4423', badge: 'Book' },
-  personal: { background: '#F9D9DC', foreground: '#7A2E3A', badge: 'Personal Story' },
+  'book-reading': { background: Palette.thumbBook, foreground: Palette.thumbBookInk, badge: 'Book' },
+  personal: { background: Palette.thumbPersonal, foreground: Palette.thumbPersonalInk, badge: 'Personal Story' },
 } as const;
 
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -118,7 +118,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
         accessibilityLabel={[story.title, `read by ${story.readerName}`, date]
           .filter(Boolean)
           .join(', ')}
-        style={({ pressed }) => pressed && styles.pressed}>
+        style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
         <ThemedView type="backgroundElement" style={styles.container}>
           <StoryCover story={story} />
           <View style={styles.details}>
@@ -131,7 +131,7 @@ export function StoryCard({ story }: { story: StorySummary }) {
                 nameMissing={story.readerNameMissing}
                 imageUrl={story.readerImageUrl}
               />
-              <ThemedText type="small">{`Read by ${story.readerName}`}</ThemedText>
+              <ThemedText type="small" style={styles.meta}>{`Read by ${story.readerName}`}</ThemedText>
             </View>
             <StoryDate isoDate={story.createdAt} type="small" />
           </View>
@@ -142,30 +142,37 @@ export function StoryCard({ story }: { story: StorySummary }) {
 }
 
 const styles = StyleSheet.create({
+  target: {
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
+  },
   container: {
+    backgroundColor: Palette.card,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
     flexDirection: 'row',
-    gap: Spacing.three,
-    padding: Spacing.three,
-    borderRadius: Spacing.three,
+    gap: SpacingScale.md,
+    padding: SpacingScale.md,
+    borderRadius: Radii.lg,
   },
   pressed: {
     opacity: 0.7,
   },
   cover: {
-    width: 84,
-    aspectRatio: 3 / 4,
-    borderRadius: Spacing.two,
+    width: 55,
+    height: 70,
+    borderRadius: Radii.sm,
   },
   fallback: {
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.half,
-    padding: Spacing.one,
+    gap: SpacingScale.xs / 2,
+    padding: SpacingScale.xs,
   },
   fallbackGlyph: {
     fontSize: 28,
     lineHeight: 34,
-    fontWeight: 700,
+    fontFamily: FontFamily.serif,
   },
   fallbackBadge: {
     fontSize: 12,
@@ -175,20 +182,28 @@ const styles = StyleSheet.create({
   details: {
     flex: 1,
     justifyContent: 'center',
-    gap: Spacing.one,
+    gap: SpacingScale.xs,
+  },
+  meta: {
+    fontSize: 12,
+    lineHeight: 16,
+    color: Palette.muted,
   },
   title: {
-    fontWeight: 700,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Palette.ink,
+    fontFamily: FontFamily.sansBold,
   },
   readerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
+    gap: SpacingScale.sm,
   },
   avatar: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: Radii.md,
   },
   avatarFallback: {
     alignItems: 'center',

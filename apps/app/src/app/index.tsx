@@ -9,7 +9,7 @@ import { StoryCard } from '@/components/bookshelf/story-card';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BookshelfMaxWidth, Spacing } from '@/constants/theme';
+import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
 import { storyRepository } from '@/data/story-repository';
 
 export default function BookshelfScreen() {
@@ -54,18 +54,19 @@ export default function BookshelfScreen() {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
+    backgroundColor: Palette.paper,
   },
   scrollContent: {
     alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.five,
+    paddingHorizontal: SpacingScale.gutter,
+    paddingVertical: SpacingScale.xxl,
   },
   content: {
     width: '100%',
     maxWidth: BookshelfMaxWidth,
-    gap: Spacing.four,
+    gap: SpacingScale.xl,
   },
   list: {
-    gap: Spacing.three,
+    gap: SpacingScale.md,
   },
 });

@@ -7,25 +7,6 @@ import '@/global.css';
 
 import { Platform, type ViewStyle } from 'react-native';
 
-export const Colors = {
-  light: {
-    text: '#000000',
-    background: '#ffffff',
-    backgroundElement: '#F0F0F3',
-    backgroundSelected: '#E0E1E6',
-    textSecondary: '#60646C',
-  },
-  dark: {
-    text: '#ffffff',
-    background: '#000000',
-    backgroundElement: '#212225',
-    backgroundSelected: '#2E3135',
-    textSecondary: '#B0B4BA',
-  },
-} as const;
-
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
-
 export const Fonts = Platform.select({
   ios: {
     /** iOS `UIFontDescriptorSystemDesignDefault` */
@@ -72,6 +53,7 @@ export const Palette = {
   muted: '#68635e',
   berry: '#83515d',
   berryPressed: '#6f3e4b',
+  /** Accents only, never body text. */
   rose: '#aa6e7b',
   clay: '#9b695e',
   sage: '#657b68',
@@ -79,6 +61,7 @@ export const Palette = {
   paper: '#fffaf1',
   page: '#f3eadb',
   pink: '#f5e1e3',
+  notice: '#f5e4e3', // Notice background.
   green: '#e3e9df',
   greenText: '#354b38',
   card: '#fffaf2',
@@ -91,10 +74,25 @@ export const Palette = {
   stopInk: '#813f50',
   error: '#9b3f50',
   playerChrome: '#37353a',
-  scrim: '#302a2a99',
+  scrim: '#302a2a99', // Dialog backdrop.
+  playScrim: '#00000059', // 35% black play overlay.
+  playLabel: '#0000008c', // 55% black play label background.
   white: '#ffffff',
   black: '#000000',
 } as const;
+
+const lightColors = {
+  text: Palette.ink,
+  background: Palette.paper,
+  backgroundElement: Palette.green,
+  backgroundSelected: Palette.card,
+  textSecondary: Palette.muted,
+} as const;
+
+// V1 uses the light palette for both system appearances.
+export const Colors = { light: lightColors, dark: lightColors } as const;
+
+export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
 
 export const SpacingScale = {
   xs: 4,
@@ -147,6 +145,7 @@ export const Shadows = {
 
 export const FontFamily = {
   serif: 'Lora_500Medium',
+  serifItalic: 'Lora_500Medium_Italic',
   sans: 'DMSans_400Regular',
   sansMedium: 'DMSans_500Medium',
   sansSemiBold: 'DMSans_600SemiBold',

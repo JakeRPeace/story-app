@@ -18,7 +18,7 @@ import {
   setMediaFocusable,
   subscribeToMediaElement,
 } from '@/components/player/media-element';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 
 /**
@@ -153,17 +153,19 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
 
       {failed ? (
         <Overlay>
-          <Text style={styles.overlayTitle} accessibilityRole="header">
-            We couldn&apos;t play this Story right now.
-          </Text>
-          {hasClip && (
-            <>
-              <Text style={styles.overlayBody}>Check your connection and try again.</Text>
-              <PlayerButtonRow center>
-                <PlayerButton label="Try Again" variant="onMediaPrimary" onPress={tryAgain} />
-              </PlayerButtonRow>
-            </>
-          )}
+          <View style={styles.errorCard}>
+            <Text style={styles.overlayTitle} accessibilityRole="header">
+              We couldn&apos;t play this Story right now.
+            </Text>
+            {hasClip && (
+              <>
+                <Text style={styles.overlayBody}>Check your connection and try again.</Text>
+                <PlayerButtonRow center>
+                  <PlayerButton label="Try Again" variant="onMediaPrimary" onPress={tryAgain} />
+                </PlayerButtonRow>
+              </>
+            )}
+          </View>
         </Overlay>
       ) : phase === 'ready' ? (
         <Pressable
@@ -216,7 +218,7 @@ export function StoryPlayer({ story, nextStory }: { story: StorySummary; nextSto
   );
 }
 
-/** Dark scrim over the player; scrolls instead of clipping if text is enlarged. */
+/** Opaque paper surface over the player; scrolls instead of clipping if text is enlarged. */
 function Overlay({ children }: { children: ReactNode }) {
   return (
     <View style={styles.scrim}>
@@ -231,7 +233,7 @@ const styles = StyleSheet.create({
     aspectRatio: 16 / 9,
     borderRadius: Radii.lg,
     overflow: 'hidden',
-    backgroundColor: Palette.black,
+    backgroundColor: Palette.playerChrome,
   },
   videoFrame: {
     position: 'absolute',
@@ -245,23 +247,33 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  errorCard: {
+    width: '100%',
+    backgroundColor: Palette.notice,
+    borderRadius: Radii.xl,
+    borderLeftWidth: SpacingScale.xs,
+    borderLeftColor: Palette.rose,
+    padding: SpacingScale.md,
+    gap: SpacingScale.sm,
+  },
   scrim: {
+    borderRadius: Radii.xl,
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: Palette.black,
+    backgroundColor: Palette.paper,
   },
   overlayContent: {
     flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: Spacing.one,
-    padding: Spacing.three,
+    gap: SpacingScale.xs,
+    padding: SpacingScale.lg,
   },
   eyebrow: {
-    color: Palette.white,
+    color: Palette.ink,
     fontSize: 13,
     lineHeight: 18,
     fontFamily: FontFamily.sansBold,
@@ -270,29 +282,30 @@ const styles = StyleSheet.create({
     opacity: 0.85,
   },
   overlayTitle: {
-    color: Palette.white,
+    color: Palette.ink,
     fontSize: 18,
     lineHeight: 24,
-    fontFamily: FontFamily.serif,
-    fontStyle: 'italic',
+    fontFamily: FontFamily.serifItalic,
     textAlign: 'center',
   },
   overlayBody: {
-    color: Palette.white,
+    color: Palette.ink,
     fontSize: 14,
     lineHeight: 20,
     fontFamily: FontFamily.sansMedium,
     textAlign: 'center',
-    marginBottom: Spacing.two,
+    marginBottom: SpacingScale.sm,
   },
   theEnd: {
-    color: Palette.white,
-    fontSize: 24,
-    lineHeight: 32,
+    color: Palette.ink,
+    fontSize: 48,
+    lineHeight: 62,
     fontFamily: FontFamily.serif,
-    marginBottom: Spacing.two,
+    marginBottom: SpacingScale.sm,
   },
   playScrim: {
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
     position: 'absolute',
     top: 0,
     right: 0,
@@ -300,8 +313,8 @@ const styles = StyleSheet.create({
     left: 0,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.two,
-    backgroundColor: Palette.scrim,
+    gap: SpacingScale.sm,
+    backgroundColor: Palette.playScrim,
   },
   playCircle: {
     width: 72,
@@ -326,11 +339,11 @@ const styles = StyleSheet.create({
     color: Palette.white,
     fontSize: 16,
     lineHeight: 24,
-    fontFamily: FontFamily.sansBold,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.half,
+    fontFamily: FontFamily.sansSemiBold,
+    paddingHorizontal: SpacingScale.lg,
+    paddingVertical: SpacingScale.xs,
     borderRadius: Radii.lg,
-    backgroundColor: Palette.playerChrome,
+    backgroundColor: Palette.playLabel,
     overflow: 'hidden',
   },
   pressed: {

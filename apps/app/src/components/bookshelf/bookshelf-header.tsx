@@ -1,13 +1,13 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Palette, SpacingScale } from '@/constants/theme';
 
 /** Bookshelf header with the approved copy from PRD §9.4. */
 export function BookshelfHeader({ name }: { name: string }) {
   return (
     <View style={styles.container}>
-      <ThemedText type="subtitle" accessibilityRole="header">
+      <ThemedText type="subtitle" style={styles.title} accessibilityRole="header">
         {name}
       </ThemedText>
       <ThemedText themeColor="textSecondary" style={styles.tagline}>
@@ -19,9 +19,18 @@ export function BookshelfHeader({ name }: { name: string }) {
 
 const styles = StyleSheet.create({
   container: {
-    gap: Spacing.one,
+    gap: SpacingScale.xs,
+  },
+  title: {
+    fontFamily: FontFamily.serif,
+    fontSize: 27,
+    lineHeight: 35,
+    color: Palette.ink,
   },
   tagline: {
-    fontStyle: 'italic',
+    fontSize: 15,
+    lineHeight: 15 * 1.65,
+    color: Palette.muted,
+    fontFamily: FontFamily.serifItalic,
   },
 });

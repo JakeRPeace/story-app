@@ -2,7 +2,7 @@ import { Pressable, StyleSheet } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 
 type EmptyBookshelfProps = {
   /** e.g. "Bitsy's Bookshelf" or "Your Bookshelf". */
@@ -44,9 +44,9 @@ export function EmptyBookshelf({
         accessibilityState={{ disabled: !onAddStory }}
         disabled={!onAddStory}
         onPress={onAddStory}
-        style={({ pressed }) => [pressed && styles.pressed, !onAddStory && styles.disabled]}>
+        style={({ pressed }) => [styles.target, pressed && styles.pressed, !onAddStory && styles.disabled]}>
         <ThemedView type="backgroundSelected" style={styles.button}>
-          <ThemedText type="smallBold">Add Your First Story</ThemedText>
+          <ThemedText type="smallBold" style={styles.buttonLabel}>Add Your First Story</ThemedText>
         </ThemedView>
       </Pressable>
       <Pressable
@@ -54,7 +54,7 @@ export function EmptyBookshelf({
         accessibilityState={{ disabled: !onInvite }}
         disabled={!onInvite}
         onPress={onInvite}
-        style={({ pressed }) => [pressed && styles.pressed, !onInvite && styles.disabled]}>
+        style={({ pressed }) => [styles.textButton, pressed && styles.pressed, !onInvite && styles.disabled]}>
         <ThemedText type="small" style={styles.secondary}>
           {inviteLabel}
         </ThemedText>
@@ -64,25 +64,52 @@ export function EmptyBookshelf({
 }
 
 const styles = StyleSheet.create({
+  target: {
+    width: '100%',
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
+  },
+  textButton: {
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
+    justifyContent: 'center',
+  },
   container: {
+    backgroundColor: Palette.card,
+    borderColor: Palette.cardBorder,
+    borderWidth: 1,
     alignItems: 'center',
-    gap: Spacing.three,
-    padding: Spacing.four,
-    borderRadius: Spacing.three,
+    gap: SpacingScale.lg,
+    padding: SpacingScale.xl,
+    borderRadius: Radii.lg,
   },
   heading: {
-    fontWeight: 700,
+    fontFamily: FontFamily.serif,
     textAlign: 'center',
   },
   centered: {
+    fontSize: 15,
+    lineHeight: 15 * 1.65,
     textAlign: 'center',
   },
   button: {
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.four,
-    borderRadius: Spacing.four,
+    paddingVertical: 15,
+    paddingHorizontal: SpacingScale.xl,
+    borderRadius: Radii.md,
+    minHeight: SpacingScale.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.berry,
+    ...Shadows.button,
+  },
+  buttonLabel: {
+    color: Palette.white,
+    fontSize: 14,
+    fontFamily: FontFamily.sansSemiBold,
   },
   secondary: {
+    color: Palette.muted,
+    textAlign: 'center',
     textDecorationLine: 'underline',
   },
   pressed: {

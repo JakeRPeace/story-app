@@ -2,13 +2,12 @@ import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps } from 'react-native';
 
-import { useTheme } from '@/hooks/use-theme';
-import { FontFamily, Palette, Radii, Spacing } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 
 /**
  * Buttons for the Story Player. Every button is at least 44pt tall (Apple HIG,
- * WCAG 2.5.5). `themed` follows light/dark mode for use on the page; `onMedia`
- * variants sit on the dark scrim over the player.
+ * WCAG 2.5.5). `themed` is a text action for use on the page; `onMedia`
+ * variants use primary and secondary fills over the player.
  */
 export type PlayerButtonVariant = 'themed' | 'onMediaPrimary' | 'onMediaSecondary';
 
@@ -18,22 +17,27 @@ type PlayerButtonProps = Omit<PressableProps, 'children' | 'style'> & {
 };
 
 export function PlayerButton({ label, variant = 'themed', ...pressableProps }: PlayerButtonProps) {
-  const theme = useTheme();
   const face =
     variant === 'themed'
-      ? { backgroundColor: theme.backgroundSelected }
+      ? undefined
       : variant === 'onMediaPrimary'
         ? styles.onMediaPrimary
         : styles.onMediaSecondary;
   const textColor =
-    variant === 'themed' ? theme.text : variant === 'onMediaPrimary' ? Palette.ink : Palette.white;
+    variant === 'themed'
+      ? Palette.muted
+      : variant === 'onMediaPrimary'
+        ? Palette.white
+        : Palette.greenText;
 
   return (
     <Pressable
       accessibilityRole="button"
       {...pressableProps}
       style={({ pressed }) => [styles.button, face, pressed && styles.pressed]}>
-      <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+      <Text style={[styles.label, variant === 'themed' && styles.textLabel, { color: textColor }]}>
+        {label}
+      </Text>
     </Pressable>
   );
 }
@@ -74,25 +78,28 @@ export function PlayerButtonRow({ children, center }: { children: ReactNode; cen
 
 const styles = StyleSheet.create({
   button: {
-    minHeight: 44,
-    minWidth: 44,
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
     justifyContent: 'center',
     alignItems: 'center',
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radii.pill,
+    paddingVertical: 15,
+    paddingHorizontal: SpacingScale.lg,
+    borderRadius: Radii.md,
+  },
+  textLabel: {
+    textDecorationLine: 'underline',
   },
   onMediaPrimary: {
-    backgroundColor: Palette.white,
+    backgroundColor: Palette.berry,
+    ...Shadows.button,
   },
   onMediaSecondary: {
-    borderWidth: 1.5,
-    borderColor: Palette.white,
+    backgroundColor: Palette.green,
   },
   label: {
     fontSize: 14,
     lineHeight: 20,
-    fontFamily: FontFamily.sansBold,
+    fontFamily: FontFamily.sansSemiBold,
     textAlign: 'center',
   },
   pressed: {
@@ -101,7 +108,7 @@ const styles = StyleSheet.create({
   row: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: Spacing.two,
+    gap: SpacingScale.sm,
   },
   rowCenter: {
     justifyContent: 'center',
