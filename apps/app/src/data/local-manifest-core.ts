@@ -45,11 +45,16 @@ export function sanitizeStoryNote(value: unknown): string | undefined {
 /** Keep optional Story titles short and on one line; blank means no title. */
 export function sanitizeStoryTitle(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const clean = value.replace(/[\t-\r\u0085]/g, ' ')
-    .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+  const clean = normalizeStoryTitleInput(value)
     .replace(/\s+/g, ' ')
     .trim();
   return Array.from(clean).slice(0, STORY_TITLE_MAX_LENGTH).join('').trimEnd() || undefined;
+}
+
+/** Keep title edits on one line as the Reader types, while preserving edge spaces during editing. */
+export function normalizeStoryTitleInput(value: string): string {
+  return value.replace(/[\t-\r\u0085\u2028\u2029]+/g, ' ')
+    .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '');
 }
 
 function sanitizeRecordNote(value: unknown): unknown {

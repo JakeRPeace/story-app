@@ -4,8 +4,9 @@ import { useRef } from 'react';
 import { Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import { SourceLoadingStatus } from '@/components/player/source-loading-status';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from '@/data';
+import { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from '@/data';
 import type { StorySummary } from '@/data/story-repository';
 import { usePlayableSources } from '@/components/player/use-playable-sources';
 
@@ -20,9 +21,8 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
   busy: boolean;
 }) {
   const playbackSources = source === undefined ? [] : Array.isArray(source) ? source : [source];
-  const { sources: resolvedSources, failed: sourceResolutionFailed } = usePlayableSources(playbackSources);
+  const { sources: resolvedSources, failed: sourceResolutionFailed, pending: sourceResolutionPending } = usePlayableSources(playbackSources);
   const sources = resolvedSources ?? [];
-  const sourceResolutionPending = resolvedSources === undefined && !sourceResolutionFailed;
   const player = useVideoPlayer(resolvedSources?.[0] ?? null);
   const segmentIndexRef = useRef(0);
   const { status } = useEvent(player, 'statusChange', { status: player.status });
@@ -55,6 +55,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           accessibilityLabel={Platform.OS === 'web' ? undefined : videoLabel}
           testID="draft-preview"
         />
+        {sourceResolutionPending && <SourceLoadingStatus label="Loading Story preview…" />}
       </View>
       {showPlaybackError && (
         <ThemedText>We couldn&apos;t play this take. You can still finish or record again.</ThemedText>
@@ -65,7 +66,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           testID="story-title-input"
           accessibilityLabel="Story title (optional)"
           value={title}
-          onChangeText={(value) => onChangeTitle(Array.from(value).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
+          onChangeText={(value) => onChangeTitle(Array.from(normalizeStoryTitleInput(value)).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
           editable={!busy}
           maxLength={STORY_TITLE_MAX_LENGTH}
           placeholder="Add a Story title"

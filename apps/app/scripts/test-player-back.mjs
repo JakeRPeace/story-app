@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/player/player-back.ts', import.meta.url), 'utf8');
 const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext } });
-const { resolvePlayerBack } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+const { resolvePlayerBack, playerBackLabel } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 const library = { name: 'index', params: { id: 'story-peter-rabbit' } };
 const shelf = (id) => ({ name: 'bookshelf/[id]', params: { id } });
@@ -22,7 +22,20 @@ assert.deepEqual(resolvePlayerBack(library, ['shelf-a', 'shelf-b'], noLookup), {
 assert.deepEqual(resolvePlayerBack(shelf('shelf-b'), 'shelf-a', noLookup), { kind: 'replace', bookshelfId: 'shelf-a' });
 // Cold deep link without bookshelfId: origin from the repository lookup.
 assert.deepEqual(resolvePlayerBack(library, undefined, () => 'shelf-c'), { kind: 'replace', bookshelfId: 'shelf-c' });
+assert.equal(playerBackLabel(resolvePlayerBack(library, undefined, () => 'shelf-c')), 'Bookshelf', 'the anchor Library does not override a linked Bookshelf destination');
 assert.deepEqual(resolvePlayerBack(shelf('shelf-c'), '', () => 'shelf-c'), { kind: 'back' });
 // No origin anywhere: home.
 assert.deepEqual(resolvePlayerBack(library, undefined, () => undefined), { kind: 'replace-home' });
-console.log('Player back tests passed');
+assert.equal(playerBackLabel(resolvePlayerBack(library, undefined, () => undefined)), 'Your Library');
+assert.deepEqual(resolvePlayerBack(library, ['', 'shelf-array'], noLookup), { kind: 'replace', bookshelfId: 'shelf-array' });
+assert.equal(playerBackLabel({ kind: 'back' }), 'Bookshelf');
+
+const layout = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
+assert.match(layout, /anchor:\s*'index'/, 'the Player keeps the Library as the cold-link anchor');
+assert.match(layout, /BackHandler\.addEventListener\('hardwareBackPress'/, 'Android hardware back is handled by the Player header');
+assert.match(layout, /navigation\.addListener\('beforeRemove'/, 'native back and gesture removals use the Player resolver');
+assert.match(layout, /resolveBackAction\(\)/, 'system back resolves the same destination as the header');
+assert.match(layout, /HeaderBackButton label=\{playerBackLabel\(resolveBackAction\(\)\)\}/, 'the header label names its resolved destination');
+assert.doesNotMatch(source, /console\.log\(/, 'the pure Player back module has no module-level console output');
+
+console.log('Player back and header wiring tests passed');

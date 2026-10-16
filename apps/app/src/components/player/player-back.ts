@@ -10,8 +10,8 @@ export type PlayerBackAction =
   | { kind: 'replace-home' };
 
 function firstString(value: unknown): string | undefined {
-  const raw = Array.isArray(value) ? value[0] : value;
-  return typeof raw === 'string' && raw.trim() ? raw.trim() : undefined;
+  const values = Array.isArray(value) ? value : [value];
+  return values.find((item): item is string => typeof item === 'string' && !!item.trim())?.trim();
 }
 
 export function resolvePlayerBack(
@@ -23,4 +23,8 @@ export function resolvePlayerBack(
   if (!origin) return { kind: 'replace-home' };
   if (previous?.name === 'bookshelf/[id]' && firstString(previous.params?.id) === origin) return { kind: 'back' };
   return { kind: 'replace', bookshelfId: origin };
+}
+
+export function playerBackLabel(action: PlayerBackAction): 'Your Library' | 'Bookshelf' {
+  return action.kind === 'replace-home' ? 'Your Library' : 'Bookshelf';
 }

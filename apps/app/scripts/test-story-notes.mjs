@@ -86,7 +86,7 @@ export class Directory {
 `);
   // Small host stubs let us exercise the real review, route and player JSX without a server.
   await writeFile(join(directory, 'ui-host.mjs'), `
-export const ui = { repo: null, os: 'ios', hooks: [], cursor: 0, sources: [], dismisses: 0, storyId: '', bookshelfId: undefined };
+export const ui = { repo: null, os: 'ios', hooks: [], cursor: 0, sources: [], dismisses: 0, storyId: '', bookshelfId: undefined, playableSourceResult: null };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = initial => {
@@ -100,7 +100,7 @@ export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {}
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
 export const safePlaybackErrorMessage = message => message || 'unknown';
-export const usePlayableSources = sources => ({ sources, failed: false });
+export const usePlayableSources = sources => ui.playableSourceResult ?? ({ sources, failed: false, pending: false, retry() {} });
 export const useVideoPlayer = source => {
   ui.sources.push(source);
   return { status: 'readyToPlay', addListener: () => ({ remove() {} }) };
@@ -147,21 +147,23 @@ export const hasMediaError = () => false, setMediaFocusable = () => {}, subscrib
 export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};
 export const consumeAutoplay = () => false, requestAutoplay = () => {};
 export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800, BookshelfMaxWidth = 800;
-export const View = 'View', Text = 'Text', TextInput = 'TextInput', Pressable = 'Pressable', ScrollView = 'ScrollView';
+export const ActivityIndicator = 'ActivityIndicator', View = 'View', Text = 'Text', TextInput = 'TextInput', Pressable = 'Pressable', ScrollView = 'ScrollView';
 export const SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView', VideoView = 'VideoView';
 export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', CameraRecorder = 'CameraRecorder';
 export const PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton', PlayerButtonRow = 'PlayerButtonRow';
 export const ReaderAvatar = 'ReaderAvatar', StoryDate = 'StoryDate';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', RecoveredRecordingCard = 'RecoveredRecordingCard', StoryCard = 'StoryCard';
-export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
+export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
 `);
   const uiModules = {
     '@/components/record/draft-review': './ui-draft-review.mjs',
+    '@/components/player/source-loading-status': './ui-source-loading-status.mjs',
     '@/components/story-note': './ui-story-note.mjs',
     '@/components/player/story-player': './ui-story-player.mjs',
   };
   for (const [path, output] of [
     ['components/record/draft-review.tsx', 'ui-draft-review.mjs'],
+    ['components/player/source-loading-status.tsx', 'ui-source-loading-status.mjs'],
     ['components/story-note.tsx', 'ui-story-note.mjs'],
     ['components/player/story-player.tsx', 'ui-story-player.mjs'],
     ['app/record.tsx', 'ui-record.mjs'],
@@ -672,6 +674,10 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       assert.equal(byId(tree, 'story-title-input').props.value, '😀'.repeat(60));
       assert.equal(byId(tree, 'story-title-counter').props.children, '60/60');
       assert.equal(byId(tree, 'story-title-counter').props.accessibilityLabel, '60 of 60 characters used');
+      titleInput.props.onChangeText('A\tStory\nTitle');
+      tree = render(Record);
+      assert.equal(byId(tree, 'story-title-input').props.value, 'A Story Title', 'control whitespace is normalized while typing');
+      assert.equal(byId(tree, 'story-title-counter').props.children, '13/60');
       titleInput.props.onChangeText('  A Story at Sunset  ');
       tree = render(Record);
       assert.equal(byId(tree, 'story-title-input').props.value, '  A Story at Sunset  ');
@@ -737,10 +743,33 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       ui.hooks = [];
       assert.equal(byId(render(() => StoryPlayer({ story: { ...story, note: undefined } })), 'story-note'), undefined);
       assert.equal(StoryNote({ story: { ...story, note: undefined } }), null);
+      ui.playableSourceResult = { sources: undefined, failed: false, pending: true, retry() {} };
+      const pendingReview = DraftReview({ source: 1, listenerName: '  ', title: '', onChangeTitle() {}, note: '', onChangeNote() {}, busy: true });
+      const reviewStatus = byId(pendingReview, 'source-loading-status');
+      assert.equal(reviewStatus.props.accessibilityLabel, 'Loading Story preview…');
+      assert.equal(reviewStatus.props.accessibilityRole, 'progressbar');
+      assert.equal(reviewStatus.props.accessibilityState.busy, true);
+      assert.equal(reviewStatus.props.accessibilityLiveRegion, 'polite');
+      assert.equal(reviewStatus.props.role, os === 'web' ? 'status' : undefined);
+      ui.playableSourceResult = null;
       const fallback = DraftReview({ source: 1, listenerName: '  ', title: '', onChangeTitle() {}, note: '', onChangeNote() {}, busy: true });
       assert.equal(byId(fallback, 'story-note-input').props.accessibilityLabel, 'Note to your listener');
       assert.equal(byId(fallback, 'story-note-input').props.editable, false);
       assert.equal(byId(fallback, 'story-title-input').props.value, '', 'the review title input stays empty when there is no saved title');
+      ui.playableSourceResult = { sources: undefined, failed: false, pending: true, retry() {} };
+      const pendingPlayer = render(() => StoryPlayer({ story }));
+      const playerStatus = byId(pendingPlayer, 'source-loading-status');
+      assert.equal(playerStatus.props.accessibilityLabel, 'Loading Story…');
+      assert.equal(playerStatus.props.accessibilityRole, 'progressbar');
+      assert.equal(playerStatus.props.accessibilityState.busy, true);
+      let sourceRetries = 0;
+      ui.playableSourceResult = { sources: undefined, failed: true, pending: false, retry() { sourceRetries += 1; } };
+      const failedPlayer = render(() => StoryPlayer({ story }));
+      const retryButton = nodes(failedPlayer).find(node => node.props?.label === 'Try Again');
+      assert.ok(retryButton, 'a source resolution failure exposes Try Again');
+      retryButton.props.onPress();
+      assert.equal(sourceRetries, 1, 'Try Again retries source resolution');
+      ui.playableSourceResult = null;
     }
   }
   assert.ok(logs.length > 0, 'Development diagnostics must actually run');

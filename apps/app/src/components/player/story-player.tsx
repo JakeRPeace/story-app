@@ -8,6 +8,7 @@ import {
   PlayerButtonRow,
   PlayerLinkButton,
 } from '@/components/player/player-buttons';
+import { SourceLoadingStatus } from '@/components/player/source-loading-status';
 import { consumeAutoplay, requestAutoplay } from '@/components/player/autoplay-intent';
 import { safePlaybackErrorMessage } from '@/components/player/safe-playback-error-message';
 import { usePlayableSources } from '@/components/player/use-playable-sources';
@@ -50,10 +51,9 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
   const playbackSources = story.playbackSource === undefined
     ? []
     : Array.isArray(story.playbackSource) ? story.playbackSource : [story.playbackSource];
-  const { sources: resolvedSources, failed: sourceResolutionFailed } = usePlayableSources(playbackSources);
+  const { sources: resolvedSources, failed: sourceResolutionFailed, pending: sourceResolutionPending, retry: retrySources } = usePlayableSources(playbackSources);
   const sources = resolvedSources ?? [];
   const source = resolvedSources?.[0] ?? null;
-  const sourceResolutionPending = resolvedSources === undefined && !sourceResolutionFailed;
   const player = useVideoPlayer(source);
   const viewRef = useRef<VideoView>(null);
   const segmentIndexRef = useRef(0);
@@ -152,7 +152,15 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
     }
   };
   const tryAgain = () => {
-    if (!hasClip || sourceResolutionPending || source === null) return;
+    if (!hasClip) return;
+    if (sourceResolutionFailed) {
+      segmentIndexRef.current = 0;
+      setPhase('ready');
+      setPlayRefused(false);
+      retrySources();
+      return;
+    }
+    if (sourceResolutionPending || source === null) return;
     segmentIndexRef.current = 0;
     setPhase('playing');
     setPlayRefused(false);
@@ -206,7 +214,9 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
             )}
           </View>
         </Overlay>
-      ) : sourceResolutionPending ? null : phase === 'ready' ? (
+      ) : sourceResolutionPending ? (
+        <SourceLoadingStatus label="Loading Story…" />
+      ) : phase === 'ready' ? (
         <Pressable
           style={({ pressed }) => [styles.playScrim, pressed && styles.pressed]}
           onPress={play}
