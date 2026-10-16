@@ -183,11 +183,17 @@ begin
     raise exception 'Story must have between 1 and 20 segments' using errcode = '23514';
   end if;
   -- Keep the argument for RPC compatibility; preview notes stay on the device.
-  insert into public.stories (id, created_by, story_type, title, note, media_paths)
-    values (target_upload_id, auth.uid(), 'personal', story_title, null, target_media_paths)
-    on conflict (id) do nothing;
-  insert into public.story_bookshelves (story_id, bookshelf_id)
-    values (target_upload_id, shelf_id) on conflict (story_id, bookshelf_id) do nothing;
+  -- ON CONFLICT would also require SELECT-policy visibility of the not-yet-linked
+  -- row under RLS, so retries are made idempotent via unique_violation instead.
+  begin
+    insert into public.stories (id, created_by, story_type, title, note, media_paths)
+      values (target_upload_id, auth.uid(), 'personal', story_title, null, target_media_paths);
+  exception when unique_violation then null;
+  end;
+  begin
+    insert into public.story_bookshelves (story_id, bookshelf_id) values (target_upload_id, shelf_id);
+  exception when unique_violation then null;
+  end;
   return target_upload_id;
 end;
 $$;
