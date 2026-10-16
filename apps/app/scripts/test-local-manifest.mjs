@@ -99,7 +99,7 @@ export class Directory {
   }
 }
 `);
-  const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { MANIFEST_VERSION, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const { values: reminderValues } = await import(pathToFileURL(join(directory, 'async-storage.mjs')));
@@ -125,7 +125,7 @@ export class Directory {
   assert.match(backup, /manifest\.corrupt-.*\.json\.bad-/);
   const verified = events.indexOf('read:' + backup.split('/').at(-1));
   assert.ok(verified >= 0 && verified < events.indexOf('delete:manifest.json'));
-  assert.deepEqual(JSON.parse(files.get(manifest)), { version: 2, stories: [] });
+  assert.deepEqual(JSON.parse(files.get(manifest)), { version: MANIFEST_VERSION, stories: [] });
   const backupsBefore = await store.listCorruptBackups();
   assert.equal((await loadManifest(store)).recoveryNotice, true);
   const quarantinedBackups = await store.listCorruptBackups();
@@ -169,6 +169,14 @@ export class Directory {
     createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
     media: { kind: 'file', relativePath: 'stories/local-test-take.mp4' },
   };
+  const segmented = {
+    ...valid,
+    media: { kind: 'segments', relativePaths: ['stories/local-test-first.mp4', 'stories/local-test-second.mp4'] },
+  };
+  assert.equal(validManifestRecord(segmented), true);
+  assert.equal(validManifestRecord({ ...segmented, media: { kind: 'segments', relativePaths: [] } }), false);
+  assert.equal(validManifestRecord({ ...segmented, media: { kind: 'segments', relativePaths: ['stories/local-other-take.mp4'] } }), false);
+  assert.deepEqual([...fileReferences([segmented])], segmented.media.relativePaths);
   const fresh = (clips = [], backups = [], json = JSON.stringify({ version: 1, stories: [] })) => {
     reset(false);
     if (json !== null) files.set(manifest, json);
@@ -1850,12 +1858,14 @@ const AsyncStorage = {
   async setItem(key, value) { reminderValues.set(key, value); },
 };
 export default AsyncStorage;
-export const uiState = { snapshot: null, repo: null, readerId: '', os: 'ios', alerts: [] };
+export const uiState = { snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [] };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = value => [value, () => {}], useRef = value => ({ current: value });
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
 export const useHeaderHeight = () => 64;
+export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
+export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useLocalStories = () => uiState.snapshot;
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
 export const resolveStoryViewer = session => {
@@ -1867,6 +1877,15 @@ export const resolveStoryViewer = session => {
   return null;
 };
 export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
+export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
+  if (requestedId) {
+    const bookshelf = bookshelves.find(item => item.id === requestedId);
+    return bookshelf ? { kind: 'selected', bookshelf } : { kind: 'unavailable' };
+  }
+  if (bookshelves.length === 1) return { kind: 'selected', bookshelf: bookshelves[0] };
+  if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
+  return { kind: 'unavailable' };
+};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const draftNotice = () => null;
 export const isDraftReminderDismissed = async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed';
@@ -1912,13 +1931,18 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
   const renderSnapshot = (repo, bookshelfId = valid.bookshelfId) => {
     uiState.repo = repo;
     uiState.readerId = valid.readerId;
+    uiState.bookshelfId = bookshelfId;
     uiState.snapshot = { ...repo.useLocalStories(), repository: {
-      ...repo.useLocalStories().repository, getDefaultBookshelf: () => ({ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }),
+      ...repo.useLocalStories().repository,
+      getDefaultBookshelf: () => ({ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }),
+      getBookshelf: (id) => id === bookshelfId ? ({ id, name: 'Bookshelf', childName: 'Child' }) : undefined,
+      listBookshelves: () => [{ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }],
     } };
   };
   for (const platform of ['native', 'web']) {
     await compileScreen(`components/confirm${platform === 'web' ? '.web' : ''}.ts`, `ui-confirm-${platform}.mjs`);
-    const { default: Bookshelf } = await compileScreen('app/index.tsx', `ui-bookshelf-${platform}.mjs`, platform);
+    const { BookshelfScreen: BookshelfComponent } = await compileScreen('components/bookshelf/bookshelf-screen.tsx', `ui-bookshelf-${platform}.mjs`, platform);
+    const Bookshelf = () => BookshelfComponent({ bookshelfId: uiState.bookshelfId || valid.bookshelfId });
     const { default: Record } = await compileScreen('app/record.tsx', `ui-record-${platform}.mjs`, platform);
     uiState.os = platform === 'web' ? 'web' : 'ios';
     let consent = false;
@@ -2000,6 +2024,31 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     assert.equal(button(Bookshelf(), `recovered-keep-${recovered.id}`), undefined);
     uiState.readerId = 'person-aunt-sarah';
     assert.ok(button(Bookshelf(), `recovered-keep-${recovered.id}`));
+
+    // The general Record entry point picks among multiple Bookshelves, while
+    // a shelf-specific entry point and a single-shelf Reader skip the picker.
+    renderSnapshot(recovering, 'bookshelf-bitsy');
+    uiState.bookshelfId = '';
+    const recordRepository = uiState.snapshot.repository;
+    recordRepository.listBookshelves = () => [
+      { id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy' },
+      { id: 'bookshelf-sample-b', name: "Sample Child B's Bookshelf", childName: 'Sample Child B' },
+    ];
+    uiState.os = 'ios';
+    let picker = Record();
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), true);
+    assert.equal(button(picker, 'choose-bookshelf-bookshelf-bitsy').props.label, "Bitsy's Bookshelf");
+    assert.equal(button(picker, 'choose-bookshelf-bookshelf-sample-b').props.label, "Sample Child B's Bookshelf");
+    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), false);
+    uiState.bookshelfId = 'bookshelf-bitsy';
+    picker = Record();
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
+    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
+    uiState.bookshelfId = '';
+    recordRepository.listBookshelves = () => [{ id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy' }];
+    picker = Record();
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
+    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
     delete globalThis.window;
   }
   console.info('Local manifest integration tests passed');

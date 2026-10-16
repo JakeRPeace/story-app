@@ -12,11 +12,18 @@ export type ManifestRecord = {
   durationMs?: number;
   /** Private family content; never include in diagnostics. */
   note?: string;
-  media: { kind: 'file'; relativePath: string } | { kind: 'sample'; sampleKey: string } | null;
+  /** Optional Reader-supplied display title. */
+  title?: string;
+  media:
+    | { kind: 'file'; relativePath: string }
+    | { kind: 'segments'; relativePaths: string[] }
+    | { kind: 'sample'; sampleKey: string }
+    | null;
 };
 
-export const MANIFEST_VERSION = 2;
+export const MANIFEST_VERSION = 3;
 export const STORY_NOTE_MAX_LENGTH = 280;
+export const STORY_TITLE_MAX_LENGTH = 120;
 export const RECENT_DRAFT_GUARD_MS = 10 * 60 * 1000;
 
 /** Optional family content must never make an otherwise readable Story fail to load. */
@@ -30,12 +37,23 @@ export function sanitizeStoryNote(value: unknown): string | undefined {
   return Array.from(clean).slice(0, STORY_NOTE_MAX_LENGTH).join('').trimEnd() || undefined;
 }
 
+/** Keep optional Story titles short and on one line; blank means no title. */
+export function sanitizeStoryTitle(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const clean = value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(clean).slice(0, STORY_TITLE_MAX_LENGTH).join('').trimEnd() || undefined;
+}
+
 function sanitizeRecordNote(value: unknown): unknown {
-  if (!validManifestRecord(value) || !Object.hasOwn(value, 'note')) return value;
-  const { note, ...rest } = value as Record<string, unknown>;
-  const sanitized = sanitizeStoryNote(note);
-  if (sanitized !== undefined && sanitized === note) return value;
-  return sanitized === undefined ? rest : { ...rest, note: sanitized };
+  if (!validManifestRecord(value)) return value;
+  const record = value as Record<string, unknown>;
+  const sanitizedNote = sanitizeStoryNote(record.note);
+  const sanitizedTitle = sanitizeStoryTitle(record.title);
+  if (sanitizedNote === record.note && sanitizedTitle === record.title) return value;
+  const { note: _note, title: _title, ...rest } = record;
+  return { ...rest, ...(sanitizedNote ? { note: sanitizedNote } : {}), ...(sanitizedTitle ? { title: sanitizedTitle } : {}) };
 }
 
 export type StoryRemoval = { id: string; paths: string[] };
@@ -131,10 +149,10 @@ function pendingStoryRemovals(value: unknown): StoryRemoval[] {
   return entries;
 }
 
-/** v1 records need no new fields. Preserve unknown records and all unrelated data. */
+/** Old manifests need no new fields. Preserve unknown records and all unrelated data. */
 export function migrateManifest(value: unknown): { version: number; stories: unknown[] } {
   const manifest = value as { version?: unknown; stories?: unknown } | null;
-  if (!manifest || (manifest.version !== 1 && manifest.version !== MANIFEST_VERSION) || !Array.isArray(manifest.stories)) {
+  if (!manifest || ![1, 2, MANIFEST_VERSION].includes(manifest.version as number) || !Array.isArray(manifest.stories)) {
     throw new Error('Invalid manifest');
   }
   return { version: MANIFEST_VERSION, stories: manifest.stories.map(sanitizeRecordNote) };
@@ -200,7 +218,10 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
         record.media.sampleKey === 'sample-recording') ||
       (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
         /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
-        record.media.relativePath.startsWith(`stories/${record.id}-`)))
+        record.media.relativePath.startsWith(`stories/${record.id}-`)) ||
+      (record.media?.kind === 'segments' && Array.isArray(record.media.relativePaths) && record.media.relativePaths.length > 0 &&
+        record.media.relativePaths.every((path) => typeof path === 'string' &&
+          /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(path) && path.startsWith(`stories/${record.id}-`))))
   );
 }
 
@@ -225,6 +246,8 @@ export type PendingTake = {
   importPath?: string;
   durationMs: number;
   createdAt: string;
+  /** Replace the prior take after the first new segment becomes durable. */
+  replaceExistingMedia?: boolean;
 };
 
 export function validCameraCacheFileName(value: unknown): value is string {
@@ -238,6 +261,7 @@ export function validPendingTake(value: unknown): value is PendingTake {
     validCameraCacheFileName(take.cacheFileName) &&
     (take.importPath === undefined || (typeof take.importPath === 'string' &&
       /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(take.importPath) && take.importPath.startsWith(`stories/${take.draftId}-`))) &&
+    (take.replaceExistingMedia === undefined || typeof take.replaceExistingMedia === 'boolean') &&
     Number.isFinite(take.durationMs) && take.durationMs > 0 && take.durationMs <= 1800000 &&
     typeof take.createdAt === 'string' && Number.isFinite(Date.parse(take.createdAt));
 }
@@ -277,8 +301,9 @@ export type RestoreResult = { restored: number; carried: number; unresolvedClips
 const recordInfo = (record: unknown) => record as { id?: unknown; readerId?: unknown; media?: { relativePath?: unknown } } | null;
 export function fileReferences(records: unknown[]) {
   return new Set(records.flatMap((record) => {
-    const path = recordInfo(record)?.media?.relativePath;
-    return typeof path === 'string' ? [path] : [];
+    const media = recordInfo(record)?.media as { relativePath?: unknown; relativePaths?: unknown } | null | undefined;
+    if (typeof media?.relativePath === 'string') return [media.relativePath];
+    return Array.isArray(media?.relativePaths) ? media.relativePaths.filter((path): path is string => typeof path === 'string') : [];
   }));
 }
 

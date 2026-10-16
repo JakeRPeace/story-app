@@ -27,6 +27,24 @@ export function confirmDiscard(): Promise<boolean> {
   });
 }
 
+export function confirmFinishStory(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert('Finish your Story?', undefined, [
+      { text: 'Keep Recording', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Finish Story', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}
+
+export function confirmLeaveRecording(): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert("You're still recording", 'Are you sure you want to leave?', [
+      { text: 'Keep Recording', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Leave Recording', style: 'destructive', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}
+
 export function confirmRecordAgain(): Promise<boolean> {
   return new Promise((resolve) => {
     Alert.alert('Record again?', 'Your last take is kept until you save a new one.', [

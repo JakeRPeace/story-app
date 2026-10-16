@@ -50,7 +50,7 @@ export default {
 export const files = new Map(), writeFaults = new Set(), readFaults = new Set(), deleteFaults = new Set();
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
 export class File {
-  constructor(parent, name) { this.uri = (parent.uri ?? parent) + (name ? '/' + name : ''); }
+  constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
   get name() { return this.uri.split('/').at(-1); }
   get exists() { return files.has(this.uri); }
   get size() { return Buffer.byteLength(files.get(this.uri) ?? ''); }
@@ -84,7 +84,7 @@ export class Directory {
 `);
   // Small host stubs let us exercise the real review, route and player JSX without a server.
   await writeFile(join(directory, 'ui-host.mjs'), `
-export const ui = { repo: null, os: 'ios', hooks: [], cursor: 0, sources: [], dismisses: 0, storyId: '' };
+export const ui = { repo: null, os: 'ios', hooks: [], cursor: 0, sources: [], dismisses: 0, storyId: '', bookshelfId: undefined };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = initial => {
@@ -94,6 +94,7 @@ export const useState = initial => {
 };
 export const useRef = value => ({ current: value }), useEffect = () => {}, useCallback = value => value;
 export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
+export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
 export const useVideoPlayer = source => {
@@ -113,9 +114,18 @@ export const resolveStoryViewer = session => {
   return null;
 };
 export const useLocalStories = () => ui.repo.useLocalStories();
-export const useLocalSearchParams = () => ({ id: ui.storyId });
+export const useLocalSearchParams = () => ({ id: ui.storyId, bookshelfId: ui.bookshelfId });
 export const router = { replace() {} }, storyRepository = { listStoryIds: () => [] };
-export const confirmDiscard = async () => true, confirmRecordAgain = async () => true;
+export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
+  if (requestedId) {
+    const bookshelf = bookshelves.find(item => item.id === requestedId);
+    return bookshelf ? { kind: 'selected', bookshelf } : { kind: 'unavailable' };
+  }
+  if (bookshelves.length === 1) return { kind: 'selected', bookshelf: bookshelves[0] };
+  if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
+  return { kind: 'unavailable' };
+};
+export const confirmDiscard = async () => true, confirmLeaveRecording = async () => true, confirmRecordAgain = async () => true;
 export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};
 export const createDraft = (...args) => ui.repo.createDraft(...args);
@@ -135,7 +145,7 @@ export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', CameraRecorde
 export const PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton', PlayerButtonRow = 'PlayerButtonRow';
 export const ReaderAvatar = 'ReaderAvatar', StoryDate = 'StoryDate';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', RecoveredRecordingCard = 'RecoveredRecordingCard', StoryCard = 'StoryCard';
-export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
+export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
 `);
   const uiModules = {
     '@/components/record/draft-review': './ui-draft-review.mjs',
@@ -175,7 +185,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     consoles.set(name, console[name]);
     console[name] = (...args) => logs.push(formatWithOptions({ depth: null }, ...args));
   }
-  const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, sanitizeStoryNote } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, sanitizeStoryNote, sanitizeStoryTitle } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { files, writeFaults, readFaults, deleteFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { stories: fixtureStories } = await import(pathToFileURL(join(directory, 'family.mjs')));
@@ -338,6 +348,55 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(JSON.parse(persisted()).stories[0].note, expected);
       assert.equal((await launch()).localStoryRepository.getStory(base.id, testParentViewer).note, expected);
     }
+
+    // A new optional title is a safe addition to old and current manifests.
+    const titleCases = [
+      [undefined, undefined], [null, undefined], [42, undefined], [false, undefined],
+      [{ private: privateNote }, undefined], [' \n\t ', undefined],
+      ['  A short Story title  ', 'A short Story title'],
+      ['A\u0000\u0001\tB\r\nC', 'ABC'],
+      ['😀'.repeat(140), '😀'.repeat(120)],
+    ];
+    for (const [input, expected] of titleCases) {
+      const source = { ...base, ...(input === undefined ? {} : { title: input }) };
+      reset([source], MANIFEST_VERSION - 1);
+      const result = await loadManifest(store);
+      assert.equal(result.needsCheck, false);
+      assert.equal(result.records.length, 1, 'a malformed optional title cannot hide a valid Story');
+      assert.equal(result.records[0].title, expected);
+      assert.equal(validManifestRecord(result.records[0]), true);
+      assert.equal(sanitizeStoryTitle(input), expected);
+      await persistManifest(store, result.records);
+      const persistedTitle = JSON.parse(persisted()).stories[0];
+      if (expected === undefined) assert.equal(Object.hasOwn(persistedTitle, 'title'), false);
+      else assert.equal(persistedTitle.title, expected);
+      const summary = (await launch()).localStoryRepository.getStory(base.id, testParentViewer);
+      assert.equal(summary.title, expected ?? 'A Personal Story');
+      assert.equal(summary.customTitle, expected);
+    }
+
+    // The Reader may edit a saved title; other Readers and Parents fail closed.
+    reset([{ ...base, state: 'draft' }]);
+    const titled = await launch();
+    await titled.finishDraft(base.id, base.readerId, { title: '  A story to remember  ' });
+    let titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
+    assert.equal(titledStory.title, 'A story to remember');
+    assert.equal(titledStory.customTitle, 'A story to remember');
+    await assert.rejects(
+      titled.localStoryRepository.updateStoryTitle(base.id, 'Parent edit', testParentViewer),
+      /Only the owning Reader/,
+    );
+    await assert.rejects(
+      titled.localStoryRepository.updateStoryTitle(base.id, 'Other Reader edit', { id: 'person-grandma', role: 'reader' }),
+      /unavailable to this Reader/,
+    );
+    await titled.localStoryRepository.updateStoryTitle(base.id, 'A newer title', { id: base.readerId, role: 'reader' });
+    titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
+    assert.equal(titledStory.title, 'A newer title');
+    await titled.localStoryRepository.updateStoryTitle(base.id, undefined, { id: base.readerId, role: 'reader' });
+    titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
+    assert.equal(titledStory.title, 'A Personal Story');
+    assert.equal(titledStory.customTitle, undefined);
 
     // Saving strips every C0/C1 control except newlines, as does read sanitizing.
     const controls = Array.from({ length: 160 }, (_, code) => code)
@@ -514,6 +573,41 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(allPersisted().includes(privateNote), false);
     }
 
+    // Camera flips and fallback pauses save ordered segments without dropping
+    // protection: review plays each segment and discard tombstones all paths.
+    if (platform === 'native') {
+      reset([]);
+      const segmented = await launch();
+      const draft = await segmented.createDraft(base.readerId, base.bookshelfId);
+      const firstUri = 'cache/Camera/first-segment.mp4';
+      const secondUri = 'cache/Camera/second-segment.mp4';
+      files.set(firstUri, 'synthetic first segment');
+      await segmented.rememberPendingRecording(draft.id, firstUri, 4_000, { replaceExistingMedia: false });
+      await segmented.retryPendingTake();
+      const firstPath = segmented.getActiveDraft(base.readerId, base.bookshelfId).media.relativePath;
+      files.set(secondUri, 'synthetic second segment');
+      await segmented.rememberPendingRecording(draft.id, secondUri, 6_000, { replaceExistingMedia: false });
+      await segmented.retryPendingTake();
+      const record = segmented.getActiveDraft(base.readerId, base.bookshelfId);
+      assert.deepEqual(record.media, { kind: 'segments', relativePaths: [firstPath, record.media.relativePaths[1]] });
+      assert.equal(record.durationMs, 10_000);
+      const playback = segmented.getDraftPlaybackSource(draft.id);
+      assert.deepEqual(playback, record.media.relativePaths.map(path => 'document/' + path));
+      const secondPath = record.media.relativePaths[1];
+      const secondBytes = files.get('document/' + secondPath);
+      files.delete('document/' + secondPath);
+      assert.equal(segmented.getDraftPlaybackSource(draft.id), undefined, 'missing a segment must not silently truncate a Story');
+      await assert.rejects(segmented.finishDraft(draft.id, base.readerId), /Clip unavailable/);
+      assert.ok(segmented.getActiveDraft(base.readerId, base.bookshelfId), 'a missing segment keeps the draft available');
+      files.set('document/' + secondPath, secondBytes);
+      await segmented.finishDraft(draft.id, base.readerId, { title: 'Two camera angles' });
+      assert.deepEqual(segmented.localStoryRepository.getStory(draft.id, testParentViewer).playbackSource, playback);
+      await segmented.localStoryRepository.deleteStory(draft.id);
+      assert.ok(record.media.relativePaths.every(path => store.tombstones().includes(path)));
+      assert.ok(record.media.relativePaths.every(path => !files.has('document/' + path)));
+      assert.ok(store.tombstones().includes(draft.id));
+    }
+
     // Real review JSX uses the sample source, live counter, labels and header-aware avoidance.
     for (const os of platform === 'native' ? ['ios', 'android'] : ['web']) {
       reset([{ ...base, state: 'draft' }]);
@@ -540,6 +634,12 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       const visibilityHint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
       assert.equal(input.props.accessibilityHint, visibilityHint);
       assert.ok(nodes(tree).some(node => node.props?.children === visibilityHint));
+      const titleInput = byId(tree, 'story-title-input');
+      assert.equal(titleInput.props.maxLength, 120);
+      assert.equal(titleInput.props.accessibilityLabel, 'Story title (optional)');
+      titleInput.props.onChangeText('  A Story at Sunset  ');
+      tree = render(Record);
+      assert.equal(byId(tree, 'story-title-input').props.value, '  A Story at Sunset  ');
       for (const value of ['😀'.repeat(300), 'x'.repeat(279) + '😀extra']) {
         byId(tree, 'story-note-input').props.onChangeText(value);
         tree = render(Record);
@@ -563,16 +663,34 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       await settle();
       const story = ui.repo.localStoryRepository.getStory(base.id, testParentViewer);
       assert.equal(story.note, privateNote);
+      assert.equal(story.title, 'A Story at Sunset');
       assertBackupsNoteFree();
       assert.equal(nodes(StoryNote({ story })).some(node => Object.hasOwn(node.props ?? {}, 'selectable')), false);
-      ui.storyId = base.id; ui.hooks = [];
-      assert.equal(nodes(render(Details)).filter(node => node.props?.testID === 'story-note').length, 1);
+      ui.storyId = base.id; ui.bookshelfId = base.bookshelfId; ui.hooks = [];
+      let details = render(Details);
+      assert.equal(nodes(details).filter(node => node.props?.testID === 'story-note').length, 1);
+      assert.equal(byId(details, 'player-back-to-bookshelf').props.href.params.id, base.bookshelfId);
+      assert.equal(byId(details, 'story-title-edit-input').props.value, 'A Story at Sunset');
+      byId(details, 'story-title-edit-input').props.onChangeText('Edited in Story details');
+      details = render(Details);
+      byId(details, 'save-story-title').props.onPress();
+      await settle();
+      assert.equal(ui.repo.localStoryRepository.getStory(base.id, testParentViewer).title, 'Edited in Story details');
       ui.hooks = [];
       assert.equal(nodes(render(() => StoryPlayer({ story }))).filter(node => node.props?.testID === 'story-note').length, 1);
+      ui.hooks = ['ended'];
+      const scopedPlayer = render(() => StoryPlayer({
+        story,
+        nextStory: { ...story, id: 'local-next-story', title: 'Next Story' },
+        bookshelfId: 'bookshelf-sample-b',
+      }));
+      const nextLink = nodes(scopedPlayer).find(node => node.props?.label === 'Play Next Story');
+      assert.equal(nextLink.props.href.params.bookshelfId, 'bookshelf-sample-b');
+      assert.equal(byId(scopedPlayer, 'back-to-bookshelf').props.href.params.id, 'bookshelf-sample-b');
       ui.hooks = [];
       assert.equal(byId(render(() => StoryPlayer({ story: { ...story, note: undefined } })), 'story-note'), undefined);
       assert.equal(StoryNote({ story: { ...story, note: undefined } }), null);
-      const fallback = DraftReview({ source: 1, listenerName: '  ', note: '', onChangeNote() {}, busy: true });
+      const fallback = DraftReview({ source: 1, listenerName: '  ', title: '', onChangeTitle() {}, note: '', onChangeNote() {}, busy: true });
       assert.equal(byId(fallback, 'story-note-input').props.accessibilityLabel, 'Note to your listener');
       assert.equal(byId(fallback, 'story-note-input').props.editable, false);
     }
@@ -585,4 +703,4 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
   if (originalDev === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = originalDev;
   await rm(directory, { recursive: true, force: true });
 }
-console.info('Story note migration, live-only persistence, backup exclusion, no-log and review UI tests passed (native + web)');
+console.info('Story note/title migration, owner-only title editing, backup exclusion and review UI tests passed (native + web)');

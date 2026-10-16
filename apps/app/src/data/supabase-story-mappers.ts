@@ -8,6 +8,7 @@ export type SupabaseBookshelfRecord = {
 
 export type SupabaseStoryRecord = {
   id: string;
+  created_by?: string;
   story_type: 'book-reading' | 'personal';
   title: string | null;
   author: string | null;
@@ -43,6 +44,9 @@ export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
 
   return {
     id: row.id,
+    readerId: row.created_by ?? '',
+    ...(storedTitle ? { customTitle: storedTitle } : {}),
+    titleEditable: !!row.created_by,
     type: row.story_type,
     title,
     author: nonBlank(row.author),

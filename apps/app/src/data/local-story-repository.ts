@@ -13,7 +13,7 @@ import {
 import { localStore } from './local-store';
 import { clearDraftReminder } from './draft-expiry-notice';
 
-import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -99,6 +99,7 @@ async function deleteMedia(record: LocalStoryRecord, includeId = true) {
   const protection = await checkProtection(localStore);
   const allowed = !protection.needsCheck && (entries.every((entry) => protection.tombstones.has(entry)) || await localStore.appendTombstones(entries));
   if (allowed && record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
+  if (allowed && record.media?.kind === 'segments') record.media.relativePaths.forEach((path) => localStore.deleteClip(path));
   await refreshProtection();
   notify();
 }
@@ -316,8 +317,27 @@ async function recoverCheckedTakes(bookshelfId: string) {
         state: 'draft', recovered: true, restoredAt, createdAt: take.createdAt, updatedAt: restoredAt,
         durationMs: take.durationMs, media: { kind: 'file', relativePath },
       }]);
-    } else if (existing.media?.kind !== 'file' || existing.media.relativePath !== relativePath) {
-      throw new Error('Recovery belongs to another recording');
+    } else if (!fileReferences([existing]).has(relativePath)) {
+      const oldPaths = existing.media?.kind === 'file'
+        ? [existing.media.relativePath]
+        : existing.media?.kind === 'segments' ? existing.media.relativePaths : [];
+      const paths = [...new Set([...(take.replaceExistingMedia ? [] : oldPaths), relativePath])];
+      const media: NonNullable<LocalStoryRecord['media']> = paths.length > 1
+        ? { kind: 'segments', relativePaths: paths }
+        : { kind: 'file', relativePath };
+      const restoredAt = new Date().toISOString();
+      const record = {
+        ...existing,
+        recovered: true,
+        restoredAt: existing.restoredAt ?? restoredAt,
+        updatedAt: restoredAt,
+        durationMs: (take.replaceExistingMedia ? 0 : existing.durationMs ?? 0) + take.durationMs,
+        media,
+      };
+      await persist(stories.map((item) => item === existing ? record : item));
+      if (take.replaceExistingMedia && oldPaths.length) {
+        await deleteMedia(existing, false).catch(() => log('saved media cleanup deferred', take.draftId));
+      }
     }
     localStore.deleteSource(localStore.pendingTakeUri(take));
     log('pending recovered', take.draftId);
@@ -396,25 +416,27 @@ export function saveDraftClip(
       ),
     );
     try {
-      if (draft.media?.kind === 'file') await deleteMedia(draft, false);
+      if (draft.media?.kind === 'file' || draft.media?.kind === 'segments') await deleteMedia(draft, false);
     } catch { log('saved media cleanup deferred', id); }
     log('saved', id);
   });
 }
 
-async function rememberTake(id: string, sourceUri: string, durationMs: number) {
+async function rememberTake(id: string, sourceUri: string, durationMs: number, replaceExistingMedia = true) {
   const draft = draftById(id);
   const cacheFileName = localStore.cacheFileName(sourceUri);
   const existing = localStore.readPendingTake();
   if (!cacheFileName || (existing && (existing.draftId !== id || existing.cacheFileName !== cacheFileName))) throw new Error('Pending take unavailable');
-  await localStore.writePendingTake(existing ?? { draftId: id, readerId: draft.readerId, bookshelfId: draft.bookshelfId, cacheFileName, durationMs, createdAt: new Date().toISOString() });
+  await localStore.writePendingTake(existing
+    ? { ...existing, durationMs, replaceExistingMedia: existing.replaceExistingMedia || replaceExistingMedia }
+    : { draftId: id, readerId: draft.readerId, bookshelfId: draft.bookshelfId, cacheFileName, durationMs, createdAt: new Date().toISOString(), ...(replaceExistingMedia ? { replaceExistingMedia: true } : {}) });
   pendingTake = localStore.readPendingTake();
   notify();
 }
 
-export async function rememberPendingRecording(id: string, sourceUri: string, durationMs: number): Promise<void> {
+export async function rememberPendingRecording(id: string, sourceUri: string, durationMs: number, options?: { replaceExistingMedia?: boolean }): Promise<void> {
   try {
-    await mutate(() => rememberTake(id, sourceUri, durationMs));
+    await mutate(() => rememberTake(id, sourceUri, durationMs, options?.replaceExistingMedia ?? true));
   } catch (error) {
     // Also cover failures before writePendingTake, including a failed hydration.
     try { localStore.markPendingWriteFailed(); } catch { log('pending protection deferred', id); }
@@ -433,9 +455,29 @@ async function importPendingTake() {
     if (!take.importPath || !fileReferences([...stories, ...unknownRecords]).has(take.importPath)) {
       const previous = stories.find((record) => record.id === take.draftId);
       const relativePath = await localStore.moveClipIn(localStore.pendingTakeUri(take), take.draftId);
-      const record: LocalStoryRecord = { ...previous, id: take.draftId, readerId: take.readerId, bookshelfId: take.bookshelfId, state: 'draft', createdAt: previous?.createdAt ?? take.createdAt, updatedAt: new Date().toISOString(), durationMs: take.durationMs, media: { kind: 'file', relativePath } };
+      const previousPaths = previous?.media?.kind === 'file'
+        ? [previous.media.relativePath]
+        : previous?.media?.kind === 'segments'
+          ? previous.media.relativePaths
+          : [];
+      const retainedPaths = take.replaceExistingMedia ? [] : previousPaths;
+      const nextPaths = [...new Set([...retainedPaths, relativePath])];
+      const media: NonNullable<LocalStoryRecord['media']> = nextPaths.length > 1
+        ? { kind: 'segments', relativePaths: nextPaths }
+        : { kind: 'file', relativePath };
+      const record: LocalStoryRecord = {
+        ...previous,
+        id: take.draftId,
+        readerId: take.readerId,
+        bookshelfId: take.bookshelfId,
+        state: 'draft',
+        createdAt: previous?.createdAt ?? take.createdAt,
+        updatedAt: new Date().toISOString(),
+        durationMs: (take.replaceExistingMedia ? 0 : previous?.durationMs ?? 0) + take.durationMs,
+        media,
+      };
       await persist([...stories.filter((record) => record.id !== take.draftId), record]);
-      if (previous?.media?.kind === 'file' && previous.media.relativePath !== relativePath) {
+      if (take.replaceExistingMedia && previousPaths.length && previous) {
         await deleteMedia(previous, false).catch(() => log('saved media cleanup deferred', take.draftId));
       }
     }
@@ -521,12 +563,12 @@ export function assignRecoveredRecordingReader(id: string, readerId: string): Pr
   });
 }
 
-async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string }): Promise<void> {
+async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string; title?: string }): Promise<void> {
   if ((draft.recovered || draft.readerId === 'unknown-reader') &&
     (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
     throw new Error('Only the assigned Reader can add this recording');
   }
-  if (!draft.media || (draft.media.kind === 'file' && !localStore.resolveClipUri(draft.media.relativePath))) {
+  if (!recordingPlaybackSource(draft)) {
     throw new Error('Clip unavailable');
   }
   await persist(
@@ -534,6 +576,7 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
       s === draft ? {
         ...s,
         ...(options ? { note: sanitizeStoryNote(options.note) } : {}),
+        ...(options ? { title: sanitizeStoryTitle(options.title) } : {}),
         recovered: undefined,
         state: 'finished',
         updatedAt: new Date().toISOString(),
@@ -549,8 +592,21 @@ export function keepRecoveredRecording(id: string, readerId: string): Promise<vo
 }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string, readerId?: string, options?: { note?: string }): Promise<void> {
+export function finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string }): Promise<void> {
   return mutate(() => finishRecording(draftById(id), readerId, options));
+}
+
+/** Only the owning Reader may change a saved Story title; Parents stay read-only. */
+export function updateStoryTitle(id: string, title: string | undefined, viewer: { id: string; role: string }): Promise<void> {
+  return mutate(async () => {
+    if (viewer.role !== 'reader') throw new Error('Only the owning Reader can edit this Story title');
+    const record = stories.find((item) => item.id === id && item.state === 'finished');
+    if (!record || record.readerId !== viewer.id) throw new Error('Story unavailable to this Reader');
+    const nextTitle = sanitizeStoryTitle(title);
+    await persist(stories.map((item) => item === record
+      ? { ...item, ...(nextTitle ? { title: nextTitle } : { title: undefined }), updatedAt: new Date().toISOString() }
+      : item));
+  });
 }
 
 /** A-06: remove the draft atomically before deleting its media; log ids only. */
@@ -578,11 +634,13 @@ export function deleteStory(id: string): Promise<void> {
 }
 
 function recordingPlaybackSource(record: LocalStoryRecord): StorySummary['playbackSource'] {
-  return record.media?.kind === 'sample'
-    ? sampleClipByKey[record.media.sampleKey]
-    : record.media?.kind === 'file'
-      ? localStore.resolveClipUri(record.media.relativePath)
-      : undefined;
+  if (record.media?.kind === 'sample') return sampleClipByKey[record.media.sampleKey];
+  if (record.media?.kind === 'file') return localStore.resolveClipUri(record.media.relativePath);
+  if (record.media?.kind === 'segments') {
+    const sources = record.media.relativePaths.map((path) => localStore.resolveClipUri(path));
+    return sources.length > 0 && sources.every((uri): uri is string => !!uri) ? sources : undefined;
+  }
+  return undefined;
 }
 
 /** Resolve saved takes through the data boundary, including bundled web samples. */
@@ -596,8 +654,11 @@ function localSummary(record: LocalStoryRecord): StorySummary {
   const name = reader?.displayName.trim();
   return {
     id: record.id,
+    readerId: record.readerId,
+    ...(record.title ? { customTitle: record.title } : {}),
+    titleEditable: true,
     type: 'personal',
-    title: PERSONAL_STORY_FALLBACK_TITLE,
+    title: record.title ?? PERSONAL_STORY_FALLBACK_TITLE,
     readerName: name || READER_FALLBACK_NAME,
     readerNameMissing: !name,
     readerImageUrl: reader?.profileImageUrl,
@@ -612,6 +673,16 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
   const repository: LocalStoryRepository = {
     ...fixtureStoryRepository,
     deleteStory,
+    updateStoryTitle,
+    listBookshelves(viewer) {
+      return fixtureStoryRepository.listBookshelves(viewer).map((bookshelf) => ({
+        ...bookshelf,
+        storyCount: repository.listStories(bookshelf.id, viewer).length,
+      }));
+    },
+    getBookshelf(bookshelfId, viewer) {
+      return fixtureStoryRepository.getBookshelf(bookshelfId, viewer);
+    },
     listStories(bookshelfId, viewer) {
       return [
         ...fixtureStoryRepository.listStories(bookshelfId, viewer),
@@ -621,10 +692,13 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
       ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
 
-    getStory(id, viewer) {
+    getStory(id, viewer, bookshelfId) {
       const local = records.find((s) => s.id === id && s.state === 'finished');
-      if (local) return isStoryVisibleToViewer(local.readerId, viewer) ? localSummary(local) : undefined;
-      return fixtureStoryRepository.getStory(id, viewer);
+      if (local) {
+        const onBookshelf = bookshelfId === undefined || local.bookshelfId === bookshelfId;
+        return onBookshelf && isStoryVisibleToViewer(local.readerId, viewer) ? localSummary(local) : undefined;
+      }
+      return fixtureStoryRepository.getStory(id, viewer, bookshelfId);
     },
 
     getNextStory(bookshelfId, id, viewer) {
@@ -670,7 +744,10 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
 export const localStoryRepository: LocalStoryRepository = {
   ...fixtureStoryRepository,
   deleteStory,
+  updateStoryTitle,
+  getBookshelf: (bookshelfId, viewer) => snapshot.repository.getBookshelf(bookshelfId, viewer),
+  listBookshelves: (viewer) => snapshot.repository.listBookshelves(viewer),
   listStories: (bookshelfId, viewer) => snapshot.repository.listStories(bookshelfId, viewer),
-  getStory: (id, viewer) => snapshot.repository.getStory(id, viewer),
+  getStory: (id, viewer, bookshelfId) => snapshot.repository.getStory(id, viewer, bookshelfId),
   getNextStory: (bookshelfId, id, viewer) => snapshot.repository.getNextStory(bookshelfId, id, viewer),
 };

@@ -35,6 +35,7 @@ try {
 
   const book = mapStoryRecord({
     id: 'story-book-a',
+    created_by: 'reader-a',
     story_type: 'book-reading',
     title: '  The Test Book  ',
     author: 'Test Author',
@@ -43,6 +44,9 @@ try {
   });
   assert.deepEqual(book, {
     id: 'story-book-a',
+    readerId: 'reader-a',
+    customTitle: 'The Test Book',
+    titleEditable: true,
     type: 'book-reading',
     title: 'The Test Book',
     author: 'Test Author',
@@ -54,6 +58,7 @@ try {
 
   const personalRecord = {
     id: 'story-personal-a',
+    created_by: 'reader-b',
     story_type: 'personal',
     title: null,
     author: null,
@@ -62,6 +67,9 @@ try {
   };
   const personal = mapStoryRecord(personalRecord);
   assert.equal(personal.title, 'A synthetic memory');
+  assert.equal(personal.readerId, 'reader-b');
+  assert.equal(personal.customTitle, undefined);
+  assert.equal(personal.titleEditable, true);
   assert.equal(
     mapStoryRecord({ ...personalRecord, prompt: null }).title,
     'A Personal Story',

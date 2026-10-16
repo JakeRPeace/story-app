@@ -66,6 +66,14 @@ Status: **In progress** on vivi/reader-filter.
 |---|---|---|---|
 | Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; remote signed-out screens fail closed; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning; EAS release/store builds use the committed-config hosted gate. |
 
+## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
+
+Status: **In progress** on `vivi/bookshelf-nav`; no PR has been opened.
+
+| Draft PR | Status | Branch | Notes |
+|---|---|---|---|
+| Bookshelf-scoped Library and Story recording improvements | In progress | `vivi/bookshelf-nav` | Adds local multi-Bookshelf Library navigation, originating-Bookshelf Player routes, optional owner-edited Story titles, a recording Bookshelf picker, and the PRD §§9.12–9.13 recording flow. Synthetic fixture data only. `tsc`, lint, `test:sweep` (5,550 storage crash kill points), `check:dev-login`, and the read-only prototype check passed. Physical-device validation remains outstanding. |
+
 The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
 a different identifier; it was reverted and Jake locked
 `com.alipeace.familystory`. The EAS-managed Android upload keystore for
@@ -148,20 +156,23 @@ work is deferred and is not a prerequisite for this PR.
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
-| Roadmap 1: Your Library → Bookshelf → Story navigation | In progress | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged); draft stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Reader Story visibility is now repository-scoped; add real Your Library and multi-Bookshelf routes and preserve the originating Bookshelf in Player navigation. |
+| Roadmap 1: Your Library → Bookshelf → Story navigation | In progress | [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged); `vivi/bookshelf-nav` (no PR yet) | This branch adds a Your Library listing for accessible Bookshelves, Bookshelf routes, and Story routes; Player Back and Up Next retain the originating Bookshelf. The fixture flow remains local; Parent cloud account/setup work is tracked under Roadmap 9. |
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
 | Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged); draft [PR #49](https://github.com/ali-peace/story-app/pull/49) | Hosted RLS and association deploy are MET; this draft records hosted auth wiring and package/EAS setup. Local remains default and remote auth stays development-only. Async screen wiring, explicit Bookshelf pick after writes, Mux, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this draft. Use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
-| Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |
+| Roadmap 6: Segment recording and checksums | In progress | `vivi/bookshelf-nav` (no PR yet) | This branch adds durable recording segments and a backward-compatible manifest migration to preserve takes across pause/camera changes. Checksums and physical-device evidence remain outstanding; preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
-| Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Build account/profile setup, child and Bookshelf creation, and multi-Bookshelf Library behavior on the cloud repository. |
+| Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Account/profile setup, child and Bookshelf creation, and multi-Bookshelf behavior backed by the cloud repository remain outstanding. This branch's multi-Bookshelf Library is fixture/local only. |
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry are Assumption (logged); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |
 | Roadmap 11: Book and prompt selection | Not started | — (no PR yet) | Open Library, US only, manual entry fallback (P-02). Search and manual entry share the same US public-domain eligibility rule. |
 | Roadmap 12: Story sharing, deletion, and notifications | Not started | — (no PR yet) | Preserve one Story across Bookshelves; implement A-05 recovery/erasure, P-05 confirm-then-Recently-Deleted Undo, and the Assumption (logged) in-app Parent notification. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
+| Roadmap 14: Optional Story title | In progress | `vivi/bookshelf-nav` (no PR yet) | Adds an optional title beside the post-recording note, owner-only Reader editing, and an additive local-manifest migration that continues to load older manifests. Parent and non-owner views cannot edit. |
+| Roadmap 15: Guided recording flow (PRD §§9.12–9.13) | In progress | `vivi/bookshelf-nav` (no PR yet) | Adds the setup tips, three-second countdown, recording indicator/timer, pause/resume, camera switch, finish and leave/discard confirmations, and safe segment-based capture. Existing draft recovery and tombstone checks remain in the sweep; physical-device validation is still needed. |
+| Roadmap 16: Recording Bookshelf picker | In progress | `vivi/bookshelf-nav` (no PR yet) | The general Record entry point asks a Reader with multiple accessible Bookshelves to choose one; it skips the picker for a single Bookshelf and for shelf-specific recording. |
 | Physical-device recording-recovery checklist | Not started | [PR #18](https://github.com/ali-peace/story-app/pull/18) | PR #18 added the checklist; no complete device results are recorded yet. |
 
 ## Blocked gates and remaining nits

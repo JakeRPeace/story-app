@@ -111,11 +111,11 @@ export function ReaderAvatar({
   );
 }
 
-export function StoryCard({ story }: { story: StorySummary }) {
+export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshelfId: string }) {
   const date = useStoryDate(story.createdAt);
 
   return (
-    <Link href={{ pathname: '/story/[id]', params: { id: story.id } }} asChild>
+    <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>
       <Pressable
         accessibilityRole="link"
         accessibilityLabel={[story.title, `read by ${story.readerName}`, date]

@@ -1,23 +1,32 @@
-import { useEvent } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useRef } from 'react';
 import { Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { STORY_NOTE_MAX_LENGTH } from '@/data';
+import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from '@/data';
 import type { StorySummary } from '@/data/story-repository';
 
 /** A paused preview and an optional family note, held in memory until Finish. */
-export function DraftReview({ source, listenerName, note, onChangeNote, busy }: {
+export function DraftReview({ source, listenerName, title, onChangeTitle, note, onChangeNote, busy }: {
   source: StorySummary['playbackSource'];
   listenerName?: string;
+  title: string;
+  onChangeTitle(title: string): void;
   note: string;
   onChangeNote(note: string): void;
   busy: boolean;
 }) {
-  const player = useVideoPlayer(source ?? null);
+  const sources = source === undefined ? [] : Array.isArray(source) ? source : [source];
+  const player = useVideoPlayer(sources[0] ?? null);
+  const segmentIndexRef = useRef(0);
   const { status } = useEvent(player, 'statusChange', { status: player.status });
+  useEventListener(player, 'playToEnd', () => {
+    if (segmentIndexRef.current + 1 >= sources.length) return;
+    segmentIndexRef.current += 1;
+    void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => {});
+  });
   const input = useRef<TextInput>(null);
   const label = `Note to ${listenerName?.trim() || 'your listener'}`;
   const hint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
@@ -43,6 +52,23 @@ export function DraftReview({ source, listenerName, note, onChangeNote, busy }: 
       {(source === undefined || status === 'error') && (
         <ThemedText>We couldn&apos;t play this take. You can still finish or record again.</ThemedText>
       )}
+      <View style={styles.note}>
+        <ThemedText type="smallBold">Story title (optional)</ThemedText>
+        <TextInput
+          testID="story-title-input"
+          accessibilityLabel="Story title (optional)"
+          value={title}
+          onChangeText={(value) => onChangeTitle(Array.from(value).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
+          editable={!busy}
+          maxLength={STORY_TITLE_MAX_LENGTH}
+          placeholder="Add a Story title"
+          returnKeyType={Platform.OS === 'web' ? undefined : 'done'}
+          enterKeyHint="done"
+          onSubmitEditing={() => Keyboard.dismiss()}
+          style={styles.singleLineInput}
+          selectionColor={Palette.sageButton}
+        />
+      </View>
       <View style={styles.note}>
         <ThemedText type="smallBold">{label} (optional)</ThemedText>
         <ThemedText type="small" themeColor="textSecondary">{hint}</ThemedText>
@@ -109,6 +135,18 @@ const styles = StyleSheet.create({
   input: {
     minHeight: 112,
     padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+    color: Palette.ink,
+    fontFamily: FontFamily.body,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  singleLineInput: {
+    minHeight: SpacingScale.touchTarget,
+    paddingHorizontal: SpacingScale.md,
     borderWidth: 1,
     borderColor: Palette.cardBorder,
     borderRadius: Radii.lg,

@@ -59,7 +59,12 @@ export default function RootLayout() {
             headerTintColor: Palette.sageButton,
             headerTitleStyle: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
           }}>
-          <Stack.Screen name="index" options={{ title: 'Bookshelf', headerShown: false }} />
+          <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false }} />
+          <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
+          <Stack.Screen
+            name="bookshelf/[id]"
+            options={{ title: 'Bookshelf', headerBackTitle: 'Your Library', headerShown: true }}
+          />
           <Stack.Screen name="auth/callback" options={{ title: 'Sign in', headerShown: false }} />
           <Stack.Screen
             name="record"

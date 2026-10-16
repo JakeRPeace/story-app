@@ -742,7 +742,7 @@ export const localStore = {
       const file = new File(directory(), name);
       if (file.exists) {
         const manifest = JSON.parse(await file.text());
-        if (Array.isArray(manifest?.stories) && manifest.stories.some((record: { media?: { relativePath?: string } } | null) => record?.media?.relativePath === path)) return true;
+        if (Array.isArray(manifest?.stories) && fileReferences(manifest.stories).has(path)) return true;
       }
     }
     return false;

@@ -1,18 +1,19 @@
 import { useLocalSearchParams } from 'expo-router';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
-import { PlayerButton } from '@/components/player/player-buttons';
+import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
 import { StoryNote } from '@/components/story-note';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
-import { useLocalStories, storyRepository } from '@/data';
+import { storyRepository, useLocalStories } from '@/data';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -31,16 +32,21 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
 }
 
 /**
- * Story Player (PRD §9.16). "Up Next" follows the default Bookshelf's order
- * (newest first) until Your Library lets a person arrive from another Bookshelf.
+ * Story Player (PRD §9.16). The originating Bookshelf scopes both access and
+ * Up Next; old deep links without a shelf resolve only within accessible shelves.
  */
 export default function StoryPlayerScreen() {
   const { repository, hydrated, loadError, retryLoad } = useLocalStories();
   const { session, provider: authProvider, status: authStatus } = useAuth();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, bookshelfId: requestedBookshelfId } = useLocalSearchParams<{ id: string; bookshelfId?: string }>();
   const viewer = resolveStoryViewer(session);
-  const story = id && viewer ? repository.getStory(id, viewer) : undefined;
-  const bookshelf = repository.getDefaultBookshelf();
+  const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
+  const bookshelf = viewer && id
+    ? requestedBookshelfId
+      ? bookshelves.find((item) => item.id === requestedBookshelfId)
+      : bookshelves.find((item) => repository.getStory(id, viewer, item.id))
+    : undefined;
+  const story = id && viewer && bookshelf ? repository.getStory(id, viewer, bookshelf.id) : undefined;
   const nextStory =
     story && bookshelf && viewer
       ? repository.getNextStory(bookshelf.id, story.id, viewer)
@@ -52,6 +58,14 @@ export default function StoryPlayerScreen() {
       <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
+            {bookshelf && (
+              <PlayerLinkButton
+                href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }}
+                label="Back to Bookshelf"
+                testID="player-back-to-bookshelf"
+                variant="tertiary"
+              />
+            )}
             {loadError && (
               <View style={styles.meta}>
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
@@ -62,8 +76,8 @@ export default function StoryPlayerScreen() {
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
-                <View style={styles.player}>
-                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} showNote={false} />
+                  <View style={styles.player}>
+                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} showNote={false} />
                 </View>
                 <View style={[styles.meta, styles.details]}>
                   <ThemedText type="subtitle" accessibilityRole="header">
@@ -79,6 +93,15 @@ export default function StoryPlayerScreen() {
                   </View>
                   <StoryDate isoDate={story.createdAt} />
                   <StoryNote story={story} />
+                  {viewer?.role === 'reader' && viewer.id === story.readerId && story.titleEditable && (
+                    <StoryTitleEditor
+                      key={`${story.id}:${story.customTitle ?? ''}`}
+                      currentTitle={story.customTitle ?? ''}
+                      onSave={async (title) => {
+                        await repository.updateStoryTitle(story.id, title || undefined, viewer);
+                      }}
+                    />
+                  )}
                 </View>
               </View>
             ) : (
@@ -93,12 +116,51 @@ export default function StoryPlayerScreen() {
                       ? 'Sign in to see Stories on this Bookshelf.'
                       : 'This Story is not available to this account.'}
                 </ThemedText>
+                {bookshelf
+                  ? <PlayerLinkButton href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} label="Back to Bookshelf" />
+                  : <PlayerLinkButton href="/" label="Back to Your Library" />}
               </View>
             )}
           </View>
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
+  );
+}
+
+function StoryTitleEditor({ currentTitle, onSave }: {
+  currentTitle: string;
+  onSave(title: string): Promise<void>;
+}) {
+  const [value, setValue] = useState(currentTitle);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(false);
+
+  return (
+    <View style={styles.titleEditor}>
+      <ThemedText type="smallBold">Story title (optional)</ThemedText>
+      <TextInput
+        testID="story-title-edit-input"
+        accessibilityLabel="Story title"
+        placeholder="Add a Story title"
+        value={value}
+        onChangeText={setValue}
+        editable={!busy}
+        maxLength={120}
+        style={styles.titleInput}
+      />
+      <PlayerButton
+        label={busy ? 'Saving…' : 'Save title'}
+        testID="save-story-title"
+        disabled={busy}
+        onPress={() => {
+          setBusy(true);
+          setError(false);
+          void onSave(value.trim()).catch(() => setError(true)).finally(() => setBusy(false));
+        }}
+      />
+      {error && <ThemedText>We couldn&apos;t save this Story title. Try again.</ThemedText>}
+    </View>
   );
 }
 
@@ -143,5 +205,22 @@ const styles = StyleSheet.create({
   readBy: {
     fontFamily: FontFamily.body,
     color: Palette.muted,
+  },
+  titleEditor: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+  },
+  titleInput: {
+    minHeight: SpacingScale.touchTarget,
+    paddingHorizontal: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.md,
+    color: Palette.ink,
+    fontFamily: FontFamily.body,
   },
 });
