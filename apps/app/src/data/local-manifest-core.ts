@@ -23,6 +23,10 @@ export type ManifestRecord = {
   /** The last saved take stays available while a replacement draft is reviewed. */
   previousMedia?: Exclude<StoryMedia, null>;
   previousDurationMs?: number;
+  /** Preserve whether the earlier take was a finished Story or only a draft. */
+  previousState?: 'draft' | 'finished';
+  /** A finished Story's replacement expires from its start, not later edits. */
+  replacementStartedAt?: string;
   media: StoryMedia;
 };
 
@@ -239,6 +243,8 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
     (record.previousMedia === undefined || (record.previousMedia !== null && validMedia(record.previousMedia))) &&
     (record.previousDurationMs === undefined || (Number.isFinite(record.previousDurationMs) && record.previousDurationMs >= 0)) &&
+    (record.previousState === undefined || ['draft', 'finished'].includes(record.previousState)) &&
+    (record.replacementStartedAt === undefined || (typeof record.replacementStartedAt === 'string' && Number.isFinite(Date.parse(record.replacementStartedAt)))) &&
     typeof record.createdAt === 'string' && Number.isFinite(Date.parse(record.createdAt)) &&
     typeof record.updatedAt === 'string' && Number.isFinite(Date.parse(record.updatedAt)) &&
     validMedia(record.media)
@@ -424,8 +430,9 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
  * (crash, missing new clip, leave, cancel, countdown exit, permission/background loss)
  * through a live record's media/previousMedia references, never permanent protection.
  * (B) deliberate Story/draft discard or deletion releases every clip, earlier takes
- * included; successfully saving a newer take releases all superseded clips. Every
- * release uses a durable removal intent and tombstone-first deletion.
+ * included; successfully saving a newer take releases all superseded clips. At
+ * expiry a finished Story reverts to its earlier take; a draft releases both.
+ * Every release uses a durable removal intent and tombstone-first deletion.
  */
 export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = [], restoreBackups?: string[], previousRecords?: unknown[]) {
   const next = [...stories, ...unknownRecords].map(sanitizeRecordNote);
@@ -605,8 +612,10 @@ export async function recoverMissingMedia(store: ManifestStore, stories: Manifes
     if (!mediaHasMissingFiles(store, record.media)) return record;
     if (record.previousMedia && !mediaHasMissingFiles(store, record.previousMedia)) {
       replacements.push(record);
-      return { ...record, media: record.previousMedia, durationMs: record.previousDurationMs,
-        previousMedia: undefined, previousDurationMs: undefined, updatedAt: new Date(now).toISOString() };
+      return { ...record, state: record.previousState ?? record.state,
+        media: record.previousMedia, durationMs: record.previousDurationMs,
+        previousMedia: undefined, previousDurationMs: undefined, previousState: undefined,
+        replacementStartedAt: undefined, updatedAt: new Date(now).toISOString() };
     }
     if (record.media?.kind === 'segments') {
       const surviving = record.media.relativePaths.filter((path) => store.resolveClipUri(path));
@@ -665,25 +674,39 @@ export async function cleanupManifest(
     protectedPaths.add(`${pending.importPath}.tmp`);
   }
   const allowed = sweep && canCleanUp({ manifest: 'ok', clipPaths, corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() });
-  // Expiry is based on createdAt; updatedAt only drives the short write guard.
+  // Ordinary drafts expire from creation; finished replacements have their own clock.
   const cutoff = now - DRAFT_RETENTION_DAYS * 86400000;
   const removed: ManifestRecord[] = [];
+  const reverted: ManifestRecord[] = [];
   const removedWithReasons: { record: ManifestRecord; reason: string }[] = [];
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     if (record.id === pending?.draftId) { kept.push(record); continue; }
-    // Automatic expiry/deduplication cannot abandon ownership of an earlier take.
-    // Only an explicit discard/delete or successful newer-take save releases it.
-    if (record.previousMedia) { kept.push(record); continue; }
+    const finishedReplacement = !!record.previousMedia && (record.state === 'finished' || record.previousState === 'finished');
     const updatedAt = Date.parse(record.updatedAt);
     // Keep recently touched drafts for ten minutes, including empty drafts.
-    if (record.state === 'draft' && updatedAt >= now - RECENT_DRAFT_GUARD_MS && updatedAt <= now) {
+    if ((record.state === 'draft' || finishedReplacement) && updatedAt >= now - RECENT_DRAFT_GUARD_MS && updatedAt <= now) {
       kept.push(record);
       continue;
     }
     let reason: string | undefined;
     const restoredDraft = isRestoredDraft(record);
-    if (record.state === 'draft' && !restoredDraft && Date.parse(record.createdAt) <= cutoff) reason = 'expired';
+    // Older finished manifests have no replacement clock; use their last write
+    // rather than the original Story's creation date.
+    const expiryStart = finishedReplacement ? record.replacementStartedAt ?? record.updatedAt : record.createdAt;
+    if (!restoredDraft && (record.state === 'draft' || finishedReplacement) && Date.parse(expiryStart) <= cutoff) {
+      if (finishedReplacement && record.previousMedia) {
+        reverted.push(record);
+        kept.push({ ...record, state: 'finished', media: record.previousMedia, durationMs: record.previousDurationMs,
+          previousMedia: undefined, previousDurationMs: undefined, previousState: undefined,
+          replacementStartedAt: undefined, updatedAt: new Date(now).toISOString() });
+        continue;
+      }
+      reason = 'expired';
+    }
+    // Before expiry, earlier takes retain their owner even during deduplication
+    // or an incomplete recovery that cannot switch back to the earlier take.
+    else if (record.previousMedia) { kept.push(record); continue; }
     else if (mediaHasMissingFiles(store, record.media) &&
       (record.state === 'finished' || (record.state === 'draft' && !restoredDraft))) reason = 'missing file';
     else if (record.state === 'draft' && !restoredDraft && kept.some((s) => s.state === 'draft' && !isRestoredDraft(s) &&
@@ -695,11 +718,12 @@ export async function cleanupManifest(
   }
   // Unknown records may belong to a newer schema; retain their referenced files too.
   const referenced = fileReferences([...kept, ...unknownRecords]);
-  const deleted = [...new Set([...fileReferences(removed), ...orphanClips(clipPaths, referenced, allowed, protectedPaths)])].filter((path) => !referenced.has(path));
+  const released = [...fileReferences(reverted)].filter((path) => !protectedPaths.has(path));
+  const deleted = [...new Set([...fileReferences(removed), ...released, ...orphanClips(clipPaths, referenced, allowed, protectedPaths)])].filter((path) => !referenced.has(path));
   // Write tombstones before saving a manifest without these records. Startup
   // can replay committed removals, and clip deletion waits for durable history.
   if (!await store.appendTombstones([...removed.map((record) => record.id), ...deleted])) return stories;
-  if (removed.length) await persistManifest(store, kept, unknownRecords);
+  if (removed.length || reverted.length) await persistManifest(store, kept, unknownRecords);
   // Explicitly removed draft clips can be deleted during recovery; they were
   // tombstoned above and are not protected or merely unreferenced files.
   for (const path of deleted) if (!protectedPaths.has(path) && !await store.manifestReferences?.(path)) store.deleteClip(path);

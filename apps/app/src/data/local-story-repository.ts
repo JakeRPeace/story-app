@@ -237,7 +237,7 @@ localStore.subscribe(() => {
   void retryLoad();
 });
 
-/** Expire ordinary drafts from creation, drop unusable drafts, dedupe, then sweep unreferenced takes. */
+/** Expire drafts from creation, revert expired finished replacements, then sweep unreferenced takes. */
 export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   if (loadError) return;
   const now = Date.now();
@@ -313,6 +313,18 @@ function newDraft(readerId: string, bookshelfId: string): LocalStoryRecord {
   };
 }
 
+function previousTake(record: LocalStoryRecord | undefined, take: PendingTake) {
+  const previousMedia = record?.previousMedia ?? (take.replaceExistingMedia ? record?.media ?? undefined : undefined);
+  return {
+    previousMedia,
+    previousDurationMs: take.replaceExistingMedia
+      ? record?.previousMedia ? record.previousDurationMs : record?.durationMs
+      : record?.previousDurationMs,
+    previousState: previousMedia ? record?.previousState ?? record?.state : undefined,
+    replacementStartedAt: previousMedia ? record?.replacementStartedAt ?? take.createdAt : undefined,
+  };
+}
+
 /** Recover every checked video independently; the person tapping never supplies ownership. */
 async function recoverCheckedTakes(bookshelfId: string) {
   if (needsCheck) throw new NeedsCheckError();
@@ -343,17 +355,12 @@ async function recoverCheckedTakes(bookshelfId: string) {
         ? { kind: 'segments', relativePaths: paths }
         : { kind: 'file', relativePath };
       const restoredAt = new Date().toISOString();
-      const previousMedia = existing.previousMedia ?? (take.replaceExistingMedia ? existing.media ?? undefined : undefined);
-      const previousDurationMs = take.replaceExistingMedia
-        ? existing.previousMedia ? existing.previousDurationMs : existing.durationMs
-        : existing.previousDurationMs;
       const record = {
         ...existing,
         updatedAt: restoredAt,
         durationMs: (take.replaceExistingMedia ? 0 : existing.durationMs ?? 0) + take.durationMs,
         media,
-        ...(previousMedia ? { previousMedia } : { previousMedia: undefined }),
-        ...(previousDurationMs === undefined ? { previousDurationMs: undefined } : { previousDurationMs }),
+        ...previousTake(existing, take),
       };
       await persist(stories.map((item) => item === existing ? record : item));
     }
@@ -495,10 +502,6 @@ async function importPendingTake() {
       const media: NonNullable<LocalStoryRecord['media']> = nextPaths.length > 1
         ? { kind: 'segments', relativePaths: nextPaths }
         : { kind: 'file', relativePath };
-      const previousMedia = previous?.previousMedia ?? (take.replaceExistingMedia ? previous?.media ?? undefined : undefined);
-      const previousDurationMs = take.replaceExistingMedia
-        ? previous?.previousMedia ? previous.previousDurationMs : previous?.durationMs
-        : previous?.previousDurationMs;
       const record: LocalStoryRecord = {
         ...previous,
         id: take.draftId,
@@ -509,8 +512,7 @@ async function importPendingTake() {
         updatedAt: new Date().toISOString(),
         durationMs: (take.replaceExistingMedia ? 0 : previous?.durationMs ?? 0) + take.durationMs,
         media,
-        ...(previousMedia ? { previousMedia } : { previousMedia: undefined }),
-        ...(previousDurationMs === undefined ? { previousDurationMs: undefined } : { previousDurationMs }),
+        ...previousTake(previous, take),
       };
       await persist([...stories.filter((record) => record.id !== take.draftId), record]);
     }
@@ -610,6 +612,8 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
         ...s,
         previousMedia: undefined,
         previousDurationMs: undefined,
+        previousState: undefined,
+        replacementStartedAt: undefined,
         ...(options ? { note: sanitizeStoryNote(options.note) } : {}),
         ...(options ? { title: sanitizeStoryTitle(options.title) } : {}),
         recovered: undefined,
@@ -669,10 +673,13 @@ export function discardDraftReplacement(id: string): Promise<void> {
     const discardedMedia = draft.media;
     const restored: LocalStoryRecord = {
       ...draft,
+      state: draft.previousState ?? draft.state,
       media: draft.previousMedia,
       durationMs: draft.previousDurationMs,
       previousMedia: undefined,
       previousDurationMs: undefined,
+      previousState: undefined,
+      replacementStartedAt: undefined,
       updatedAt: new Date().toISOString(),
     };
     await persist(stories.map((item) => item === draft ? restored : item));

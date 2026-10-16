@@ -272,10 +272,12 @@ function scenarios(platform) {
         };
       }),
       {
-        name: 'automatic expiry retains the live previous take',
+        name: 'finished replacement expiry retains only the previous take',
+        discardedClips: ['stories/local-expiring-replacement-take.mp4'],
         seed: [[manifest, json([record('expiring-replacement', platform, {
           state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt,
           previousMedia: { kind: 'file', relativePath: 'stories/local-expiring-replacement-prior.mp4' },
+          previousState: 'finished', replacementStartedAt: oldTakeAt,
         }), one])],
         ['document/stories/local-expiring-replacement-take.mp4', 'expired-new-take'],
         ['document/stories/local-expiring-replacement-prior.mp4', 'intact-prior-take'],
@@ -288,7 +290,11 @@ function scenarios(platform) {
         final: async (world, disk) => {
           await final(world, disk, [one.id, 'local-expiring-replacement']);
           assert.equal(disk.data.get('document/stories/local-expiring-replacement-prior.mp4'), 'intact-prior-take');
-          assert.equal(disk.data.has('document/stories/local-expiring-replacement-take.mp4'), true);
+          assert.equal(disk.data.has('document/stories/local-expiring-replacement-take.mp4'), false);
+          const current = realParse(disk.data.get(manifest)).stories.find(story => story.id === 'local-expiring-replacement');
+          assert.equal(current.state, 'finished');
+          assert.deepEqual(current.media, { kind: 'file', relativePath: 'stories/local-expiring-replacement-prior.mp4' });
+          assert.equal(current.previousMedia, undefined);
           assert.equal(world.store.protectedClipPaths().includes('stories/local-expiring-replacement-prior.mp4'), false);
         },
       },

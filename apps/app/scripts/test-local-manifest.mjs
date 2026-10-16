@@ -441,11 +441,12 @@ export class Directory {
     await repo.retryLoad();
     assert.deepEqual(repo.getActiveDraft(draft.readerId, draft.bookshelfId).media, previousMedia);
   }
-  // Automatic maintenance retains ownership; deliberate removal releases both takes.
+  // Finished replacement expiry retains the earlier take; deliberate removal releases both takes.
   for (const reason of ['expired', 'duplicate', 'missing file', 'finished missing segment', 'persist removal', 'persist removal with stale journal', 'discard', 'delete']) {
     const previousPaths = ['stories/local-preserve-prior-a1.mp4', 'stories/local-preserve-prior-a2.mp4'];
-    const draft = { ...valid, id: 'local-preserve-prior', state: ['finished missing segment', 'delete'].includes(reason) ? 'finished' : 'draft',
+    const draft = { ...valid, id: 'local-preserve-prior', state: ['expired', 'finished missing segment', 'delete'].includes(reason) ? 'finished' : 'draft',
       createdAt: new Date(now - (reason === 'expired' ? 30 : 1) * 86400000).toISOString(),
+      ...(reason === 'expired' ? { replacementStartedAt: new Date(now - 30 * 86400000).toISOString() } : {}),
       updatedAt: new Date(now - 20 * 60 * 1000).toISOString(),
       media: reason === 'finished missing segment'
         ? { kind: 'segments', relativePaths: ['stories/local-preserve-prior-new.mp4', 'stories/local-preserve-prior-missing.mp4'] }
@@ -1421,9 +1422,12 @@ export class Directory {
     try {
       Date.now = () => now + 15 * 86400000;
       await next.cleanupExpiredDrafts();
-      assert.equal(JSON.parse(files.get(manifest)).stories.some(record => record.id === valid.id), true,
-        'automatic expiry keeps a replacement record that still owns an earlier take');
-      assert.equal(files.get(`document/${draft.media.relativePath}`), 'clip');
+      assert.equal(JSON.parse(files.get(manifest)).stories.some(record => record.id === valid.id), false,
+        'recovering a replacement does not exempt a never-finished draft from expiry');
+      for (const path of [draft.media.relativePath, recoveredPath]) {
+        assert.equal(files.has(`document/${path}`), false, 'draft expiry releases both takes');
+        assert.ok(store.tombstones().includes(path));
+      }
     } finally { Date.now = realNow; }
   }
   // A failure midway through a batch is resumed without duplicating its first draft.
