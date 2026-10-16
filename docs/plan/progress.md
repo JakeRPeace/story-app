@@ -229,3 +229,9 @@ the current Pages deployment and the same URL with a cache-busting query both
 return 404, and no Worker is involved (Pages project `family-story-links` is the
 only origin). Fix: purge that URL in the peaces.lol zone (Caching → Purge
 custom URL) or wait for the 7-day s-maxage to expire. No AASA is in `web/links/`.
+
+AASA header rule is live: `web/links/_headers` sets `Cache-Control: no-store,
+max-age=0` on `/.well-known/apple-app-site-association` (no AASA file exists, so
+Pages returns the 404 page). New fetches won't re-cache a placeholder; the
+existing stale edge entry still needs a dashboard purge (Jake/Cloudflare) or
+the 7-day expiry. Android is unaffected; iOS waits on a real Team ID.
