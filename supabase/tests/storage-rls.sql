@@ -103,7 +103,7 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;
 SET LOCAL ROLE authenticated;
 
 DO $$
-DECLARE actor integer; expected integer; changed integer; denied boolean; statement text;
+DECLARE actor integer; expected integer; changed integer; denied boolean;
   object_path text := '10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000020/0000.mp4';
 BEGIN
   FOR actor IN 1..6 LOOP
@@ -113,23 +113,21 @@ BEGIN
     IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'story-media' AND name LIKE '10000000-%') <> expected THEN
       RAISE EXCEPTION 'Storage read visibility mismatch for actor id %', actor;
     END IF;
-    IF actor <> 2 THEN
-      UPDATE storage.objects SET metadata = '{"test":true}' WHERE bucket_id = 'story-media' AND name = object_path;
-      GET DIAGNOSTICS changed = ROW_COUNT;
-      IF changed <> 0 THEN RAISE EXCEPTION 'Non-owner updated Story media'; END IF;
-      DELETE FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path;
-      GET DIAGNOSTICS changed = ROW_COUNT;
-      IF changed <> 0 THEN RAISE EXCEPTION 'Non-owner deleted Story media'; END IF;
-      denied := false;
-      BEGIN
-        INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', replace(object_path, '0000.mp4', '0001.mp4'));
-      EXCEPTION WHEN insufficient_privilege THEN denied := true;
-      END;
-      IF NOT denied THEN RAISE EXCEPTION 'Non-owner inserted Story media'; END IF;
-    END IF;
+    UPDATE storage.objects SET metadata = '{"test":true}' WHERE bucket_id = 'story-media' AND name = object_path;
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> 0 THEN RAISE EXCEPTION 'Actor % updated published Story media', actor; END IF;
+    DELETE FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path;
+    GET DIAGNOSTICS changed = ROW_COUNT;
+    IF changed <> 0 THEN RAISE EXCEPTION 'Actor % deleted published Story media', actor; END IF;
+    denied := false;
+    BEGIN
+      INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', replace(object_path, '0000.mp4', '0001.mp4'));
+    EXCEPTION WHEN insufficient_privilege THEN denied := true;
+    END;
+    IF NOT denied THEN RAISE EXCEPTION 'Actor % inserted published Story media', actor; END IF;
   END LOOP;
 
-  -- The owning active Reader can write, update and remove their own object.
+  -- Mux bindings remain server-owned even for the owning active Reader.
   PERFORM set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
   BEGIN
@@ -144,27 +142,12 @@ BEGIN
     RAISE EXCEPTION 'Even the owning Reader must not insert Mux ids';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-  INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', replace(object_path, '0000.mp4', '0001.mp4'));
-  UPDATE storage.objects SET metadata = '{"test":true}' WHERE bucket_id = 'story-media' AND name = replace(object_path, '0000.mp4', '0001.mp4');
-  GET DIAGNOSTICS changed = ROW_COUNT;
-  IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not update media'; END IF;
-  DELETE FROM storage.objects WHERE bucket_id = 'story-media' AND name = replace(object_path, '0000.mp4', '0001.mp4');
-  GET DIAGNOSTICS changed = ROW_COUNT;
-  IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not delete media'; END IF;
-
-  FOR statement IN SELECT unnest(ARRAY[
-    format('INSERT INTO storage.objects (bucket_id, name) VALUES (''story-media'', %L)', 'malformed/0000.mp4'),
-    format('UPDATE storage.objects SET name = %L WHERE bucket_id = ''story-media'' AND name = %L', replace(object_path, '000000000010/', '000000000011/'), object_path)
-  ]) LOOP
-    denied := false;
-    BEGIN EXECUTE statement; EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
-    IF NOT denied THEN RAISE EXCEPTION 'Malformed/cross-Bookshelf path was writable'; END IF;
-  END LOOP;
 END $$;
 
--- Idempotency, pending privacy, and no publication before the last object.
+-- Pending media is writable for retries; publication freezes the reservation.
 DO $$
 DECLARE upload_id uuid; again_id uuid; object_path text; result uuid;
+  changed integer; denied boolean; statement text;
 BEGIN
   upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-retry');
   again_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-retry');
@@ -177,6 +160,27 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
   INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', object_path);
+  UPDATE storage.objects SET metadata = '{"test":true}' WHERE bucket_id = 'story-media' AND name = object_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not update pending media'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not delete pending media'; END IF;
+  INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', object_path);
+  INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('story-media', object_path, '{"test":true}')
+    ON CONFLICT (bucket_id, name) DO UPDATE SET metadata = EXCLUDED.metadata;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not retry pending media'; END IF;
+
+  FOR statement IN SELECT unnest(ARRAY[
+    format('INSERT INTO storage.objects (bucket_id, name) VALUES (''story-media'', %L)', 'malformed/0000.mp4'),
+    format('UPDATE storage.objects SET name = %L WHERE bucket_id = ''story-media'' AND name = %L', replace(object_path, '000000000010/', '000000000011/'), object_path)
+  ]) LOOP
+    denied := false;
+    BEGIN EXECUTE statement; EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
+    IF NOT denied THEN RAISE EXCEPTION 'Malformed/cross-Bookshelf path was writable'; END IF;
+  END LOOP;
+
   PERFORM set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000001', true);
   IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path) THEN
@@ -189,6 +193,24 @@ BEGIN
   IF result <> upload_id OR (SELECT count(*) FROM public.stories WHERE id = upload_id) <> 1
     OR (SELECT count(*) FROM public.story_bookshelves WHERE story_id = upload_id) <> 1 THEN
     RAISE EXCEPTION 'Publication must produce exactly one Story/link';
+  END IF;
+
+  UPDATE storage.objects SET metadata = '{"overwritten":true}' WHERE bucket_id = 'story-media' AND name = object_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Owning Reader updated published media'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Owning Reader deleted published media'; END IF;
+  FOR statement IN SELECT unnest(ARRAY[
+    format('INSERT INTO storage.objects (bucket_id, name) VALUES (''story-media'', %L)', replace(object_path, '0000.mp4', '0001.mp4')),
+    format('INSERT INTO storage.objects (bucket_id, name, metadata) VALUES (''story-media'', %L, ''{"overwritten":true}'') ON CONFLICT (bucket_id, name) DO UPDATE SET metadata = EXCLUDED.metadata', object_path)
+  ]) LOOP
+    denied := false;
+    BEGIN EXECUTE statement; EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
+    IF NOT denied THEN RAISE EXCEPTION 'Owning Reader inserted/overwrote published media'; END IF;
+  END LOOP;
+  IF (SELECT metadata FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path) IS DISTINCT FROM '{"test":true}'::jsonb THEN
+    RAISE EXCEPTION 'Published media was changed or removed';
   END IF;
 END $$;
 
@@ -212,6 +234,7 @@ SET LOCAL ROLE anon;
 SET LOCAL request.jwt.claims = '{"role":"anon"}';
 SET LOCAL request.jwt.claim.sub = '';
 DO $$
+DECLARE changed integer;
 BEGIN
   IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'story-media') THEN
     RAISE EXCEPTION 'Anon must not read private Story media';
@@ -221,5 +244,11 @@ BEGIN
     RAISE EXCEPTION 'Anon must not insert private Story media';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
+  UPDATE storage.objects SET metadata = '{"anon":true}' WHERE bucket_id = 'story-media';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Anon must not update private Story media'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'story-media';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Anon must not delete private Story media'; END IF;
 END $$;
 RESET ROLE;

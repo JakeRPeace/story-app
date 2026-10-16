@@ -39,6 +39,10 @@ WHERE n.nspname = 'private'
   AND p.prokind = 'f'
 ORDER BY p.proname;"
 
+bucket_sql="SELECT id, public, file_size_limit, allowed_mime_types
+FROM storage.buckets
+WHERE id = 'story-media';"
+
 grants_sql="WITH required_tables(table_name) AS (
   VALUES ('bookshelf_members'), ('bookshelves'), ('recordings'), ('stories'), ('story_bookshelves'), ('story_uploads')
 ),
@@ -230,6 +234,31 @@ else
   printf 'rls-grants failed timestamp=%s\n' "$timestamp"
 fi
 
+bucket_ok=false
+if [[ "$can_query" == true ]]; then
+  response=""
+  rows=""
+  if response="$(query_management_api "$bucket_sql" true)" && rows="$(query_rows "$response")"; then
+    if jq -er --arg timestamp "$timestamp" '
+      if type == "array" and length == 1 and .[0].id == "story-media" then
+        .[0] | [
+          "rls-storage-bucket story-media",
+          ("public=" + (.public | tostring)),
+          ("file_size_limit=" + (.file_size_limit | tostring)),
+          ("allowed_mime_types=" + (.allowed_mime_types | tojson)),
+          ("timestamp=" + $timestamp)
+        ] | join(" ")
+      else error("story-media bucket unavailable")
+      end
+    ' <<<"$rows" 2>/dev/null; then
+      bucket_ok=true
+    fi
+  fi
+fi
+if [[ "$bucket_ok" != true ]]; then
+  printf 'rls-storage-bucket story-media failed timestamp=%s\n' "$timestamp"
+fi
+
 storage_ok=false
 if [[ "$can_query" == true ]]; then
   response=""
@@ -248,7 +277,7 @@ else
   printf 'rls-storage failed timestamp=%s\n' "$timestamp"
 fi
 
-if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$storage_ok" == true ]]; then
+if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && "$storage_ok" == true ]]; then
   printf 'rls-check ok timestamp=%s\n' "$timestamp"
 else
   printf 'rls-check failed timestamp=%s\n' "$timestamp"

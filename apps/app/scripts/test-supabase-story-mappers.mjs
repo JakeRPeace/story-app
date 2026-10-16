@@ -194,26 +194,46 @@ export async function getSupabaseClient() { return activeClient; }
   };
   const hostedId = 'test-hosted-story';
   const uploadEvents = [];
+  const uploadedObjects = new Map();
+  const uploadWrites = [];
   let finalized = false;
   let failSecondSegment = true;
   let failFinalize = false;
+  let failLookup = false;
+  let publishAfterCheck = false;
   setClient({
     auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
     from(table) {
       assert.equal(table, 'stories');
       return {
         select() { return this; }, eq() { return this; },
-        async maybeSingle() { return { data: finalized ? { id: hostedId } : null, error: null }; },
+        async maybeSingle() {
+          const data = finalized ? { id: hostedId } : null;
+          if (publishAfterCheck) finalized = true;
+          return { data, error: null };
+        },
       };
     },
     storage: { from(bucket) {
       assert.equal(bucket, 'story-media');
-      return { async upload(path, bytes, options) {
-        uploadEvents.push(['object', path]);
-        assert.equal(bytes.byteLength, 1);
-        assert.deepEqual(options, { contentType: 'video/mp4', cacheControl: '0', upsert: true });
-        return { error: failSecondSegment && path.endsWith('0001.mp4') ? new Error('Synthetic private error') : null };
-      } };
+      return {
+        async upload(path, bytes, options) {
+          uploadEvents.push(['object', path]);
+          assert.equal(bytes.byteLength, 1);
+          assert.deepEqual(options, { contentType: 'video/mp4', cacheControl: '0' }, 'uploads must never request an overwrite');
+          if (finalized) return { error: new Error('Synthetic immutable media policy denial') };
+          if (uploadedObjects.has(path)) return { error: new Error('Synthetic duplicate object') };
+          if (failSecondSegment && path.endsWith('0001.mp4')) return { error: new Error('Synthetic private error') };
+          uploadedObjects.set(path, [...new Uint8Array(bytes)]);
+          uploadWrites.push(path);
+          return { error: null };
+        },
+        async exists(path) {
+          uploadEvents.push(['exists', path]);
+          const data = uploadedObjects.has(path);
+          return { data, error: failLookup || !data ? new Error('Synthetic private lookup error') : null };
+        },
+      };
     } },
     async rpc(name, args) {
       uploadEvents.push([name, args]);
@@ -233,11 +253,22 @@ export async function getSupabaseClient() { return activeClient; }
   failFinalize = true;
   await assert.rejects(supabaseStoryRepository.publishStory(upload), /Your Story is still here/);
   assert.equal(finalized, false);
+  assert.deepEqual(uploadWrites, firstPaths, 'a partial retry uploads only the missing segment');
+
+  uploadEvents.length = 0;
+  failLookup = true;
+  await assert.rejects(supabaseStoryRepository.publishStory(upload), /Your Story is still here/);
+  assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload'), false,
+    'an upload error with an unverified existing object must not publish');
+  failLookup = false;
   uploadEvents.length = 0;
   failFinalize = false;
   assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
   assert.deepEqual(uploadEvents.filter(([name]) => name === 'object').map(([, path]) => path), firstPaths,
-    'retry overwrites the same ordered id-only paths');
+    'retry reuses the same ordered id-only paths');
+  assert.deepEqual(uploadEvents.filter(([name]) => name === 'exists').map(([, path]) => path), firstPaths,
+    'retry verifies and skips objects that are already uploaded');
+  assert.deepEqual(uploadWrites, firstPaths, 'finalization retries must not rewrite stored bytes');
   const [, publishArguments] = uploadEvents.at(-1);
   assert.equal(publishArguments.story_title, 'x'.repeat(60));
   assert.equal(publishArguments.story_note, 'Synthetic note');
@@ -246,6 +277,19 @@ export async function getSupabaseClient() { return activeClient; }
   assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
   assert.deepEqual(uploadEvents.map(([name]) => name), ['begin_story_upload'],
     'retry after a lost successful finalization response must not overwrite published media');
+
+  // Another caller can publish after the initial Story lookup returns empty.
+  // The retry still completes without changing any of that Story's bytes.
+  finalized = false;
+  publishAfterCheck = true;
+  uploadEvents.length = 0;
+  assert.equal(await supabaseStoryRepository.publishStory({
+    ...upload, async readFile() { return new Uint8Array([99]).buffer; },
+  }), hostedId);
+  assert.equal(uploadEvents.some(([name]) => name === 'object'), true, 'exercise the stale unpublished lookup');
+  assert.deepEqual(uploadWrites, firstPaths, 'a concurrent publication blocks every later media write');
+  assert.deepEqual([...uploadedObjects.values()], [[1], [2]], 'published bytes remain unchanged');
+  publishAfterCheck = false;
   finalized = false;
   for (const fileCount of [0, -1, 1.5, 513]) {
     await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, fileCount }), /Your Story is still here/);

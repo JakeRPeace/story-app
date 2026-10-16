@@ -150,10 +150,16 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         const bytes = await upload.readFile(index);
         if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
         const path = storyMediaPath(upload.bookshelfId, storyId, index);
-        const { error } = await client.storage.from(STORY_MEDIA_BUCKET).upload(path, bytes, {
-          contentType: 'video/mp4', cacheControl: '0', upsert: true,
+        const bucket = client.storage.from(STORY_MEDIA_BUCKET);
+        const { error } = await bucket.upload(path, bytes, {
+          contentType: 'video/mp4', cacheControl: '0',
         });
-        if (error) throw new Error();
+        if (error) {
+          // A retry can reuse an existing object, but must never overwrite it.
+          // RLS also freezes the reservation if another caller publishes now.
+          const { data: uploaded, error: lookupError } = await bucket.exists(path);
+          if (lookupError || !uploaded) throw new Error();
+        }
         paths.push(path);
       }
       const { data: published, error } = await client.rpc('publish_story_upload', {

@@ -59,6 +59,9 @@ returns boolean language sql stable security definer set search_path = '' as $$
         and u.id::text = split_part(object_name, '/', 2)
         and u.reader_id = auth.uid()
         and private.is_current_user_bookshelf_reader(u.bookshelf_id)
+        -- Publishing freezes every object under this reservation, including
+        -- paths that were not included in the published media_paths array.
+        and not exists (select 1 from public.stories s where s.id = u.id)
     );
 $$;
 
