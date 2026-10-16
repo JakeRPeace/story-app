@@ -15,8 +15,5 @@
       "autoIncrement": false,
       "distribution": "store"
     }
-  },
-  "submit": {
-    "production": {}
   }
 }

@@ -56,23 +56,21 @@ Status: **In progress** on vivi/hosted-wiring.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
-| Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Confirmed package ID, EAS development/preview/production build profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
+| Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Confirmed `com.alipeace.familystory` package ID, EAS development/preview/production build profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
 
-The app package identifiers are `com.alipeace.familystory`. An earlier PR
-renamed the identifier to `com.peacefamily.familystory`; that change was
-reverted, and Jake confirmed `com.alipeace.familystory`. The EAS project
-`@jrp07f/app` and its Android upload keystore were created during the renamed
-period under the other package id. After the revert, a new EAS-managed Android
-upload keystore was generated for `com.alipeace.familystory` (key alias
+The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
+a peacefamily identifier; it was reverted and Jake locked
+`com.alipeace.familystory`. The EAS-managed Android upload keystore for
+`com.alipeace.familystory` has key alias
 `588a91817b42d48b349d715de406750a`, SHA-256
-`69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71`);
+`69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71`;
 assetlinks uses that package and fingerprint. The earlier peacefamily keystore
-(alias `6fa10726f1329cf1b0be653aa5480ff1`) is unused. No keystore files are
-committed.
+(from the reverted attempt, alias `6fa10726f1329cf1b0be653aa5480ff1`) is
+unused. No keystore files are committed.
 
 EAS has development, preview, and production build profiles under `@jrp07f/app`
-with projectId `e0d76813-e3be-4a26-a03d-9915e2bb51dd`, plus an empty production
-submit profile. No store submission is performed.
+with projectId `e0d76813-e3be-4a26-a03d-9915e2bb51dd`. There is no submit
+profile (removed; store submission is not intended).
 
 Do not make production or store builds (`eas build --profile production` / `eas submit`) until the hosted-project gate checklist is fully MET.
 
