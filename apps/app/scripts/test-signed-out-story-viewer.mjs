@@ -16,18 +16,16 @@ try {
   await writeFile(modulePath, outputText);
   const { resolveStoryViewer } = await import(pathToFileURL(modulePath));
 
-  assert.equal(resolveStoryViewer(null, 'supabase'), null, 'remote signed-out state has no viewer');
-  assert.equal(resolveStoryViewer(null, 'other-remote-provider'), null, 'unknown providers fail closed');
-  assert.equal(resolveStoryViewer(null, 'local'), null, 'local signed-out state has no viewer');
+  assert.equal(resolveStoryViewer(null), null, 'signed-out state has no viewer for every provider');
 
   const readerSession = {
     identity: { id: 'person-grandma', role: 'reader', displayName: 'Grandma' },
   };
-  assert.deepEqual(resolveStoryViewer(readerSession, 'supabase'), {
+  assert.deepEqual(resolveStoryViewer(readerSession), {
     id: 'person-grandma',
     role: 'reader',
   });
-  assert.deepEqual(resolveStoryViewer(readerSession, 'local'), {
+  assert.deepEqual(resolveStoryViewer(readerSession), {
     id: 'person-grandma',
     role: 'reader',
   });
@@ -36,12 +34,12 @@ try {
     identity: { id: 'supabase-user', displayName: 'Signed-in account' },
   };
   assert.equal(
-    resolveStoryViewer(rolelessSession, 'supabase'),
+    resolveStoryViewer(rolelessSession),
     null,
     'Supabase sessions without a role must not become Parent',
   );
   assert.equal(
-    resolveStoryViewer(rolelessSession, 'local'),
+    resolveStoryViewer(rolelessSession),
     null,
     'signed-in without role fails closed even in local mode',
   );
@@ -49,7 +47,7 @@ try {
   const parentSession = {
     identity: { id: 'person-parent', role: 'parent', displayName: 'Sample Parent' },
   };
-  assert.deepEqual(resolveStoryViewer(parentSession, 'local'), {
+  assert.deepEqual(resolveStoryViewer(parentSession), {
     id: 'person-parent',
     role: 'parent',
   }, 'an explicit local demo Parent session grants the Parent viewer');

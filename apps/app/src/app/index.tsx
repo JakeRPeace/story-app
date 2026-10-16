@@ -54,7 +54,7 @@ export default function BookshelfScreen() {
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const { session, provider: authProvider, status: authStatus } = useAuth();
-  const viewer = resolveStoryViewer(session, authProvider);
+  const viewer = resolveStoryViewer(session);
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];

@@ -38,7 +38,7 @@ export default function StoryPlayerScreen() {
   const { repository, hydrated, loadError, retryLoad } = useLocalStories();
   const { session, provider: authProvider, status: authStatus } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const viewer = resolveStoryViewer(session, authProvider);
+  const viewer = resolveStoryViewer(session);
   const story = id && viewer ? repository.getStory(id, viewer) : undefined;
   const bookshelf = repository.getDefaultBookshelf();
   const nextStory =

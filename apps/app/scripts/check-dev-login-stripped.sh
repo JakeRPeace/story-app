@@ -12,6 +12,7 @@ patterns=(
   'components/dev/'
   'dev-identities'
   'Continue as test user'
+  'Sign in as demo'
 )
 
 npx expo export -p web --dev --output-dir "$dev_output_dir"

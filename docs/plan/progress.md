@@ -223,11 +223,12 @@ and Xcode / Android Studio store archives are not blocked by this gate.
 ### Signed-out Story visibility
 
 Bookshelf and Story screens stay fail-closed until identity **and** role are
-known: no viewer means an empty list / not-found, never Parent. Only local
-fixture mode may resolve a no-session viewer to the demo Parent. Remote auth
-(including Supabase sessions that do not set a role) stays viewerless until a
-role is available; loading likewise shows nothing. Client filtering uses an
-explicit parent/reader allowlist so unknown roles cannot broaden visibility.
+known: signed-out means no viewer for every provider, so Bookshelf is empty and
+Stories are not found. The demo Parent becomes a viewer only after explicit
+DevLogin. Preview and release local builds strip DevLogin and therefore show an
+empty Bookshelf until A-03; this is expected. Signed-in sessions without a
+recognized role and loading states also stay viewerless. Client filtering uses
+an explicit parent/reader allowlist so unknown roles cannot broaden visibility.
 The static `web/links/auth/callback` page is an install/open fallback only and
 does not close A-02 or A-03.
 

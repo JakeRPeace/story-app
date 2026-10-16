@@ -1858,13 +1858,13 @@ export const useCallback = value => value, useEffect = effect => effect(), useFo
 export const useHeaderHeight = () => 64;
 export const useLocalStories = () => uiState.snapshot;
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
-export const resolveStoryViewer = (session, provider) => {
+export const resolveStoryViewer = session => {
   if (session) {
     const role = session.identity.role;
     if (role !== 'parent' && role !== 'reader') return null;
     return { id: session.identity.id, role };
   }
-  return provider === 'local' ? { id: 'person-parent', role: 'parent' } : null;
+  return null;
 };
 export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};

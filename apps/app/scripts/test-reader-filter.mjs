@@ -60,12 +60,12 @@ export class NeedsCheckError extends Error {}
   const { localStoryRepository, createSnapshot } = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const grandma = { id: 'person-grandma', role: 'reader' };
   const auntSarah = { id: 'person-aunt-sarah', role: 'reader' };
-  const signedOutViewer = resolveStoryViewer(null, 'local');
+  const signedOutViewer = resolveStoryViewer(null);
   assert.equal(signedOutViewer, null, 'local signed-out sessions have no Story viewer');
   const parentSession = {
     identity: { id: 'person-parent', role: 'parent', displayName: 'Sample Parent' },
   };
-  const parent = resolveStoryViewer(parentSession, 'local');
+  const parent = resolveStoryViewer(parentSession);
   assert.deepEqual(parent, { id: 'person-parent', role: 'parent' }, 'explicit dev Parent sign-in resolves to the Parent viewer');
   const bookshelfId = 'bookshelf-bitsy';
 
