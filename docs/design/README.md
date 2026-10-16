@@ -11,20 +11,20 @@ This is the entry point for the product, interaction, and visual design work sto
 | [Design values (JSON)](design-tokens.json) | Machine-readable values grouped by selected direction, current app theme, and legacy prototype reference. |
 | [Decision register](../architecture/decision-register.md) and [project plan](../plan/README.md) | Product and implementation decisions, project constraints, and current work. |
 
-When references disagree, follow the PRD for product behavior and copy, the decision register for decided product constraints, and the design-language spec for visual direction. The current app theme records the older implemented palette; the Watercolor Garden values are the selected direction for the next UI pass.
+When references disagree, follow the PRD for product behavior and copy, the decision register for decided product constraints, and the design-language spec for visual direction. The current app theme implements the Watercolor Garden palette and fonts (PR #42); original garden illustrations are not yet in the app (Roadmap 18).
 
 ## Design assets and explorations
 
 | Artifact | What it contains |
 |---|---|
 | [Selected Bookshelf mockup](../plan/assets/watercolor-garden/bookshelf.png) and [Record a Story mockup](../plan/assets/watercolor-garden/record.png) | The selected Watercolor Garden direction. The surrounding [option notes](../plan/assets/watercolor-garden/README.md) and [mockup spec](../plan/assets/watercolor-garden/SPEC.md) record its decision context. |
-| [App icon option 1](../plan/assets/v1.png) | Jake's 2026-10-15 pick (book with blossoms) for the next icon/splash pass. |
+| [App icon option 1](../plan/assets/v1.png) | Jake's 2026-10-15 pick (book with blossoms), shipped as the app icon and splash in PR #43. |
 | [Interactive browser prototype](../../dist/index.html) | Demonstrates the earlier Parent and Reader journeys; see its [behavior](../../dist/app.js) and [styles](../../dist/style.css). Treat it as a flow reference, not the selected Watercolor Garden visual spec. |
 | [18-screen UX reference](../../dist/assets/design/ux-reference.png) | Earlier screen examples. Its copy and visual treatment may be out of date; current docs take precedence. |
 | [Detailed FigJam flow](https://www.figma.com/board/XV7WNzwQ8QsPz2MHEtXHG8/Family-Story-%E2%80%94-Detailed-flow-with-screen-wireframes?node-id=0-1&p=f&t=yBeRTkbjmRfhuupL-0) and [repository snapshot](../../assets/design/figjam/family-story-detailed-flow.png) | Earlier end-to-end screen flow and decision branches. Use current PRD and decision records for updated behavior and copy. |
 | [Chair fabric reference](../../assets/design/references/chair-fabric-reference.jpeg) | Earlier user-provided visual inspiration, preserved as design history. |
 | [Family Story logo](../../assets/brand/story-app-logo.png) | Existing brand asset. |
-| [Current Expo theme](../../apps/app/src/constants/theme.ts) and [web font setup](../../apps/app/src/global.css) | Values currently applied in the app. These do not yet implement the selected Watercolor Garden direction. |
+| [Current Expo theme](../../apps/app/src/constants/theme.ts) and [web font setup](../../apps/app/src/global.css) | Values currently applied in the app. These implement the Watercolor Garden palette and fonts (PR #42). |
 | [Live browser prototype](https://family-story-bitsy-prototype.aliciarpeace.chatgpt.site/) | Published preview of the earlier interactive prototype. |
 
 ## Selected direction

@@ -468,7 +468,7 @@ Run pnpm inside apps/app. Expo Go cannot load custom native modules; use develop
 
 ### Context
 
-Ordinary local drafts currently expire after 14 days from creation; restored/recovered drafts never auto-expire. Keeping the day-7 reminder alongside the 3-day expiry warning was decided by Jake, 2026-10-15. The reminder and app-level encryption are not implemented. Platform-managed file protection is an **Assumption (logged)** and needs physical-device verification. A-06 requires a documented app-key lifecycle and tested restart, update, restore, and key-loss behavior before app-level encryption is safe.
+Ordinary local drafts currently expire after 14 days from creation; restored/recovered drafts never auto-expire. Keeping the day-7 reminder alongside the 3-day expiry warning was decided by Jake, 2026-10-15. The 3-day warning and day-7 reminder shipped in PR #47; app-level encryption is not implemented. Platform-managed file protection is an **Assumption (logged)** and needs physical-device verification. A-06 requires a documented app-key lifecycle and tested restart, update, restore, and key-loss behavior before app-level encryption is safe.
 
 ### Exact files and modules
 
@@ -719,6 +719,77 @@ Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Sto
 - **Permissions:** only the owning Reader sets the title; anyone who can watch the Story on that Bookshelf sees it.
 - **Deletion:** deleting or discarding the Story/draft removes the title with it.
 - **Privacy:** same as listener notes; IDs only outside the Story record.
+
+## 15. Recording setup and controls
+
+### Context
+
+PRD §§9.12–9.13 specify a setup/tips screen, a three-second countdown, Pause/Resume, Switch camera, an active “Recording” indicator, and a leave warning with a second discard confirmation. Master has front-camera capture, a timer, and a Stop confirmation only.
+
+### Acceptance criteria
+
+- First-time tips appear before the first recording and can be skipped; later recordings go straight to setup.
+- A visible three-second countdown precedes capture; the Reader can cancel during it.
+- While recording, an accessible “Recording” indicator and elapsed time are shown.
+- Pause/Resume and Switch camera follow PRD §9.13; paused parts join into one take (**Assumption (logged)**).
+- Leaving mid-recording asks first; discarding asks a second time, per PRD copy. Nothing is deleted without both confirmations.
+- Interruptions keep the A-06 behavior and copy (“Your Story is still here.”).
+
+### Behavior spec
+
+- **Recovery:** follow A-06; never promise recovery after force-quit during active capture.
+- **Permissions:** camera/microphone denial shows the PRD explanation and a Settings path.
+- **Accessibility:** controls have screen-reader labels and 44 pt targets (A-07).
+
+## 16. Recipient Bookshelf selection
+
+### Context
+
+PRD §9.11: after choosing the Book or Personal Story, a Reader with access to more than one Bookshelf picks the recipient; with exactly one, the step is skipped. Master always uses the default fixture Bookshelf.
+
+### Acceptance criteria
+
+- The picker lists only Bookshelves where the Reader is an active Reader, with each child's name.
+- With one eligible Bookshelf, the step is skipped and that Bookshelf is shown on review (“For [child]”).
+- Starting from a Bookshelf preselects it; the Reader can change it before review.
+- The chosen Bookshelf survives relaunch, recovery, and upload; Story copy (“Add to [child]'s Bookshelf”) uses it.
+
+### Behavior spec
+
+- **Permissions:** never list a Bookshelf the Reader cannot record to; a removed Reader's Bookshelf disappears.
+- **Privacy:** Bookshelf IDs only in logs.
+
+## 17. Reader-scoped Story visibility
+
+### Context
+
+PRD §§9.4 and 10.2: on a Bookshelf, a Reader sees only the Stories they recorded; a Parent sees all. The Codex audit (2026-10-15) found that the local repository returns every fixture Story to the Bookshelf screen without filtering by Reader. Supabase RLS already scopes reads but is not wired to screens.
+
+### Acceptance criteria
+
+- With a Reader identity, the Bookshelf shows only that Reader's Stories (“Your Stories”); with a Parent identity, all Stories.
+- The same rule holds for the local and Supabase repositories, with tests for both.
+- Player “next Story” never advances to a Story the viewer cannot see.
+
+### Behavior spec
+
+- **Privacy:** filtering happens in the repository, not only in the UI. Must be fixed before real accounts.
+
+## 18. Watercolor Garden illustrations
+
+### Context
+
+design-language.md calls for original hand-painted garden details. PR #42 shipped the palette, fonts, and card shapes but no illustrations.
+
+### Acceptance criteria
+
+- Original decorative art (leaves, stems, small flowers, washes) on the Bookshelf, Record, and empty states, per the design language and mockups.
+- Art stays away from text and touch targets, keeps contrast targets, and depicts no protected characters.
+- Assets are bundled locally and sized for phone and web.
+
+### Behavior spec
+
+- Decorative only: marked hidden from screen readers; no layout change at large text sizes.
 
 ## 13. Production operations and real-data readiness
 

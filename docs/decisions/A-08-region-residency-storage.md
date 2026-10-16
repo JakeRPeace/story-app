@@ -71,4 +71,4 @@ Mux Free has a 10 stored-asset cap and 100,000 delivery minutes per month; basic
 5. Whether a few EU/UK beta families need an EU/UK representative or a DPIA before beta.
 6. Minimum DPA terms, and COPPA requirements for third-party operators.
 
-**Jake: approve / change** — Approve a single US region, 30-day backup expiry, and single-copy media at the video service, pending Freya's confirmations? ______
+**Jake: approved 2026-10-15 (relayed by Zidane)** — single US region, 30-day backup expiry, and single-copy media at the video service. Freya sign-off, counsel review, and written vendor deletion/backup windows remain gates.

@@ -8,10 +8,10 @@ The local StoryRepository and development AuthProvider are the current implement
 
 ## Boundaries
 
-- **Story data:** screens use StoryRepository. The existing interface is synchronous, so the cloud work must make the repository contract asynchronous without coupling routes to Supabase. The local adapter remains usable.
-- **Authentication:** screens use AuthProvider/useAuth. The current provider supplies development identities; a Supabase provider will implement email magic-link sign-in behind the same seam.
+- **Story data:** screens use StoryRepository. The contract now allows promise-returning methods (PR #44); screens still read the local repository synchronously until async screen wiring lands. The local adapter remains usable.
+- **Authentication:** screens use AuthProvider/useAuth. Local development identities are the default; a development-only Supabase magic-link provider exists behind the same seam (PR #44/#47).
 - **Recording and drafts:** camera capture stays in recording components. Local draft files and recovery remain behind RecordingRepository and the local store.
-- **Cloud API:** Supabase Auth and Postgres own accounts, memberships, Bookshelves, Stories, and Story-to-Bookshelf availability. Row-level security and server functions enforce Parent/Reader permissions.
+- **Cloud API:** Supabase Auth and Postgres own accounts, memberships, Bookshelves, Stories, and Story-to-Bookshelf availability. Row-level security enforces Parent/Reader read permissions today and denies client writes; server functions for writes are planned, not built.
 - **Video:** Mux owns the private media asset, encoding, and playback. Server functions issue direct-upload sessions and short-lived playback authorization. Mux API secrets never ship to clients. Do not enable Mux Data analytics for child or Story views.
 - **Fallback behavior:** local adapters remain selectable behind AuthProvider and StoryRepository. A cloud auth, permission, or network error must not silently switch to local fixture data or another identity. Assumption (logged); see the assumptions log.
 
@@ -34,7 +34,7 @@ A-08 remains a prerequisite before real family data: confirm region, processor D
 ## Recording and privacy
 
 - A-06 draft expiry decided (Jake, 2026-10-15): unsent drafts, including recorded ones, expire 14 days from creation, with a 3-day warning first; the pending take and drafts touched in the last 10 minutes are protected; restored drafts never auto-expire. See [decisions](decisions.md#a-06-draft-expiry-behavior-spec).
-- Ordinary local unsent drafts use the current 14-day expiry from creation; the day-7 reminder (kept alongside the 3-day warning, decided by Jake, 2026-10-15) is not implemented. Its exact threshold and dismissal behavior are Assumption (logged). Restored and recovered drafts never auto-expire; only explicit user action deletes them. These are the A-06 roadmap targets, subject to physical-device evidence.
+- Ordinary local unsent drafts use the current 14-day expiry from creation; the day-7 reminder and 3-day warning (decided by Jake, 2026-10-15) are implemented on the Bookshelf (PR #47). Its exact threshold and dismissal behavior are Assumption (logged). Restored and recovered drafts never auto-expire; only explicit user action deletes them. These are the A-06 roadmap targets, subject to physical-device evidence.
 - A finished local draft remains on-device until the cloud server confirms finalization; failed upload does not delete it. Discard and re-record remove only the draft's own accounted media. Recovery flags, corrupt backups, and protected clips fail closed against sweeping.
 - Planned for the Supabase + Mux milestone, incomplete server uploads expire 7 days after the last chunk; this is not current behavior. A finished local draft remains until server finalization; the cloud target keeps ordinary local drafts for 14 days and shows a reminder from day 7 plus the 3-day expiry warning (decided by Jake, 2026-10-15). Global erasure follows A-05: live access removed immediately, formal erasure completes within 30 days, encrypted database backups age out by day 30, and restores reapply deletion tombstones before serving data. A-05 is gated by A-08/legal review.
 - The current recorder requests 10 Mbps video at 720p. Until physical-device measurements establish the resulting file rate, use about 75 MB/min of video and about 2.51 GB for the 30-minute file-size guard as planning estimates; these bitrate and size estimates are Assumption (logged).

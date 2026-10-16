@@ -3,7 +3,7 @@
 > **Status note:** Decided for the next milestone (Jake, 2026-10-15, relayed by Zidane): the next milestone after navigation, UI, and draft status/review playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14  
-**Status:** Provider pair selected by Jake for the next milestone. No cloud service is built yet; A-08 and Freya/counsel privacy gates still apply before family media.
+**Status:** Provider pair selected by Jake for the next milestone. No hosted Supabase project or complete Mux-backed product flow is configured; a development-only Supabase scaffold exists (PR #44/#45/#47); A-08 and Freya/counsel privacy gates still apply before family media.
 **Register entry:** [A-04](../architecture/decision-register.md) ("Needed before the first production vertical slice"), issue #10  
 **Related:** [A-08 region, residency, and storage memo](A-08-region-residency-storage.md)
 
