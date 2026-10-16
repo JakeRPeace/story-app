@@ -74,6 +74,8 @@ EAS has development, preview, and production build profiles under `@jrp07f/app`
 with projectId `e0d76813-e3be-4a26-a03d-9915e2bb51dd`, plus an empty production
 submit profile. No store submission is performed.
 
+Do not make production or store builds (`eas build --profile production` / `eas submit`) until the hosted-project gate checklist is fully MET.
+
 ### Hosted configuration recorded
 
 - Android App Links assetlinks are live on story.peaces.lol, deployed from
@@ -106,8 +108,12 @@ submit profile. No store submission is performed.
   project environment value for preview and production; it is not in git.
 - Added `supabase/migrations/0002_default_privileges.sql` to revoke anon's
   default table, sequence, and function privileges and public's default
-  function privilege for postgres-created public objects. This migration has
-  not been applied to the hosted project.
+  function privilege for postgres-created public objects; applied to hosted on
+  2026-10-15 ~22:00 ET.
+- Added `supabase/migrations/0003_authenticated_default_privileges.sql` to
+  revoke authenticated default privileges for postgres-created public objects
+  while keeping 0001's explicit per-table SELECT grants; applied to hosted on
+  2026-10-15 ~22:10 ET. `recordings` remains ungranted.
 
 ### Hosted-project gate checklist (Freya)
 
@@ -118,7 +124,7 @@ submit profile. No store submission is performed.
 | AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Migration rereads SecureStore before deleting AsyncStorage and keeps the old value if confirmation fails. Physical-device check remains. |
 | Release redirect allowlist (Freya finding 5) | **Implementation MET** | Hosted Storytime allows only `https://story.peaces.lol/auth/callback`; custom-scheme redirects are development-only and are not on the hosted project. |
 | Live RLS verification (local container) | **MET** | PR #47's Docker direct-container run confirmed all five public tables have relrowsecurity=t and relforcerowsecurity=t. |
-| Live RLS verification (hosted) | **MET** | Applied `0001_init.sql` via the Supabase Management API. All five public tables reported relrowsecurity=t and relforcerowsecurity=t on 2026-10-15 at about 21:31 ET. `rls-helpers ok is_current_user_bookshelf_member=definer,search_path='' can_current_user_access_story=definer,search_path=''` (2026-10-15 ~22:00 ET); both are SECURITY DEFINER in schema `private`. Added `0002_default_privileges.sql` for future postgres-created public objects and applied it to hosted on 2026-10-15 ~22:00 ET; `rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true` (recordings is deny-all with no policies by design). |
+| Live RLS verification (hosted) | **MET** | Applied `0001_init.sql` via the Supabase Management API. All five public tables reported relrowsecurity=t and relforcerowsecurity=t on 2026-10-15 at about 21:31 ET. `rls-helpers ok is_current_user_bookshelf_member=definer,search_path='' can_current_user_access_story=definer,search_path=''` (2026-10-15 ~22:00 ET); both are SECURITY DEFINER in schema `private`. Added `0002_default_privileges.sql` for future postgres-created public objects and applied it to hosted on 2026-10-15 ~22:00 ET. Added `0003_authenticated_default_privileges.sql` to revoke authenticated default privileges while retaining 0001's explicit SELECT grants, and applied it to hosted on 2026-10-15 ~22:10 ET. `rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true` (recordings is deny-all with no policies by design). |
 | EXPO_PUBLIC_AUTH_LINK_HOST in EAS env | **MET** | Set to `story.peaces.lol` for preview and production EAS environments; `.env.example` only shows a placeholder. |
 | Web session storage | **NOT MET** | Review web session storage (localStorage exposure, XSS posture) before any hosted web build. |
 | Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
