@@ -41,60 +41,101 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #43 App icon and splash (Roadmap 2b) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) | Merged 2026-10-15. Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | #44 Supabase + Mux free-tier milestone | Done | [PR #44](https://github.com/ali-peace/story-app/pull/44) | Merged at `939f5e7`. Added the async AuthProvider contract and development-only Supabase scaffold; local auth/repository remain default. |
 | #45 Hosted Supabase follow-up | Done | [PR #45](https://github.com/ali-peace/story-app/pull/45) | Merged 2026-10-15. Added synthetic RLS visibility/write-denial coverage, callback validation, draft expiry cleanup, pending-take recovery, and recording-size budget. |
+| #47 Hosted gate + A-06 warning | Done | [PR #47](https://github.com/ali-peace/story-app/pull/47) | Merged at `a42cdae`. Added SecureStore, hosted-link configuration, A-06 expiry warning/day-7 reminder, and the local FORCE RLS gate. |
 
-## Draft PR — Hosted gate + A-06 warning (vivi/hosted-gate-a06)
+## Merged PR #47 — Hosted gate + A-06 warning
 
-Status: **In progress** on `vivi/hosted-gate-a06`.
+PR #47 merged at a42cdae. It added native SecureStore sessions, hosted-link
+configuration, the A-06 expiry warning and day-7 reminder, and the local
+direct-container FORCE RLS check. The local check confirmed all five public
+tables have RLS enabled and forced.
+
+## Draft PR — Hosted wiring (vivi/hosted-wiring)
+
+Status: **In progress** on vivi/hosted-wiring.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
-| Hosted gate + A-06 warning (vivi/hosted-gate-a06) | In progress | `vivi/hosted-gate-a06` | SecureStore, link config/docs, expiry warning and day-7 reminder, and direct-container RLS script. Live local RLS rerun passed (exit 0). |
+| Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Confirmed `com.alipeace.familystory` package ID, EAS development/preview/production build profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
 
-This fold adds native SecureStore sessions with chunking, strict auth callback
-validation, optional Universal Links / App Links configuration and setup docs,
-A-06's expiry warning and day-7 reminder, cleanup guard tests, and a direct-
-container Supabase RLS script. Local auth and repository remain the defaults;
-remote auth remains `__DEV__`-gated.
+The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
+a peacefamily identifier; it was reverted and Jake locked
+`com.alipeace.familystory`. The EAS-managed Android upload keystore for
+`com.alipeace.familystory` has key alias
+`588a91817b42d48b349d715de406750a`, SHA-256
+`69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71`;
+assetlinks uses that package and fingerprint. The earlier peacefamily keystore
+(from the reverted attempt, alias `6fa10726f1329cf1b0be653aa5480ff1`) is
+unused. No keystore files are committed.
 
-Deferred items:
+EAS has development, preview, and production build profiles under `@jrp07f/app`
+with projectId `e0d76813-e3be-4a26-a03d-9915e2bb51dd`. There is no submit
+profile (removed; store submission is not intended).
 
-- Explicit Bookshelf pick after Supabase writes land.
-- Screens still use `useLocalStories`; the Supabase repository flag stays off
-  until async screen wiring lands.
-- iOS backup exclusion: the current Expo FileSystem API has no supported
-  per-directory exclusion. Tracked under Roadmap 5; it needs a native
-  module/config plugin and physical-iPhone verification.
+Do not make production or store builds (`eas build --profile production` / `eas submit`) until the hosted-project gate checklist is fully MET.
+
+### Hosted configuration recorded
+
+- Android App Links assetlinks are live on story.peaces.lol, deployed from
+  `web/links/` in this repo to the Cloudflare Pages project `family-story-links`.
+- The Android assetlinks fingerprint comes from the EAS-managed upload
+  keystore for `com.alipeace.familystory` (alias
+  `588a91817b42d48b349d715de406750a`, SHA-256 `69:7E:...:17:71`). If Play App Signing
+  is used, add the Play app signing key SHA-256 to assetlinks later. No
+  keystore files are committed.
+- The Apple `apple-app-site-association` file was narrowed to `/auth/callback`
+  only and deployed on 2026-10-15, then removed from the live site and deferred
+  until a real Apple Team ID exists. No placeholder is served. iOS Universal
+  Links device verification remains NOT MET until a real Team ID exists.
+- Hosted Storytime auth redirects are configured with these values; no keys or
+  tokens are included here:
+
+  site_url=https://story.peaces.lol
+
+  uri_allow_list:
+  - https://story.peaces.lol/auth/callback
+
+- No wildcard, localhost, `exp://`, or custom-scheme redirects are on hosted
+  Storytime (verified via GET config/auth on 2026-10-15 ~22:00 ET). Development
+  redirects (`com.alipeace.familystory://auth/callback`,
+  `com.alipeace.familystory:///auth/callback`,
+  `exp://127.0.0.1:8081/--/auth/callback`, and
+  `http://localhost:8081/auth/callback`) belong in local
+  `supabase/config.toml` or a future separate Supabase dev project only.
+- `EXPO_PUBLIC_AUTH_LINK_HOST=story.peaces.lol` is set as a plaintext EAS
+  project environment value for preview and production; it is not in git.
+- Added `supabase/migrations/0002_default_privileges.sql` to revoke anon's
+  default table, sequence, and function privileges and public's default
+  function privilege for postgres-created public objects; applied to hosted on
+  2026-10-15 ~22:00 ET.
+- Added `supabase/migrations/0003_authenticated_default_privileges.sql` to
+  revoke authenticated default privileges for postgres-created public objects
+  while keeping 0001's explicit per-table SELECT grants; applied to hosted on
+  2026-10-15 ~22:10 ET. `recordings` remains ungranted.
 
 ### Hosted-project gate checklist (Freya)
 
 | Requirement | Status | Remaining work |
 |---|---|---|
-| SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired and adapter coverage exists. A development build and on-device session persistence check remain. |
-| Universal Links / App Links | **Config MET; end-to-end verification NOT MET** | Real domain, Apple Team ID, Android signing fingerprint, hosted association files, and device verification remain. |
-| AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Native client moves any #45 AsyncStorage `sb-<project-ref>-auth-token` (and `-code-verifier`) into SecureStore, then removes it from AsyncStorage before `createClient`. Covered by `test-legacy-session-migration`. Device check remains. |
-| Release redirect allowlist (Freya finding 5) | **Implementation MET** | Release builds accept only the verified https host (`EXPO_PUBLIC_AUTH_LINK_HOST`); custom scheme is development-only and accepts Expo's real `com.alipeace.familystory:///auth/callback` form. |
-| iCloud / device backup | **NOT MET (verify)** | SecureStore uses `AFTER_FIRST_UNLOCK` (this-device keychain items are not restored to a new device, so users sign in again). Local recordings in app data are included in iCloud device backup; confirm and state this in the privacy copy. |
-| Live RLS verification (local container) | **MET** | `./scripts/test-supabase-rls-docker.sh` exit 0 on 2026-10-15 21:12:48 ET (re-run after the 21:00 commit; trimmed log below): migrations, seed, `tests/rls.sql` applied with `ON_ERROR_STOP`; all 5 public tables RLS enabled + forced. Hosted project RLS not yet run. See [Supabase test evidence](../../supabase/tests/README.md). |
+| SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired; adapter coverage exists. Check session persistence in a development build on a physical device. |
+| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. iOS Universal Links remain NOT MET until a real Apple Team ID exists; the AASA file is removed from the live site. |
+| AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Migration rereads SecureStore before deleting AsyncStorage and keeps the old value if confirmation fails. Physical-device check remains. |
+| Release redirect allowlist (Freya finding 5) | **Implementation MET** | Hosted Storytime allows only `https://story.peaces.lol/auth/callback`; custom-scheme redirects are development-only and are not on the hosted project. |
+| Live RLS verification (local container) | **MET** | PR #47's Docker direct-container run confirmed all five public tables have relrowsecurity=t and relforcerowsecurity=t. |
+| Live RLS verification (hosted) | **MET** | Applied `0001_init.sql` via the Supabase Management API. All five public tables reported relrowsecurity=t and relforcerowsecurity=t on 2026-10-15 at about 21:31 ET. `rls-helpers ok is_current_user_bookshelf_member=definer,search_path='' can_current_user_access_story=definer,search_path=''` (2026-10-15 ~22:00 ET); both are SECURITY DEFINER in schema `private`. Added `0002_default_privileges.sql` for future postgres-created public objects and applied it to hosted on 2026-10-15 ~22:00 ET. Added `0003_authenticated_default_privileges.sql` to revoke authenticated default privileges while retaining 0001's explicit SELECT grants, and applied it to hosted on 2026-10-15 ~22:10 ET. `rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true` (recordings is deny-all with no policies by design). |
+| EXPO_PUBLIC_AUTH_LINK_HOST in EAS env | **MET** | Set to `story.peaces.lol` for preview and production EAS environments; `.env.example` only shows a placeholder. |
+| Web session storage | **NOT MET** | Review web session storage (localStorage exposure, XSS posture) before any hosted web build. |
+| Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
+| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID is required before iOS Universal Links can be verified; the AASA file is removed from the live site and no placeholder is served. This does not block this PR. |
+| iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
+| Async screen wiring | **NOT MET** | Screens still use useLocalStories. Keep EXPO_PUBLIC_STORY_REPOSITORY local until screens await Supabase reads. |
+| Mux | **NOT MET** | Mux integration remains future work. |
 
-Trimmed passing log (2026-10-15 21:12:48 ET, exit 0):
-
-```
-      relname      | relrowsecurity | relforcerowsecurity
- bookshelf_members | t              | t
- bookshelves       | t              | t
- recordings        | t              | t
- stories           | t              | t
- story_bookshelves | t              | t
-(5 rows)
-Supabase RLS checks passed; all public tables have RLS enabled and forced.
-```
-
-A-06 note: the 3-day expiry notice and day-7 reminder only appear when the Bookshelf screen is open; there is no push notification.
-
-**Current live RLS result:** **MET (local Docker container)**. A Codex-sandbox attempt hit `docker.sock: operation not permitted` (exit 126); re-run directly on the box passed with exit 0, all five public tables `relrowsecurity = t` and `relforcerowsecurity = t`. Not run against the hosted Supabase project.
-
-The hosted-project gate remains **NOT met** until the domain-link prerequisites
-and physical-device verification are complete.
+PR #47's 3-day expiry notice and day-7 reminder appear while the Bookshelf
+screen is open; there is no push notification. The hosted RLS result is met,
+while the overall hosted-project readiness remains in progress because device
+verification and other integration work are still outstanding. Apple account
+work is deferred and is not a prerequisite for this PR.
 
 ## Roadmap work
 
@@ -104,10 +145,10 @@ and physical-device verification are complete.
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Hosted Supabase readiness | In progress | [PR #45](https://github.com/ali-peace/story-app/pull/45) | #45 and #46 merged; this draft adds SecureStore and link configuration/docs. Live RLS is MET via the Docker direct-container path (re-verified 2026-10-15). Local remains default; remote auth stays development-only. Deferred: explicit Bookshelf pick after writes; async screen wiring (do not set `EXPO_PUBLIC_STORY_REPOSITORY=supabase` until screens await reads); Mux; real domain, Apple Team ID, Android fingerprint, hosted files, and verified Universal Links/App Links. Hosted-project gate below is not met. Use synthetic data only. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged); draft [PR #49](https://github.com/ali-peace/story-app/pull/49) | Hosted RLS and association deploy are MET; this draft records hosted auth wiring and package/EAS setup. Local remains default and remote auth stays development-only. Async screen wiring, explicit Bookshelf pick after writes, Mux, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this draft. Use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |
-| Roadmap 7: Day-7 reminder and on-device encryption | In progress | Hosted gate + A-06 warning (vivi/hosted-gate-a06) | The 3-day warning and day-7 reminder are implemented in this draft. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
+| Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
 | Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Build account/profile setup, child and Bookshelf creation, and multi-Bookshelf Library behavior on the cloud repository. |
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry are Assumption (logged); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |

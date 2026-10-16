@@ -1,7 +1,6 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 const appIdentifier = 'com.alipeace.familystory';
-const authCallbackPath = '/auth/callback';
 
 function getConfiguredAuthLinkHost(): string | undefined {
   const candidate = process.env.EXPO_PUBLIC_AUTH_LINK_HOST?.trim();
@@ -43,7 +42,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android.intentFilters = [{
       action: 'VIEW',
       autoVerify: true,
-      data: [{ scheme: 'https', host: authLinkHost, pathPrefix: authCallbackPath }],
+      data: [{ scheme: 'https', host: authLinkHost, path: '/auth/callback' }],
       category: ['BROWSABLE', 'DEFAULT'],
     }];
   } else {
