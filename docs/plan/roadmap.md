@@ -2,7 +2,7 @@
 
 This roadmap specifies cold-startable work. The PRD is the source of truth for product behavior and copy. Current status is in [progress](progress.md); dated choices are in [decisions](decisions.md) and the [decision register](../architecture/decision-register.md).
 
-Draft status/review playback (#39) is done. Next near-term items are the Watercolor Garden UI pass, then app icon/splash, then Your Library navigation as needed. The next cloud milestone is Supabase Auth and database plus Mux video on free tiers. The current local repository remains available behind the StoryRepository and AuthProvider seams. The cloud milestone may use synthetic data for integration work; real family media remains blocked by the privacy and retention gates below. Full Parent setup, invitations, book selection, sharing, and notification journeys are sequenced in items 9–12.
+Draft status/review playback (#39), the Watercolor Garden UI pass (#42), icon/splash (#43), and the A-06 expiry notices (#47) are done. Next near-term item is Your Library navigation (item 1). The next cloud milestone is Supabase Auth and database plus Mux video on free tiers. The current local repository remains available behind the StoryRepository and AuthProvider seams. The cloud milestone may use synthetic data for integration work; real family media remains blocked by the privacy and retention gates below. Full Parent setup, invitations, book selection, sharing, and notification journeys are sequenced in items 9–12.
 
 All app verification commands below run from apps/app. The app package scripts checked for this plan are lint, test:sweep, and check:dev-login. The repository prototype checker is at ../../scripts/prototype-check.cjs relative to apps/app; there is no apps/app/scripts/prototype-check.cjs.
 
@@ -604,6 +604,7 @@ The current app has one synthetic Bookshelf. The PRD includes account/profile se
 ### Acceptance criteria
 
 - A signed-in Parent can complete basic profile setup, create a Child and Bookshelf, and return to Your Library.
+- Profile setup offers an optional Reader/Parent profile image, and Child creation an optional photo or avatar (PRD §§9.2, 9.4); skipping uses the warm fallback (initials/illustration). Images are family content: IDs only in logs.
 - Your Library lists every Bookshelf the person may access and no other Bookshelf. The selected Bookshelf remains the route context when opening a Story or returning from the Player.
 - A Parent can add a second Child and choose to reuse eligible Stories, invite Readers later, or defer; reusing a Story creates availability links without duplicate Story/media records.
 - Creating a Bookshelf does not automatically grant its Readers from another Bookshelf access. Unknown Bookshelf/Story IDs show unavailable states and never resolve to fixtures.
@@ -702,7 +703,7 @@ Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Sto
 ### Exact files and modules
 
 - Draft review screen and note input (from PR #39), Story/draft types and the local manifest, StoryRepository, Story card and Player heading; exact paths named in the implementation PR.
-- Supabase Story record from item 4, when cloud work lands.
+- Supabase Story record from item 4: add a separate nullable `reader_title` column (migration) because the existing `stories.title` already carries the Book or Personal Story title; the local manifest gets a matching separate field (**Assumption (logged)**).
 
 ### Acceptance criteria
 
@@ -751,7 +752,7 @@ PRD §9.11: after choosing the Book or Personal Story, a Reader with access to m
 
 - The picker lists only Bookshelves where the Reader is an active Reader, with each child's name.
 - With one eligible Bookshelf, the step is skipped and that Bookshelf is shown on review (“For [child]”).
-- Starting from a Bookshelf preselects it; the Reader can change it before review.
+- Starting from a Bookshelf uses that Bookshelf without showing the picker; the picker appears only from a general entry point (PRD §9.11).
 - The chosen Bookshelf survives relaunch, recovery, and upload; Story copy (“Add to [child]'s Bookshelf”) uses it.
 
 ### Behavior spec

@@ -2,9 +2,9 @@
 
 ## Current app
 
-At the 2026-10-15 master snapshot (32ef462, PR #38), the checked-in Expo Router, React Native, and TypeScript app in [apps/app](../../apps/app/) is a local proof of concept. Its Bookshelf, recording, and Story Player screens use synthetic fixtures and bundled sample media. PR #38 added stack navigation for these fixture routes; Your Library and multi-Bookshelf product flows remain unimplemented. The browser prototype remains a separate reference surface and must not be changed.
+At the 2026-10-15 master snapshot (a42cdae, PR #47), the checked-in Expo Router, React Native, and TypeScript app in [apps/app](../../apps/app/) is a local-default proof of concept with a development-only Supabase scaffold. Its Bookshelf, recording, and Story Player screens use synthetic fixtures and bundled sample media, with the Watercolor Garden restyle and A-06 expiry notices; Your Library and multi-Bookshelf product flows remain unimplemented. The browser prototype remains a separate reference surface and must not be changed.
 
-The local StoryRepository and development AuthProvider are the current implementations. They stay selectable behind their interfaces when cloud providers are added. Local media uses app-private storage, a manifest, backup/recovery safeguards, and cautious cleanup. The app has no app-level media encryption; platform file protection is an Assumption (logged) pending device verification. Recording and draft operations stay behind RecordingRepository; playback goes through the existing media adapter.
+The local StoryRepository and development AuthProvider are the current implementations. They stay selectable behind their interfaces alongside the development-only Supabase providers. Local media uses app-private storage, a manifest, backup/recovery safeguards, and cautious cleanup. The app has no app-level media encryption; platform file protection is an Assumption (logged) pending device verification. Recording and draft operations stay behind RecordingRepository; playback goes through the existing media adapter.
 
 ## Boundaries
 
