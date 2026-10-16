@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'supabase-story-mappers-'));
 try {
-  for (const name of ['story-summary', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media']) {
+  for (const name of ['story-summary', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media', 'hosted-preview']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -17,9 +17,14 @@ try {
       outputText
         .replaceAll("'./story-summary'", "'./story-summary.mjs'")
         .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
+        .replaceAll("'expo-constants'", "'./constants.mjs'")
+        .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
         .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'"),
     );
   }
+  await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
+  await writeFile(join(directory, 'sample-media.mjs'), "export const sampleClipByKey = { 'sample-recording': 101 };");
+  globalThis.__DEV__ = true;
   const repositorySource = await readFile(new URL('../src/data/supabase-story-repository.ts', import.meta.url), 'utf8');
   const repositoryText = ts.transpileModule(repositorySource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -27,6 +32,7 @@ try {
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
+    .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
     .replaceAll("'./story-media'", "'./story-media.mjs'");
   await writeFile(join(directory, 'supabase-story-repository.mjs'), repositoryText);
   await writeFile(join(directory, 'supabase-client.mjs'), `
@@ -189,7 +195,7 @@ export async function getSupabaseClient() { return activeClient; }
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
   const upload = {
     submissionId: 'local-test-submission', bookshelfId: 'test-shelf', readerId: reader.id,
-    title: `  ${'x'.repeat(61)}  `, note: '  Synthetic\u0000 note  ', fileCount: 2,
+    title: `  ${'x'.repeat(61)}  `, note: '  Synthetic\u0000 note  ', mediaSource: 101, fileCount: 2,
     async readFile(index) { return new Uint8Array([index + 1]).buffer; },
   };
   const hostedId = 'test-hosted-story';
@@ -201,8 +207,9 @@ export async function getSupabaseClient() { return activeClient; }
   let failFinalize = false;
   let failLookup = false;
   let publishAfterCheck = false;
+  let clientCalls = 0;
   setClient({
-    auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
+    auth: { async getUser() { clientCalls++; return { data: { user: { id: reader.id } }, error: null }; } },
     from(table) {
       assert.equal(table, 'stories');
       return {
@@ -244,6 +251,15 @@ export async function getSupabaseClient() { return activeClient; }
       return { data: hostedId, error: null };
     },
   });
+  for (const mediaSource of ['file://camera/take.mp4', '/camera/take.mp4', 'clips/take.mp4', '101', 102, null, undefined]) {
+    await assert.rejects(supabaseStoryRepository.publishStory({
+      ...upload, mediaSource,
+      readFile() { assert.fail('disallowed media must be rejected before bytes are read'); },
+    }), { message: 'Preview mode only uploads the sample clip; camera takes stay on this device.' });
+    assert.equal(clientCalls, 0, 'disallowed media must be rejected before authorization/reservations');
+    assert.deepEqual(uploadEvents, [], 'disallowed media must never upload or publish');
+    assert.equal(uploadedObjects.size, 0);
+  }
   await assert.rejects(supabaseStoryRepository.publishStory(upload), /^Error: Your Story is still here\. Please try again\.$/);
   assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload'), false,
     'partial media upload must never publish the Story');
@@ -271,7 +287,7 @@ export async function getSupabaseClient() { return activeClient; }
   assert.deepEqual(uploadWrites, firstPaths, 'finalization retries must not rewrite stored bytes');
   const [, publishArguments] = uploadEvents.at(-1);
   assert.equal(publishArguments.story_title, 'x'.repeat(60));
-  assert.equal(publishArguments.story_note, 'Synthetic note');
+  assert.equal(publishArguments.story_note, null, 'publication must ignore any supplied local note');
   assert.deepEqual(publishArguments.target_media_paths, firstPaths);
   uploadEvents.length = 0;
   assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
@@ -330,5 +346,6 @@ export async function getSupabaseClient() { return activeClient; }
   await assert.rejects(supabaseStoryRepository.getStory('test-story', reader), /^Error: Could not open this Story media$/);
   console.log('Supabase story mappers passed.');
 } finally {
+  delete globalThis.__DEV__;
   await rm(directory, { recursive: true, force: true });
 }

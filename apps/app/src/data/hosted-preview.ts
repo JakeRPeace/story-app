@@ -1,4 +1,23 @@
 import Constants from 'expo-constants';
+import { sampleClipByKey } from '@/fixtures/sample-media';
+import type { StoryMedia } from './local-manifest-core';
+
+const HOSTED_SAMPLE_MODULE = sampleClipByKey['sample-recording'];
+
+/** Paths and URIs must never reach the hosted media reader, even in DEV. */
+export function assertHostedSampleModule(source: unknown): asserts source is number {
+  if (typeof source !== 'number' || source !== HOSTED_SAMPLE_MODULE) {
+    throw new Error(__DEV__
+      ? 'Preview mode only uploads the sample clip; camera takes stay on this device.'
+      : 'Preview mode only uploads the sample clip.');
+  }
+}
+
+export function hostedStoryMediaSource(media: StoryMedia): number {
+  const source = media?.kind === 'sample' ? sampleClipByKey[media.sampleKey] : undefined;
+  assertHostedSampleModule(source);
+  return source;
+}
 
 /** app.config.ts sets the marker only for the internal EAS preview profile. */
 export function isHostedPreviewEnabled(): boolean {

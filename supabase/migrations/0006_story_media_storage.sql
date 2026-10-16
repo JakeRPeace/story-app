@@ -134,7 +134,7 @@ $$;
 
 create policy "Readers can publish complete owned uploads" on public.stories
   for insert to authenticated with check (
-    created_by = auth.uid() and story_type = 'personal'
+    created_by = auth.uid() and story_type = 'personal' and note is null
     and private.can_publish_story_upload(id, media_paths)
   );
 create policy "Readers can link uploads only to their reserved Bookshelf" on public.story_bookshelves
@@ -163,8 +163,9 @@ declare shelf_id uuid;
 begin
   select bookshelf_id into shelf_id from public.story_uploads where id = target_upload_id;
   if shelf_id is null then raise exception 'Upload unavailable' using errcode = '42501'; end if;
+  -- Keep the argument for RPC compatibility; preview notes stay on the device.
   insert into public.stories (id, created_by, story_type, title, note, media_paths)
-    values (target_upload_id, auth.uid(), 'personal', story_title, story_note, target_media_paths)
+    values (target_upload_id, auth.uid(), 'personal', story_title, null, target_media_paths)
     on conflict (id) do nothing;
   insert into public.story_bookshelves (story_id, bookshelf_id)
     values (target_upload_id, shelf_id) on conflict (story_id, bookshelf_id) do nothing;

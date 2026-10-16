@@ -1,12 +1,11 @@
 import { Asset } from 'expo-asset';
-import { sampleClipByKey } from '@/fixtures/sample-media';
-import type { StoryMedia } from './local-manifest-core';
+import { assertHostedSampleModule } from './hosted-preview';
 
 /** Web previews upload only the bundled synthetic card, never camera media. */
-export function storyMediaFiles(media: StoryMedia): (() => Promise<ArrayBuffer>)[] {
-  if (media?.kind !== 'sample') return [];
+export function storyMediaFiles(source: number): (() => Promise<ArrayBuffer>)[] {
+  assertHostedSampleModule(source);
   return [async () => {
-    const response = await fetch(Asset.fromModule(sampleClipByKey[media.sampleKey]).uri);
+    const response = await fetch(Asset.fromModule(source).uri);
     if (!response.ok) throw new Error('Sample recording unavailable');
     return response.arrayBuffer();
   }];

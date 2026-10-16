@@ -7,7 +7,8 @@ import {
   type SupabaseStoryLinkRecord,
   type SupabaseStoryRecord,
 } from '@/data/supabase-story-mappers';
-import { sanitizeStoryNote, sanitizeStoryTitle } from './local-manifest-core';
+import { sanitizeStoryTitle } from './local-manifest-core';
+import { assertHostedSampleModule } from './hosted-preview';
 import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload } from './story-media';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, note, media_paths';
@@ -129,6 +130,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
   },
 
   async publishStory(upload): Promise<string> {
+    // Reject before auth, reservations, byte reads, or uploads; keep the DEV explanation.
+    assertHostedSampleModule(upload.mediaSource);
     // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
     try {
       if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > 512) throw new Error();
@@ -166,7 +169,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         target_upload_id: storyId,
         target_media_paths: paths,
         story_title: sanitizeStoryTitle(upload.title) ?? null,
-        story_note: sanitizeStoryNote(upload.note) ?? null,
+        story_note: null,
       });
       if (error || published !== storyId) throw new Error();
       return storyId;

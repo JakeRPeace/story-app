@@ -2,13 +2,14 @@ export const STORY_MEDIA_BUCKET = 'story-media';
 export const STORY_MEDIA_URL_TTL_SECONDS = 300;
 export const STORY_MEDIA_MAX_BYTES = 50 * 1024 * 1024;
 
-/** The only family content in an upload is written to the private Story row. */
+/** Hosted previews accept only the bundled synthetic sample; notes stay local. */
 export interface StoryMediaUpload {
   submissionId: string;
   bookshelfId: string;
   readerId: string;
   title?: string;
-  note?: string;
+  note: null;
+  mediaSource: number;
   fileCount: number;
   readFile(index: number): Promise<ArrayBuffer>;
 }
