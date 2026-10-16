@@ -1,6 +1,6 @@
 # A-08 Region, data residency, backups, and storage: recommendation memo
 
-> **Status note:** Jake's product defaults are decided (2026-10-15, relayed by Zidane): US-only invite beta with A-05 retention rules. Still gated on Freya and counsel sign-off before real family media — those gates are not decided. Mux's 10-asset free cap is fine for testing; paying for more needs Jake. Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must still be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
+> **Status note:** Jake's product defaults are decided (2026-10-15, relayed by Zidane): US-only invite beta with A-05 retention rules. Still gated on Freya and counsel sign-off before real family media — those gates are not decided. Mux's 10-asset free cap is fine for testing; paid usage is deferred until testing nears 10 videos (Jake, 2026-10-15). Freya privacy sign-off, region and processor review, written vendor deletion/backup windows, and restore behavior must still be confirmed before real family media. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14 (product defaults updated 2026-10-15)  
 **Status:** Jake product defaults decided (US-only invite beta + A-05 retention); Freya and counsel/vendor gates remain. Privacy points were reviewed by Freya on 2026-10-14 (see “Privacy confirmations”). Legal points are marked **Counsel** and need legal review; not legal advice.

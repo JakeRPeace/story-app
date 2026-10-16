@@ -239,12 +239,12 @@ The [pricing comparison](../decisions/backend-pricing.md) gives these constraint
 | Mux PAYG comparison | $20 monthly usage credit; 720p storage $0.0024 per minute/month for the first 50,000 stored minutes; delivery after 100,000 free minutes is $0.0008/minute for the first 500,000. A 50-video/250-minute pilot is estimated at $0.60 storage, covered by the credit, but exceeds the 10-asset Free-plan cap and requires PAYG/card. |
 | Supabase production gotcha | Custom SMTP provider cost is not included; production magic links need a configured email sender. Supabase Pro starts at $25/month and is outside the free-tier milestone. |
 
-**Assumption (logged):** Keep the initial Mux proof within 10 stored assets and do not add PAYG billing without a new approval. Check that Supabase Free can meet the required backup/restore and retention controls; the pricing note does not establish that it can. A free plan that cannot satisfy A-05/A-08 is not approved for real family media.
+**Deferred (Jake, 2026-10-15):** Keep the initial Mux proof within 10 stored assets; revisit paid (PAYG) usage when testing nears the 10-video limit. Check that Supabase Free can meet the required backup/restore and retention controls; the pricing note does not establish that it can. A free plan that cannot satisfy A-05/A-08 is not approved for real family media.
 
 ### Prerequisites
 
 - Freya's privacy sign-off on cloud family media, and written processor terms for Supabase, Mux, and the email provider. Confirm region, subprocessors, per-asset deletion/backups, and deletion windows in writing.
-- A-08: Jake approved US-only invite beta with A-05 retention rules, gated on Freya and counsel sign-off. Mux's 10-asset free cap is fine for testing; paying for more needs Jake. Counsel items remain for counsel.
+- A-08: Jake approved US-only invite beta with A-05 retention rules, gated on Freya and counsel sign-off. Mux's 10-asset free cap is fine for testing; paid usage is deferred until testing nears 10 videos (Jake, 2026-10-15). Counsel items remain for counsel.
 - Counsel must confirm COPPA applicability, the verifiable-consent method and notice, consent withdrawal, and associated erasure behavior. The A-08 proposal is a gate, not approval to collect real data or ship the consent flow.
 - Compare free-tier limits with expected pilot size before creating real accounts. Use synthetic data and no more than 10 Mux stored assets for the first proof.
 - Keep Supabase URL and client publishable key in managed environment configuration; keep Mux API, signing, service-role, and webhook secrets only in server-function environment secrets. Never commit keys.
@@ -307,7 +307,7 @@ New backend files at the repository root:
 
 - Supabase owns Auth and relational metadata; Mux owns private media. The local repository and AuthProvider remain selectable behind their seams.
 - All Parent/Reader membership checks are enforced server-side with row-level security and function-level checks.
-- The notification event appears in the in-app notification center, can be marked read, and opens the submitted Story when tapped (**Assumption (logged)**).
+- The notification event appears in the in-app notification center, can be marked read, and opens the submitted Story when tapped (in-app only decided by Jake, 2026-10-15; mark-read/tap-through **Assumption (logged)**).
 - Client code contains no provider secret. All keys are injected from environment configuration and absent from Git.
 - Each upload is retry-safe and idempotent, uses private short-lived URLs, retains the local copy until finalization, and does not promise background completion.
 - A-05 deletion, A-06 recovery, and A-08 retention/backup rules are implemented only after their sign-off gates; backup restore reapplies tombstones before data is served. No real-data implementation or use begins until consent and withdrawal behavior is approved by counsel and reflected in the product flow.
@@ -316,13 +316,13 @@ New backend files at the repository root:
 ### Behavior spec
 
 - **Deletion, recovery, expiry, retention:** Follow A-05: remove live access immediately; ordinary user deletion has a 30-day recovery window; formal erasure completes within 30 days; keep encrypted daily database backups no more than 30 days and reapply tombstones before a restore serves data. The exact user restore control remains P-05. Reader account deletion preserves attribution unless the Reader chooses “Also delete my Stories” or requests formal erasure; Parent account deletion removes that Parent's Library, Bookshelves, and child data. Either Parent or Reader may trigger full Story erasure. Mux is the only cloud media copy; delete the local copy only after checksum-confirmed server finalization, then remove the asset, renditions, and thumbnails through the A-05 path. No offline copies persist beyond next sync. The 7-day incomplete server/vendor upload expiry and 14-day ordinary local draft expiry with day-7 reminder and 3-day warning (decided by Jake, 2026-10-15) are roadmap targets, not current cloud behavior. Recovered/restored drafts never auto-expire. Vendor deletion windows must be confirmed before real family media.
-- **Permissions:** Parent can see all Stories on owned Bookshelves, manage Readers, share an existing Story among their Bookshelves, and remove availability there. Reader sees and plays only their own Stories on each active Reader Bookshelf and can add a Story there. Removal blocks that Reader from past Stories as well as new ones; re-invitation restores access to their own past Stories on that Bookshelf (**Assumption (logged)**). The child has no account. RLS and server functions enforce these rules, including direct Story URLs and playback-token issuance.
+- **Permissions:** Parent can see all Stories on owned Bookshelves, manage Readers, share an existing Story among their Bookshelves, and remove availability there. Reader sees and plays only their own Stories on each active Reader Bookshelf and can add a Story there. Removal blocks that Reader from past Stories as well as new ones; re-invitation restores access to their own past Stories on that Bookshelf (decided by Jake, 2026-10-15). The child has no account. RLS and server functions enforce these rules, including direct Story URLs and playback-token issuance.
 - **Reader attribution:** Store a stable readerId and a display-name snapshot on each submitted Story so A-05 attribution survives account deletion; **Assumption (logged)** as the implementation mechanism. A Reader account deletion preserves existing attribution by name where available. Use “Read by [Reader name]”; if unavailable, “Read by someone special”. Never replace the original Reader with the Parent, current account, or recovery operator.
 - **Offline and failure states:** Upload and playback require internet. Offline upload leaves the local draft intact; retry uses the same submission ID and may create a fresh session if Mux's 7-day session expired. On relaunch, resume an unfinished upload once when the Reader opens the app on a working network; if it fails, show Try Again. Background transfer continues only where the OS allows; keep the app open and make no “You can close the app” promise. Playback failure does not delete or unlink a Story. Do not auto-fallback to fixtures on network or authorization errors.
 - **Exact PRD copy:** Welcome actions “Create an Account” and “Log In”; upload progress “Adding your Story — [progress]%”; failure “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again”; success “Your Story is on Bitsy's Bookshelf! ❤️” / “Bitsy can watch it whenever she wants.” / “Done”; playback failure “We couldn't play this Story right now.” / “Check your connection and try again.” / “Try Again”; Parent notification body “Grandma just added a new Story to Bitsy's Bookshelf!” with the Story title. Use the PRD's child-specific copy with synthetic names in test data.
 - **Assumption (logged): Cloud Auth and web session.** Use the same Supabase account on mobile and web; the magic-link callback establishes a session on the requesting client and returns only to an allow-listed route. A link opened on another client is rejected with a request-new-link path; require confirmation before replacing another signed-in account. Use field “Email address”; action “Send sign-in link”; success “Check your email for a sign-in link.”; expired link “This sign-in link has expired. Request a new one.” with “Send a new link”; send error “We couldn't send your sign-in link. Try again.” with “Try Again”; unavailable Bookshelf “This Bookshelf isn't available to your account.” with “Back to Your Library”; offline Library load “We couldn't load Your Library. Check your connection and try again.” with “Try Again”.
-- **Assumption (logged): Invitation behavior.** Use email-only invitations with seven-day expiry. Resend replaces the pending token; cancellation invalidates it. Acceptance must use the invited email account, matched case-insensitively; never infer identity across distinct addresses. Existing PRD duplicate, pending, expired, declined, cancel, and corrected-invite states remain required.
-- **Assumption (logged): Parent notification.** Deliver one in-app notification per successfully finalized Story. It names the Reader, child, and Story title when known; mark-read is available; tap-through opens the Story. No push or email notification in MVP.
+- **Invitation behavior:** email-only invitations with seven-day expiry (decided by Jake, 2026-10-15). Token handling is **Assumption (logged)**: Resend replaces the pending token; cancellation invalidates it. Acceptance must use the invited email account, matched case-insensitively; never infer identity across distinct addresses. Existing PRD duplicate, pending, expired, declined, cancel, and corrected-invite states remain required.
+- **Parent notification (in-app only decided by Jake, 2026-10-15):** Deliver one in-app notification per successfully finalized Story. It names the Reader, child, and Story title when known; mark-read is available; tap-through opens the Story. No push or email notification in MVP.
 
 ### Exact verification commands
 
@@ -620,7 +620,7 @@ The current app has one synthetic Bookshelf. The PRD includes account/profile se
 
 ### Context
 
-The PRD includes Reader invitations, pending/accepted/expired/declined states, cancellation, duplicate prevention, and removal/re-invitation. Depend on item 4 Auth and item 9 Bookshelf ownership. Initial email delivery, seven-day expiry, token replacement, and invited-account matching are **Assumption (logged)**.
+The PRD includes Reader invitations, pending/accepted/expired/declined states, cancellation, duplicate prevention, and removal/re-invitation. Depend on item 4 Auth and item 9 Bookshelf ownership. Email delivery and seven-day expiry are decided (Jake, 2026-10-15); token replacement and invited-account matching are **Assumption (logged)**.
 
 ### Exact files and modules
 
@@ -634,7 +634,7 @@ The PRD includes Reader invitations, pending/accepted/expired/declined states, c
 - A Parent selects one or more owned Bookshelves, enters an email, and sends an invitation. The invitation expires seven days after issue. Resend creates a new token and invalidates the previous token; cancellation invalidates it.
 - Acceptance requires authentication with the invited email (case-insensitive match). A different signed-in account receives no access until it uses the invited address. Do not merge identities based on similar or different contact details.
 - Duplicate active and pending invitations show the PRD copy. Expired and declined invitations grant no access; a Parent can send a corrected/new invitation after cancellation, expiry, or decline.
-- Removing a Reader immediately blocks their Bookshelf access, including their own past Stories. Re-inviting restores access to their own existing Stories there (**Assumption (logged)**); Parent and child access to the Stories remains.
+- Removing a Reader immediately blocks their Bookshelf access, including their own past Stories. Re-inviting restores access to their own existing Stories there (decided by Jake, 2026-10-15); Parent and child access to the Stories remains.
 - RLS denies direct access to the same Bookshelf and Stories after removal, not only the Library listing.
 
 ### Behavior spec
@@ -672,7 +672,7 @@ The PRD includes public-domain book search, manual entry when a book is unavaila
 
 ### Context
 
-The PRD includes adding an existing Story to other Bookshelves, removing availability from one Bookshelf, deleting a Story everywhere, and notifying the owning Parent. Build after items 4, 9, 10, and 11. A-05 defines deletion timing; P-05 is decided (confirm screen that names the Story, then 30-day Undo through Recently Deleted). In-app Parent notification is **Assumption (logged)**.
+The PRD includes adding an existing Story to other Bookshelves, removing availability from one Bookshelf, deleting a Story everywhere, and notifying the owning Parent. Build after items 4, 9, 10, and 11. A-05 defines deletion timing; P-05 is decided (confirm screen that names the Story, then 30-day Undo through Recently Deleted). In-app-only Parent notification is decided (Jake, 2026-10-15).
 
 ### Exact files and modules
 
@@ -685,8 +685,8 @@ The PRD includes adding an existing Story to other Bookshelves, removing availab
 
 - A Parent can share one Story to another owned Bookshelf without duplicating media. An existing target link cannot be added twice. Removing from one Bookshelf does not remove access on other Bookshelves.
 - Global deletion immediately removes live access everywhere. Show a confirm screen that names the Story; offer 30-day Undo through Recently Deleted (P-05). Ordinary user deletion follows A-05's 30-day recovery window; formal erasure completes within 30 days and removes originals, renditions, thumbnails, CDN/offline copies, and later restores via tombstone replay.
-- Reader-submitted Stories are immutable to Readers. Ordinary Reader account deletion preserves Story attribution; formal erasure is a separate request and deletes the Reader's Stories under A-05.
-- The Parent receives one in-app notification per finalized Story, can mark it read, and tapping it opens that Story (**Assumption (logged)**). The notification names Reader, child, and Book/title when known. Reader confirmation stays in-app; no push/email is sent.
+- Reader-submitted Stories are immutable to Readers, except that the owning Reader may edit the Story title at any time (Jake, 2026-10-15; item 14). Ordinary Reader account deletion preserves Story attribution; formal erasure is a separate request and deletes the Reader's Stories under A-05.
+- The Parent receives one in-app notification per finalized Story, can mark it read, and tapping it opens that Story (in-app only decided by Jake, 2026-10-15; mark-read/tap-through **Assumption (logged)**). The notification names Reader, child, and Book/title when known. Reader confirmation stays in-app; no push/email is sent.
 
 ### Behavior spec
 
@@ -713,11 +713,11 @@ Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Sto
 - With no title, cards and Player show the Book title, the Personal Story prompt, or “[Reader name]'s Story” (**Assumption (logged)**); the default is never stored.
 - The title survives Record Again, relaunch, draft recovery, and upload; existing drafts and Stories migrate with no title and lose nothing.
 - The title never appears in logs, error reports, analytics, or Mux metadata; tests assert IDs only.
-- Editing after submission is out of scope until Jake decides (conflicts with item 12's Reader immutability).
+- The owning Reader can edit the title at any time, including after submission (Jake, 2026-10-15), from **Edit title** in the Story's menu on the card and in the Player (**Assumption (logged)**). Same limit and default rules; clearing restores the default. Parents and other Readers cannot edit it. The edit updates only the title field and never touches media, attribution, Bookshelf links, or the note.
 
 ### Behavior spec
 
-- **Permissions:** only the owning Reader sets the title; anyone who can watch the Story on that Bookshelf sees it.
+- **Permissions:** only the owning Reader sets or edits the title (server-enforced after submission); anyone who can watch the Story on that Bookshelf sees it.
 - **Deletion:** deleting or discarding the Story/draft removes the title with it.
 - **Privacy:** same as listener notes; IDs only outside the Story record.
 

@@ -4,10 +4,12 @@ The roadmap resolves choices supported by the PRD, Jake's decisions, the A-06/A-
 
 ## For Jake
 
-1. **Story title editing after submission (Roadmap 14):** may the owning Reader change the title after the Story is added? Roadmap 12 currently says Reader-submitted Stories are immutable to Readers. Until decided, the title is editable at review only.
-2. **Logged product assumptions:** approve or change email-only invitations with 7-day expiry (Roadmap 10), in-app-only Parent notifications (Roadmap 12), and removed-Reader access (loses access until re-invited).
-3. **Recording limit (after device measurements, Roadmap 8):** confirm the assumed 30-minute / 720p / 10 Mbps limit and the Reader-facing explanation.
-4. **Paid Mux usage:** only if testing exceeds the 10-asset free cap.
+No blocking items. Resolved 2026-10-15 (Jake, relayed by Zidane): Story title editing at any time by the owning Reader; email invites with 7-day expiry, in-app-only Parent notifications, and removed-Reader access are decided.
+
+**Deferred with triggers (not blocking):**
+
+- **Recording limits** (30 min / 720p / 10 Mbps): revisit when measured on a physical phone (Roadmap 8).
+- **Paid Mux usage:** revisit when testing nears the free 10-video limit.
 
 ## Housekeeping for Jake
 
