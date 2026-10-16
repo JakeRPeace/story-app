@@ -32,7 +32,7 @@ const normalize = value => realParse(JSON.stringify(value));
 
 class Kill extends Error {}
 class Disk {
-  constructor(platform, seed, removed = []) {
+  constructor(platform, seed, removed = [], discardedClips = []) {
     this.platform = platform;
     this.data = new Map(seed);
     this.removed = new Set(removed);
@@ -47,10 +47,13 @@ class Disk {
     this.before = this.readableStories();
     this.retainedFiles = new Map();
     if (platform === 'native') for (const text of this.data.values()) for (const story of this.records(text)) {
-      if (this.removed.has(story.id)) continue;
       for (const media of [story.media, story.previousMedia]) {
+        const previous = media === story.previousMedia;
+        if (!previous && this.removed.has(story.id)) continue;
         const paths = media?.kind === 'file' ? [media.relativePath] : media?.kind === 'segments' ? media.relativePaths : [];
-        for (const path of paths) if (this.data.has(`document/${path}`)) this.retainedFiles.set(`document/${path}`, this.data.get(`document/${path}`));
+        for (const path of paths) if ((previous || !discardedClips.includes(path)) && this.data.has(`document/${path}`)) {
+          this.retainedFiles.set(`document/${path}`, this.data.get(`document/${path}`));
+        }
       }
     }
     this.manifest = platform === 'native' ? 'document/stories/manifest.json' : key;

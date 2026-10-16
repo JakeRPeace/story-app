@@ -193,6 +193,72 @@ function scenarios(platform) {
       },
     },
     ...(platform === 'native' ? [
+      ...[false, true].map(replacement => {
+        const first = 'stories/local-missing-media-first.mp4';
+        const missing = 'stories/local-missing-media-missing.mp4';
+        const priorPaths = ['stories/local-missing-media-prior1.mp4', 'stories/local-missing-media-prior2.mp4'];
+        const prior = { kind: 'segments', relativePaths: priorPaths };
+        const draft = record('missing-media', platform, {
+          state: 'draft', createdAt: new Date(now - 86400000).toISOString(),
+          updatedAt: new Date(now - 11 * 60 * 1000).toISOString(), durationMs: 9000,
+          media: { kind: 'segments', relativePaths: [first, missing] },
+          ...(replacement ? { previousMedia: prior, previousDurationMs: 4000 } : {}),
+        });
+        const pendingPath = 'stories/local-missing-media-pending.mp4';
+        const pending = { draftId: draft.id, readerId: draft.readerId, bookshelfId: draft.bookshelfId,
+          cacheFileName: 'replacement.mov', importPath: pendingPath, createdAt: draft.createdAt, durationMs: 2000 };
+        return {
+          name: replacement ? 'restore prior take after missing replacement segment' : 'partial segment needs-check',
+          discardedClips: replacement ? [first] : [],
+          seed: [[manifest, json([draft, one])], [`document/${first}`, 'surviving-new-segment'],
+            [`document/${one.media.relativePath}`, 'unrelated-video'],
+            ...(replacement ? [...priorPaths.map(path => [`document/${path}`, 'intact-previous-' + path]),
+              [path('pending-take'), JSON.stringify(pending)], ['cache/Camera/replacement.mov', 'pending-camera-segment'],
+              [`document/${pendingPath}`, 'pending-import'], [`document/${pendingPath}.tmp`, 'pending-import']] : [])],
+          run: async (world, disk) => {
+            const before = realParse(disk.data.get(manifest)).stories.find(story => story.id === draft.id);
+            await world.repo.retryLoad();
+            if (!replacement && before.media?.relativePaths?.includes(missing)) assert.equal(world.repo.useLocalStories().needsCheck, true);
+          },
+          final: async (world, disk) => {
+            await final(world, disk, [draft.id, one.id]);
+            const current = realParse(disk.data.get(manifest)).stories.find(story => story.id === draft.id);
+            assert.deepEqual(current.media, replacement ? prior : { kind: 'segments', relativePaths: [first] });
+            assert.equal(current.previousMedia, undefined);
+            assert.equal(current.durationMs, replacement ? 4000 : undefined);
+            assert.equal(world.store.tombstones().includes(draft.id), false);
+            if (replacement) {
+              for (const path of priorPaths) assert.equal(disk.data.get(`document/${path}`), 'intact-previous-' + path);
+              assert.ok(!disk.data.has(`document/${first}`) || world.store.protectedClipPaths().includes(first),
+                'an interrupted cleanup may leave the discarded segment protected by Repair');
+              assert.equal(disk.data.has('cache/Camera/replacement.mov'), false);
+              assert.equal(disk.data.has(`document/${pendingPath}`), false);
+              assert.equal(world.store.readPendingTake(), null);
+              assert.equal(world.repo.useLocalStories().pendingTake, null);
+            } else assert.equal(disk.data.get(`document/${first}`), 'surviving-new-segment');
+          },
+        };
+      }),
+      {
+        name: 'expiry protects previousMedia before removal journal',
+        seed: [[manifest, json([record('expiring-replacement', platform, {
+          state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt,
+          previousMedia: { kind: 'file', relativePath: 'stories/local-expiring-replacement-prior.mp4' },
+        }), one])],
+        ['document/stories/local-expiring-replacement-take.mp4', 'expired-new-take'],
+        ['document/stories/local-expiring-replacement-prior.mp4', 'intact-prior-take'],
+        [`document/${one.media.relativePath}`, 'unrelated-video']],
+        removed: ['local-expiring-replacement'],
+        run: async world => {
+          const loaded = await world.core.loadManifest(world.store);
+          await world.core.cleanupManifest(world.store, loaded.records.filter(world.core.validManifestRecord), [], now);
+        },
+        final: async (world, disk) => {
+          await final(world, disk, [one.id], ['local-expiring-replacement']);
+          assert.equal(disk.data.get('document/stories/local-expiring-replacement-prior.mp4'), 'intact-prior-take');
+          assert.equal(disk.data.has('document/stories/local-expiring-replacement-take.mp4'), false);
+        },
+      },
       ...['file', 'segments'].flatMap(kind => [false, true].map(replaceExistingMedia => {
         const first = 'stories/local-segments-first.mp4';
         const second = 'stories/local-segments-second.mp4';
@@ -309,7 +375,7 @@ function scenarios(platform) {
 let crashCount = 0;
 for (const platform of ['native', 'web']) {
   for (const flow of scenarios(platform)) {
-    const complete = new Disk(platform, flow.seed, flow.removed);
+    const complete = new Disk(platform, flow.seed, flow.removed, flow.discardedClips);
     const initial = boot(complete);
     await flow.run(initial, complete);
     const operations = complete.count;
@@ -317,7 +383,7 @@ for (const platform of ['native', 'web']) {
     await flow.final(initial, complete);
     complete.assertBackupsNoteFree(`${platform} ${flow.name}: complete`);
     for (let nth = 1; nth <= operations; nth++) {
-      const disk = new Disk(platform, flow.seed, flow.removed);
+      const disk = new Disk(platform, flow.seed, flow.removed, flow.discardedClips);
       const world = boot(disk);
       disk.killAt = nth;
       try { await flow.run(world, disk); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }

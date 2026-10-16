@@ -13,7 +13,7 @@ import {
 import { localStore } from './local-store';
 import { clearDraftReminder } from './draft-expiry-notice';
 
-import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, recoverMissingMedia, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
@@ -93,12 +93,14 @@ async function clearReminderDismissal(draftId: string): Promise<void> {
 }
 
 async function deleteMedia(record: LocalStoryRecord, includeId = true) {
-  const entries = [...(includeId ? [record.id] : []), ...fileReferences([record])];
+  const protection = await checkProtection(localStore);
+  const referenced = fileReferences([...stories, ...unknownRecords]);
+  const paths = [...fileReferences([record])].filter((path) => !protection.paths.has(path) && !referenced.has(path));
+  const entries = [...(includeId ? [record.id] : []), ...paths];
   // A durable removal replay may already have committed these entries and
   // deleted the clip. Avoid immediately pruning that new deletion history.
-  const protection = await checkProtection(localStore);
   const allowed = !protection.needsCheck && (entries.every((entry) => protection.tombstones.has(entry)) || await localStore.appendTombstones(entries));
-  if (allowed) fileReferences([record]).forEach((path) => localStore.deleteClip(path));
+  if (allowed) paths.forEach((path) => localStore.deleteClip(path));
   await refreshProtection();
   notify();
 }
@@ -186,6 +188,9 @@ export function hydrateLocalStories(): Promise<void> {
       const loaded = await readRecords();
       stories = loaded.records;
       unknownRecords = loaded.unknown;
+      stories = await recoverMissingMedia(localStore, stories, unknownRecords, Date.now());
+      pendingTake = localStore.readPendingTake();
+      await refreshProtection();
       if (!needsCheck && !pendingTakeNeedsCheck) {
         const swept = localStore.sweepCameraCache();
         if (swept !== undefined) log('camera cache swept');

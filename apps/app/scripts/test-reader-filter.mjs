@@ -54,6 +54,7 @@ try {
   await writeFile(join(directory, 'local-manifest-core.mjs'), `
 export const checkProtection = async () => ({}), cleanupManifest = async () => [], fileReferences = () => new Set();
 export const loadManifest = async () => ({ records: [] }), persistManifest = async () => {};
+export const recoverMissingMedia = async (_, records) => records;
 export const repairPendingStoryRemovals = async () => ({}), sanitizeStoryNote = value => value, sanitizeStoryTitle = value => value;
 export const validManifestRecord = () => true, restoreFromNewestBackup = async () => ({}), startFresh = async () => {};
 export const DRAFT_RETENTION_DAYS = 14;
