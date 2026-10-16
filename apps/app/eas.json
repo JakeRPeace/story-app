@@ -14,7 +14,10 @@
     },
     "production": {
       "autoIncrement": true,
-      "distribution": "store"
+      "distribution": "store",
+      "env": {
+        "FAMILY_STORY_HOSTED_GATE": "closed"
+      }
     }
   }
 }

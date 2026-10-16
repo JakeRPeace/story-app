@@ -1,5 +1,8 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { assertProductionBuildAllowed } = require('./scripts/production-build-gate.cjs');
+
 const appIdentifier = 'com.alipeace.familystory';
 
 function getConfiguredAuthLinkHost(): string | undefined {
@@ -27,6 +30,7 @@ function getConfiguredAuthLinkHost(): string | undefined {
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
+  assertProductionBuildAllowed();
   const authLinkHost = getConfiguredAuthLinkHost();
   const ios: NonNullable<ExpoConfig['ios']> = {
     ...config.ios,

@@ -64,15 +64,15 @@ Status: **In progress** on vivi/reader-filter.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
-| Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning. |
+| Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning; production builds hard-fail via a tooling gate. |
 
 The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
-a peacefamily identifier; it was reverted and Jake locked
+a different identifier; it was reverted and Jake locked
 `com.alipeace.familystory`. The EAS-managed Android upload keystore for
 `com.alipeace.familystory` has key alias
 `588a91817b42d48b349d715de406750a`, SHA-256
 `69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71`;
-assetlinks uses that package and fingerprint. The earlier peacefamily keystore
+assetlinks uses that package and fingerprint. The earlier keystore
 (from the reverted attempt, alias `6fa10726f1329cf1b0be653aa5480ff1`) is
 unused. No keystore files are committed.
 
@@ -208,3 +208,24 @@ If using the configured Entire integration, settings are in `.entire/settings.js
 - Link meaningful work to the Markdown document it changes and update the decision register when a durable decision changes.
 - Reserve release milestones for an actual target version/date. Use project milestones or issue groups for near-term work.
 - The browser prototype remains a UX reference; product implementation is in apps/app. Preserve dist/ and run its existing check from the correct repository-relative path.
+
+### Production build gate (tooling)
+
+`eas build --profile production` hard-fails until the hosted gate is met:
+`apps/app/app.config.ts` calls `scripts/production-build-gate.cjs`, which throws
+when `EAS_BUILD_PROFILE=production` unless `FAMILY_STORY_HOSTED_GATE=open`; the
+same script runs on the EAS builder as the `eas-build-pre-install` hook.
+`eas.json` production pins `FAMILY_STORY_HOSTED_GATE=closed`, so clearing the
+gate needs a reviewed PR. Development and preview are unaffected.
+
+### story.peaces.lol AASA (for Zidane/Freya)
+
+`/.well-known/apple-app-site-association` on story.peaces.lol still returned a
+`TEAMID.com.peacefamily.familystory` placeholder after #50's deploy. Source:
+a stale Cloudflare edge-cache entry from an earlier out-of-repo Pages deploy
+(the old `/workspace/story-links-site` upload, which then contained the AASA).
+The response carried `cache-control: public, s-maxage=604800` and `age` ~3100s;
+the current Pages deployment and the same URL with a cache-busting query both
+return 404, and no Worker is involved (Pages project `family-story-links` is the
+only origin). Fix: purge that URL in the peaces.lol zone (Caching → Purge
+custom URL) or wait for the 7-day s-maxage to expire. No AASA is in `web/links/`.
