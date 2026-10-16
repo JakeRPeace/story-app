@@ -22,8 +22,8 @@ try {
   const readerId = '20000000-0000-4000-8000-000000000002';
   const environment = {
     MUX_UPLOAD_ENABLED: 'on', MUX_TOKEN_ID: 'test-only-id', MUX_TOKEN_SECRET: 'test-only-secret',
-    MUX_SIGNING_KEY_ID: 'test-only-signing-id', MUX_SIGNING_PRIVATE_KEY: 'test-only-signing-key',
-    SUPABASE_URL: 'https://supabase.example.com', SUPABASE_PUBLISHABLE_KEY: 'test-only-public-key',
+    SUPABASE_URL: 'https://rpnvfmdaceodbcvysdra.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'test-only-public-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'test-only-service-key',
   };
   const request = (body = input, headers = {}, method = 'POST') => new Request('https://edge.example.com/mux-upload', {
     method,
@@ -33,9 +33,16 @@ try {
   const neverFetch = () => { throw new Error('Unexpected network request'); };
   assert.equal((await createMuxUploadHandler({}, neverFetch)(request())).status, 501);
   assert.equal((await createMuxUploadHandler({ ...environment, MUX_UPLOAD_ENABLED: undefined }, neverFetch)(request())).status, 501);
-  for (const name of ['MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'MUX_SIGNING_KEY_ID', 'MUX_SIGNING_PRIVATE_KEY']) {
+  for (const name of ['MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY']) {
     assert.equal((await createMuxUploadHandler({ ...environment, [name]: undefined }, neverFetch)(request())).status, 501);
   }
+  for (const url of ['https://other-project.supabase.co', 'https://rpnvfmdaceodbcvysdra.example.com',
+    'https://rpnvfmdaceodbcvysdra.supabase.co.untrusted.example.com', 'http://rpnvfmdaceodbcvysdra.supabase.co',
+    'http://localhost:54321']) {
+    const denied = await createMuxUploadHandler({ ...environment, SUPABASE_URL: url }, neverFetch)(request());
+    assert.equal(denied.status, 403, 'the server project gate rejects non-allowlisted hosts before any network access');
+  }
+  assert.equal((await createMuxUploadHandler({ ...environment, SUPABASE_URL: 'invalid-url' }, neverFetch)(request())).status, 501);
   const handler = createMuxUploadHandler(environment, neverFetch);
   assert.equal((await handler(request(input, { authorization: '' }))).status, 401);
   assert.equal((await handler(request(input, { origin: 'https://untrusted.example.com' }))).status, 403);
@@ -52,46 +59,206 @@ try {
   }))).status, 400);
 
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status });
-  let calls = [];
-  const fetcher = async (url, options) => {
-    const target = String(url);
-    calls.push({ target, options });
-    if (target.endsWith('/auth/v1/user')) return json({ id: readerId });
-    if (target.includes('/rest/v1/story_uploads')) return json([{ id: input.storyId, reader_id: readerId }]);
-    assert.equal(target, 'https://api.mux.com/video/v1/uploads');
-    return json({ data: { id: 'test-upload-id', url: 'https://uploads.example.com/test-upload' } });
+  const fixture = (reservation = {}, upload = {}) => {
+    const state = {
+      calls: [], created: new Map(),
+      reservation: { id: input.storyId, reader_id: readerId, mux_upload_id: null, mux_asset_id: null, ...reservation },
+      upload: { id: 'test-upload-id', url: 'https://uploads.example.com/test-upload', ...upload },
+    };
+    state.fetcher = async (url, options = {}) => {
+      const target = new URL(String(url));
+      const method = options.method || 'GET';
+      state.calls.push({ target, method, options });
+      const headers = new Headers(options.headers);
+      if (target.pathname === '/auth/v1/user') {
+        assert.equal(headers.get('authorization'), 'Bearer test-only-jwt');
+        assert.equal(headers.get('apikey'), environment.SUPABASE_PUBLISHABLE_KEY);
+        return json({ id: readerId });
+      }
+      if (target.pathname === '/rest/v1/story_uploads') {
+        assert.equal(target.searchParams.get('id'), `eq.${input.storyId}`);
+        assert.equal(target.searchParams.get('bookshelf_id'), `eq.${input.bookshelfId}`);
+        assert.equal(target.searchParams.get('reader_id'), `eq.${readerId}`);
+        assert.equal(target.searchParams.get('select'), 'id,reader_id,mux_upload_id,mux_asset_id');
+        if (method === 'GET') {
+          assert.equal(headers.get('authorization'), 'Bearer test-only-jwt', 'reservation access and conflict re-reads use caller RLS');
+          assert.equal(headers.get('apikey'), environment.SUPABASE_PUBLISHABLE_KEY);
+          return json([{ ...state.reservation }]);
+        }
+        assert.equal(method, 'PATCH');
+        assert.equal(headers.get('authorization'), `Bearer ${environment.SUPABASE_SERVICE_ROLE_KEY}`);
+        assert.equal(headers.get('apikey'), environment.SUPABASE_SERVICE_ROLE_KEY);
+        assert.equal(headers.get('prefer'), 'return=representation');
+        const patch = JSON.parse(options.body);
+        assert.ok(Object.keys(patch).every((key) => ['mux_upload_id', 'mux_asset_id'].includes(key)), 'only vendor ids are persisted');
+        const filter = target.searchParams.get('mux_upload_id');
+        if ('mux_upload_id' in patch) {
+          assert.equal(filter, 'is.null', 'binding writes may never replace an existing upload');
+          if (state.reservation.mux_upload_id !== null) return json([]);
+        } else {
+          assert.equal(filter, `eq.${state.reservation.mux_upload_id}`, 'asset writes must match the stored upload');
+        }
+        Object.assign(state.reservation, patch);
+        return json([{ ...state.reservation }]);
+      }
+      assert.equal(target.origin, 'https://api.mux.com');
+      assert.equal(headers.get('authorization'), `Basic ${btoa(`${environment.MUX_TOKEN_ID}:${environment.MUX_TOKEN_SECRET}`)}`);
+      assert.equal(headers.has('apikey'), false, 'Supabase credentials never go to Mux');
+      if (method === 'POST') {
+        assert.equal(target.pathname, '/video/v1/uploads');
+        const key = headers.get('idempotency-key');
+        assert.equal(key, `story-upload-${input.storyId}`);
+        assert.deepEqual(JSON.parse(options.body), {
+          timeout: 3600, cors_origin: 'https://story.peaces.lol',
+          new_asset_settings: { test: true, playback_policies: ['signed'], video_quality: 'basic', passthrough: input.storyId },
+        }, 'Mux gets a test asset, one-hour timeout, signed playback, and id-only metadata');
+        if (!state.created.has(key)) state.created.set(key, { ...state.upload });
+        return json({ data: state.created.get(key) });
+      }
+      assert.equal(method, 'GET');
+      assert.equal(target.pathname, `/video/v1/uploads/${encodeURIComponent(state.reservation.mux_upload_id)}`);
+      assert.equal(headers.has('idempotency-key'), false);
+      assert.equal(options.body, undefined);
+      return json({ data: { ...state.upload } });
+    };
+    return state;
   };
-  const result = await createMuxUploadHandler(environment, fetcher)(request(input, { origin: 'https://story.peaces.lol' }));
+  // Signing variables are absent: the upload path only needs API credentials.
+  const state = fixture();
+  const liveHandler = createMuxUploadHandler(environment, state.fetcher);
+  const result = await liveHandler(request(input, { origin: 'https://story.peaces.lol' }));
+  const expectedUpload = { uploadId: 'test-upload-id', url: 'https://uploads.example.com/test-upload' };
   assert.equal(result.status, 201);
-  assert.deepEqual(await result.json(), { uploadId: 'test-upload-id', url: 'https://uploads.example.com/test-upload' });
+  assert.deepEqual(await result.json(), expectedUpload);
   assert.equal(result.headers.get('cache-control'), 'no-store');
-  assert.equal(calls.length, 3);
-  const reservationUrl = new URL(calls[1].target);
-  assert.equal(reservationUrl.searchParams.get('id'), `eq.${input.storyId}`);
-  assert.equal(reservationUrl.searchParams.get('bookshelf_id'), `eq.${input.bookshelfId}`);
-  assert.equal(calls[1].options.headers.Authorization, 'Bearer test-only-jwt', 'authorization uses the caller JWT and RLS');
-  assert.deepEqual(JSON.parse(calls[2].options.body), {
-    timeout: 604800, cors_origin: 'https://story.peaces.lol',
-    new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough: input.storyId },
-  }, 'Mux gets signed playback and an id only, with no family metadata');
+  assert.equal(result.headers.get('access-control-allow-origin'), 'https://story.peaces.lol');
+  assert.equal(state.calls.length, 4);
+  assert.deepEqual(JSON.parse(state.calls[3].options.body), { mux_upload_id: 'test-upload-id' });
+  assert.equal(state.reservation.mux_upload_id, expectedUpload.uploadId);
+
+  state.calls.length = 0;
+  const retried = await liveHandler(request());
+  assert.equal(retried.status, 201);
+  assert.deepEqual(await retried.json(), expectedUpload, 'retry returns the existing Mux upload');
+  assert.equal(state.calls.length, 3);
+  assert.equal(state.calls[2].method, 'GET');
+  assert.equal(state.created.size, 1);
+
+  // A later Mux GET supplies the asset id; no client write grant is needed.
+  state.upload.asset_id = 'test-asset-id';
+  state.calls.length = 0;
+  assert.equal((await liveHandler(request())).status, 201);
+  assert.equal(state.reservation.mux_asset_id, 'test-asset-id');
+  assert.deepEqual(JSON.parse(state.calls[3].options.body), { mux_asset_id: 'test-asset-id' });
+  state.calls.length = 0;
+  assert.equal((await liveHandler(request())).status, 201);
+  assert.equal(state.calls.length, 3, 'an unchanged asset id does not need another write');
+
+  const withAsset = fixture({}, { asset_id: 'test-create-asset' });
+  assert.equal((await createMuxUploadHandler(environment, withAsset.fetcher)(request())).status, 201);
+  assert.equal(withAsset.reservation.mux_asset_id, 'test-create-asset', 'asset ids in create responses are persisted too');
+  assert.deepEqual(JSON.parse(withAsset.calls[3].options.body), {
+    mux_upload_id: 'test-upload-id', mux_asset_id: 'test-create-asset',
+  });
+
+  // Completed uploads may no longer have an upload URL. Still save their asset
+  // id and never replace them with a fresh upload merely to produce a URL.
+  const completed = fixture({ mux_upload_id: 'test-upload-id' }, { asset_id: 'test-completed-asset', url: undefined });
+  assert.equal((await createMuxUploadHandler(environment, completed.fetcher)(request())).status, 502);
+  assert.equal(completed.reservation.mux_asset_id, 'test-completed-asset');
+  assert.equal(completed.created.size, 0);
+
+  // Both requests see an unbound reservation before either reaches Mux. The
+  // fake vendor honors the shared key, and the losing DB write re-reads it.
+  const concurrent = fixture();
+  let creates = 0;
+  let releaseCreates;
+  const bothCreating = new Promise((resolve) => { releaseCreates = resolve; });
+  const concurrentHandler = createMuxUploadHandler(environment, async (url, options) => {
+    if (new URL(String(url)).hostname === 'api.mux.com' && options.method === 'POST') {
+      if (++creates === 2) releaseCreates();
+      await bothCreating;
+    }
+    return concurrent.fetcher(url, options);
+  });
+  const concurrentResults = await Promise.all([concurrentHandler(request()), concurrentHandler(request())]);
+  assert.equal(creates, 2);
+  assert.equal(concurrent.created.size, 1, 'concurrent creates produce one vendor upload through the same idempotency key');
+  for (const response of concurrentResults) {
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), expectedUpload);
+  }
+  assert.equal(concurrent.calls.filter(({ target, method }) => target.hostname === 'api.mux.com' && method === 'GET').length, 1);
+
+  // Exercise both an empty conditional update and a PostgREST unique conflict,
+  // including a winner different from the just-created candidate.
+  for (const status of [200, 409]) {
+    const conflict = fixture();
+    const conflictHandler = createMuxUploadHandler(environment, async (url, options) => {
+      if (options?.method === 'PATCH') {
+        conflict.reservation.mux_upload_id = 'test-winning-upload';
+        conflict.upload.id = 'test-winning-upload';
+        return json(status === 200 ? [] : { message: 'Synthetic private conflict detail' }, status);
+      }
+      return conflict.fetcher(url, options);
+    });
+    const response = await conflictHandler(request());
+    assert.equal(response.status, 201);
+    assert.equal((await response.json()).uploadId, 'test-winning-upload');
+    assert.equal(conflict.created.size, 1);
+    assert.equal(conflict.calls.filter(({ target }) => target.pathname === '/rest/v1/story_uploads').length, 2);
+  }
+
+  // Failure to persist must not return success; retry sends the same key.
+  const interrupted = fixture();
+  let failWrite = true;
+  const interruptedHandler = createMuxUploadHandler(environment, async (url, options) => {
+    if (options?.method === 'PATCH' && failWrite) {
+      failWrite = false;
+      return json({ message: 'Synthetic private database detail' }, 500);
+    }
+    return interrupted.fetcher(url, options);
+  });
+  const failedWrite = await interruptedHandler(request());
+  assert.equal(failedWrite.status, 502);
+  assert.deepEqual(await failedWrite.json(), { error: 'Mux upload is unavailable' });
+  assert.equal((await interruptedHandler(request())).status, 201);
+  assert.equal(interrupted.created.size, 1);
+
+  const lostResponse = fixture();
+  const lostResponseHandler = createMuxUploadHandler(environment, async (url, options) => {
+    const response = await lostResponse.fetcher(url, options);
+    if (options?.method === 'PATCH') throw new Error('Synthetic lost response after successful write');
+    return response;
+  });
+  assert.equal((await lostResponseHandler(request())).status, 502);
+  assert.equal((await lostResponseHandler(request())).status, 201, 'retry after a lost DB response fetches the stored upload');
+  assert.equal(lostResponse.created.size, 1);
 
   for (const reservations of [[], [{ id: input.storyId, reader_id: 'other-reader' }],
-    [{ id: 'other-story', reader_id: readerId }]]) {
-    calls = [];
+    [{ id: 'other-story', reader_id: readerId }], [state.reservation, state.reservation]]) {
+    const deniedState = fixture();
     const denied = createMuxUploadHandler(environment, async (url, options) => {
       if (String(url).includes('/rest/v1/story_uploads')) return json(reservations);
-      return fetcher(url, options);
+      return deniedState.fetcher(url, options);
     });
     assert.equal((await denied(request())).status, 403);
-    assert.equal(calls.some(({ target }) => target.includes('api.mux.com')), false);
+    assert.equal(deniedState.calls.some(({ target }) => target.hostname === 'api.mux.com'), false);
   }
+  const unavailable = fixture({ mux_upload_id: 'test-upload-id' });
   const upstreamFailure = createMuxUploadHandler(environment, async (url, options) => {
     if (String(url).includes('api.mux.com')) throw new Error('Synthetic vendor detail that must stay private');
-    return fetcher(url, options);
+    return unavailable.fetcher(url, options);
   });
   const failed = await upstreamFailure(request());
   assert.equal(failed.status, 502);
   assert.deepEqual(await failed.json(), { error: 'Mux upload is unavailable' });
+  assert.equal(unavailable.created.size, 0, 'failure to retrieve an existing upload must never create a replacement');
+
+  const fallbackKey = fixture();
+  assert.equal((await createMuxUploadHandler({ ...environment,
+    SUPABASE_PUBLISHABLE_KEY: undefined, SUPABASE_ANON_KEY: environment.SUPABASE_PUBLISHABLE_KEY,
+  }, fallbackKey.fetcher)(request())).status, 201);
 
   // Client seam is off until both the build gate and explicit public flag allow it.
   const clientSource = await readFile(new URL('../src/data/mux-upload.ts', import.meta.url), 'utf8');
@@ -120,7 +287,7 @@ export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.
   assert.equal((await muxUploader.createUpload(input)).uploadId, 'test-upload');
   globalThis.testInvoke = async () => ({ error: new Error('Synthetic private upstream error') });
   await assert.rejects(muxUploader.createUpload(input), /^Error: Mux upload is unavailable$/);
-  console.log('Mux upload gates, authorization, signed policy, and id-only metadata passed.');
+  console.log('Mux upload gates, retry/concurrency idempotency, server-owned ids, test settings, and signing-free uploads passed.');
 } finally {
   delete globalThis.testPreview;
   delete globalThis.testMuxFlag;

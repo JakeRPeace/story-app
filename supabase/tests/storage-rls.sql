@@ -4,6 +4,7 @@ RESET ROLE;
 SET LOCAL storage.allow_delete_query = 'true';
 
 DO $$
+DECLARE mux_column text; client_role text;
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM storage.buckets WHERE id = 'story-media' AND public = false) THEN
     RAISE EXCEPTION 'story-media must be a private bucket';
@@ -23,6 +24,17 @@ BEGIN
   IF has_column_privilege('authenticated', 'public.story_uploads', 'id', 'INSERT') THEN
     RAISE EXCEPTION 'Clients must not choose reservation ids or claim an existing Story';
   END IF;
+  FOREACH mux_column IN ARRAY ARRAY['mux_upload_id', 'mux_asset_id'] LOOP
+    FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
+      IF has_column_privilege(client_role, 'public.story_uploads', mux_column, 'INSERT')
+        OR has_column_privilege(client_role, 'public.story_uploads', mux_column, 'UPDATE') THEN
+        RAISE EXCEPTION 'Client role % must not write %', client_role, mux_column;
+      END IF;
+    END LOOP;
+    IF NOT has_column_privilege('service_role', 'public.story_uploads', mux_column, 'UPDATE') THEN
+      RAISE EXCEPTION 'Server must be able to persist %', mux_column;
+    END IF;
+  END LOOP;
 END $$;
 
 -- Reserved test ids: collisions fail without changing any existing account.
@@ -55,6 +67,34 @@ INSERT INTO public.story_bookshelves (story_id, bookshelf_id) VALUES
 INSERT INTO storage.objects (bucket_id, name) VALUES
   ('story-media', '10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000020/0000.mp4'),
   ('story-media', '10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000021/0000.mp4');
+
+-- Mux ids start nullable, are written by the server, and are unique across
+-- reservations. The handler's conditional binding cannot replace a winner.
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE changed integer;
+BEGIN
+  IF EXISTS (SELECT 1 FROM public.story_uploads WHERE id IN (
+    '10000000-0000-4000-8000-000000000020', '10000000-0000-4000-8000-000000000021')
+    AND (mux_upload_id IS NOT NULL OR mux_asset_id IS NOT NULL)) THEN
+    RAISE EXCEPTION 'Mux ids must default to null';
+  END IF;
+  UPDATE public.story_uploads SET mux_upload_id = 'storage-test-mux-upload', mux_asset_id = 'storage-test-mux-asset'
+    WHERE id = '10000000-0000-4000-8000-000000000020' AND mux_upload_id IS NULL;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 THEN RAISE EXCEPTION 'Server could not bind Mux upload'; END IF;
+  UPDATE public.story_uploads SET mux_upload_id = 'storage-test-replacement'
+    WHERE id = '10000000-0000-4000-8000-000000000020' AND mux_upload_id IS NULL;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Conditional Mux write replaced an existing binding'; END IF;
+  BEGIN
+    UPDATE public.story_uploads SET mux_upload_id = 'storage-test-mux-upload'
+      WHERE id = '10000000-0000-4000-8000-000000000021';
+    RAISE EXCEPTION 'Two reservations must not share a Mux upload id';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+END $$;
+RESET ROLE;
 
 -- Prove unrelated broad policies cannot override this bucket's boundaries.
 CREATE POLICY "storage test broad policy" ON storage.objects FOR ALL TO authenticated, anon USING (true) WITH CHECK (true);
@@ -92,6 +132,18 @@ BEGIN
   -- The owning active Reader can write, update and remove their own object.
   PERFORM set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
+  BEGIN
+    UPDATE public.story_uploads SET mux_upload_id = 'storage-test-client-upload', mux_asset_id = 'storage-test-client-asset'
+      WHERE id = '10000000-0000-4000-8000-000000000020';
+    RAISE EXCEPTION 'Even the owning Reader must not update Mux ids';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.story_uploads (reader_id, bookshelf_id, submission_id, mux_upload_id, mux_asset_id)
+      VALUES (auth.uid(), '10000000-0000-4000-8000-000000000010', 'storage-test-client-mux', 'storage-test-client-upload', 'storage-test-client-asset');
+    RAISE EXCEPTION 'Even the owning Reader must not insert Mux ids';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
   INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', replace(object_path, '0000.mp4', '0001.mp4'));
   UPDATE storage.objects SET metadata = '{"test":true}' WHERE bucket_id = 'story-media' AND name = replace(object_path, '0000.mp4', '0001.mp4');
   GET DIAGNOSTICS changed = ROW_COUNT;

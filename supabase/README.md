@@ -138,11 +138,29 @@ deletion are deferred.
 Storage is a synthetic-preview bridge. The Mux client upload-session seam and
 `functions/mux-upload` stub are separate and off by default. With missing
 credentials or the server switch off, the handler returns 501. When configured,
-it validates the caller and owning Reader reservation under RLS, requests only
-`playback_policies: ["signed"]`, sets the seven-day upload timeout, and sends
-only the Story UUID in passthrough. There is no Mux Data SDK, webhook
-finalization, or playback-token issuer. The signing key is required server-side
-and is never returned. See the [Mux upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload).
+it also requires the project ref from `SUPABASE_URL` to be allowlisted
+(`rpnvfmdaceodbcvysdra` only); other projects receive 403. It validates the
+caller and owning Reader reservation under RLS, requests only
+`playback_policies: ["signed"]`, sets `new_asset_settings.test: true` and a
+3600-second upload timeout, and sends only the Story UUID in passthrough.
+Creation uses the deterministic `Idempotency-Key: story-upload-<reservation_id>`.
+The server conditionally stores the unique `mux_upload_id` on the reservation
+using `SUPABASE_SERVICE_ROLE_KEY`; clients cannot insert or update Mux ids.
+Retries and concurrent write conflicts fetch the stored upload from Mux rather
+than replacing it. Any returned asset id is saved as `mux_asset_id`; URLs and
+tokens are never persisted. There is no Mux Data SDK, webhook finalization, or
+playback-token issuer, so `MUX_SIGNING_*` variables are not read or required by
+this upload function. See the [Mux upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload).
+
+From the repository root, typecheck the Edge Function (including its handler)
+without starting it or reading runtime secrets:
+
+```sh
+deno check supabase/functions/mux-upload/index.ts
+```
+
+The mocked handler/client suite runs in `apps/app` with
+`node scripts/test-mux-upload.mjs` and is included in `npm run -s test:sweep`.
 
 `SECURITY DEFINER` helpers belong in the non-exposed `private` schema, use a
 fixed empty `search_path`, and must be owned by a role with `BYPASSRLS` (the
@@ -203,13 +221,16 @@ voices, child names, or family content. Keep production's gate closed.
 
    ```sh
    supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... --project-ref rpnvfmdaceodbcvysdra
-   supabase secrets set MUX_SIGNING_KEY_ID=... MUX_SIGNING_PRIVATE_KEY=... --project-ref rpnvfmdaceodbcvysdra
    ```
 
    Leave `MUX_UPLOAD_ENABLED` unset/off and `EXPO_PUBLIC_MUX_UPLOAD=off` for
-   this preview. The function requires both switches and all API/signing
-   credentials before a direct-upload request can succeed; missing configuration
-   returns 501. `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to
+   this preview. The client requires its public switch and preview build gate;
+   the function independently requires its server switch, allowlisted project,
+   Mux API credentials, and server-only `SUPABASE_SERVICE_ROLE_KEY` for binding
+   uploads. Supabase supplies the service-role key in the Edge Function runtime;
+   never put it in client configuration. Missing configuration returns 501.
+   Signing credentials are deferred until playback-token issuance exists.
+   `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to
    `https://story.peaces.lol`. Webhooks, finalization, and signed Mux playback
    still need a later implementation before enabling a product Mux flow.
 
@@ -340,9 +361,9 @@ results above cover the older metadata schema only.
   membership. Keep buckets private. Use a US region for any hosted project.
   Confirm the hosted project's region is US before creating it.
 - **Mux (default-off upload stub only):** signed playback only; no public playback
-  IDs and no Mux Data SDK. Set a seven-day direct-upload timeout. Put IDs only
-  in Mux passthrough/metadata; never put names, titles, notes, URLs, or tokens
-  there. Upload-session creation is stubbed; webhook/finalization and
+  IDs and no Mux Data SDK. Use test assets and a 3600-second direct-upload
+  timeout. Put IDs only in Mux passthrough/metadata; never put names, titles,
+  notes, URLs, or tokens there. Upload-session creation is stubbed; webhook/finalization and
   playback-token issuance remain deferred.
 - **Logs and notes:** log IDs only. Never log URLs, tokens, emails, titles, or
   notes. Listener notes stay out of logs and backup/export artifacts; this

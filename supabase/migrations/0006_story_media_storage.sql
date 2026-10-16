@@ -6,6 +6,8 @@ create table public.story_uploads (
   reader_id uuid not null references auth.users(id) on delete restrict,
   bookshelf_id uuid not null references public.bookshelves(id) on delete cascade,
   submission_id text not null check (submission_id ~ '^[a-z0-9-]{1,160}$'),
+  mux_upload_id text unique,
+  mux_asset_id text,
   created_at timestamptz not null default now(),
   unique (reader_id, submission_id)
 );
@@ -14,6 +16,9 @@ alter table public.story_uploads force row level security;
 revoke all on public.story_uploads from public, anon, authenticated;
 grant select on public.story_uploads to authenticated;
 grant insert (reader_id, bookshelf_id, submission_id) on public.story_uploads to authenticated;
+-- Mux bindings are server-owned; caller inserts/updates cannot set them.
+grant select on public.story_uploads to service_role;
+grant update (mux_upload_id, mux_asset_id) on public.story_uploads to service_role;
 
 alter table public.stories add column media_paths text[];
 alter table public.stories add column note text check (char_length(note) <= 280);
