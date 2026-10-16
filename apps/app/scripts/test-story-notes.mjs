@@ -14,16 +14,18 @@ const logs = [];
 const privateNote = 'PRIVATE_FAMILY_NOTE_7a93f2: Sweet dreams, my listener. ❤️';
 try {
   // Use real repositories and both stores, with only platform hosts replaced.
-  for (const name of ['sweep-policy', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
+  for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
     await writeFile(join(directory, `${name}.mjs`), outputText
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
+      .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
       .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
       .replaceAll("'./story-repository'", "'./story-repository.mjs'")
       .replaceAll("'./local-store'", "'./local-store.mjs'")
+      .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")
       .replaceAll("'@/fixtures/family'", "'./family.mjs'")
       .replaceAll("'@/fixtures/sample-media'", "'./media.mjs'")
       .replaceAll("'react'", "'./react.mjs'")
@@ -34,6 +36,14 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
   await writeFile(join(directory, 'react.mjs'), 'export const useSyncExternalStore = (_, get) => get();');
+  await writeFile(join(directory, 'async-storage.mjs'), `
+export const values = new Map();
+export default {
+  async getItem(key) { return values.get(key) ?? null; },
+  async setItem(key, value) { values.set(key, value); },
+  async removeItem(key) { values.delete(key); },
+};
+`);
   await writeFile(join(directory, 'media.mjs'), "export const sampleClipByKey = { 'sample-recording': 1 }, sampleMediaByStoryId = {};");
   await writeFile(join(directory, 'filesystem.mjs'), `
 export const files = new Map(), writeFaults = new Set(), readFaults = new Set(), deleteFaults = new Set();

@@ -1,0 +1,116 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+container_name="${SUPABASE_RLS_CONTAINER_NAME:-family-story-rls-pg}"
+postgres_port=54322
+postgres_password='local-test-only-password'
+jwt_secret='family-story-test-only-jwt-secret-2026-10-15'
+postgres_image='public.ecr.aws/supabase/postgres:17.11.0.004'
+gotrue_image='public.ecr.aws/supabase/gotrue:v2.197.0'
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+repo_root="$(cd -- "$script_dir/.." && pwd)"
+container_started=false
+
+if ! command -v docker >/dev/null 2>&1; then
+  echo 'Docker is required for the direct-container Supabase RLS test.' >&2
+  exit 127
+fi
+
+if docker container inspect "$container_name" >/dev/null 2>&1; then
+  echo "Container name '$container_name' is already in use; choose another SUPABASE_RLS_CONTAINER_NAME." >&2
+  exit 1
+fi
+
+cleanup() {
+  if [[ "$container_started" == true ]]; then
+    docker rm -f "$container_name" >/dev/null 2>&1 || true
+  fi
+}
+trap cleanup EXIT
+
+docker run --detach \
+  --name "$container_name" \
+  --publish "${postgres_port}:5432" \
+  --env POSTGRES_PASSWORD="$postgres_password" \
+  "$postgres_image" >/dev/null
+container_started=true
+
+ready=false
+for attempt in $(seq 1 60); do
+  if docker exec "$container_name" pg_isready -U supabase_admin -d postgres >/dev/null 2>&1; then
+    ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$ready" != true ]]; then
+  echo 'The PostgreSQL container did not become ready within 60 seconds.' >&2
+  exit 1
+fi
+
+# pg_isready can succeed before image init scripts finish creating roles.
+role_ready=false
+for attempt in $(seq 1 60); do
+  if docker exec "$container_name" psql -U supabase_admin -d postgres -Atqc "SELECT 1 FROM pg_roles WHERE rolname = 'supabase_auth_admin'" | grep -qx 1; then
+    role_ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$role_ready" != true ]]; then
+  echo 'supabase_auth_admin was not created within 60 seconds.' >&2
+  exit 1
+fi
+
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -c "ALTER USER supabase_auth_admin WITH PASSWORD '${postgres_password}'"
+
+# Wait until the host-published port accepts password auth. Ready checks above
+# only prove the in-container socket works; GoTrue dials 127.0.0.1 on the host.
+host_ready=false
+for attempt in $(seq 1 60); do
+  if PGPASSWORD="$postgres_password" psql -h 127.0.0.1 -p "$postgres_port" -U supabase_auth_admin -d postgres -Atqc 'SELECT 1' >/dev/null 2>&1; then
+    host_ready=true
+    break
+  fi
+  sleep 1
+done
+if [[ "$host_ready" != true ]]; then
+  echo "Host port 127.0.0.1:${postgres_port} did not accept supabase_auth_admin within 60 seconds." >&2
+  exit 1
+fi
+
+docker run --rm \
+  --add-host=host.docker.internal:host-gateway \
+  --env GOTRUE_DB_DRIVER=postgres \
+  --env "GOTRUE_DB_DATABASE_URL=postgres://supabase_auth_admin:${postgres_password}@host.docker.internal:${postgres_port}/postgres?sslmode=disable" \
+  --env "GOTRUE_JWT_SECRET=${jwt_secret}" \
+  --env API_EXTERNAL_URL=http://127.0.0.1:9999 \
+  --env GOTRUE_SITE_URL=http://127.0.0.1:3000 \
+  "$gotrue_image" gotrue migrate
+
+shopt -s nullglob
+migrations=("$repo_root"/supabase/migrations/*.sql)
+if [[ ${#migrations[@]} -eq 0 ]]; then
+  echo 'No Supabase SQL migrations were found.' >&2
+  exit 1
+fi
+for migration in "${migrations[@]}"; do
+  echo "Applying $(basename "$migration")"
+  docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$migration"
+done
+
+docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
+docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/tests/rls.sql"
+
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"
+
+rls_flags="$(docker exec "$container_name" psql -U supabase_admin -d postgres -A -t -v ON_ERROR_STOP=1 \
+  -c "SELECT CASE WHEN count(*) > 0 AND bool_and(c.relrowsecurity AND c.relforcerowsecurity) THEN 'ok' ELSE 'failed' END FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')")"
+if [[ "$rls_flags" != 'ok' ]]; then
+  echo 'At least one public table is missing enabled or forced RLS.' >&2
+  exit 1
+fi
+
+echo 'Supabase RLS checks passed; all public tables have RLS enabled and forced.'

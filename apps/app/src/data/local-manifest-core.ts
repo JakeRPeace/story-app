@@ -514,7 +514,18 @@ export async function loadManifest(store: ManifestStore) {
   return { records, storageNeedsCheck, needsCheck: storageNeedsCheck || needsCheck, protectionUnreadable: protection.needsCheck, pendingRemovalRepair, recoveryPending, recoveryNotice };
 }
 
-export async function cleanupManifest(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number, sweep = true) {
+function isRestoredDraft(record: ManifestRecord): boolean {
+  return record.state === 'draft' && (record.recovered === true || record.restoredAt !== undefined);
+}
+
+export async function cleanupManifest(
+  store: ManifestStore,
+  stories: ManifestRecord[],
+  unknownRecords: unknown[],
+  now: number,
+  sweep = true,
+  onRemoval?: (record: ManifestRecord, reason: string) => void | Promise<void>,
+) {
   const protection = await checkProtection(store);
   // Unreadable protection must preserve loaded Stories as well as every clip.
   if (protection.needsCheck) return stories;
@@ -526,36 +537,42 @@ export async function cleanupManifest(store: ManifestStore, stories: ManifestRec
     protectedPaths.add(`${pending.importPath}.tmp`);
   }
   const allowed = sweep && canCleanUp({ manifest: 'ok', clipPaths, corruptBackupExists: store.corruptBackupExists(), sweepDisabled: store.sweepDisabled() });
+  // Expiry is based on createdAt; updatedAt only drives the short write guard.
   const cutoff = now - DRAFT_RETENTION_DAYS * 86400000;
   const removed: ManifestRecord[] = [];
+  const removedWithReasons: { record: ManifestRecord; reason: string }[] = [];
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     if (record.id === pending?.draftId) { kept.push(record); continue; }
     const updatedAt = Date.parse(record.updatedAt);
+    // Keep recently touched drafts for ten minutes, including empty drafts.
     if (record.state === 'draft' && updatedAt >= now - RECENT_DRAFT_GUARD_MS && updatedAt <= now) {
       kept.push(record);
       continue;
     }
-    let reason;
-    if (record.state === 'draft' && !record.recovered && Date.parse(record.createdAt) < cutoff) reason = 'expired';
-    else if (record.state === 'draft' && record.media === null) reason = 'empty draft';
-    else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath)) reason = 'missing file';
-    else if (record.state === 'draft' && !record.recovered && kept.some((s) => s.state === 'draft' && !s.recovered &&
+    let reason: string | undefined;
+    const restoredDraft = isRestoredDraft(record);
+    if (record.state === 'draft' && !restoredDraft && Date.parse(record.createdAt) <= cutoff) reason = 'expired';
+    else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath) &&
+      (record.state === 'finished' || (record.state === 'draft' && !restoredDraft))) reason = 'missing file';
+    else if (record.state === 'draft' && !restoredDraft && kept.some((s) => s.state === 'draft' && !isRestoredDraft(s) &&
       s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
     if (reason) {
       removed.push(record);
+      removedWithReasons.push({ record, reason });
     } else kept.push(record);
   }
   // Unknown records may belong to a newer schema; retain their referenced files too.
   const referenced = fileReferences([...kept, ...unknownRecords]);
   const deleted = [...new Set([...fileReferences(removed), ...orphanClips(clipPaths, referenced, allowed, protectedPaths)])].filter((path) => !referenced.has(path));
-  // Commit deletion history first. Manifest promotion may replay removals itself,
-  // and orphan clips are deleted below only after their tombstones are durable.
+  // Write tombstones before saving a manifest without these records. Startup
+  // can replay committed removals, and clip deletion waits for durable history.
   if (!await store.appendTombstones([...removed.map((record) => record.id), ...deleted])) return stories;
   if (removed.length) await persistManifest(store, kept, unknownRecords);
   // Explicitly removed draft clips can be deleted during recovery; they were
   // tombstoned above and are not protected or merely unreferenced files.
   for (const path of deleted) if (!protectedPaths.has(path) && !await store.manifestReferences?.(path)) store.deleteClip(path);
+  for (const { record, reason } of removedWithReasons) await onRemoval?.(record, reason);
   return kept;
 }
 

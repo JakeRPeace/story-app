@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { people, readerRelationships } from '@/fixtures/family';
 import { sampleClipByKey } from '@/fixtures/sample-media';
 import {
@@ -9,6 +10,7 @@ import {
   type StorySummary,
 } from './story-repository';
 import { localStore } from './local-store';
+import { clearDraftReminder } from './draft-expiry-notice';
 
 import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
@@ -83,6 +85,11 @@ function notify(hydrated = snapshot.hydrated) {
 const log = (action: string, id?: string) => {
   if (__DEV__) console.info(`[local-stories] ${action}`, ...(id === undefined ? [] : [id]));
 };
+
+async function clearReminderDismissal(draftId: string): Promise<void> {
+  try { await clearDraftReminder(AsyncStorage, draftId); }
+  catch { log('reminder cleanup deferred', draftId); }
+}
 
 async function deleteMedia(record: LocalStoryRecord, includeId = true) {
   const entries = [...(includeId ? [record.id] : []), ...fileReferences([record])];
@@ -215,10 +222,10 @@ localStore.subscribe(() => {
 export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   if (loadError) return;
   const now = Date.now();
-  const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
-  for (const record of stories) {
-    if (!kept.includes(record)) log('dropped', record.id);
-  }
+  const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep, (record, reason) => {
+    log(`dropped: ${reason}`, record.id);
+    if (record.state === 'draft') return clearReminderDismissal(record.id);
+  });
   stories = kept;
   await refreshProtection();
 }
@@ -551,6 +558,7 @@ export function discardDraft(id: string): Promise<void> {
     if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
     await persist(stories.filter((s) => s !== draft));
+    await clearReminderDismissal(draft.id);
     await deleteMedia(draft);
     log('discarded', id);
   });

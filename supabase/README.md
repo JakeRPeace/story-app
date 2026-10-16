@@ -33,31 +33,54 @@ to the app. Cold starts and warm links are handled by Expo Router. The Supabase
 client disables automatic URL exchange so this route is the only code-exchange
 handler.
 
-Native auth sessions currently use AsyncStorage. SecureStore is deferred in
-this draft, so the session value is not stored by the app through an encrypted
-SecureStore adapter.
+Native Supabase sessions use `expo-secure-store`; values larger than 2048 UTF-8
+bytes emit a value-free warning and are persisted in chunks. Web continues to
+use AsyncStorage (browser localStorage), which any script running on the page can read; treat web sessions as XSS-exposed. Remote auth remains `__DEV__`-gated, with local auth as the
+default.
 
-In Supabase Dashboard → Authentication → URL Configuration, use the following
-exact local development values. Add no wildcards:
+In Supabase Dashboard → Authentication → URL Configuration, use these exact
+redirect entries. Add no wildcards:
 
-- Site URL: `http://localhost:8081`
-- Additional Redirect URL: `http://localhost:8081/auth/callback`
-- Additional Redirect URL: `com.alipeace.familystory://auth/callback`
+- `com.alipeace.familystory://auth/callback`
+- `http://localhost:8081/auth/callback` (development only)
+- `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/auth/callback` (only when that exact host is configured)
 
 The native URL is stable in a development or production build with the
 configured scheme. Expo Go generates a different, unstable URL, so keep its
 default auth provider local. `EXPO_PUBLIC_AUTH_REDIRECT_URL` is an optional
-public override for a specific environment; if it is set, add that exact URL to
-the Supabase redirect allowlist. For hosted web, replace the local web callback
-with the real web origin and add the resulting exact `/auth/callback` URL. Do
-not copy the placeholder in `.env.example` into Supabase settings.
+public override, but the app accepts only the app-scheme callback, the local
+development callback, or the exact configured HTTPS callback. Do not copy the
+placeholder in `.env.example` into Supabase settings.
 
-Before real users, configure and verify iOS Universal Links and Android App
-Links for the production HTTPS domain, including Apple's
-`apple-app-site-association` file and Android's `assetlinks.json`. Add only the
-verified exact HTTPS callback URL to the Supabase allowlist. The custom URI
-scheme is for synthetic development and is not a substitute for associated
-domain links for real users.
+Set `EXPO_PUBLIC_AUTH_LINK_HOST` to a bare hostname with no scheme, port, path,
+credentials, or wildcard. `app.config.ts` then sets iOS
+`associatedDomains = ["applinks:<host>"]` and an Android verified HTTPS intent
+filter scoped to `/auth/callback`. When the variable is unset, the app omits
+both domain-link configurations. No domain is configured in this repository.
+
+Before Universal Links / App Links can be verified, host these exact files for
+the configured host:
+
+- `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/.well-known/apple-app-site-association`
+  - Serve JSON with `Content-Type: application/json`, no file extension.
+  - Set `appID` to `<APPLE_TEAM_ID>.com.alipeace.familystory`.
+  - Set `paths` to exactly `["/auth/callback"]`.
+  - Its `applinks.details` entry should have the shape:
+    `{"appID":"<APPLE_TEAM_ID>.com.alipeace.familystory","paths":["/auth/callback"]}`.
+- `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/.well-known/assetlinks.json`
+  - Serve the Android Digital Asset Links JSON for package name
+    `com.alipeace.familystory` (from app config).
+  - Replace `<RELEASE_SHA256_CERT_FINGERPRINT>` with the release signing
+    certificate fingerprint.
+  - The target must use namespace `android_app`, relation
+    `delegate_permission/common.handle_all_urls`, and the configured package
+    name and fingerprint.
+
+The hosted-project gate is not met until the real domain, Apple Team ID,
+Android signing fingerprint, both hosted association files, exact Supabase
+redirect allowlist entries, and physical-device link verification are complete.
+The custom URI scheme remains available as a callback path; it does not verify
+Universal Links or App Links.
 
 ## Database boundary
 
@@ -102,9 +125,9 @@ unrelated rows stay hidden. The Reader must see exactly their own and the
 Parent membership rows on Bookshelf `...010`, Story `...020`, and its matching
 Story link; Bookshelf `...011` and Story `...021` stay hidden.
 
-This test requires Docker, the Supabase CLI, and `psql`. The local RLS script
-has **not been run live**. When those prerequisites are available, run from the
-repository root:
+There are two local test paths. The existing-stack script requires Docker, the
+Supabase CLI, `psql`, and an already-running local stack. From the repository
+root:
 
 ```sh
 supabase start
@@ -112,21 +135,37 @@ supabase db reset
 ./scripts/test-supabase-rls.sh
 ```
 
-The script checks that Docker and the local Supabase stack are running, then
-uses `psql` against
+`scripts/test-supabase-rls.sh` checks that Docker and the local Supabase stack
+are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
-`SUPABASE_TEST_DATABASE_URL` to use another local test database. It exits
-non-zero on any mismatch. The SQL checks forced RLS on all five public tables,
-exact Parent and Reader row ids, non-member and inactive-member visibility, and
-insert/update/delete denial for the Reader and non-member on all five tables.
-It also checks private definer ownership and anon's lack of SELECT grants, then
-grants SELECT inside a rolled-back transaction to prove anon receives zero
-rows under RLS. The same temporary grant checks that authenticated users still
-see zero recordings. No test grants or data changes survive the rollback.
+`SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
+forced RLS on all five public tables, exact Parent and Reader row ids,
+non-member and inactive-member visibility, and insert/update/delete denial for
+the Reader and non-member on all five tables. It also checks private definer
+ownership and anon's lack of SELECT grants, then grants SELECT inside a rolled-
+back transaction to prove anon receives zero rows under RLS. The same
+temporary grant checks that authenticated users still see zero recordings. No
+test grants or data changes survive the rollback.
 
-Do not run `supabase db reset` against a hosted project. If Docker, Supabase CLI,
-or `psql` is unavailable, report the RLS test as not run; do not treat a static
-inspection as a live database result.
+`scripts/test-supabase-rls-docker.sh` starts a disposable PostgreSQL container,
+runs the pinned GoTrue auth migrations, applies repository migrations and seed
+data, then runs the same RLS SQL with `ON_ERROR_STOP`. It checks enabled and
+forced RLS on every public table and removes the container on exit. Set
+`SUPABASE_RLS_CONTAINER_NAME` to choose a different container name. This path
+does not require the Supabase CLI or a pre-started stack.
+
+**Live result (2026-10-15): MET.** Re-ran
+`./scripts/test-supabase-rls-docker.sh` at 19:04 ET (exit 0, `ON_ERROR_STOP`)
+using `public.ecr.aws/supabase/postgres:17.11.0.004` and GoTrue v2.197.0 with
+host networking; all 75 auth migrations, `migrations/0001_init.sql`,
+`seed.sql`, and `tests/rls.sql` passed. All five public tables had
+`relrowsecurity = true` and `relforcerowsecurity = true`. `supabase start` with
+CLI 2.121.0 failed with `DbSetupError` / database container exit 1; the
+direct-container route supplied the live result. See
+[tests/README.md](tests/README.md) for both commands and evidence.
+
+Do not run `supabase db reset` against a hosted project. A static inspection is
+not a live database result.
 
 ## Freya privacy gates
 

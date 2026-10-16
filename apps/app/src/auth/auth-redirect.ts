@@ -1,27 +1,83 @@
 export const AUTH_CALLBACK_PATH = '/auth/callback';
 export const APP_AUTH_SCHEME = 'com.alipeace.familystory:';
 
-export function isAllowedDevelopmentAuthRedirect(value: string): boolean {
+/** Accept only a bare hostname for app-link configuration. */
+export function getConfiguredAuthLinkHost(value = process.env.EXPO_PUBLIC_AUTH_LINK_HOST): string | undefined {
+  const candidate = value?.trim();
+  if (!candidate) return undefined;
+
+  try {
+    const url = new URL(`https://${candidate}`);
+    if (
+      candidate.includes('*') ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      url.host !== candidate.toLowerCase()
+    ) {
+      throw new Error('Invalid authentication link host');
+    }
+    return url.hostname;
+  } catch {
+    throw new Error('EXPO_PUBLIC_AUTH_LINK_HOST must be a bare hostname without a scheme, path, port, or wildcard');
+  }
+}
+
+function hasNoCredentialsOrExtraParts(url: URL): boolean {
+  return !url.username && !url.password && !url.search && !url.hash;
+}
+
+export function isAllowedAuthRedirect(
+  value: string,
+  options: { isDevelopment: boolean; authLinkHost?: string },
+): boolean {
   try {
     const url = new URL(value);
-    if (url.username || url.password) return false;
-    if (url.protocol === APP_AUTH_SCHEME || url.protocol === 'https:') return true;
-    return url.origin === 'http://localhost:8081';
+    if (!hasNoCredentialsOrExtraParts(url)) return false;
+
+    if (url.protocol === APP_AUTH_SCHEME) {
+      if (!options.isDevelopment || url.port) return false;
+      // Linking.createURL('/auth/callback') may produce the empty-host form
+      // `scheme:///auth/callback`; accept Expo's two-slash authority form too.
+      return (url.hostname === '' && url.pathname === AUTH_CALLBACK_PATH) ||
+        (url.hostname === 'auth' && url.pathname === '/callback');
+    }
+
+    if (url.protocol === 'http:') {
+      return options.isDevelopment && url.hostname === 'localhost' &&
+        url.port === '8081' && url.pathname === AUTH_CALLBACK_PATH;
+    }
+
+    if (url.protocol === 'https:') {
+      const expectedHost = getConfiguredAuthLinkHost(options.authLinkHost);
+      return !url.port && expectedHost !== undefined && url.hostname === expectedHost &&
+        url.pathname === AUTH_CALLBACK_PATH;
+    }
+
+    return false;
   } catch {
     return false;
   }
 }
 
-/** Resolve an optional exact redirect override or build the platform callback URL. */
+export function isAllowedDevelopmentAuthRedirect(value: string, authLinkHost?: string): boolean {
+  return isAllowedAuthRedirect(value, { isDevelopment: true, authLinkHost });
+}
+
+/** Resolve a callback URL and enforce its platform-specific allowlist. */
 export function resolveAuthRedirectUrl(
   override: string | undefined,
   createUrl: (path: string) => string,
   isDevelopment: boolean,
+  authLinkHost = process.env.EXPO_PUBLIC_AUTH_LINK_HOST,
 ): string {
   const configuredUrl = override?.trim();
   const redirectUrl = configuredUrl || createUrl(AUTH_CALLBACK_PATH);
-  if (isDevelopment && !isAllowedDevelopmentAuthRedirect(redirectUrl)) {
-    throw new Error('Unsupported development sign-in redirect URL');
+  if (!isAllowedAuthRedirect(redirectUrl, { isDevelopment, authLinkHost })) {
+    throw new Error('Unsupported sign-in redirect URL');
   }
   return redirectUrl;
 }

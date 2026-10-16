@@ -1,5 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import * as ReactNative from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,7 +13,7 @@ import { StoryCard } from '@/components/bookshelf/story-card';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BookshelfMaxWidth, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
@@ -26,6 +27,11 @@ import {
   PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
+import {
+  dismissDraftReminder,
+  draftNotice,
+  isDraftReminderDismissed,
+} from '@/data/draft-expiry-notice';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
@@ -44,6 +50,8 @@ export default function BookshelfScreen() {
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(false);
+  const [noticeNow, setNoticeNow] = useState(() => Date.now());
+  const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const { session, provider: authProvider } = useAuth();
   const bookshelf = storyRepository.getDefaultBookshelf();
   const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
@@ -65,11 +73,36 @@ export default function BookshelfScreen() {
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const recovered = reader ? listRecoveredRecordings() : [];
   const olderSize = olderRecordingsBytes >= 1e9 ? `${(olderRecordingsBytes / 1e9).toFixed(1)} GB` : `${Math.round(olderRecordingsBytes / 1e6)} MB`;
+  const draftId = draft?.id;
+
+  useEffect(() => {
+    if (!draftId) return;
+
+    let active = true;
+    void isDraftReminderDismissed(AsyncStorage, draftId)
+      .then((dismissed) => {
+        if (active) setReminderDismissal({ draftId, dismissed });
+      })
+      .catch(() => {
+        if (active) setReminderDismissal({ draftId, dismissed: false });
+      });
+    return () => { active = false; };
+  }, [draftId]);
+
+  const reminderDismissed = reminderDismissal?.draftId === draftId && reminderDismissal?.dismissed === true;
+  const notice = draft && reminderDismissal?.draftId === draft.id
+    ? draftNotice(draft, noticeNow, {
+      dismissedReminderIds: reminderDismissed ? [draft.id] : [],
+      viewerIsOwner: !!reader && draft.readerId === reader.id,
+      isParent: session?.identity.role === 'parent',
+    })
+    : null;
 
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
   useFocusEffect(
     useCallback(() => {
       clearAutoplayRequest();
+      setNoticeNow(Date.now());
     }, []),
   );
 
@@ -91,6 +124,23 @@ export default function BookshelfScreen() {
       }
     } catch (error) {
       setError(!(error instanceof NeedsCheckError));
+    } finally {
+      finishing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function handleDismissDraftReminder() {
+    if (!draft || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      await dismissDraftReminder(AsyncStorage, draft.id);
+      setReminderDismissal({ draftId: draft.id, dismissed: true });
+      hapticLightImpact();
+    } catch {
+      setError(true);
     } finally {
       finishing.current = false;
       setBusy(false);
@@ -283,23 +333,77 @@ export default function BookshelfScreen() {
                     ))}
                   </View>
                 )}
-                {draft?.media && !readerPendingTake && (
-                  <View style={styles.list}>
-                    <ThemedText>Your Story is still here.</ThemedText>
-                    <PlayerButton
-                      label="Finish"
-                      testID="draft-finish"
-                      variant="onMediaPrimary"
-                      disabled={busy}
-                      onPress={() => void handleDraft(false)}
-                    />
-                    <PlayerButton
-                      label="Discard"
-                      testID="draft-discard"
-                      variant="destructive"
-                      disabled={busy || needsCheck}
-                      onPress={() => void handleDraft(true)}
-                    />
+                {draft && !readerPendingTake && (draft.media || notice) && (
+                  <View testID="draft-card" style={[styles.list, styles.draftCard]}>
+                    {notice?.kind === 'expiry' ? (
+                      <View testID="draft-expiry-notice" style={styles.draftNotice}>
+                        <ThemedText accessibilityLiveRegion="polite" style={styles.draftNoticeTitle}>
+                          {notice.daysLeft === 1
+                            ? 'This draft expires tomorrow'
+                            : `This draft expires in ${notice.daysLeft} days`}
+                        </ThemedText>
+                        <ThemedText style={styles.draftNoticeSubline}>Unsent drafts are removed after 14 days.</ThemedText>
+                        <PlayerButton
+                          label="Keep working"
+                          testID="draft-keep-working"
+                          variant="onMediaSecondary"
+                          disabled={busy}
+                          onPress={() => router.push('/record')}
+                        />
+                      </View>
+                    ) : notice?.kind === 'reminder' ? (
+                      <View testID="draft-day-7-reminder" style={styles.draftNotice}>
+                        <ThemedText accessibilityLiveRegion="polite" style={styles.draftNoticeTitle}>
+                          You have a Story waiting to be added
+                        </ThemedText>
+                        <PlayerButton
+                          label="Finish"
+                          testID="draft-reminder-finish"
+                          variant="onMediaPrimary"
+                          disabled={busy}
+                          onPress={() => draft.media ? void handleDraft(false) : router.push('/record')}
+                        />
+                        <PlayerButton
+                          label="Review"
+                          testID="draft-reminder-review"
+                          variant="onMediaSecondary"
+                          disabled={busy}
+                          onPress={() => router.push('/record')}
+                        />
+                        <PlayerButton
+                          label="Discard"
+                          testID="draft-reminder-discard"
+                          variant="destructive"
+                          disabled={busy || needsCheck}
+                          onPress={() => void handleDraft(true)}
+                        />
+                        <PlayerButton
+                          label="Dismiss"
+                          testID="draft-reminder-dismiss"
+                          variant="tertiary"
+                          disabled={busy}
+                          onPress={() => void handleDismissDraftReminder()}
+                        />
+                      </View>
+                    ) : (
+                      <>
+                        <ThemedText>Your Story is still here.</ThemedText>
+                        <PlayerButton
+                          label="Finish"
+                          testID="draft-finish"
+                          variant="onMediaPrimary"
+                          disabled={busy}
+                          onPress={() => void handleDraft(false)}
+                        />
+                        <PlayerButton
+                          label="Discard"
+                          testID="draft-discard"
+                          variant="destructive"
+                          disabled={busy || needsCheck}
+                          onPress={() => void handleDraft(true)}
+                        />
+                      </>
+                    )}
                   </View>
                 )}
                 {stories.length === 0 ? (
@@ -362,5 +466,29 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.cardBorder,
     borderRadius: Radii.lg,
+  },
+  draftCard: {
+    padding: SpacingScale.md,
+    backgroundColor: Palette.card,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.xl,
+  },
+  draftNotice: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    backgroundColor: Palette.green,
+    borderRadius: Radii.lg,
+  },
+  draftNoticeTitle: {
+    color: Palette.greenText,
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  draftNoticeSubline: {
+    color: Palette.muted,
+    fontSize: 13,
+    lineHeight: 20,
   },
 });
