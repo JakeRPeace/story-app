@@ -275,4 +275,4 @@ only, URIs stripped) confirms on device if anything still fails.
 - Record opened from Your Library now labels its back button "Your Library".
 - Web export now includes `+not-found.html` (new `+not-found` route).
 - Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.
-- Player screen: removed the redundant in-page "Back to Bookshelf" link. The header back button (44pt minimum target, accessibilityLabel "Back to Bookshelf") is the way back; with no history (deep link) it replaces to the originating Bookshelf from the `bookshelfId` param.
+- Player screen: removed the redundant in-page "Back to Bookshelf" link. The header back button (44pt minimum target, accessibilityLabel "Back to Bookshelf") goes back only when the previous route is the origin Bookshelf; otherwise (cold deep link, where the `index` anchor puts the Library underneath) it replaces to the origin Bookshelf from `bookshelfId` (first value if an array) or the repository lookup, else `/`. Tested in `scripts/test-player-back.mjs`.

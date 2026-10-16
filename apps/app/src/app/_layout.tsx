@@ -17,9 +17,11 @@ import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { resolvePlayerBack, type PreviousRoute } from '@/components/player/player-back';
+import { useAuth , AuthProvider } from '@/auth/auth-provider';
+import { resolveStoryViewer } from '@/auth/story-viewer';
 import { FontFamily, Palette } from '@/constants/theme';
-import { hydrateLocalStories } from '@/data';
-import { AuthProvider } from '@/auth/auth-provider';
+import { hydrateLocalStories, useLocalStories } from '@/data';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -39,6 +41,27 @@ function HeaderBackButton({ label, onPress }: { label: string; onPress: () => vo
       <Text style={styles.headerBackLabel}>{`‹ ${label}`}</Text>
     </Pressable>
   );
+}
+
+function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute }: {
+  storyIdParam: unknown;
+  bookshelfIdParam: unknown;
+  getPreviousRoute: () => PreviousRoute;
+}) {
+  const { repository } = useLocalStories();
+  const { session } = useAuth();
+  const viewer = resolveStoryViewer(session);
+  const onPress = () => {
+    const storyId = Array.isArray(storyIdParam) ? storyIdParam[0] : storyIdParam;
+    const action = resolvePlayerBack(getPreviousRoute(), bookshelfIdParam, () => {
+      if (!viewer || typeof storyId !== 'string') return undefined;
+      return repository.listBookshelves(viewer).find((item) => repository.getStory(storyId, viewer, item.id))?.id;
+    });
+    if (action.kind === 'back') router.back();
+    else if (action.kind === 'replace') router.replace({ pathname: '/bookshelf/[id]', params: { id: action.bookshelfId } });
+    else router.replace('/');
+  };
+  return <HeaderBackButton label="Bookshelf" onPress={onPress} />;
 }
 
 export default function RootLayout() {
@@ -106,21 +129,24 @@ export default function RootLayout() {
           />
           <Stack.Screen
             name="story/[id]"
-            options={({ route }) => {
-              // The header is the Player's only way back (no in-page link); a deep link
-              // with no history still returns to the originating Bookshelf.
-              const bookshelfId = (route.params as { bookshelfId?: string } | undefined)?.bookshelfId;
-              return {
+            options={({ route, navigation }) => ({
               title: 'Story',
               headerBackTitle: 'Bookshelf',
               headerShown: true,
-              headerLeft: ({ canGoBack }: { canGoBack?: boolean }) => canGoBack
-                ? <HeaderBackButton label="Bookshelf" onPress={() => router.back()} />
-                : bookshelfId
-                  ? <HeaderBackButton label="Bookshelf" onPress={() => router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } })} />
-                  : null,
-            };
-            }}
+              // Always shown: the anchor Library sits under cold deep links, so the
+              // button decides itself whether "back" is the origin Bookshelf.
+              headerLeft: () => (
+                <PlayerHeaderBack
+                  storyIdParam={(route.params as { id?: unknown } | undefined)?.id}
+                  bookshelfIdParam={(route.params as { bookshelfId?: unknown } | undefined)?.bookshelfId}
+                  getPreviousRoute={() => {
+                    const state = navigation.getState();
+                    const index = state.routes.findIndex((item: { key: string }) => item.key === route.key);
+                    return index > 0 ? state.routes[index - 1] : undefined;
+                  }}
+                />
+              ),
+            })}
           />
         </Stack>
       </AuthProvider>
