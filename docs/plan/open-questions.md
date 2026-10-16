@@ -4,11 +4,15 @@ The roadmap resolves choices supported by the PRD, Jake's decisions, the A-06/A-
 
 ## For Jake
 
-None right now.
+No blocking items. Resolved 2026-10-15 (Jake, relayed by Zidane): Story title editing at any time by the owning Reader; email invites with 7-day expiry, in-app-only Parent notifications, and removed-Reader access are decided.
+
+**Deferred with triggers (not blocking):**
+
+- **Recording limits** (30 min / 720p / 10 Mbps): revisit when measured on a physical phone (Roadmap 8).
+- **Paid Mux usage:** revisit when testing nears the free 10-video limit.
 
 ## Housekeeping for Jake
 
 Not open questions; Zidane will raise these with Jake.
 
 - Issues #8, #9, #10 and #13 are still open although their decisions are recorded in the [register](../architecture/decision-register.md). Close them?
-- Approve the PRD's **Assumption (logged)** product changes: email-only invites with a 7-day expiry; in-app-only Parent notifications; removed-Reader access behavior. (P-05 already covers Story delete confirmation and Recently Deleted Undo.)

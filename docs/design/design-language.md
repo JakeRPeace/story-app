@@ -1,7 +1,7 @@
 # Family Story — Watercolor Garden design language
 
 **Decision:** Jake selected option A, “Watercolor Garden,” on 2026-10-15.
-**Status:** Direction selected; this document is the implementation spec for the next UI pass.
+**Status:** Direction selected; palette and fonts implemented in PR #42. Original illustrations remain (Roadmap 18).
 **Copy rule:** The PRD is the source of truth. If a mockup differs, use the PRD and P-07 terminology.
 
 ## Sources and references
@@ -62,7 +62,7 @@ Use white or warm-paper text on the sage primary button only after verifying the
 | Body and controls | Lora | Regular/Medium/Semibold; use for instructions, buttons, labels, and supporting text. |
 | Secondary emphasis | Lora Italic | Use sparingly for subtitles and gentle supporting lines. |
 
-The option A font files are CormorantGaramond.ttf, Lora.ttf, and Lora-Italic.ttf. Load fonts before showing branded screens and use Georgia/serif fallbacks on web. Replace the current Lora + DM Sans setup from PR #28 in apps/app/src/app/_layout.tsx, apps/app/src/constants/theme.ts, apps/app/src/components/themed-text.tsx, and apps/app/src/global.css. Use the licensed local font assets or an SDK-compatible font package; do not fetch fonts at runtime.
+The option A font files are CormorantGaramond.ttf, Lora.ttf, and Lora-Italic.ttf. Load fonts before showing branded screens and use Georgia/serif fallbacks on web. PR #42 replaced the earlier Lora + DM Sans setup from PR #28 in apps/app/src/app/_layout.tsx, apps/app/src/constants/theme.ts, apps/app/src/components/themed-text.tsx, and apps/app/src/global.css. Use the licensed local font assets or an SDK-compatible font package; do not fetch fonts at runtime.
 
 The app font package setup loads Lora Regular, Medium, SemiBold, Bold, and Medium Italic for body, control, and tagline roles; Cormorant Garamond Medium, SemiBold, and Medium Italic cover display and heading roles.
 
@@ -91,7 +91,7 @@ Use these exact strings where those screens appear:
 | Bookshelf header | “Bitsy's Bookshelf” / “Stories from loved ones” |
 | Parent empty Bookshelf | “Bitsy's Bookshelf is waiting for its first Story. ❤️” / “Start with a Story of your own, or invite someone special to read to Bitsy.” / “Add Your First Story” / “Invite Someone to Read to Bitsy” |
 | Reader empty Bookshelf | “A Story from you would make this Bookshelf even more special. ❤️” / “Record a Story.” Assumption (logged); the PRD requires a welcoming, record-first state but does not specify its exact copy. |
-| Record screen | “Record a Story” / “Stories can be up to 30 minutes.” / “Tap to start” / “Use sample clip” / “Your Story is saved on this phone.” |
+| Record screen (30-minute limit is a working value, deferred until phone measurement) | “Record a Story” / “Stories can be up to 30 minutes.” / “Tap to start” / “Use sample clip” / “Your Story is saved on this phone.” |
 | Recording recovery | “Your Story is still here.” / “We saved part of your Story.” / “Keep” / “Review” / “Record Again” |
 | Upload interruption | “Keep the app open while we add your Story.” Do not use “You can close the app. We'll notify you when it's ready.” in MVP. |
 | Upload failure | “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again” |
@@ -113,4 +113,4 @@ The UI pass changes the shared source of visual truth and applies it to every re
 
 ## Remaining decisions
 
-The color and font direction is selected. Product copy and permissions remain governed by the PRD. The support promise for minimum OS/browser versions, captions, and detailed assistive-technology requirements remains open under A-07; see [open questions](../plan/open-questions.md). The exact global Story-delete confirmation remains open under P-05 and is not part of the visual pass.
+The color and font direction is selected. Product copy and permissions remain governed by the PRD. A-07 is decided (iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1). P-05 is decided (named confirm, then 30-day Undo via Recently Deleted). See [decisions](../plan/decisions.md).

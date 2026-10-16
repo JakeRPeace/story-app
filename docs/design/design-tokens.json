@@ -1,6 +1,6 @@
 {
   "name": "Family Story",
-  "status": "Source-labelled design values. Watercolor Garden is selected; the current app theme and browser prototype still use earlier values.",
+  "status": "Source-labelled design values. Watercolor Garden is selected and implemented in the app theme (PR #42); the browser prototype still uses earlier values.",
   "sources": {
     "selectedDirection": "design-language.md",
     "currentAppTheme": "../../apps/app/src/constants/theme.ts",
@@ -53,7 +53,7 @@
     }
   },
   "currentAppTheme": {
-    "status": "Currently applied values in the Expo app; older than the selected Watercolor Garden direction.",
+    "status": "Historical: pre-PR #42 values. The app now applies Watercolor Garden in apps/app/src/constants/theme.ts, which is authoritative for current values.",
     "colors": {
       "ink": "#302f32",
       "muted": "#68635e",

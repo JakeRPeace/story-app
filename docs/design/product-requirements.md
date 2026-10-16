@@ -79,12 +79,13 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 ### Included
 
 - Optional short Reader note to the listener at draft review (see §9.14; shipped in PR #39).
+- Optional Reader-given Story title at draft review (see §9.14; decided 2026-10-15, not yet built).
 
 - Account creation, sign-in, and a basic personal profile.
 - Parent creation of a child and that child's Bookshelf.
 - Optional child photo/avatar and optional Reader profile image.
 - Your Library with access to one or more Bookshelves.
-- Parent invitation of Readers by email, including invitations to multiple Bookshelves (**Assumption (logged)**; phone invitations are not in the initial scope).
+- Parent invitation of Readers by email, including invitations to multiple Bookshelves (decided by Jake, 2026-10-15; phone invitations are not in the initial scope).
 - Invitation acceptance for new and existing accounts.
 - Reader and Parent Story creation: choose a Story type, then choose a public-domain book or personal-story prompt, record, review, and add a Story.
 - Public-domain book search and manual public-domain book entry.
@@ -100,7 +101,7 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 - Live video calling or group calls.
 - Child accounts or child log-in.
 - Public feeds, public discovery, social sharing, comments, reactions, or in-app messaging.
-- Video editing, filters, music, trimming, or replacement/editing of a submitted Story.
+- Video editing, filters, music, trimming, or replacement/editing of a submitted Story (exception: the owning Reader may edit the Story title; Jake, 2026-10-15).
 - Favorites, playlists, recommendations, analytics for families, or advanced search/sorting.
 - Offline viewing/downloads.
 - Barcode scanning, automatic book recognition, book recommendations, or a copyrighted-book catalog.
@@ -151,7 +152,7 @@ Your Library is the cross-child starting point. A Bookshelf is always a child-sp
 ### 8.2 Parent invites a loved one
 
 1. Parent opens Bitsy's Bookshelf → Readers → invite action.
-2. Parent enters the loved one's name and email address. **Assumption (logged):** MVP invitations are email-only.
+2. Parent enters the loved one's name and email address. **Decided (Jake, 2026-10-15):** MVP invitations are email-only.
 3. Parent selects Bitsy's Bookshelf and may select additional existing Bookshelves.
 4. Parent sends the invitation.
 5. The invitee opens the invitation, signs in or creates an account, and accepts.
@@ -455,6 +456,17 @@ Show a preview and the selected Story details plus recipient, e.g., **The Tale o
 
 **Optional note to the listener (PR #39):** On the review screen, the Reader may add an optional short note addressed to the child/listener (for example “Note to Bitsy”). Cap at 280 characters; an empty note is omitted. Anyone who can watch the Story on that Bookshelf can see the note. When present, show it on Story details and in the Player as a note from the Reader (for example “A note from Grandma”). Deleting the Story removes the note. Notes are family content: do not log note text.
 
+**Optional Story title (Jake, 2026-10-15, relayed by Zidane):** On the same review screen, above the note, the Reader may give the Story an optional title. See [decisions](../plan/decisions.md#story-title-behavior-spec) and Roadmap 14.
+
+- **Field copy:** label **Story title (optional)**; placeholder **Give your Story a name**. Light-only, per the Watercolor Garden v1 rule.
+- **Prefill:** a Personal Story title entered on the §9.10 screen prefills this field; the Reader can change or clear it here (**Assumption (logged)**).
+- **Max length:** 60 characters; trim leading/trailing spaces; an empty or all-space title counts as no title (**Assumption (logged)**).
+- **Default when there is no title (Assumption (logged)):** a Book Reading shows the Book title (as today). A Personal Story shows its prompt when one was chosen, otherwise **[Reader name]'s Story** (for example **Grandma's Story**). The card and Player already show “Read by [Reader name]” and the date, so the default does not repeat the date. The default is display-only and is never saved as the title.
+- **Display:** when present, the Reader's title is the card and Player heading in place of the Book title or default; a Book Reading still shows its book cover and Book title as secondary text (**Assumption (logged)**). The Parent notification uses the title when present.
+- **Editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time: at review, and after the Story is added. This is a narrow exception to the rule that submitted Stories can't be edited (§10.2); nothing else about a submitted Story becomes editable. After submission, the Reader edits it from **Edit title** in the Story's menu on the card and in the Player; the same field, limit, and default rules apply, and clearing it restores the default (**Assumption (logged)** for the location). Parents and other Readers cannot edit it; a removed Reader cannot edit until re-invited.
+- **Visibility:** anyone who can watch the Story on that Bookshelf sees the title, like the note. Deleting the Story removes the title.
+- **Privacy (Freya's rule, same as notes):** titles are family content. Logs, error reports, analytics, and Mux metadata carry IDs only, never the title (see the note rule above, the [A-06 memo](../decisions/A-06-recording-upload-recovery.md) “Logs: IDs only… never Story titles”, and the [A-08 memo](../decisions/A-08-region-residency-storage.md) “IDs only (no titles or names)”).
+
 Actions:
 
 - **Watch**
@@ -571,7 +583,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - Creating a new Bookshelf for Jack does not automatically add existing Readers.
 - Readers see only their own Stories within a Bookshelf. They must not see other Readers' Stories or browse the Parent's full collection.
 - Removing a Reader removes their ability to access or add Stories on that Bookshelf. Their submitted Stories remain available to the Parent and child.
-- **Assumption (logged):** A removed Reader cannot access their own past Stories while removed. Re-inviting them restores their relationship and access to their own submitted Stories on that Bookshelf, without requiring another account.
+- **Decided (Jake, 2026-10-15, relayed by Zidane):** A removed Reader cannot access their own past Stories while removed. Re-inviting them restores their relationship and access to their own submitted Stories on that Bookshelf, without requiring another account.
 
 ### 10.4 Invitations
 
@@ -584,7 +596,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - Expired invitations state that they are no longer active and direct the Reader to request a new invitation.
 - Declining an invitation creates no access; a Parent may invite the person again.
 - Do not attempt to infer that different email addresses belong to the same person. Separate accounts remain separate unless the person uses the same account.
-- **Assumption (logged):** An invitation expires seven days after issue. Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
+- **Decided (Jake, 2026-10-15, relayed by Zidane):** An invitation expires seven days after issue. Token handling below remains **Assumption (logged)**. Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
 
 ### 10.5 Bookshelf and Story sharing
 
@@ -618,7 +630,7 @@ Destructive action: **Delete Bookshelf**.
 - A Story is either a **Book Reading** associated with one eligible public-domain Book or a **Personal Story** associated with an optional title and prompt.
 - The MVP must not offer, promote, or provide search results for copyrighted books. Any manually entered Book Reading must be limited to a book that is public domain in the product's supported territory.
 - After submission, the Reader can watch their own Story, see Bookshelves it was sent to, and record another Story.
-- A Reader cannot edit a submitted Story, change its Book or Personal Story details or recipient, remove it from a Bookshelf, delete it, or replace it.
+- A Reader cannot edit a submitted Story (except its Story title, which the owning Reader may edit at any time; Jake, 2026-10-15), change its Book or Personal Story details or recipient, remove it from a Bookshelf, delete it, or replace it.
 - If a Reader made a mistake, they record a new Story. The Parent can remove the incorrect Story from a Bookshelf.
 - Multiple recordings of the same book are allowed and meaningful; the same book does not mean a duplicate Story.
 - Accidental duplicate submission caused by retries/network behavior must result in only one Story and one user-facing success outcome.
@@ -637,7 +649,7 @@ This section describes information the product needs to represent; it does not p
 | **Reader relationship** | Connects a Person to a Bookshelf; records status such as pending, active, removed, declined, or expired as needed for the product experience. |
 | **Invitation** | Invited name/contact, selected Bookshelves, status, and the ability to cancel/resend where appropriate. |
 | **Book** | Title, optional author, public-domain eligibility for the supported territory, book cover when available, and source reference when selected. Manually entered Books require a public-domain confirmation. |
-| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, optional short note to the listener (PR #39), Reader, creation date, upload/submission state, and Bookshelves where it is available. |
+| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, optional short note to the listener (PR #39), optional Reader-given Story title (max 60 characters; Jake, 2026-10-15), Reader, creation date, upload/submission state, and Bookshelves where it is available. |
 | **Story–Bookshelf availability** | The relationship that determines which Bookshelves can access a Story. This enables sharing without duplication. |
 | **Notification** | Recipient, trigger, content, delivery/read state, and destination such as a newly added Story. |
 
@@ -645,7 +657,7 @@ This section describes information the product needs to represent; it does not p
 
 ### MVP notification requirements
 
-- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. **Assumption (logged):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
+- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. **Decided (Jake, 2026-10-15, relayed by Zidane):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
 - The notification should name the Reader, child, and Book or Personal Story title when known. Example:
 
 > **Grandma just added a new Story to Bitsy's Bookshelf!**  
@@ -720,12 +732,12 @@ Potential future directions, intentionally excluded from MVP:
 These decisions are not blockers to the product model but should be resolved before final UX and build planning.
 
 1. **Account access options:** Decided 2026-10-14 (A-03): email magic-link sign-in first; Apple and Google sign-in later.
-2. **Invitation channel behavior:** Assumption (logged): use email invitations with a seven-day expiry; see §10.4. Revisit if delivery evidence or account matching requires a change.
+2. **Invitation channel behavior:** Decided (Jake, 2026-10-15): email invitations with a seven-day expiry; see §10.4.
 3. **Public-domain book source behavior:** Decided 2026-10-15 (P-02): Open Library, US only, with manual entry as the fallback; search and manual entry share the same US public-domain eligibility rule.
 4. **Manual-book visual fallback:** Assumption (logged): original watercolor tile with a large initial and “Book” badge; Personal Stories use a heart and “Personal Story” badge.
-5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only by Assumption (logged), as described in §12.
+5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only (decided by Jake, 2026-10-15), as described in §12.
 6. **Story deletion confirmation:** Decided 2026-10-15 (P-05): confirm screen that names the Story, then 30-day Undo through Recently Deleted. A-05 supplies the 30-day recovery and erasure timing.
-7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are Assumption (logged) pending physical-device measurement; use a clear Reader-facing explanation.
+7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are **deferred (Jake, 2026-10-15)** until measured on a physical phone (Roadmap 8); keep them as working values until then; use a clear Reader-facing explanation.
 8. **Privacy and retention policy:** A-05 default approved 2026-10-14; A-08 US-only invite beta with A-05 retention approved 2026-10-15 (Jake), gated on Freya and counsel sign-off before real family media.
 9. **Accessibility and supported-device requirements:** Decided 2026-10-14 / 2026-10-15 (A-07): phones only (no iPad); iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1.
 

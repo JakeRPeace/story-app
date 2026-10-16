@@ -3,7 +3,7 @@
 > **Status note:** Decided for the next milestone (Jake, 2026-10-15, relayed by Zidane): the next milestone after navigation, UI, and draft status/review playback is Supabase email magic-link Auth and database plus Mux video on free tiers. This supersedes local-only as the next step; the current local repository and AuthProvider remain available behind their seams. See the [decision register](../architecture/decision-register.md).
 
 **Date:** 2026-10-14  
-**Status:** Provider pair selected by Jake for the next milestone. No cloud service is built yet; A-08 and Freya/counsel privacy gates still apply before family media.
+**Status:** Provider pair selected by Jake for the next milestone. No hosted Supabase project or complete Mux-backed product flow is configured; a development-only Supabase scaffold exists (PR #44/#45/#47); A-08 and Freya/counsel privacy gates still apply before family media.
 **Register entry:** [A-04](../architecture/decision-register.md) ("Needed before the first production vertical slice"), issue #10  
 **Related:** [A-08 region, residency, and storage memo](A-08-region-residency-storage.md)
 
@@ -34,7 +34,7 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 - **Upload:** the API creates an upload session keyed by the client's idempotency key and returns a Mux direct-upload URL (resumable). A Mux webhook finalizes the Story once; duplicate keys return the existing Story (Platform rec item 6).
 - **Playback:** the API issues short-lived signed playback tokens only after a membership check; HLS works on iOS, Android, and web (A-02).
 - **Deletion:** one server-side deletion job removes the Mux asset (renditions and thumbnails), database rows, and records a tombstone so restores reapply it (A-05).
-- **Notifications:** API layer sends one Parent in-app notification after finalization, deduplicated by Story ID. In-app delivery and Story tap-through are **Assumption (logged)**; no push or email channel is planned for MVP.
+- **Notifications:** API layer sends one Parent in-app notification after finalization, deduplicated by Story ID. In-app-only delivery is decided (Jake, 2026-10-15); Story tap-through is **Assumption (logged)**; no push or email channel is planned for MVP.
 
 ## Alternatives
 
@@ -45,7 +45,7 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 
 The detailed comparison is in [backend-pricing.md](backend-pricing.md). Supabase Free is $0 and lists 50,000 MAU, 500 MB database, 1 GB file storage, 5 GB egress, and a pause after one week without activity. Keep video out of Supabase Storage. The pricing note does not establish that Free provides A-08-compliant encrypted backups and restore controls; confirm before real family media.
 
-Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; basic encoding is free, but the player has Mux branding. A 50-video/250-minute pilot exceeds the 10-asset cap. The pricing comparison estimates $0.60 storage for 250 minutes, covered by Mux's $20 monthly PAYG credit, but PAYG requires a card. The initial integration proof therefore stays within 10 stored assets until Jake approves a billing step. Supabase Pro starts at $25/month and is outside the free-tier milestone. Custom SMTP and its cost are also not included in the comparison.
+Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; basic encoding is free, but the player has Mux branding. A 50-video/250-minute pilot exceeds the 10-asset cap. The pricing comparison estimates $0.60 storage for 250 minutes, covered by Mux's $20 monthly PAYG credit, but PAYG requires a card. The initial integration proof therefore stays within 10 stored assets until testing nears the 10-video limit; paid usage is deferred to that trigger (Jake, 2026-10-15). Supabase Pro starts at $25/month and is outside the free-tier milestone. Custom SMTP and its cost are also not included in the comparison.
 
 ## What it unblocks
 

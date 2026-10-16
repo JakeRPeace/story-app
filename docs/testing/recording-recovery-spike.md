@@ -15,7 +15,7 @@ Rows whose expected behavior the docs do not yet define are marked **Needs decis
 ## Prerequisites
 
 - **Development build, not Expo Go.** Camera and file modules need a development build (Platform rec, "Why Expo and React Native fit this product" and "Repository setup").
-- **Capture and storage packages added.** `apps/app` does not yet include camera, file-system, or upload packages. Keep capture, the draft, and transfer behind the boundaries the Platform rec names (`MediaCapture`, `DraftStore`, `MediaUploader`) so the spike code can be replaced.
+- **Capture and storage packages added.** `apps/app` now includes camera and file-system packages (PR #37); there is no upload package yet. Keep capture, the draft, and transfer behind the boundaries the Platform rec names (`MediaCapture`, `DraftStore`, `MediaUploader`) so the spike code can be replaced.
 - **Server stub that counts Stories.** The backend is still open (A-04), but the spike must "verify that the server creates exactly one Story" (Platform rec, "The main technical risk"). A throwaway stub is enough if it logs, per idempotency key: upload sessions, Stories created, and Parent notifications sent.
 - **Test accounts only.** Dedicated test accounts and a non-production storage bucket. No real Bookshelves or family accounts.
 - **Devices.** At least one physical iPhone and one physical Android phone. Minimum OS versions are still open (A-07, issue #13), so record exactly what was used. If possible, include one older or nearly full device.
