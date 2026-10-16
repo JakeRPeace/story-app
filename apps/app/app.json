@@ -5,7 +5,7 @@
     "version": "1.0.0",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
-    "scheme": "com.alipeace.familystory",
+    "scheme": "com.peacefamily.familystory",
     "userInterfaceStyle": "light",
     "android": {
       "adaptiveIcon": {
@@ -15,8 +15,14 @@
       },
       "predictiveBackGestureEnabled": false,
       "allowBackup": false,
-      "permissions": ["CAMERA", "RECORD_AUDIO"],
-      "blockedPermissions": ["android.permission.READ_EXTERNAL_STORAGE", "android.permission.WRITE_EXTERNAL_STORAGE"]
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO"
+      ],
+      "blockedPermissions": [
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "output": "static",
@@ -47,6 +53,13 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "e0d76813-e3be-4a26-a03d-9915e2bb51dd"
+      }
+    },
+    "owner": "jrp07f"
   }
 }

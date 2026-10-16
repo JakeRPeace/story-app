@@ -1,5 +1,5 @@
 export const AUTH_CALLBACK_PATH = '/auth/callback';
-export const APP_AUTH_SCHEME = 'com.alipeace.familystory:';
+export const APP_AUTH_SCHEME = 'com.peacefamily.familystory:';
 
 /** Accept only a bare hostname for app-link configuration. */
 export function getConfiguredAuthLinkHost(value = process.env.EXPO_PUBLIC_AUTH_LINK_HOST): string | undefined {

@@ -1,6 +1,6 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
-const appIdentifier = 'com.alipeace.familystory';
+const appIdentifier = 'com.peacefamily.familystory';
 const authCallbackPath = '/auth/callback';
 
 function getConfiguredAuthLinkHost(): string | undefined {
