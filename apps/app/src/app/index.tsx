@@ -15,6 +15,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
+import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
   finishDraft,
@@ -32,7 +33,6 @@ import {
   draftNotice,
   isDraftReminderDismissed,
 } from '@/data/draft-expiry-notice';
-import type { StoryViewer } from '@/data/story-repository';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
@@ -54,13 +54,10 @@ export default function BookshelfScreen() {
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const { session, provider: authProvider } = useAuth();
-  const viewer: StoryViewer = {
-    id: session?.identity.id ?? 'person-parent',
-    role: session?.identity.role ?? 'parent',
-  };
+  const viewer = resolveStoryViewer(session, authProvider);
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
-  const stories = bookshelf ? storyRepository.listStories(bookshelf.id, viewer) : [];
+  const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
 

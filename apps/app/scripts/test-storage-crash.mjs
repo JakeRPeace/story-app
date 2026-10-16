@@ -253,7 +253,7 @@ function boot(disk) {
     '@react-native-async-storage/async-storage': { default: storage(disk) },
     '@/fixtures/family': { people: [], readerRelationships: [] },
     '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, isStoryVisibleToViewer: (readerId, viewer) => viewer.role !== 'reader' || readerId === viewer.id, PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
+    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
   };
   const require = name => {
     if (hosts[name]) return hosts[name];

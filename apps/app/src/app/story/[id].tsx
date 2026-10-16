@@ -11,8 +11,8 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
+import { resolveStoryViewer } from '@/auth/story-viewer';
 import { useLocalStories, storyRepository } from '@/data';
-import type { StoryViewer } from '@/data/story-repository';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -36,16 +36,15 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  */
 export default function StoryPlayerScreen() {
   const { repository, hydrated, loadError, retryLoad } = useLocalStories();
-  const { session } = useAuth();
+  const { session, provider: authProvider, status: authStatus } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const viewer: StoryViewer = {
-    id: session?.identity.id ?? 'person-parent',
-    role: session?.identity.role ?? 'parent',
-  };
-  const story = id ? repository.getStory(id, viewer) : undefined;
+  const viewer = resolveStoryViewer(session, authProvider);
+  const story = id && viewer ? repository.getStory(id, viewer) : undefined;
   const bookshelf = repository.getDefaultBookshelf();
   const nextStory =
-    story && bookshelf ? repository.getNextStory(bookshelf.id, story.id, viewer) : undefined;
+    story && bookshelf && viewer
+      ? repository.getNextStory(bookshelf.id, story.id, viewer)
+      : undefined;
 
 
   return (
@@ -59,7 +58,7 @@ export default function StoryPlayerScreen() {
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
-            {!story && !hydrated ? (
+            {!story && (!hydrated || (authProvider !== 'local' && authStatus === 'loading')) ? (
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>

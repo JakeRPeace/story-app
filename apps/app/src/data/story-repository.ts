@@ -113,9 +113,11 @@ export function isStoryVisible(
   );
 }
 
-/** Parents can browse the Bookshelf; Readers can only open their own Stories. */
+/** Parents can browse the Bookshelf; Readers can only open their own Stories. Unknown roles fail closed. */
 export function isStoryVisibleToViewer(readerId: string, viewer: StoryViewer): boolean {
-  return viewer.role !== 'reader' || readerId === viewer.id;
+  if (viewer.role === 'parent') return true;
+  if (viewer.role === 'reader') return readerId === viewer.id;
+  return false;
 }
 
 /** Bookshelves the current (fixture) person can access. Server-enforced once a backend exists. */

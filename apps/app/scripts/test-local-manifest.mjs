@@ -31,7 +31,7 @@ try {
 export const useSyncExternalStore = (_, get) => get();
 export const sampleClipByKey = { 'sample-recording': 1 };
 export const PERSONAL_STORY_FALLBACK_TITLE = 'Story', READER_FALLBACK_NAME = 'Reader';
-export const isStoryVisibleToViewer = (readerId, viewer) => viewer.role !== 'reader' || readerId === viewer.id;
+export const isStoryVisibleToViewer = (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id);
 export const fixtureStoryRepository = { listStories: () => [], getStory: () => undefined };
 `);
   await writeFile(join(directory, 'async-storage.mjs'), `
@@ -1857,7 +1857,15 @@ export const useState = value => [value, () => {}], useRef = value => ({ current
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
 export const useHeaderHeight = () => 64;
 export const useLocalStories = () => uiState.snapshot;
-export const useAuth = () => ({ session: { identity: { id: uiState.readerId, role: 'reader' } } });
+export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
+export const resolveStoryViewer = (session, provider) => {
+  if (session) {
+    const role = session.identity.role;
+    if (role !== 'parent' && role !== 'reader') return null;
+    return { id: session.identity.id, role };
+  }
+  return provider === 'local' ? { id: 'person-parent', role: 'parent' } : null;
+};
 export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const draftNotice = () => null;

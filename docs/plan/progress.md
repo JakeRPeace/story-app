@@ -64,7 +64,7 @@ Status: **In progress** on vivi/reader-filter.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
-| Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning; production builds hard-fail via a tooling gate. |
+| Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; remote signed-out screens fail closed; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning; EAS release/store builds use the committed-config hosted gate. |
 
 The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
 a different identifier; it was reverted and Jake locked
@@ -91,10 +91,11 @@ Do not make production or store builds (`eas build --profile production` / `eas 
   `588a91817b42d48b349d715de406750a`, SHA-256 `69:7E:...:17:71`). If Play App Signing
   is used, add the Play app signing key SHA-256 to assetlinks later. No
   keystore files are committed.
-- The Apple `apple-app-site-association` file was narrowed to `/auth/callback`
-  only and deployed on 2026-10-15, then removed from the live site and deferred
-  until a real Apple Team ID exists. No placeholder is served. iOS Universal
-  Links device verification remains NOT MET until a real Team ID exists.
+- The AASA source is absent from `web/links/`, and the Pages deployment has no
+  AASA file. A stale edge/zone response may still serve the old
+  an old Team ID placeholder body at the plain URL until Jake purges
+  the peaces.lol zone or the cache expires. iOS Universal Links device
+  verification remains NOT MET until a real Apple Team ID exists.
 - Hosted Storytime auth redirects are configured with these values; no keys or
   tokens are included here:
 
@@ -126,7 +127,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | Requirement | Status | Remaining work |
 |---|---|---|
 | SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired; adapter coverage exists. Check session persistence in a development build on a physical device. |
-| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. iOS Universal Links remain NOT MET until a real Apple Team ID exists; the AASA file is removed from the live site. |
+| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. The source and Pages deployment have no AASA file; a stale edge/zone response may still serve an old Team ID placeholder body on the plain URL until Jake purges the peaces.lol zone or the cache expires. iOS Universal Links remain NOT MET until a real Apple Team ID exists. |
 | AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Migration rereads SecureStore before deleting AsyncStorage and keeps the old value if confirmation fails. Physical-device check remains. |
 | Release redirect allowlist (Freya finding 5) | **Implementation MET** | Hosted Storytime allows only `https://story.peaces.lol/auth/callback`; custom-scheme redirects are development-only and are not on the hosted project. |
 | Live RLS verification (local container) | **MET** | PR #47's Docker direct-container run confirmed all five public tables have relrowsecurity=t and relforcerowsecurity=t. |
@@ -134,7 +135,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | EXPO_PUBLIC_AUTH_LINK_HOST in EAS env | **MET** | Set to `story.peaces.lol` for preview and production EAS environments; `.env.example` only shows a placeholder. |
 | Web session storage | **NOT MET** | Review web session storage (localStorage exposure, XSS posture) before any hosted web build. |
 | Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
-| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID is required before iOS Universal Links can be verified; the AASA file is removed from the live site and no placeholder is served. This does not block this PR. |
+| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID is required before iOS Universal Links can be verified. The AASA source in `web/links/` and Pages deployment have no AASA file; a stale edge/zone response may still serve an old Team ID placeholder body on the plain URL until Jake purges the peaces.lol zone or the cache expires. This does not block this PR. |
 | iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
 | Async screen wiring | **NOT MET** | Screens still use useLocalStories. Keep EXPO_PUBLIC_STORY_REPOSITORY local until screens await Supabase reads. |
 | Mux | **NOT MET** | Mux integration remains future work. |
@@ -211,27 +212,33 @@ If using the configured Entire integration, settings are in `.entire/settings.js
 
 ### Production build gate (tooling)
 
-`eas build --profile production` hard-fails until the hosted gate is met:
-`apps/app/app.config.ts` calls `scripts/production-build-gate.cjs`, which throws
-when `EAS_BUILD_PROFILE=production` unless `FAMILY_STORY_HOSTED_GATE=open`; the
-same script runs on the EAS builder as the `eas-build-pre-install` hook.
-`eas.json` production pins `FAMILY_STORY_HOSTED_GATE=closed`, so clearing the
-gate needs a reviewed PR. Development and preview are unaffected.
+This hosted-readiness gate is **EAS-only**. It allows development and preview
+profiles, and blocks other EAS profiles and store distributions until the gate
+is met. Both `apps/app/app.config.ts` (when `eas-cli` sets `EAS_BUILD_PROFILE`)
+and the EAS `eas-build-pre-install` hook run `scripts/production-build-gate.cjs`.
+The gate reads the production profile's `FAMILY_STORY_HOSTED_GATE` from
+committed `apps/app/eas.json`; a dashboard environment value cannot open it.
+Production currently pins the value to `closed`, so opening the gate requires a
+reviewed config change. Local release paths such as `expo run`, `expo prebuild`,
+and Xcode / Android Studio store archives are not blocked by this gate.
+
+### Signed-out Story visibility
+
+Bookshelf and Story screens stay fail-closed until identity **and** role are
+known: no viewer means an empty list / not-found, never Parent. Only local
+fixture mode may resolve a no-session viewer to the demo Parent. Remote auth
+(including Supabase sessions that do not set a role) stays viewerless until a
+role is available; loading likewise shows nothing. Client filtering uses an
+explicit parent/reader allowlist so unknown roles cannot broaden visibility.
+The static `web/links/auth/callback` page is an install/open fallback only and
+does not close A-02 or A-03.
 
 ### story.peaces.lol AASA (for Zidane/Freya)
 
-`/.well-known/apple-app-site-association` on story.peaces.lol still returned a
-`TEAMID.com.peacefamily.familystory` placeholder after #50's deploy. Source:
-a stale Cloudflare edge-cache entry from an earlier out-of-repo Pages deploy
-(the old `/workspace/story-links-site` upload, which then contained the AASA).
-The response carried `cache-control: public, s-maxage=604800` and `age` ~3100s;
-the current Pages deployment and the same URL with a cache-busting query both
-return 404, and no Worker is involved (Pages project `family-story-links` is the
-only origin). Fix: purge that URL in the peaces.lol zone (Caching → Purge
-custom URL) or wait for the 7-day s-maxage to expire. No AASA is in `web/links/`.
-
-AASA header rule is live: `web/links/_headers` sets `Cache-Control: no-store,
-max-age=0` on `/.well-known/apple-app-site-association` (no AASA file exists, so
-Pages returns the 404 page). New fetches won't re-cache a placeholder; the
-existing stale edge entry still needs a dashboard purge (Jake/Cloudflare) or
-the 7-day expiry. Android is unaffected; iOS waits on a real Team ID.
+The AASA source in `web/links/` is absent, and the current Pages deployment has
+no AASA file. A stale edge/zone response may still serve the old
+an old Team ID placeholder body at the plain
+`/.well-known/apple-app-site-association` URL until Jake purges the peaces.lol
+zone or the cache expires. The `web/links/_headers` rule sets
+`Cache-Control: no-store, max-age=0` for that path. Do not redeploy Cloudflare
+for this stale response; Android is unaffected and iOS waits on a real Team ID.

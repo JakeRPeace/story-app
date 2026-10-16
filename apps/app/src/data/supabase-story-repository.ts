@@ -37,6 +37,7 @@ export const supabaseStoryRepository: StoryRepository = {
     return data ? mapBookshelfRecord(data) : undefined;
   },
 
+  // Visibility is enforced by hosted RLS; the viewer arg is reserved for parity with local/fixture.
   async listStories(bookshelfId: string, _viewer: StoryViewer): Promise<StorySummary[]> {
     const client = await getSupabaseClient();
     const { data, error } = await client

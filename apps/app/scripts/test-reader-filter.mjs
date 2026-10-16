@@ -126,7 +126,18 @@ export class NeedsCheckError extends Error {}
     'story-velveteen-rabbit',
   );
 
-  console.log('Reader Story visibility passed for fixture, local fixture, and local saved Stories.');
+  
+  // Unknown roles fail closed — never treat missing/mystery roles as Parent.
+  assert.equal(
+    fixtureStoryRepository.getStory('story-peter-rabbit', /** @type {any} */ ({ id: 'x', role: undefined })),
+    undefined,
+  );
+  assert.deepEqual(
+    fixtureStoryRepository.listStories(bookshelfId, /** @type {any} */ ({ id: 'x', role: 'mystery' })),
+    [],
+  );
+
+console.log('Reader Story visibility passed for fixture, local fixture, and local saved Stories.');
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

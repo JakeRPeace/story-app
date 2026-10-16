@@ -103,7 +103,15 @@ export const useVideoPlayer = source => {
 export const Platform = { get OS() { return ui.os; } }, StyleSheet = { create: value => value };
 export const Keyboard = { dismiss() { ui.dismisses++; } };
 export const useHeaderHeight = () => 92;
-export const useAuth = () => ({ session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } });
+export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } });
+export const resolveStoryViewer = (session, provider) => {
+  if (session) {
+    const role = session.identity.role;
+    if (role !== 'parent' && role !== 'reader') return null;
+    return { id: session.identity.id, role };
+  }
+  return provider === 'local' ? { id: 'person-parent', role: 'parent' } : null;
+};
 export const useLocalStories = () => ui.repo.useLocalStories();
 export const useLocalSearchParams = () => ({ id: ui.storyId });
 export const router = { replace() {} }, storyRepository = { listStoryIds: () => [] };
