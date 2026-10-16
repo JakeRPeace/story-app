@@ -7,7 +7,7 @@ export function remoteStorySnapshot(
   stories: ReadonlyMap<string, StorySummary[]>,
   writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'deleteStory'>,
 ): LocalStoryRepository {
-  const allowed = (viewer?: StoryViewer) => !viewer || viewer.id === ownerId;
+  const allowed = (viewer?: StoryViewer) => !!ownerId && viewer?.id === ownerId;
   const repository: LocalStoryRepository = {
     ...writes,
     getDefaultBookshelf: () => shelves[0],

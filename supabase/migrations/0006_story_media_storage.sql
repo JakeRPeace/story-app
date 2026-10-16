@@ -9,6 +9,8 @@ create table public.story_uploads (
   mux_upload_id text unique,
   mux_asset_id text,
   created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours'),
+  -- One reservation (and its single Mux binding) is reused for every retry.
   unique (reader_id, submission_id)
 );
 alter table public.story_uploads enable row level security;
@@ -20,7 +22,8 @@ grant insert (reader_id, bookshelf_id, submission_id) on public.story_uploads to
 grant select on public.story_uploads to service_role;
 grant update (mux_upload_id, mux_asset_id) on public.story_uploads to service_role;
 
-alter table public.stories add column media_paths text[];
+alter table public.stories add column media_paths text[]
+  check (cardinality(media_paths) between 1 and 20);
 alter table public.stories add column note text check (char_length(note) <= 280);
 -- Submitted metadata remains immutable except for 0004's title-only UPDATE.
 grant insert (id, created_by, story_type, title, note, media_paths)
@@ -43,6 +46,7 @@ create policy "Readers can reserve their own uploads" on public.story_uploads
 create policy "Readers can read their own active upload reservations" on public.story_uploads
   for select to authenticated using (
     reader_id = auth.uid() and private.is_current_user_bookshelf_reader(bookshelf_id)
+    and (expires_at > now() or exists (select 1 from public.stories s where s.id = story_uploads.id))
   );
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -58,6 +62,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
       where u.bookshelf_id::text = split_part(object_name, '/', 1)
         and u.id::text = split_part(object_name, '/', 2)
         and u.reader_id = auth.uid()
+        and u.expires_at > now()
         and private.is_current_user_bookshelf_reader(u.bookshelf_id)
         -- Publishing freezes every object under this reservation, including
         -- paths that were not included in the published media_paths array.
@@ -74,13 +79,22 @@ returns boolean language sql stable security definer set search_path = '' as $$
         and u.id::text = split_part(object_name, '/', 2)
         and private.is_current_user_bookshelf_member(u.bookshelf_id)
         and (
-          (u.reader_id = auth.uid() and private.is_current_user_bookshelf_reader(u.bookshelf_id))
+          (u.reader_id = auth.uid() and u.expires_at > now() and private.is_current_user_bookshelf_reader(u.bookshelf_id))
           or private.can_current_user_access_story(u.id)
         )
     );
 $$;
 
-alter table storage.objects enable row level security;
+-- Hosted Storage already enables RLS; postgres need not own this table.
+do $$
+begin
+  if not (select relrowsecurity from pg_class where oid = 'storage.objects'::regclass) then
+    alter table storage.objects enable row level security;
+  end if;
+exception when insufficient_privilege then
+  null;
+end;
+$$;
 -- Restrictive companions prevent another bucket's broad permissive policies
 -- from accidentally opening this bucket. Other buckets keep their own rules.
 create policy "story media read boundary" on storage.objects as restrictive
@@ -109,9 +123,10 @@ create policy "owning Readers can delete story media" on storage.objects
 
 create function private.can_publish_story_upload(target_id uuid, paths text[])
 returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce(cardinality(paths) between 1 and 512, false) and exists (
+  select coalesce(cardinality(paths) between 1 and 20, false) and exists (
     select 1 from public.story_uploads u
     where u.id = target_id and u.reader_id = auth.uid()
+      and u.expires_at > now()
       and private.is_current_user_bookshelf_reader(u.bookshelf_id)
       and not exists (
         select 1 from unnest(paths) with ordinality as p(path, position)
@@ -161,8 +176,12 @@ create function public.publish_story_upload(target_upload_id uuid, target_media_
 returns uuid language plpgsql security invoker set search_path = '' as $$
 declare shelf_id uuid;
 begin
-  select bookshelf_id into shelf_id from public.story_uploads where id = target_upload_id;
+  select bookshelf_id into shelf_id from public.story_uploads
+    where id = target_upload_id and expires_at > now();
   if shelf_id is null then raise exception 'Upload unavailable' using errcode = '42501'; end if;
+  if not coalesce(cardinality(target_media_paths) between 1 and 20, false) then
+    raise exception 'Story must have between 1 and 20 segments' using errcode = '23514';
+  end if;
   -- Keep the argument for RPC compatibility; preview notes stay on the device.
   insert into public.stories (id, created_by, story_type, title, note, media_paths)
     values (target_upload_id, auth.uid(), 'personal', story_title, null, target_media_paths)
@@ -172,6 +191,23 @@ begin
   return target_upload_id;
 end;
 $$;
+
+-- Metadata only: removing Storage objects/bytes requires a scheduled job using
+-- the Storage API (later work). Never delete storage.objects rows directly.
+create function private.cleanup_expired_story_uploads()
+returns bigint language plpgsql security definer set search_path = '' as $$
+declare removed bigint;
+begin
+  delete from public.story_uploads u
+    where u.expires_at <= now()
+      and not exists (select 1 from public.stories s where s.id = u.id);
+  get diagnostics removed = row_count;
+  return removed;
+end;
+$$;
+revoke all on function private.cleanup_expired_story_uploads() from public, anon, authenticated;
+grant usage on schema private to service_role;
+grant execute on function private.cleanup_expired_story_uploads() to service_role;
 
 revoke all on function private.is_current_user_bookshelf_reader(uuid),
   private.can_write_story_media(text), private.can_read_story_media(text),

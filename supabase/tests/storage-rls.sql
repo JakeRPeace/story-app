@@ -24,6 +24,12 @@ BEGIN
   IF has_column_privilege('authenticated', 'public.story_uploads', 'id', 'INSERT') THEN
     RAISE EXCEPTION 'Clients must not choose reservation ids or claim an existing Story';
   END IF;
+  IF has_column_privilege('authenticated', 'public.story_uploads', 'expires_at', 'INSERT')
+    OR has_column_privilege('authenticated', 'public.story_uploads', 'expires_at', 'UPDATE')
+    OR has_function_privilege('authenticated', 'private.cleanup_expired_story_uploads()', 'EXECUTE')
+    OR has_function_privilege('anon', 'private.cleanup_expired_story_uploads()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Reservation expiry and cleanup must remain server-owned';
+  END IF;
   FOREACH mux_column IN ARRAY ARRAY['mux_upload_id', 'mux_asset_id'] LOOP
     FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
       IF has_column_privilege(client_role, 'public.story_uploads', mux_column, 'INSERT')
@@ -223,6 +229,93 @@ BEGIN
   END LOOP;
   IF (SELECT metadata FROM storage.objects WHERE bucket_id = 'story-media' AND name = object_path) IS DISTINCT FROM '{"test":true}'::jsonb THEN
     RAISE EXCEPTION 'Published media was changed or removed';
+  END IF;
+END $$;
+
+-- Retries reuse the same reservation, expiry, and bound upload session.
+DO $$
+DECLARE upload_id uuid; paths text[]; size integer;
+BEGIN
+  upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-owner');
+  IF upload_id <> '10000000-0000-4000-8000-000000000020'
+    OR (SELECT mux_upload_id FROM public.story_uploads WHERE id = upload_id) <> 'storage-test-mux-upload'
+    OR (SELECT expires_at - created_at FROM public.story_uploads WHERE id = upload_id) <> interval '24 hours' THEN
+    RAISE EXCEPTION 'Reservation reuse must retain the original session and expiry';
+  END IF;
+  upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-segment-cap');
+  SELECT array_agg('10000000-0000-4000-8000-000000000010/' || upload_id || '/' || lpad(i::text, 4, '0') || '.mp4' ORDER BY i)
+    INTO paths FROM generate_series(0, 20) i;
+  INSERT INTO storage.objects (bucket_id, name) SELECT 'story-media', unnest(paths);
+  FOREACH size IN ARRAY ARRAY[0, 21] LOOP
+    BEGIN
+      PERFORM public.publish_story_upload(upload_id, paths[1:size]);
+      RAISE EXCEPTION 'Publication accepted % segments', size;
+    EXCEPTION WHEN check_violation THEN NULL;
+    END;
+  END LOOP;
+  PERFORM public.publish_story_upload(upload_id, paths[1:20]);
+  IF (SELECT cardinality(media_paths) FROM public.stories WHERE id = upload_id) <> 20 THEN
+    RAISE EXCEPTION 'Twenty-segment boundary must be accepted';
+  END IF;
+END $$;
+
+RESET ROLE;
+UPDATE public.story_uploads SET expires_at = now() - interval '1 second'
+  WHERE id = '10000000-0000-4000-8000-000000000020'; -- published: must survive cleanup
+INSERT INTO public.story_uploads (id, reader_id, bookshelf_id, submission_id, expires_at) VALUES
+  ('10000000-0000-4000-8000-000000000022', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000010', 'storage-test-expired', now() - interval '1 second'),
+  ('10000000-0000-4000-8000-000000000023', '10000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000010', 'storage-test-active', now() + interval '1 hour');
+INSERT INTO storage.objects (bucket_id, name) VALUES
+  ('story-media', '10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000022/0000.mp4');
+DO $$
+BEGIN
+  BEGIN
+    UPDATE public.stories SET media_paths = array_fill('invalid.mp4'::text, ARRAY[21])
+      WHERE id = '10000000-0000-4000-8000-000000000020';
+    RAISE EXCEPTION 'The media_paths constraint must reject 21 segments';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END $$;
+SET LOCAL ROLE authenticated;
+DO $$
+DECLARE path text := '10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000022/0000.mp4';
+BEGIN
+  IF private.can_write_story_media(path) OR private.can_publish_story_upload('10000000-0000-4000-8000-000000000022', ARRAY[path]) THEN
+    RAISE EXCEPTION 'An expired reservation must not authorize writes or publication';
+  END IF;
+  BEGIN
+    PERFORM public.publish_story_upload('10000000-0000-4000-8000-000000000022', ARRAY[path]);
+    RAISE EXCEPTION 'Expired publication must fail';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.publish_story_upload('10000000-0000-4000-8000-000000000020', ARRAY[path]);
+    RAISE EXCEPTION 'Even a published reservation must reject an expired publish RPC';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-expired');
+    RAISE EXCEPTION 'An expired unpublished reservation must not be reused';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+SET LOCAL ROLE service_role;
+DO $$
+DECLARE removed bigint;
+BEGIN
+  removed := private.cleanup_expired_story_uploads();
+  IF removed <> 1 OR EXISTS (SELECT 1 FROM public.story_uploads WHERE id = '10000000-0000-4000-8000-000000000022')
+    OR (SELECT count(*) FROM public.story_uploads WHERE id IN ('10000000-0000-4000-8000-000000000020', '10000000-0000-4000-8000-000000000023')) <> 2 THEN
+    RAISE EXCEPTION 'Cleanup must delete only expired unpublished reservations';
+  END IF;
+  IF private.cleanup_expired_story_uploads() <> 0 THEN RAISE EXCEPTION 'Cleanup must be idempotent'; END IF;
+END $$;
+RESET ROLE;
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'story-media'
+    AND name = '10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000022/0000.mp4') THEN
+    RAISE EXCEPTION 'Metadata cleanup must leave Storage object removal to a scheduled Storage API job';
   END IF;
 END $$;
 

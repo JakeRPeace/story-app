@@ -173,6 +173,13 @@ export class File {
   assert.equal(snapshot.getStory('test-a', viewer, 'other-shelf'), undefined);
   assert.deepEqual(snapshot.listStories('test-shelf', { id: 'other-reader', role: 'parent' }), []);
   assert.equal(snapshot.getStory('test-a', { id: 'other-reader', role: 'reader' }), undefined);
+  assert.deepEqual(snapshot.listBookshelves(), [], 'a missing viewer fails closed');
+  assert.equal(snapshot.getBookshelf('test-shelf'), undefined);
+  assert.deepEqual(snapshot.listStories('test-shelf'), []);
+  assert.equal(snapshot.getStory('test-a'), undefined);
+  assert.equal(snapshot.getNextStory('test-shelf', 'test-a'), undefined);
+  assert.deepEqual(remoteStorySnapshot('', [{ id: 'test-shelf' }], new Map([['test-shelf', rows]]), writes)
+    .listStories('test-shelf', { id: '', role: 'reader' }), [], 'an empty owner cannot authorize a viewer');
   assert.deepEqual(remoteStorySnapshot('', [], new Map(), writes).listStories('test-shelf', viewer), [],
     'a signed-out or failed remote fetch contains no local fixture fallback');
   console.log('Hosted preview selection, sample-only readers/publication, local-only notes, snapshots, and safe submission passed.');

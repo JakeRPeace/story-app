@@ -68,8 +68,20 @@ if [[ "$role_ready" != true ]]; then
   exit 1
 fi
 
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-  -c "ALTER USER supabase_auth_admin WITH PASSWORD '${postgres_password}'"
+# Image initialization may still restart PostgreSQL after creating the roles.
+set_role_password() {
+  local role_name="$1"
+  for attempt in $(seq 1 30); do
+    if docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+      -c "ALTER USER ${role_name} WITH PASSWORD '${postgres_password}'" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Could not configure ${role_name} within 30 attempts." >&2
+  return 1
+}
+set_role_password supabase_auth_admin
 
 # Wait until the host-published port accepts password auth. Ready checks above
 # only prove the in-container socket works; GoTrue dials 127.0.0.1 on the host.
@@ -97,8 +109,7 @@ docker run --rm \
 
 # Use the real pinned Storage schema rather than a hand-written objects mock.
 # This runs the migration entrypoint only; no Storage/Metro server is started.
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-  -c "ALTER USER supabase_storage_admin WITH PASSWORD '${postgres_password}'"
+set_role_password supabase_storage_admin
 docker run --rm \
   --add-host=host.docker.internal:host-gateway \
   --env "DATABASE_URL=postgres://supabase_storage_admin:${postgres_password}@host.docker.internal:${postgres_port}/postgres?sslmode=disable" \

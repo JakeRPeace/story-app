@@ -9,7 +9,7 @@ import {
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedSampleModule } from './hosted-preview';
-import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload } from './story-media';
+import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload } from './story-media';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, note, media_paths';
 const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
@@ -17,15 +17,23 @@ const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
 async function playableStory(row: SupabaseStoryRecord): Promise<StorySummary> {
   const summary = mapStoryRecord(row);
   if (!row.media_paths?.length) return summary;
-  const client = await getSupabaseClient();
-  // Sign on Player open/refresh, never store URLs in the database or manifest.
-  const { data, error } = await client.storage.from(STORY_MEDIA_BUCKET)
-    .createSignedUrls(row.media_paths, STORY_MEDIA_URL_TTL_SECONDS);
-  if (error || !data || data.length !== row.media_paths.length || data.some((item) => item.error || !item.signedUrl)) {
-    throw new Error('Could not open this Story media');
-  }
-  const sources = data.map((item) => item.signedUrl!);
-  return { ...summary, playbackSource: sources.length === 1 ? sources[0] : sources };
+  const paths = row.media_paths;
+  // Every refresh signs under the current session/RLS, never a service role.
+  const refreshPlayback = async () => {
+    try {
+      const signedAt = Date.now();
+      const client = await getSupabaseClient();
+      const { data, error } = await client.storage.from(STORY_MEDIA_BUCKET)
+        .createSignedUrls(paths, STORY_MEDIA_URL_TTL_SECONDS);
+      if (error || !data || data.length !== paths.length || data.some((item) => item.error || !item.signedUrl)) throw new Error();
+      const sources = data.map((item) => item.signedUrl!);
+      return { source: sources.length === 1 ? sources[0] : sources, expiresAt: signedAt + STORY_MEDIA_URL_TTL_SECONDS * 1000 };
+    } catch {
+      throw new Error('Could not open this Story media');
+    }
+  };
+  const signed = await refreshPlayback();
+  return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
 }
 
 export const supabaseStoryRepository: StoryRepository & { publishStory(upload: StoryMediaUpload): Promise<string> } = {
@@ -134,7 +142,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     assertHostedSampleModule(upload.mediaSource);
     // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
     try {
-      if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > 512) throw new Error();
+      if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
       const client = await getSupabaseClient();
       const { data: authData, error: authError } = await client.auth.getUser();
       if (authError || authData.user?.id !== upload.readerId) throw new Error();

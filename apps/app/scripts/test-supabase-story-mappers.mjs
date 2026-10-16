@@ -307,8 +307,10 @@ export async function getSupabaseClient() { return activeClient; }
   assert.deepEqual([...uploadedObjects.values()], [[1], [2]], 'published bytes remain unchanged');
   publishAfterCheck = false;
   finalized = false;
-  for (const fileCount of [0, -1, 1.5, 513]) {
+  for (const fileCount of [0, -1, 1.5, 21, 512]) {
+    const callsBefore = clientCalls;
     await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, fileCount }), /Your Story is still here/);
+    assert.equal(clientCalls, callsBefore, 'invalid segment counts fail before authorization or reservation');
   }
   await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, readerId: 'other-reader' }), /Your Story is still here/);
   for (const byteLength of [0, STORY_MEDIA_MAX_BYTES + 1]) {
@@ -316,6 +318,10 @@ export async function getSupabaseClient() { return activeClient; }
     await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, async readFile() { return { byteLength }; } }), /Your Story is still here/);
     assert.equal(uploadEvents.some(([name]) => name === 'object'), false, 'bad sizes never reach Storage');
   }
+  uploadEvents.length = 0;
+  assert.equal(await supabaseStoryRepository.publishStory({ ...upload, fileCount: 20 }), hostedId);
+  assert.equal(uploadEvents.find(([name]) => name === 'publish_story_upload')[1].target_media_paths.length, 20,
+    'the client accepts the twenty-segment boundary');
 
   let signingError = false;
   let signedCalls = 0;
@@ -338,11 +344,18 @@ export async function getSupabaseClient() { return activeClient; }
       } };
     } },
   });
-  assert.deepEqual((await supabaseStoryRepository.getStory('test-story', reader)).playbackSource,
+  const playable = await supabaseStoryRepository.getStory('test-story', reader);
+  assert.deepEqual(playable.playbackSource,
     ['https://media.example.com/test-0', 'https://media.example.com/test-1']);
+  assert.ok(playable.playbackExpiresAt > Date.now());
+  assert.ok(playable.playbackExpiresAt <= Date.now() + 300_000);
   await supabaseStoryRepository.getStory('test-story', reader);
   assert.equal(signedCalls, 2, 'opening the Player again signs fresh URLs');
+  await playable.refreshPlayback();
+  assert.equal(signedCalls, 3, 'the hosted Player can re-sign every segment without reopening the screen');
   signingError = true;
+  await assert.rejects(playable.refreshPlayback(), /^Error: Could not open this Story media$/,
+    'retry signing rechecks current Storage access and hides vendor errors');
   await assert.rejects(supabaseStoryRepository.getStory('test-story', reader), /^Error: Could not open this Story media$/);
   console.log('Supabase story mappers passed.');
 } finally {

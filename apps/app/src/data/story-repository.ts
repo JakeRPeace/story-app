@@ -59,6 +59,9 @@ export type StorySummary = {
   createdAt: string;
   /** Undefined when the Story has nothing playable; the Player shows its error state. */
   playbackSource?: StoryPlaybackSource;
+  /** Ephemeral hosted playback state; never persisted in the local manifest. */
+  playbackExpiresAt?: number;
+  refreshPlayback?: () => Promise<{ source: StoryPlaybackSource; expiresAt: number }>;
   /** Some saved media could not be recovered, even after Repair completed. */
   recoveryIncomplete?: boolean;
   /** Optional private message from the Reader to the listener. */

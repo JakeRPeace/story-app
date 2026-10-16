@@ -111,6 +111,10 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
 - Beatrix web cross-tab (c53d3a5): `persist` re-reads the stored manifest, rebases this tab's edits onto the fresh record, and releases only media paths also present in the freshly read record; second-tab regression in the crash harness.
 - Freya expiry (7c15124): an abandoned re-record of a finished Story expires 14 days after the replacement started — only the new clips are released (tombstone-first), the Story reverts to `previousMedia`, and the Story plus earlier take are kept. A re-recorded never-finished draft uses normal 14-day expiry from `createdAt`, releasing both takes. The 10-minute guard stays; nothing expires while a take is pending; recovered unknown-Reader drafts are exempt. Rows added to the take-lifecycle matrix.
 - Freya gaps (e5d781f): matrix row for discard/delete during needs-check (blocked; queued releases finish after Repair); finished Stories that lost a segment keep a persisted `recoveryIncomplete` marker shown on the Story card and Player after Repair; an intact current take with a broken `previousMedia` now raises needs-check instead of returning early.
+- **HARD BLOCKER (TODO, A-05) before any real family data:** hosted cloud deletion, expiry, and cleanup are not implemented. `private.cleanup_expired_story_uploads()` (0006) only removes expired, unpublished reservation metadata; Storage objects/bytes and Mux assets are never deleted. Synthetic data only until A-05/A-08 land.
+- Story notes are local-only in hosted preview: `stories.note` is always written as null; notes stay on the device (tested).
+- Hosted preview uploads only the bundled sample module; camera takes stay local (tested). Segments bounded to 1–20; reservations expire after 24h; one Mux upload per reservation.
+- Untraced (Eiko): web hydration warning and a 404 after reload on hosted preview; not yet root-caused.
 
 ## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
 

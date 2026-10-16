@@ -94,7 +94,7 @@ export const useState = initial => {
   if (!(index in ui.hooks)) ui.hooks[index] = typeof initial === 'function' ? initial() : initial;
   return [ui.hooks[index], value => { ui.hooks[index] = value; }];
 };
-export const useRef = value => ({ current: value }), useEffect = () => {}, useCallback = value => value;
+export const useRef = value => ({ current: value }), useEffect = () => {}, useCallback = value => value, useMemo = create => create();
 export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useSyncExternalStore = (_, get) => get();
@@ -160,12 +160,14 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     '@/components/player/source-loading-status': './ui-source-loading-status.mjs',
     '@/components/story-note': './ui-story-note.mjs',
     '@/components/player/story-player': './ui-story-player.mjs',
+    '@/components/player/signed-playback': './ui-signed-playback.mjs',
   };
   for (const [path, output] of [
     ['components/record/draft-review.tsx', 'ui-draft-review.mjs'],
     ['components/player/source-loading-status.tsx', 'ui-source-loading-status.mjs'],
     ['components/story-note.tsx', 'ui-story-note.mjs'],
     ['components/player/story-player.tsx', 'ui-story-player.mjs'],
+    ['components/player/signed-playback.ts', 'ui-signed-playback.mjs'],
     ['app/record.tsx', 'ui-record.mjs'],
     ['app/story/[id].tsx', 'ui-details.mjs'],
   ]) {
@@ -478,7 +480,9 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     put(backupPath, JSON.stringify({ version: 1, stories: [{ ...base, note: privateNote }, other, unknown] }));
     await loadManifest(store);
     await persistManifest(store, []);
-    assert.deepEqual(JSON.parse(persisted()), { version: MANIFEST_VERSION, stories: [] });
+    const { revision, ...clearedManifest } = JSON.parse(persisted());
+    assert.deepEqual(clearedManifest, { version: MANIFEST_VERSION, stories: [] });
+    if (platform === 'web') assert.ok(Number.isSafeInteger(revision) && revision > 0);
     assert.equal(allPersisted().includes(privateNote), false);
     assert.equal(allPersisted().includes(other.note), false);
     assert.deepEqual(JSON.parse(backupText()).stories, [base, { ...base, id: other.id }, unknown]);

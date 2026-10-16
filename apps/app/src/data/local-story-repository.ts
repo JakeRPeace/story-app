@@ -116,28 +116,9 @@ async function refreshProtection() {
 
 /** A-06: publish changes only after the atomic manifest write succeeds. */
 async function persist(next: LocalStoryRecord[]) {
-  if (localStore.mergeBeforeWrite) {
-    const stored = await readRecords();
-    if (loadError) throw new Error('Story storage unavailable');
-    const known = new Map(stories.map((record) => [record.id, record]));
-    const current = new Map(stored.records.map((record) => [record.id, record]));
-    // Apply only this tab's edits, preserving concurrent updates and deletions.
-    next = next.flatMap((record) => {
-      const previous = known.get(record.id);
-      if (!previous) return [record];
-      const fresh = current.get(record.id);
-      if (!fresh) return [];
-      const fields = Object.keys({ ...previous, ...record }) as (keyof LocalStoryRecord)[];
-      const changes = Object.fromEntries(fields
-        .filter((field) => record[field] !== previous[field])
-        .map((field) => [field, record[field]]));
-      return [{ ...fresh, ...changes }];
-    });
-    next.push(...stored.records.filter((record) => !known.has(record.id)));
-    unknownRecords = stored.unknown;
-  }
-  await persistManifest(localStore, next, unknownRecords, undefined, stories);
-  stories = next;
+  const committed = await persistManifest(localStore, next, unknownRecords, undefined, [...stories, ...unknownRecords]);
+  stories = committed.filter(valid);
+  unknownRecords = committed.filter((record) => !valid(record));
   notify();
 }
 

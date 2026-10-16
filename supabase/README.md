@@ -125,15 +125,24 @@ only by its owning Reader. Restrictive policies prevent unrelated broad Storage
 policies from opening this bucket, including for anon.
 
 One reservation per Reader/local submission keeps retries on the same server
-id. Publication checks every ordered object and atomically inserts the Story
+id and retains its single Mux upload binding. Reservations expire after 24 hours;
+expired reservations cannot accept media writes or publication. Stories contain
+1–20 ordered segments, checked by the client, publication RPC, and table constraint
+(legacy metadata-only Stories may have null `media_paths`).
+`private.cleanup_expired_story_uploads()` is a server-only SECURITY DEFINER
+function that deletes expired, unpublished reservations and preserves published
+and unexpired rows. Storage object/byte removal still needs a scheduled job using
+the Storage API; that job is later work, and this function removes metadata only.
+Publication checks every ordered object and atomically inserts the Story
 and Bookshelf link. Only after finalization succeeds does the client discard
 the local draft using its existing cleanup contract. A lost successful response
-is safe to retry without overwriting published media. Listener notes and titles
-stay in the RLS-protected Story row; object paths and vendor metadata contain
+is safe to retry without overwriting published media. Titles stay in the
+RLS-protected Story row; listener notes stay local. Object paths and vendor metadata contain
 ids only. Signed playback URLs are issued on Player open/refresh for 300 seconds
-and are never persisted. Use short synthetic clips; automatic renewal during
-long playback, resumable transfer, incomplete-upload cleanup, and cloud Story
-deletion are deferred.
+and are never persisted. The Player re-signs expired URLs, automatically retries
+signing once on a playback error, and always re-signs on Try Again. Use short
+synthetic clips; resumable transfer, scheduled Storage object cleanup, and cloud
+Story deletion are deferred.
 
 Storage is a synthetic-preview bridge. The Mux client upload-session seam and
 `functions/mux-upload` stub are separate and off by default. With missing
