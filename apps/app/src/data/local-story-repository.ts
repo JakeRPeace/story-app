@@ -731,6 +731,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
     readerImageUrl: reader?.profileImageUrl,
     createdAt: record.createdAt,
     playbackSource: recordingPlaybackSource(record),
+    recoveryIncomplete: record.recoveryIncomplete,
     note: record.note,
   };
 }

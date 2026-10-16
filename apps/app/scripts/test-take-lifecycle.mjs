@@ -1,6 +1,40 @@
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { Script, createContext } from 'node:vm';
+import ts from 'typescript';
 import { Disk, boot, json, normalize, testParentViewer } from './storage-test-harness.mjs';
-import { setup, prior, manifest, mediaPaths } from './camera-test-harness.mjs';
+import { setup, prior, manifest, mediaPaths, nodes } from './camera-test-harness.mjs';
+
+// Render the real card/player wrappers; platform hosts and the player stage stay inert.
+const jsx = (type, props) => ({ type, props });
+const uiHost = {
+  jsx, jsxs: jsx, StyleSheet: { create: styles => styles },
+  Palette: {}, SpacingScale: {}, FontFamily: {}, Radii: {}, Shadows: {},
+  View: 'View', ThemedView: 'ThemedView', ThemedText: 'ThemedText', Link: 'Link',
+  useStoryDate: () => 'October 16, 2026',
+};
+const surfaces = [];
+for (const [path, name] of [['bookshelf/story-card', 'StoryCard'], ['player/story-player', 'StoryPlayer']]) {
+  const source = await readFile(new URL(`../src/components/${path}.tsx`, import.meta.url), 'utf8');
+  const script = new Script(`(function(require, exports) { ${ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText}\n})`);
+  const exports = {};
+  script.runInContext(createContext({}))(() => uiHost, exports);
+  surfaces.push([name, exports[name]]);
+}
+const recoveryMessage = "Part of this Story couldn't be recovered.";
+function assertRecoveryNotice(story, expected, label) {
+  for (const [name, render] of surfaces) {
+    const tree = render({ story, bookshelfId: prior.bookshelfId, showNote: false });
+    const notices = nodes(tree).filter(node => node.props?.children === recoveryMessage);
+    assert.equal(notices.length, expected ? 1 : 0, `${label}: ${name} recovery notice`);
+    if (name === 'StoryCard' && expected) {
+      assert.ok(nodes(tree).some(node => node.props?.accessibilityLabel?.includes(recoveryMessage)),
+        `${label}: the Story link announces the recovery notice`);
+    }
+  }
+}
 
 // One matrix exercises the actual camera/route events and repository transitions.
 // A keeps the earlier take playable and owned; B releases every superseded clip
@@ -68,8 +102,51 @@ const matrix = [
     context.id = context.session.draft.id;
     await context.session.press('discard-story', true); await context.session.answer();
   } },
+  ...['discard', 'delete'].map(action => ({ rule: 'B', name: `${action} during needs-check with queued releases`, event: async context => {
+    await recordReplacement(context);
+    const replacement = normalize(context.session.draft);
+    const released = mediaPaths(replacement.media);
+    const survivor = 'stories/local-lifecycle-partial-survivor.mp4';
+    const partial = { ...prior, id: 'local-lifecycle-partial', state: 'finished',
+      media: { kind: 'segments', relativePaths: [survivor, 'stories/local-lifecycle-partial-missing.mp4'] } };
+    context.session.disk.data.set(`document/${survivor}`, 'synthetic-partial-story');
+    const state = action === 'delete' ? 'finished' : 'draft';
+    await context.world.core.persistManifest(context.world.store, [{ ...replacement, state, previousState: state }, partial]);
+    context.session.disk.data.delete(`document/${released.at(-1)}`);
+    await restart(context);
+    assert.equal(context.world.repo.useLocalStories().needsCheck, true);
+    const remove = () => action === 'discard' ? context.world.repo.discardDraft(prior.id) : context.world.repo.deleteStory(prior.id);
+    await assert.rejects(remove, context.world.core.NeedsCheckError, 'removal waits for Repair');
+    const queued = JSON.parse(context.session.disk.data.get(manifest));
+    assert.ok(queued.pendingStoryRemovals.some(entry => entry.mediaOnly && entry.id === prior.id &&
+      released.every(path => entry.paths.includes(path))), 'switch-back releases are durably queued');
+    assert.ok(queued.stories.some(record => record.id === prior.id), 'the blocked removal keeps the Story');
+    assert.ok(context.world.store.resolveClipUri(released[0]), 'queued clips wait for Repair');
+    await restart(context);
+    assert.equal(context.world.repo.useLocalStories().needsCheck, true);
+    await context.world.repo.repairProtection();
+    assert.equal(context.world.repo.useLocalStories().needsCheck, false);
+    for (const path of released) {
+      assert.equal(context.session.disk.data.has(`document/${path}`), false, 'Repair completes queued releases');
+      if (path !== released.at(-1)) assert.ok(context.world.store.tombstones().includes(path), 'deleted clips have durable tombstones');
+      assert.equal(context.world.store.protectedClipPaths().includes(path), false, 'Repair leaves no release protected');
+    }
+    assert.equal(JSON.parse(context.session.disk.data.get(manifest)).pendingStoryRemovals, undefined);
+    for (const path of [...mediaPaths(context.earlier.media), survivor]) {
+      assert.ok(context.world.store.resolveClipUri(path), 'Repair keeps the live takes');
+      assert.equal(context.world.store.tombstones().includes(path), false);
+    }
+    await remove();
+    await context.world.repo.deleteStory(partial.id);
+  } })),
   { rule: 'Recovery', name: 'finished segmented Story missing one segment', kinds: ['segments'], finished: true, event: async context => {
     assert.equal(context.earlier.previousMedia, undefined);
+    context.session.disk.data.delete(`document/${mediaPaths(context.earlier.media).at(-1)}`);
+    await restart(context);
+  } },
+  { rule: 'PreviousCheck', name: 'intact current take with broken previousMedia', event: async context => {
+    await recordReplacement(context);
+    context.replacement = normalize(context.session.draft);
     context.session.disk.data.delete(`document/${mediaPaths(context.earlier.media).at(-1)}`);
     await restart(context);
   } },
@@ -120,9 +197,14 @@ for (const row of matrix) for (const kind of row.kinds ?? ['file', 'segments']) 
       const surviving = mediaPaths(earlier.media).slice(0, -1);
       assert.equal(current?.state, 'finished', `${label}: the finished Story remains`);
       assert.equal(current.previousMedia, undefined, `${label}: no earlier take to fall back to`);
+      assert.equal(current.recoveryIncomplete, true, `${label}: the lost part is marked on the saved record`);
       assert.deepEqual(current.media, { kind: 'segments', relativePaths: surviving });
       assert.equal(context.world.repo.useLocalStories().needsCheck, true, `${label}: needs-check survives cleanup`);
       assert.ok(context.world.repo.localStoryRepository.getStory(earlier.id, testParentViewer)?.playbackSource);
+      const summary = context.world.repo.localStoryRepository.getStory(earlier.id, testParentViewer);
+      assert.equal(summary.recoveryIncomplete, true, `${label}: StorySummary exposes incomplete recovery`);
+      assertRecoveryNotice(summary, true, label);
+      assertRecoveryNotice({ ...summary, recoveryIncomplete: undefined }, false, label);
       assert.equal(context.world.store.tombstones().includes(earlier.id), false);
       for (const path of surviving) {
         assert.equal(session.disk.data.get(`document/${path}`), 'synthetic-prior-take', `${label}: survivor bytes remain`);
@@ -135,6 +217,32 @@ for (const row of matrix) for (const kind of row.kinds ?? ['file', 'segments']) 
       assert.deepEqual(JSON.parse(session.disk.data.get(manifest)).stories.find(record => record.id === earlier.id).media, current.media);
       assert.ok(restarted.repo.localStoryRepository.getStory(earlier.id, testParentViewer)?.playbackSource);
       for (const path of surviving) assert.equal(session.disk.data.get(`document/${path}`), 'synthetic-prior-take');
+      await restarted.repo.repairProtection();
+      assert.equal(restarted.repo.useLocalStories().needsCheck, false, `${label}: Repair clears the storage check`);
+      await restarted.repo.cleanupExpiredDrafts();
+      const repaired = boot(session.disk);
+      await repaired.repo.hydrateLocalStories();
+      assert.equal(repaired.repo.useLocalStories().needsCheck, false, `${label}: Repair survives restart`);
+      assert.equal(JSON.parse(session.disk.data.get(manifest)).stories.find(record => record.id === earlier.id).recoveryIncomplete, true,
+        `${label}: the marker lasts beyond Repair and restart`);
+      const listed = repaired.repo.localStoryRepository.listStories(earlier.bookshelfId, testParentViewer).find(story => story.id === earlier.id);
+      assert.equal(listed.recoveryIncomplete, true, `${label}: the list retains the marker`);
+      assertRecoveryNotice(listed, true, `${label}, after Repair`);
+      assert.ok(repaired.repo.localStoryRepository.getStory(earlier.id, testParentViewer)?.playbackSource);
+    } else if (row.rule === 'PreviousCheck') {
+      const current = records.find(record => record.id === earlier.id);
+      assert.equal(context.world.repo.useLocalStories().needsCheck, true, `${label}: broken previousMedia raises a check`);
+      assert.deepEqual(current.media, context.replacement.media, `${label}: the intact take stays current`);
+      assert.deepEqual(current.previousMedia, earlier.media, `${label}: previous media keeps its owner`);
+      assert.equal(current.recoveryIncomplete, undefined, `${label}: the intact take has no loss marker`);
+      assert.ok(context.world.repo.getDraftPlaybackSource(earlier.id));
+      for (const path of [...mediaPaths(current.media), ...mediaPaths(earlier.media).slice(0, -1)]) {
+        assert.ok(context.world.store.resolveClipUri(path), `${label}: surviving media stays playable`);
+        assert.equal(context.world.store.tombstones().includes(path), false);
+      }
+      await restart(context);
+      assert.equal(context.world.repo.useLocalStories().needsCheck, true, `${label}: the check survives restart`);
+      assert.deepEqual(JSON.parse(session.disk.data.get(manifest)).stories.find(record => record.id === earlier.id), current);
     } else {
       assert.ok(!records.some(record => record.id === context.id), `${label}: removal committed`);
       assert.equal(context.world.store.listClipPaths().length, 0, `${label}: zero clips and no orphans after sweep`);

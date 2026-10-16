@@ -13,6 +13,7 @@ import { consumeAutoplay, requestAutoplay } from '@/components/player/autoplay-i
 import { safePlaybackErrorMessage } from '@/components/player/safe-playback-error-message';
 import { usePlayableSources } from '@/components/player/use-playable-sources';
 import { StoryNote } from '@/components/story-note';
+import { ThemedText } from '@/components/themed-text';
 import {
   hasMediaError,
   playMedia,
@@ -42,6 +43,9 @@ export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true }: 
   return (
     <View style={styles.content}>
       <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} />
+      {story.recoveryIncomplete && (
+        <ThemedText type="small" style={styles.recoveryNotice}>Part of this Story couldn&apos;t be recovered.</ThemedText>
+      )}
       {showNote && <StoryNote story={story} />}
     </View>
   );
@@ -301,6 +305,9 @@ function Overlay({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  recoveryNotice: {
+    color: Palette.error,
+  },
   content: {
     gap: SpacingScale.md,
   },

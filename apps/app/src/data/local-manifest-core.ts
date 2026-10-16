@@ -12,6 +12,8 @@ export type ManifestRecord = {
   bookshelfId: string;
   state: 'draft' | 'finished';
   recovered?: boolean;
+  /** Some saved media was lost; keep the warning after the storage check is repaired. */
+  recoveryIncomplete?: boolean;
   restoredAt?: string;
   createdAt: string;
   updatedAt: string;
@@ -240,6 +242,7 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     typeof record.bookshelfId === 'string' &&
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
+    (record.recoveryIncomplete === undefined || typeof record.recoveryIncomplete === 'boolean') &&
     (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
     (record.previousMedia === undefined || (record.previousMedia !== null && validMedia(record.previousMedia))) &&
     (record.previousDurationMs === undefined || (Number.isFinite(record.previousDurationMs) && record.previousDurationMs >= 0)) &&
@@ -609,8 +612,12 @@ export async function recoverMissingMedia(store: ManifestStore, stories: Manifes
   const replacements: ManifestRecord[] = [];
   let needsMediaCheck = false;
   const next = stories.map((record) => {
-    if (!mediaHasMissingFiles(store, record.media)) return record;
-    if (record.previousMedia && !mediaHasMissingFiles(store, record.previousMedia)) {
+    const previousMissing = !!record.previousMedia && mediaHasMissingFiles(store, record.previousMedia);
+    if (!mediaHasMissingFiles(store, record.media)) {
+      needsMediaCheck ||= previousMissing;
+      return record;
+    }
+    if (record.previousMedia && !previousMissing) {
       replacements.push(record);
       return { ...record, state: record.previousState ?? record.state,
         media: record.previousMedia, durationMs: record.previousDurationMs,
@@ -621,7 +628,7 @@ export async function recoverMissingMedia(store: ManifestStore, stories: Manifes
       const surviving = record.media.relativePaths.filter((path) => store.resolveClipUri(path));
       needsMediaCheck = true;
       return { ...record, media: surviving.length ? { kind: 'segments' as const, relativePaths: surviving } : null,
-        durationMs: undefined, updatedAt: new Date(now).toISOString() };
+        recoveryIncomplete: true, durationMs: undefined, updatedAt: new Date(now).toISOString() };
     }
     // An incomplete earlier take still belongs to this live record. Repair must
     // keep its surviving files rather than dropping the record as missing-file.
