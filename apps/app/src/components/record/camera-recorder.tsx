@@ -1,7 +1,7 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { CameraView, type CameraType } from 'expo-camera';
-import { Paths } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
 import { confirmDiscard, confirmFinishStory } from '@/components/confirm';
@@ -11,13 +11,16 @@ import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
-import { canCheckRecordingStorage, maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
+import { canCheckRecordingStorage, recordingMinutes, recordingSegmentLimits, recordingWarning } from './recording-budget';
 import { elapsedRecordingMs, pauseRecordingMode, RECORDING_COUNTDOWN } from './recording-controls';
 import type { StoryType } from '@/domain/types';
 
 const DEFAULT_MAX_SECONDS = 30 * 60;
 const SAVE_ERROR = "We couldn't save your Story yet.";
 const TAKE_ERROR = "That take couldn't be saved. Please record again.";
+function availableDiskSpace(): number | undefined {
+  try { return Paths.availableDiskSpace; } catch { return undefined; }
+}
 type StopReason = 'finish' | 'switch-camera' | 'pause-fallback' | 'interrupted' | 'discard' | null;
 type PendingTake = { draftId: string; uri: string; durationMs: number; interrupted: boolean; replaceExistingMedia: boolean };
 
@@ -169,7 +172,9 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
     return () => {
       mountedRef.current = false;
       orientationSubscription.remove();
+      interruptedRef.current = true;
       requestStop('interrupted');
+      resumeWaiterRef.current?.();
       void unlockOrientation();
     };
   }, [requestStop, unlockOrientation]);
@@ -277,10 +282,12 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
     setStorageNote('');
     let draft: Awaited<ReturnType<typeof createDraft>> | undefined;
     let savedAnySegment = false;
+    let unsavedSegment = false;
+    let savedBytes = 0;
     try {
       await hydrateLocalStories();
       if (!mountedRef.current) return;
-      const freeBytes = Paths.availableDiskSpace;
+      const freeBytes = availableDiskSpace();
       if (!canCheckRecordingStorage(freeBytes)) {
         setMessage("Can't check storage space right now.");
         return;
@@ -313,9 +320,15 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
       let replaceSavedTake = !!reuseExistingDraft && !!draft.media;
       while (mountedRef.current && !discardRequestedRef.current && !interruptedRef.current) {
-        const remainingSeconds = maxDuration - Math.floor(completedDurationRef.current / 1000);
-        if (remainingSeconds <= 0) break;
         await waitForCameraReady();
+        if (discardRequestedRef.current || interruptedRef.current || !mountedRef.current) break;
+        // Use this take's local limit; state updates do not change this async closure.
+        const segmentLimits = recordingSegmentLimits(limit, completedDurationRef.current, savedBytes, availableDiskSpace());
+        if (!segmentLimits) {
+          interruptedRef.current = true;
+          setStorageNote('Your phone is too full to keep recording.');
+          break;
+        }
         const camera = cameraRef.current;
         if (!camera) throw new Error('Camera is not ready');
 
@@ -331,8 +344,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         let result: { uri: string; codec?: string } | undefined;
         try {
           result = await camera.recordAsync({
-            maxDuration: remainingSeconds,
-            maxFileSize: maxRecordingFileSize(remainingSeconds),
+            ...segmentLimits,
             codec: 'avc1',
           });
         } finally {
@@ -341,18 +353,23 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         }
 
         const endAt = pausedAtRef.current || Date.now();
-        const durationMs = Math.max(1, Math.min(endAt - startedAtRef.current - pausedDurationRef.current, remainingSeconds * 1000));
+        const durationMs = Math.max(1, Math.min(endAt - startedAtRef.current - pausedDurationRef.current, segmentLimits.maxDuration * 1000));
         completedDurationRef.current += durationMs;
         startedAtRef.current = 0;
-        if (mountedRef.current) setElapsedMs(Math.min(completedDurationRef.current, maxDuration * 1000));
-        const reason = stopReasonRef.current;
+        if (mountedRef.current) setElapsedMs(Math.min(completedDurationRef.current, limit * 1000));
 
         if (result?.uri) {
           try {
+            // The cache file moves during save. Read its actual size first; if
+            // metadata is unavailable, save the take but allow no more capture.
+            let segmentBytes = Number.NaN;
+            try { segmentBytes = new File(result.uri).size; } catch { /* Fail closed after saving. */ }
             await saveSegment(draft.id, result.uri, durationMs, replaceSavedTake);
+            savedBytes += Number.isFinite(segmentBytes) && segmentBytes > 0 ? segmentBytes : Number.NaN;
             replaceSavedTake = false;
             savedAnySegment = true;
           } catch {
+            unsavedSegment = true;
             if (mountedRef.current) {
               setPendingTake({
                 draftId: draft.id,
@@ -365,15 +382,18 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             }
             break;
           }
-        } else if (reason !== 'discard') {
+        } else if (stopReasonRef.current !== 'discard') {
           if (mountedRef.current) setMessage(TAKE_ERROR);
           break;
         }
 
+        // Lifecycle/leave events may arrive while the segment is being saved.
+        const reason = stopReasonRef.current;
         if (discardRequestedRef.current || reason === 'discard') {
           await discardCurrentDraft(draft.id);
           return;
         }
+        if (interruptedRef.current || !mountedRef.current) break;
         if (reason === 'switch-camera') {
           await changeFacing();
           continue;
@@ -404,8 +424,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         await discardCurrentDraft(draft.id);
         return;
       }
-      if (savedAnySegment && mountedRef.current) onSaved({ interrupted: interruptedRef.current });
-      else if (!interruptedRef.current && mountedRef.current) setMessage(TAKE_ERROR);
+      if (savedAnySegment && !unsavedSegment && mountedRef.current) onSaved({ interrupted: interruptedRef.current });
+      else if (!unsavedSegment && !interruptedRef.current && mountedRef.current) setMessage(TAKE_ERROR);
     } catch {
       if (mountedRef.current) setMessage(draft ? TAKE_ERROR : 'We could not start the camera. Please try again.');
     } finally {

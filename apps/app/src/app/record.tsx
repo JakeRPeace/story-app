@@ -33,8 +33,9 @@ export default function RecordScreen() {
   const { session } = useAuth();
   const viewer = resolveStoryViewer(session);
   const reader = viewer?.role === 'reader' ? session?.identity : undefined;
-  const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string; type?: StoryType }>();
-  const requestedId = requestedBookshelfId?.trim();
+  const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
+  const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
+  const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
   const bookshelfOptions = viewer?.role === 'reader' ? repository.listBookshelves(viewer) : [];
   const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
   const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();

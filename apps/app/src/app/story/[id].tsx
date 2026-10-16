@@ -13,7 +13,7 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
-import { storyRepository, useLocalStories } from '@/data';
+import { STORY_TITLE_MAX_LENGTH, storyRepository, useLocalStories } from '@/data';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -135,6 +135,7 @@ function StoryTitleEditor({ currentTitle, onSave }: {
   const [value, setValue] = useState(currentTitle);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const titleLength = Array.from(value).length;
 
   return (
     <View style={styles.titleEditor}>
@@ -144,11 +145,20 @@ function StoryTitleEditor({ currentTitle, onSave }: {
         accessibilityLabel="Story title"
         placeholder="Add a Story title"
         value={value}
-        onChangeText={setValue}
+        onChangeText={(next) => setValue(Array.from(next).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
         editable={!busy}
-        maxLength={120}
+        maxLength={STORY_TITLE_MAX_LENGTH}
         style={styles.titleInput}
       />
+      <ThemedText
+        testID="story-title-edit-counter"
+        type="small"
+        themeColor="textSecondary"
+        style={styles.titleCounter}
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={`${titleLength} of ${STORY_TITLE_MAX_LENGTH} characters used`}>
+        {`${titleLength}/${STORY_TITLE_MAX_LENGTH}`}
+      </ThemedText>
       <PlayerButton
         label={busy ? 'Saving…' : 'Save title'}
         testID="save-story-title"
@@ -222,5 +232,8 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     color: Palette.ink,
     fontFamily: FontFamily.body,
+  },
+  titleCounter: {
+    alignSelf: 'flex-end',
   },
 });

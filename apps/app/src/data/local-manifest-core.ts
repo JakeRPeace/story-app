@@ -28,7 +28,7 @@ export type ManifestRecord = {
 
 export const MANIFEST_VERSION = 3;
 export const STORY_NOTE_MAX_LENGTH = 280;
-export const STORY_TITLE_MAX_LENGTH = 120;
+export const STORY_TITLE_MAX_LENGTH = 60;
 export const RECENT_DRAFT_GUARD_MS = 10 * 60 * 1000;
 
 /** Optional family content must never make an otherwise readable Story fail to load. */

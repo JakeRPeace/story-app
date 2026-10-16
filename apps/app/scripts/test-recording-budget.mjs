@@ -7,7 +7,7 @@ const source = await readFile(new URL('../src/components/record/recording-budget
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext },
 });
-const { canCheckRecordingStorage, maxRecordingFileSize, RECORDING_BYTES_PER_MINUTE, recordingMinutes, recordingWarning } = await import(
+const { canCheckRecordingStorage, maxRecordingFileSize, RECORDING_BYTES_PER_MINUTE, recordingMinutes, recordingSegmentLimits, recordingWarning } = await import(
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
@@ -30,6 +30,17 @@ assert.equal(recordingMinutes(950_000_000, 2), 4);
 assert.equal(maxRecordingFileSize(60), RECORDING_BYTES_PER_MINUTE);
 assert.equal(maxRecordingFileSize(1800), RECORDING_BYTES_PER_MINUTE * 30);
 assert.equal(maxRecordingFileSize(1800), maxRecordingFileSize(900) * 2);
+const budget = maxRecordingFileSize(120);
+assert.deepEqual(recordingSegmentLimits(120, 0, 0, 200_000_000 + budget), { maxDuration: 120, maxFileSize: budget });
+assert.deepEqual(recordingSegmentLimits(120, 1_000, budget * 0.75, 200_000_000 + budget), { maxDuration: 30, maxFileSize: budget * 0.25 });
+assert.deepEqual(recordingSegmentLimits(120, 1_000, 0, 200_000_000 + maxRecordingFileSize(15)), { maxDuration: 15, maxFileSize: maxRecordingFileSize(15) });
+assert.equal(recordingSegmentLimits(120, 120_000, 0, 950_000_000), undefined);
+for (const freeBytes of [undefined, Number.NaN, Infinity, 200_000_000, 199_999_999]) {
+  assert.equal(recordingSegmentLimits(120, 1_000, 0, freeBytes), undefined);
+}
+for (const savedBytes of [budget, budget + 1, Number.NaN, Infinity, -1]) {
+  assert.equal(recordingSegmentLimits(120, 1_000, savedBytes, 950_000_000), undefined);
+}
 for (const factor of [1, 2]) {
   const freeBytes = 200_000_000 + RECORDING_BYTES_PER_MINUTE * factor * 30;
   const minutes = recordingMinutes(freeBytes, factor);

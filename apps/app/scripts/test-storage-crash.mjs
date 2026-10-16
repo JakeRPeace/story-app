@@ -1,277 +1,5 @@
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
-
-// Each boot has a new module cache and JS realm. Only Disk.data survives a kill.
-// Host operations are poisoned after a kill: catches/finally cannot do more IO.
-const scripts = new Map();
-for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
-  const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
-  scripts.set(name, new Script(`(function(require, exports) { ${outputText}\n})`, { filename: name }));
-}
-const realParse = JSON.parse;
-const json = stories => JSON.stringify({ version: 2, stories });
-const key = 'familystory.localStories.v1';
-const now = Date.now();
-const privateNote = 'PRIVATE_CRASH_NOTE_f35a';
-const privateTitle = 'PRIVATE_CRASH_TITLE_f35a';
-const testParentViewer = { id: 'person-parent', role: 'parent' };
-const record = (id, platform, extra = {}) => ({
-  id: `local-${id}`, readerId: `reader-${id}`, bookshelfId: 'bookshelf-test', state: 'finished',
-  createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
-  media: platform === 'native' ? { kind: 'file', relativePath: `stories/local-${id}-take.mp4` } : { kind: 'sample', sampleKey: 'sample-recording' },
-  title: privateTitle,
-  ...extra,
-});
-const normalize = value => realParse(JSON.stringify(value));
-
-class Kill extends Error {}
-class Disk {
-  constructor(platform, seed, removed = []) {
-    this.platform = platform;
-    this.data = new Map(seed);
-    this.removed = new Set(removed);
-    this.log = [];
-    this.reads = new Map();
-    this.verified = new Map();
-    this.faults = new Set();
-    this.rewrite = new Map();
-    this.count = 0;
-    this.dead = false;
-    this.killAt = Infinity;
-    this.before = this.readableStories();
-    this.manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
-    const live = this.data.get(this.manifest);
-    let liveVersion;
-    try { liveVersion = realParse(live).version; } catch { /* No readable live manifest. */ }
-    this.notesBefore = [1, 2].includes(liveVersion) ? this.records(live).filter(story => story.note !== undefined && !this.removed.has(story.id)) : [];
-    this.violations = [];
-  }
-  records(text) {
-    try {
-      const value = realParse(text);
-      const records = Array.isArray(value) ? value : value?.stories;
-      return Array.isArray(records) ? records.filter(value => value && /^local-[a-z0-9-]+$/.test(value.id) &&
-        ['draft', 'finished'].includes(value.state) && typeof value.readerId === 'string' && typeof value.bookshelfId === 'string' &&
-        Number.isFinite(Date.parse(value.createdAt)) && Number.isFinite(Date.parse(value.updatedAt))) : [];
-    } catch { return []; }
-  }
-  readableStories() {
-    const copies = new Map();
-    for (const [path, text] of this.data) {
-      if (this.faults.has(path)) continue;
-      for (const story of this.records(text)) {
-        if (story.media?.kind === 'file' && !this.data.get(`document/${story.media.relativePath}`)) continue;
-        copies.set(story.id, [...(copies.get(story.id) ?? []), path]);
-      }
-    }
-    return copies;
-  }
-  parse(text, reviver) {
-    const value = realParse(text, reviver);
-    const valid = (Array.isArray(value) || Array.isArray(value?.stories));
-    if (valid || [...this.reads].some(([path, read]) => read === text && path.includes('pending-story-removals.bad-'))) for (const [path, read] of this.reads) if (read === text && this.data.get(path) === text &&
-      (valid || path.includes('pending-story-removals.bad-'))) {
-      this.verified.set(path, text);
-      this.log.push({ op: 'validate', path, text });
-    }
-    return value;
-  }
-  checkedReplacement(path, replacement) {
-    const before = this.data.get(path);
-    // Every manifest/backup overwrite must have a read-back AND parsed stage.
-    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) || path.includes('pending-story-removals.bad-');
-    if (before !== undefined && document && replacement !== undefined) {
-      const staged = [...this.data].some(([other, text]) => other !== path && text === replacement && this.verified.get(other) === text);
-      if (!staged) this.violations.push(`I1: ${path} overwritten without a verified stage`);
-    }
-    // If this path owns the final readable copy, a verified copy must exist
-    // before deletion. Atomic rename transfers an already verified source.
-    for (const story of this.records(before)) {
-      if (this.removed.has(story.id)) continue;
-      const safe = [...this.data].some(([other, text]) => other !== path && this.verified.get(other) === text &&
-        this.records(text).some(next => next.id === story.id));
-      if (!safe) this.violations.push(`I1: last copy of ${story.id} removed at ${path}`);
-    }
-  }
-  op(op, path, run = () => undefined, extra = {}) {
-    if (this.dead) throw new Kill('Process abandoned');
-    let result, failure;
-    try { result = run(); } catch (error) { failure = error; }
-    this.count++;
-    this.log.push({ op, path, failed: failure !== undefined, ...extra });
-    if (['write', 'truncate', 'unlink', 'rename', 'set', 'remove'].includes(op)) {
-      const readable = this.readableStories();
-      for (const id of this.before.keys()) if (!this.removed.has(id) && !readable.has(id)) {
-        this.violations.push(`I2: ${id} lost after ${op} ${path}`);
-      }
-    }
-    if (this.count === this.killAt) {
-      this.dead = true;
-      throw new Kill(`Killed after operation ${this.count}: ${op}`);
-    }
-    if (failure !== undefined) throw failure;
-    return result;
-  }
-  read(path) {
-    return this.op('read', path, () => {
-      if (this.faults.has(path)) throw new Error('Unreadable file');
-      if (!this.data.has(path)) throw new Error('Missing file');
-      const text = this.data.get(path);
-      this.reads.set(path, text);
-      return text;
-    });
-  }
-  write(path, text) {
-    // Model a kill during a write as well as immediately after it. This also
-    // catches copy(overwrite) implementations that truncate a retained backup.
-    this.op('truncate', path, () => {
-      this.checkedReplacement(path, text);
-      this.data.set(path, ''); this.verified.delete(path);
-    });
-    this.op('write', path, () => this.data.set(path, this.rewrite.get(path) ?? text));
-  }
-  unlink(path, replacement) {
-    this.op('unlink', path, () => {
-      this.checkedReplacement(path, replacement);
-      this.data.delete(path); this.verified.delete(path);
-    });
-  }
-  resume() {
-    this.dead = false; this.killAt = Infinity; this.count = 0;
-    this.reads.clear(); this.verified.clear();
-  }
-  assertSafe(label) {
-    assert.deepEqual(this.violations, [], label);
-    for (const id of this.before.keys()) if (!this.removed.has(id)) assert.ok(this.readableStories().has(id), `${label}: ${id} readable`);
-    for (const before of this.notesBefore) assert.ok([this.manifest, this.manifest + '.tmp'].some(path =>
-      this.records(this.data.get(path)).some(story => story.id === before.id && story.note === before.note)), `${label}: live note for ${before.id} retained`);
-  }
-  assertBackupsNoteFree(label) {
-    for (const [path, text] of this.data) {
-      if (path === this.manifest) continue;
-      assert.ok(!text.includes(privateNote), `${label}: private note outside live manifest at ${path}`);
-      assert.ok(!text.includes(privateTitle), `${label}: private title outside live manifest at ${path}`);
-      let parsed;
-      try { parsed = realParse(text); } catch { continue; }
-      const records = Array.isArray(parsed) ? parsed : parsed?.stories;
-      if (Array.isArray(records)) for (const story of records) if (story && typeof story === 'object') {
-        assert.equal(Object.hasOwn(story, 'note'), false, `${label}: note in ${path}`);
-        assert.equal(Object.hasOwn(story, 'title'), false, `${label}: Story title in recovery copy ${path}`);
-      }
-    }
-  }
-}
-
-function filesystem(disk) {
-  class File {
-    constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
-    get name() { return this.uri.split('/').at(-1); }
-    get exists() { return disk.op('exists', this.uri, () => disk.data.has(this.uri)); }
-    get size() { return disk.op('size', this.uri, () => Buffer.byteLength(disk.data.get(this.uri) ?? '')); }
-    get modificationTime() { return disk.op('mtime', this.uri, () => now - 3600000); }
-    get lastModified() { return this.modificationTime; }
-    textSync() { return disk.read(this.uri); }
-    async text() { return this.textSync(); }
-    write(text) { disk.write(this.uri, text); }
-    delete() { disk.unlink(this.uri); }
-    async copy(target, options = {}) {
-      if (target.exists && !options.overwrite) throw new Error('Destination exists');
-      const text = this.textSync();
-      disk.write(target.uri, text);
-    }
-    async move(target, options = {}) {
-      const source = this.uri, destination = target.uri;
-      if (target.exists) {
-        if (!options.overwrite) throw new Error('Destination exists');
-        // SDK 57 iOS unlinks first; keep this as an independent kill point.
-        disk.unlink(destination, disk.data.get(source));
-      }
-      disk.op('rename', source, () => {
-        if (!disk.data.has(source)) throw new Error('Source missing');
-        const text = disk.data.get(source), verified = disk.verified.get(source) === text;
-        disk.data.set(destination, text); disk.data.delete(source);
-        disk.verified.delete(source);
-        if (verified) disk.verified.set(destination, text);
-        this.uri = destination;
-      }, { destination });
-    }
-  }
-  class Directory {
-    constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
-    get exists() { return disk.op('directory-exists', this.uri, () => true); }
-    create() { disk.op('mkdir', this.uri); }
-    list() {
-      return disk.op('list', this.uri, () => {
-        const prefix = this.uri + '/';
-        const names = [...new Set([...disk.data.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))];
-        return names.map(name => [...disk.data.keys()].some(path => path.startsWith(prefix + name + '/')) ? new Directory(this, name) : new File(this, name));
-      });
-    }
-  }
-  return { File, Directory, Paths: { document: 'document', cache: { uri: 'cache' } } };
-}
-
-function storage(disk) {
-  const host = Object.create(null);
-  Object.defineProperties(host, {
-    getItem: { value: name => disk.op('get', name, () => {
-      if (disk.faults.has(name)) throw new Error('Unreadable storage');
-      const text = disk.data.get(name) ?? null;
-      if (text !== null) disk.reads.set(name, text);
-      return text;
-    }) },
-    setItem: { value: (name, text) => disk.op('set', name, () => {
-      disk.checkedReplacement(name, text);
-      disk.data.set(name, disk.rewrite.get(name) ?? text); disk.verified.delete(name);
-    }) },
-    removeItem: { value: name => disk.op('remove', name, () => {
-      disk.checkedReplacement(name);
-      disk.data.delete(name); disk.verified.delete(name);
-    }) },
-  });
-  return new Proxy(host, {
-    ownKeys: () => disk.op('keys', 'localStorage', () => [...disk.data.keys(), ...Reflect.ownKeys(host)]),
-    getOwnPropertyDescriptor: (target, name) => Reflect.getOwnPropertyDescriptor(target, name) ??
-      (disk.data.has(name) ? { enumerable: true, configurable: true, value: disk.data.get(name) } : undefined),
-  });
-}
-
-function boot(disk) {
-  const logs = [];
-  const context = createContext({
-    __DEV__: true,
-    console: { info: (...args) => logs.push(args.join(' ')) },
-    JSON: { stringify: JSON.stringify, parse: (text, reviver) => disk.parse(text, reviver) },
-    ...(disk.platform === 'web' ? { window: { localStorage: storage(disk), addEventListener() {} } } : {}),
-  });
-  const modules = new Map();
-  const hosts = {
-    'expo-file-system': filesystem(disk),
-    react: { useSyncExternalStore: (_, get) => get() },
-    '@react-native-async-storage/async-storage': { default: storage(disk) },
-    '@/fixtures/family': { people: [], readerRelationships: [] },
-    '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
-  };
-  const require = name => {
-    if (hosts[name]) return hosts[name];
-    name = name.replace(/^\.\//, '');
-    if (name === 'local-store' && disk.platform === 'web') name += '.web';
-    if (modules.has(name)) return modules.get(name);
-    const exports = {};
-    modules.set(name, exports);
-    assert.ok(scripts.has(name), `Unexpected import ${name}`);
-    scripts.get(name).runInContext(context)(require, exports);
-    return exports;
-  };
-  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs };
-}
+import { Disk, boot, json, key, now, privateNote, realParse, record, normalize, testParentViewer } from './storage-test-harness.mjs';
 
 function scenarios(platform) {
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
@@ -465,6 +193,47 @@ function scenarios(platform) {
       },
     },
     ...(platform === 'native' ? [
+      ...['file', 'segments'].flatMap(kind => [false, true].map(replaceExistingMedia => {
+        const first = 'stories/local-segments-first.mp4';
+        const second = 'stories/local-segments-second.mp4';
+        const draft = record('segments', platform, {
+          state: 'draft', note: privateNote, durationMs: kind === 'file' ? 4000 : 10000,
+          media: kind === 'file' ? { kind, relativePath: first } : { kind, relativePaths: [first, second] },
+        });
+        const source = 'cache/Camera/next-segment.mov';
+        const payload = 'synthetic-next-segment';
+        const paths = media => media?.kind === 'file' ? [media.relativePath] : media?.relativePaths ?? [];
+        return {
+          name: `${replaceExistingMedia ? 'replaceExistingMedia' : 'segment save'} after ${kind}`,
+          seed: [[manifest, JSON.stringify({ version: 3, stories: [draft, one] })],
+            [`document/${first}`, 'synthetic-first-segment'],
+            ...(kind === 'segments' ? [[`document/${second}`, 'synthetic-second-segment']] : []),
+            [`document/${one.media.relativePath}`, 'unrelated-video']],
+          run: async (world, disk) => {
+            await world.repo.hydrateLocalStories();
+            // A retry after a kill must finish the same save, never append it twice.
+            if (world.repo.useLocalStories().pendingTakeNeedsCheck && world.store.readPendingTake()) await world.repo.retryPendingTake();
+            const current = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
+            if (paths(current?.media).some(path => disk.data.get(`document/${path}`) === payload)) return;
+            if (!disk.data.has(source)) disk.op('capture', source, () => disk.data.set(source, payload));
+            await world.repo.rememberPendingRecording(draft.id, source, 6000, { replaceExistingMedia });
+            await world.repo.retryPendingTake();
+          },
+          final: async (world, disk) => {
+            await final(world, disk, [draft.id, one.id]);
+            const current = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
+            const currentPaths = paths(current.media);
+            assert.equal(current.durationMs, (replaceExistingMedia ? 0 : draft.durationMs) + 6000, 'segment duration counted once');
+            assert.equal(currentPaths.length, replaceExistingMedia ? 1 : paths(draft.media).length + 1);
+            assert.equal(disk.data.get(`document/${currentPaths.at(-1)}`), payload);
+            assert.deepEqual(current.previousMedia && normalize(current.previousMedia), replaceExistingMedia ? draft.media : undefined);
+            assert.equal(current.previousDurationMs, replaceExistingMedia ? draft.durationMs : undefined);
+            assert.equal(current.note, privateNote);
+            for (const path of [...currentPaths, ...paths(current.previousMedia)]) assert.ok(disk.data.has(`document/${path}`));
+            assert.equal(world.store.readPendingTake(), null);
+          },
+        };
+      })),
       {
         name: 'pending take marker startup import',
         seed: [
@@ -542,7 +311,7 @@ for (const platform of ['native', 'web']) {
   for (const flow of scenarios(platform)) {
     const complete = new Disk(platform, flow.seed, flow.removed);
     const initial = boot(complete);
-    await flow.run(initial);
+    await flow.run(initial, complete);
     const operations = complete.count;
     complete.assertSafe(`${platform} ${flow.name}: complete`);
     await flow.final(initial, complete);
@@ -551,7 +320,7 @@ for (const platform of ['native', 'web']) {
       const disk = new Disk(platform, flow.seed, flow.removed);
       const world = boot(disk);
       disk.killAt = nth;
-      try { await flow.run(world); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }
+      try { await flow.run(world, disk); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }
       const label = `${platform} ${flow.name}, kill ${nth}/${operations}`;
       assert.ok(disk.dead, `${label}: kill reached`);
       assert.equal(disk.count, nth, `${label}: no IO after kill`);
@@ -569,7 +338,7 @@ for (const platform of ['native', 'web']) {
           await fresh.repo.repairProtection();
           assert.equal(fresh.repo.useLocalStories().needsCheck, false, `${label}: Repair completed`);
         }
-        await flow.run(fresh);
+        await flow.run(fresh, disk);
         await flow.final(fresh, disk);
       } catch (error) { throw new Error(`${label}: retry/final; keys: ${[...disk.data.keys()].join(', ')}`, { cause: error }); }
       disk.assertSafe(`${label}: retry`);

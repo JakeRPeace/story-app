@@ -30,6 +30,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
   const input = useRef<TextInput>(null);
   const label = `Note to ${listenerName?.trim() || 'your listener'}`;
   const hint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
+  const titleLength = Array.from(title).length;
   const noteLength = Array.from(note).length;
   const videoLabel = 'Review your recorded Story';
 
@@ -68,6 +69,15 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           style={styles.singleLineInput}
           selectionColor={Palette.sageButton}
         />
+        <ThemedText
+          testID="story-title-counter"
+          type="small"
+          themeColor="textSecondary"
+          style={styles.counter}
+          accessibilityLiveRegion="polite"
+          accessibilityLabel={`${titleLength} of ${STORY_TITLE_MAX_LENGTH} characters used`}>
+          {`${titleLength}/${STORY_TITLE_MAX_LENGTH}`}
+        </ThemedText>
       </View>
       <View style={styles.note}>
         <ThemedText type="smallBold">{label} (optional)</ThemedText>
@@ -95,6 +105,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           selectionColor={Palette.sageButton}
         />
         <ThemedText
+          testID="story-note-counter"
           type="small"
           themeColor="textSecondary"
           style={styles.counter}

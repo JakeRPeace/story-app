@@ -8,7 +8,7 @@ import {
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
 
-const STORY_COLUMNS = 'id, created_by, story_type, title, author, prompt, created_at';
+const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at';
 const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
 
 export const supabaseStoryRepository: StoryRepository = {

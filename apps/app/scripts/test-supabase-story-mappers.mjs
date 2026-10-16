@@ -16,6 +16,7 @@ try {
       join(directory, `${name}.mjs`),
       outputText
         .replaceAll("'./story-summary'", "'./story-summary.mjs'")
+        .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
         .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'"),
     );
   }
@@ -52,7 +53,8 @@ export async function getSupabaseClient() { return activeClient; }
     id: 'story-book-a',
     created_by: 'reader-a',
     story_type: 'book-reading',
-    title: '  The Test Book  ',
+    title: '  The Reader Title  ',
+    book_title: 'The Test Book',
     author: 'Test Author',
     prompt: null,
     created_at: '2026-10-15T12:00:00.000Z',
@@ -60,16 +62,36 @@ export async function getSupabaseClient() { return activeClient; }
   assert.deepEqual(book, {
     id: 'story-book-a',
     readerId: 'reader-a',
-    customTitle: 'The Test Book',
+    customTitle: 'The Reader Title',
     titleEditable: true,
     type: 'book-reading',
-    title: 'The Test Book',
+    title: 'The Reader Title',
     author: 'Test Author',
     readerName: 'someone special',
     readerNameMissing: true,
     createdAt: '2026-10-15T12:00:00.000Z',
   });
   assert.equal(book.playbackSource, undefined);
+  assert.equal(mapStoryRecord({
+    id: 'story-book-fallback',
+    created_by: 'reader-a',
+    story_type: 'book-reading',
+    title: '  \n\t ',
+    book_title: '  The Fallback Book  ',
+    author: 'Test Author',
+    prompt: null,
+    created_at: '2026-10-15T12:00:00.000Z',
+  }).title, 'The Fallback Book', 'cloud Book Readings fall back to the Book title when no custom title is set');
+  assert.equal(mapStoryRecord({
+    id: 'story-book-untitled',
+    created_by: 'reader-a',
+    story_type: 'book-reading',
+    title: '  ',
+    book_title: '  ',
+    author: 'Test Author',
+    prompt: null,
+    created_at: '2026-10-15T12:00:00.000Z',
+  }).title, 'Untitled Story');
 
   const personalRecord = {
     id: 'story-personal-a',
@@ -89,7 +111,20 @@ export async function getSupabaseClient() { return activeClient; }
     mapStoryRecord({ ...personalRecord, prompt: null }).title,
     'Untitled Story',
   );
-  assert.equal(mapStoryRecord({ ...personalRecord, title: ' \n\t ' }).title, 'Untitled Story');
+  assert.equal(mapStoryRecord({ ...personalRecord, title: ' \n\t ' }).title, 'A synthetic memory');
+  for (const [title, expected] of [
+    ['  A\u0000\u202e\tTest\nTitle  ', 'A Test Title'],
+    ['  ' + 'x'.repeat(61) + '  ', 'x'.repeat(60)],
+    ['  ' + '😀'.repeat(61) + '  ', '😀'.repeat(60)],
+    ['\u0000\u200b\u202e', undefined],
+    [42, undefined],
+  ]) {
+    const mapped = mapStoryRecord({ ...personalRecord, title });
+    assert.equal(mapped.customTitle, expected, 'read path sanitizes custom titles');
+    assert.equal(mapped.title, expected ?? personalRecord.prompt, 'missing sanitized titles use the prompt');
+    assert.equal(mapStoryRecord({ ...personalRecord, story_type: 'book-reading', prompt: null, title }).title,
+      expected ?? 'Untitled Story');
+  }
   assert.equal(mapStoryLinkRecord({ stories: book }).id, 'story-book-a');
   assert.equal(mapStoryLinkRecord({ stories: [personal] }).id, 'story-personal-a');
   assert.equal(mapStoryLinkRecord({ stories: null }), undefined);
@@ -109,9 +144,9 @@ export async function getSupabaseClient() { return activeClient; }
     return { from(table) { request.table = table; return query; } };
   };
   setClient(clientFor());
-  await supabaseStoryRepository.updateStoryTitle('story-a', `  ${'x'.repeat(130)}  `, reader);
+  await supabaseStoryRepository.updateStoryTitle('story-a', `  ${'x'.repeat(61)}  `, reader);
   assert.equal(request.table, 'stories');
-  assert.equal(request.values.title, 'x'.repeat(120), 'Supabase Story title writes use the shared 120-character sanitizer');
+  assert.equal(request.values.title, 'x'.repeat(60), 'Supabase Story title writes use the shared 60-character sanitizer');
   assert.deepEqual(request.filters, [['id', 'story-a'], ['created_by', 'reader-a']]);
   assert.equal(request.columns, 'id');
   setClient(clientFor());
@@ -123,6 +158,32 @@ export async function getSupabaseClient() { return activeClient; }
   setClient(clientFor({ data: null, error: new Error('synthetic Supabase failure') }));
   await assert.rejects(supabaseStoryRepository.updateStoryTitle('story-a', 'Title', reader), /Could not save this Story title/);
   await assert.rejects(supabaseStoryRepository.updateStoryTitle('story-a', 'Title', { id: 'parent-a', role: 'parent' }), /Only a Reader/);
+
+  const cloudBook = {
+    id: 'story-cloud-book',
+    created_by: 'reader-a',
+    story_type: 'book-reading',
+    title: '  ',
+    book_title: 'A Cloud Book',
+    author: 'Test Author',
+    prompt: null,
+    created_at: '2026-10-15T12:00:00.000Z',
+  };
+  let readRequest;
+  setClient({
+    from(table) {
+      return {
+        select(columns) { readRequest = { table, columns }; return this; },
+        async eq(column, value) {
+          readRequest.filters = [[column, value]];
+          return { data: [{ stories: cloudBook }], error: null };
+        },
+      };
+    },
+  });
+  const cloudStories = await supabaseStoryRepository.listStories('shelf-a', { id: 'parent-a', role: 'parent' });
+  assert.match(readRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
+  assert.equal(cloudStories[0].title, 'A Cloud Book');
   console.log('Supabase story mappers passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

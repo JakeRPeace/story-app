@@ -77,7 +77,7 @@ async function replaceWithVerified(temporary: File, file: File, json: string, va
   if (leftover.exists) leftover.delete();
 }
 
-/** Every recovery copy is verified before retiring its source, and omits notes. */
+/** Recovery backups are verified before retiring the source and strip Story titles and notes. */
 async function archiveManifest(file: File, backup = backupFile()): Promise<void> {
   let json: string;
   try { json = await file.text(); }

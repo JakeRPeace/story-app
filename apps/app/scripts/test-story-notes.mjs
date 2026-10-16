@@ -191,7 +191,9 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
   const { displayStoryTitle } = await import(pathToFileURL(join(directory, 'story-summary.mjs')));
   assert.equal(displayStoryTitle(undefined), 'Untitled Story');
   assert.equal(displayStoryTitle('  \n\t '), 'Untitled Story');
-  assert.equal(displayStoryTitle('  \n\t ', 'A prompt fallback'), 'Untitled Story');
+  assert.equal(displayStoryTitle('  \n\t ', 'A prompt fallback'), 'A prompt fallback');
+  assert.equal(displayStoryTitle('  ', 'The Book Title'), 'The Book Title');
+  assert.equal(displayStoryTitle('\t', '  '), 'Untitled Story');
   assert.equal(displayStoryTitle(undefined, 'A prompt fallback'), 'A prompt fallback');
   assert.equal(displayStoryTitle('  A Story  '), 'A Story');
   const { files, writeFaults, readFaults, deleteFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
@@ -370,7 +372,9 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       [{ private: privateNote }, undefined], [' \n\t ', undefined],
       ['  A short Story title  ', 'A short Story title'],
       ['A\u0000\u0001\tB\r\nC', 'A B C'],
-      ['😀'.repeat(140), '😀'.repeat(120)],
+      ['  ' + 'x'.repeat(60) + '  ', 'x'.repeat(60)],
+      ['x'.repeat(61), 'x'.repeat(60)],
+      ['😀'.repeat(61), '😀'.repeat(60)],
     ];
     for (const [input, expected] of titleCases) {
       const source = { ...base, ...(input === undefined ? {} : { title: input }) };
@@ -655,22 +659,28 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       assert.equal(input.props.accessibilityHint, visibilityHint);
       assert.ok(nodes(tree).some(node => node.props?.children === visibilityHint));
       const titleInput = byId(tree, 'story-title-input');
-      assert.equal(titleInput.props.maxLength, 120);
+      assert.equal(titleInput.props.maxLength, 60);
       assert.equal(titleInput.props.accessibilityLabel, 'Story title (optional)');
+      titleInput.props.onChangeText('😀'.repeat(61));
+      tree = render(Record);
+      assert.equal(byId(tree, 'story-title-input').props.value, '😀'.repeat(60));
+      assert.equal(byId(tree, 'story-title-counter').props.children, '60/60');
+      assert.equal(byId(tree, 'story-title-counter').props.accessibilityLabel, '60 of 60 characters used');
       titleInput.props.onChangeText('  A Story at Sunset  ');
       tree = render(Record);
       assert.equal(byId(tree, 'story-title-input').props.value, '  A Story at Sunset  ');
+      assert.equal(byId(tree, 'story-title-counter').props.children, '21/60');
       for (const value of ['😀'.repeat(300), 'x'.repeat(279) + '😀extra']) {
         byId(tree, 'story-note-input').props.onChangeText(value);
         tree = render(Record);
         assert.equal(byId(tree, 'story-note-input').props.value, Array.from(value).slice(0, 280).join(''));
-        const count = nodes(tree).find(node => node.props?.accessibilityLiveRegion === 'polite');
+        const count = byId(tree, 'story-note-counter');
         assert.equal(count.props.children, '280/280');
         assert.equal(count.props.accessibilityLabel, '280 of 280 characters used');
       }
       input.props.onChangeText('  ' + privateNote + '  ');
       tree = render(Record);
-      const counter = nodes(tree).find(node => node.props?.accessibilityLiveRegion === 'polite');
+      const counter = byId(tree, 'story-note-counter');
       assert.equal(counter.props.children, `${Array.from(privateNote).length + 4}/280`);
       assert.equal(byId(tree, 'story-note-input').props.value, '  ' + privateNote + '  ');
       assert.equal(Object.hasOwn(JSON.parse(persisted()).stories[0], 'note'), false);
@@ -691,6 +701,12 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       assert.equal(nodes(details).filter(node => node.props?.testID === 'story-note').length, 1);
       assert.equal(byId(details, 'player-back-to-bookshelf').props.href.params.id, base.bookshelfId);
       assert.equal(byId(details, 'story-title-edit-input').props.value, 'A Story at Sunset');
+      assert.equal(byId(details, 'story-title-edit-input').props.maxLength, 60);
+      assert.equal(byId(details, 'story-title-edit-counter').props.children, '17/60');
+      byId(details, 'story-title-edit-input').props.onChangeText('x'.repeat(61));
+      details = render(Details);
+      assert.equal(byId(details, 'story-title-edit-input').props.value, 'x'.repeat(60));
+      assert.equal(byId(details, 'story-title-edit-counter').props.children, '60/60');
       byId(details, 'story-title-edit-input').props.onChangeText('Edited in Story details');
       details = render(Details);
       byId(details, 'save-story-title').props.onPress();

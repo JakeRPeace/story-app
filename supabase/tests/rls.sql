@@ -95,9 +95,29 @@ BEGIN
   IF has_column_privilege('authenticated', 'public.stories', 'id', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'story_type', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE') THEN
     RAISE EXCEPTION 'Authenticated must not update other Story columns';
   END IF;
+END
+$$;
+
+-- The title cap also applies to newly inserted rows (run as the test owner,
+-- since client inserts are denied separately below).
+DO $$
+DECLARE
+  inserted_id uuid;
+BEGIN
+  INSERT INTO public.stories (created_by, story_type, title)
+    VALUES ('00000000-0000-4000-8000-000000000002', 'personal', repeat('S', 60))
+    RETURNING id INTO inserted_id;
+  DELETE FROM public.stories WHERE id = inserted_id;
+  BEGIN
+    INSERT INTO public.stories (created_by, story_type, title)
+      VALUES ('00000000-0000-4000-8000-000000000002', 'personal', repeat('S', 61));
+    RAISE EXCEPTION 'A new 61-character title must fail the constraint';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
 END
 $$;
 
@@ -230,6 +250,25 @@ BEGIN
   IF changed <> 1 OR (SELECT title FROM public.stories WHERE id = '00000000-0000-4000-8000-000000000020') <> 'Synthetic Reader-edited title' THEN
     RAISE EXCEPTION 'The owning Reader must be able to update their Story title';
   END IF;
+  -- PostgreSQL char_length counts Unicode characters, matching the sanitizer.
+  UPDATE public.stories SET title = repeat('S', 60)
+   WHERE id = '00000000-0000-4000-8000-000000000020';
+  UPDATE public.stories SET title = repeat('😀', 60)
+   WHERE id = '00000000-0000-4000-8000-000000000020';
+  BEGIN
+    UPDATE public.stories SET title = repeat('S', 61)
+     WHERE id = '00000000-0000-4000-8000-000000000020';
+    RAISE EXCEPTION 'A 61-character title must fail the constraint';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.stories SET title = repeat('😀', 61)
+     WHERE id = '00000000-0000-4000-8000-000000000020';
+    RAISE EXCEPTION 'A 61-character Unicode title must fail the constraint';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  UPDATE public.stories SET title = NULL
+   WHERE id = '00000000-0000-4000-8000-000000000020';
 END
 $$;
 

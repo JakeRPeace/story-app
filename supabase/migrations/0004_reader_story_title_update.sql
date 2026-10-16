@@ -1,5 +1,10 @@
 -- Only the Reader who created a Story may update its title. Column grants
 -- prevent clients from changing any other Story metadata.
+-- Enforce Garnet's 60-character cap for new/updated rows without rejecting
+-- existing longer titles during migration. App reads sanitize legacy titles.
+alter table public.stories
+  add constraint stories_title_length check (char_length(title) <= 60) not valid;
+
 revoke update on table public.stories from public, anon, authenticated;
 revoke update (id, created_by, story_type, title, author, prompt, created_at)
   on table public.stories from public, anon, authenticated;
