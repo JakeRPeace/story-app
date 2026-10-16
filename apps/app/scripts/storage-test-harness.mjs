@@ -32,10 +32,11 @@ const normalize = value => realParse(JSON.stringify(value));
 
 class Kill extends Error {}
 class Disk {
-  constructor(platform, seed, removed = [], discardedClips = []) {
+  constructor(platform, seed, removed = [], discardedClips = [], takeLifecycle) {
     this.platform = platform;
     this.data = new Map(seed);
     this.removed = new Set(removed);
+    this.takeLifecycle = takeLifecycle;
     this.log = [];
     this.reads = new Map();
     this.verified = new Map();
@@ -48,10 +49,9 @@ class Disk {
     this.retainedFiles = new Map();
     if (platform === 'native') for (const text of this.data.values()) for (const story of this.records(text)) {
       for (const media of [story.media, story.previousMedia]) {
-        const previous = media === story.previousMedia;
-        if (!previous && this.removed.has(story.id)) continue;
+        if (this.removed.has(story.id)) continue;
         const paths = media?.kind === 'file' ? [media.relativePath] : media?.kind === 'segments' ? media.relativePaths : [];
-        for (const path of paths) if ((previous || !discardedClips.includes(path)) && this.data.has(`document/${path}`)) {
+        for (const path of paths) if (!discardedClips.includes(path) && this.data.has(`document/${path}`)) {
           this.retainedFiles.set(`document/${path}`, this.data.get(`document/${path}`));
         }
       }
@@ -62,6 +62,7 @@ class Disk {
     try { liveVersion = realParse(live).version; } catch { /* No readable live manifest. */ }
     this.notesBefore = [1, 2, 3].includes(liveVersion) ? this.records(live).filter(story => story.note !== undefined && !this.removed.has(story.id)) : [];
     this.violations = [];
+    this.earlierBytes = new Map((takeLifecycle?.earlierPaths ?? []).map(path => [path, this.data.get(`document/${path}`)]));
   }
   records(text) {
     try {
@@ -122,6 +123,7 @@ class Disk {
       for (const id of this.before.keys()) if (!this.removed.has(id) && !readable.has(id)) {
         this.violations.push(`I2: ${id} lost after ${op} ${path}`);
       }
+      this.violations.push(...this.takeLifecycleViolations());
     }
     if (this.count === this.killAt) {
       this.dead = true;
@@ -151,6 +153,13 @@ class Disk {
   unlink(path, replacement) {
     this.op('unlink', path, () => {
       this.checkedReplacement(path, replacement);
+      if (this.takeLifecycle && path.startsWith(`document/stories/${this.takeLifecycle.id}-`) && /\.mp4(?:\.tmp)?$/.test(path)) {
+        const tombstones = ['document/stories/tombstones.json', 'document/stories/tombstones.json.tmp'].flatMap(name => {
+          try { const values = realParse(this.data.get(name)); return Array.isArray(values) ? values : []; }
+          catch { return []; }
+        });
+        if (!tombstones.includes(path.slice('document/'.length))) this.violations.push(`B: ${path} deleted before its tombstone`);
+      }
       this.data.delete(path); this.verified.delete(path);
     });
   }
@@ -158,8 +167,27 @@ class Disk {
     this.dead = false; this.killAt = Infinity; this.count = 0;
     this.reads.clear(); this.verified.clear();
   }
+  takeLifecycleViolations() {
+    if (!this.takeLifecycle) return [];
+    // During an atomic promotion the verified stage may be the live copy.
+    const current = this.records(this.data.get(this.manifest) ?? this.data.get(this.manifest + '.tmp'))
+      .find(story => story.id === this.takeLifecycle.id);
+    if (!current) return this.removed.has(this.takeLifecycle.id) ? [] : ['A: earlier take lost its live record'];
+    const referenced = new Set([current.media, current.previousMedia].flatMap(media => media?.kind === 'file'
+      ? [media.relativePath] : media?.relativePaths ?? []));
+    const violations = [];
+    for (const [path, bytes] of this.earlierBytes) {
+      // A finished newer take releases its predecessor. An unfinished re-record
+      // must still own every earlier segment, even when it has new playable media.
+      if (current.state === 'finished' && !referenced.has(path)) continue;
+      if (!referenced.has(path)) violations.push(`A: unfinished re-record lost earlier reference ${path}`);
+      if (this.data.get(`document/${path}`) !== bytes) violations.push(`A: earlier take bytes lost at ${path}`);
+    }
+    return violations;
+  }
   assertSafe(label) {
     assert.deepEqual(this.violations, [], label);
+    assert.deepEqual(this.takeLifecycleViolations(), [], `${label}: earlier takes stay playable/referenced until release`);
     for (const id of this.before.keys()) if (!this.removed.has(id)) assert.ok(this.readableStories().has(id), `${label}: ${id} readable`);
     for (const [path, bytes] of this.retainedFiles) assert.equal(this.data.get(path), bytes, `${label}: saved segment bytes retained at ${path}`);
     for (const before of this.notesBefore) assert.ok([this.manifest, this.manifest + '.tmp'].some(path =>

@@ -632,7 +632,7 @@ export const localStore = {
     if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
     const records = [...manifest.stories, ...current];
     const liveIds = new Set(manifest.stories.map((record: { id?: unknown } | null) => record?.id));
-    const deleted = entries.filter((entry) => !liveIds.has(entry.id));
+    const deleted = entries.filter((entry) => !entry.mediaOnly && !liveIds.has(entry.id));
     // Repair trusts only the Story ids for tombstones. The log may be corrupt,
     // so its paths must never unprotect or delete media; the normal sweep is
     // gated by protection and Start-fresh retention.

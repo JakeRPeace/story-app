@@ -1,253 +1,18 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
-import { Disk, boot, json, normalize, record } from './storage-test-harness.mjs';
+import { boot, normalize } from './storage-test-harness.mjs';
+import { setup, readerId, bookshelfId, shelf, prior, priorPath, mediaPaths, nodes, byId, settle } from './camera-test-harness.mjs';
 
-// Execute the real recorder/route JSX with persistent hooks, controllable native
-// promises and timers, and the same real repository/disk used by the kill sweep.
-const scripts = new Map();
-for (const path of ['components/record/camera-recorder.tsx', 'components/record/recording-budget.ts',
-  'components/record/recording-controls.ts', 'components/confirm.ts', 'app/record.tsx']) {
-  const source = await readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
-  scripts.set(path, new Script(`(function(require, exports) { ${ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText}\n})`, { filename: path }));
-}
-const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === 'object'
-  ? [tree, ...nodes(tree.props?.children)] : [];
-const byId = (tree, id) => nodes(tree).find(node => node.props?.testID === id);
-const mediaPaths = media => media?.kind === 'file' ? [media.relativePath] : Array.from(media?.relativePaths ?? []);
-const settle = () => new Promise(resolve => setImmediate(resolve));
-const sameDeps = (a, b) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
+const storageCheckCopy = "We couldn't check your phone's storage. Please try recording again.";
+const showsCopy = (session, copy) => nodes(session.tree).some(node => node.props?.children === copy);
 
-function hooksRuntime() {
-  let current;
-  const react = {
-    forwardRef: component => component,
-    useState(initial) {
-      const renderer = current;
-      const hook = renderer.slot(() => ({ value: typeof initial === 'function' ? initial() : initial }));
-      return [hook.value, next => {
-        const value = typeof next === 'function' ? next(hook.value) : next;
-        if (!Object.is(value, hook.value)) { hook.value = value; renderer.schedule(); }
-      }];
-    },
-    useRef: value => current.slot(() => ({ current: value })),
-    useCallback(callback, deps) {
-      const hook = current.slot(() => ({}));
-      if (!sameDeps(hook.deps, deps)) { hook.value = callback; hook.deps = deps; }
-      return hook.value;
-    },
-    useEffect(effect, deps) {
-      const hook = current.slot(() => ({}));
-      if (!sameDeps(hook.deps, deps)) {
-        hook.deps = deps;
-        current.effects.push(() => { hook.cleanup?.(); hook.cleanup = effect(); });
-      }
-    },
-    useImperativeHandle(ref, create, deps) { react.useEffect(() => { ref.current = create(); }, deps); },
-  };
-  class Renderer {
-    constructor(component, props = {}, ref = { current: null }, attach = () => {}) {
-      Object.assign(this, { component, props, ref, attach, hooks: [], active: true });
-      this.render();
-    }
-    slot(create) {
-      const index = this.cursor++;
-      return this.hooks[index] ??= create();
-    }
-    render() {
-      if (!this.active) return;
-      this.queued = false; this.cursor = 0; this.effects = [];
-      current = this;
-      this.tree = this.component(this.props, this.ref);
-      current = undefined;
-      this.attach(this.tree);
-      for (const effect of this.effects) effect();
-    }
-    schedule() {
-      if (!this.active || this.queued) return;
-      this.queued = true;
-      queueMicrotask(() => this.render());
-    }
-    unmount() { this.active = false; for (const hook of this.hooks) hook.cleanup?.(); }
-    kill() { this.active = false; } // A process kill runs no effect cleanups.
-  }
-  return { react, Renderer };
-}
-
-function fakeClock() {
-  let now = Date.now(), sequence = 0;
-  const timers = new Map();
-  const set = (callback, delay, interval = 0) => {
-    const id = ++sequence;
-    timers.set(id, { at: now + delay, callback, interval });
-    return id;
-  };
-  return {
-    Date: class extends Date { static now() { return now; } },
-    setTimeout: (fn, delay) => set(fn, delay), clearTimeout: id => timers.delete(id),
-    setInterval: (fn, delay) => set(fn, delay, delay), clearInterval: id => timers.delete(id),
-    async advance(ms) {
-      const until = now + ms;
-      while (true) {
-        const next = [...timers].filter(([, timer]) => timer.at <= until).sort((a, b) => a[1].at - b[1].at)[0];
-        if (!next) break;
-        const [id, timer] = next;
-        now = timer.at;
-        if (timer.interval) timer.at += timer.interval; else timers.delete(id);
-        timer.callback();
-        await settle();
-      }
-      now = until;
-      await settle();
-    },
-  };
-}
-
-const manifest = 'document/stories/manifest.json';
-const readerId = 'reader-camera', bookshelfId = 'bookshelf-test';
-const shelf = { id: bookshelfId, name: 'Test Bookshelf', childName: 'Test Child A' };
-const priorPath = 'stories/local-camera-prior.mp4';
-const prior = record('camera', 'native', {
-  readerId, state: 'draft', durationMs: 7000, media: { kind: 'file', relativePath: priorPath },
-});
-
-async function setup({ reuse = false, nativePause = false, freeBytes = 950_000_000, route = false, params = { bookshelfId }, shelves = [shelf] } = {}) {
-  const disk = new Disk('native', [[manifest, json(reuse ? [prior] : [])], ...(reuse ? [[`document/${priorPath}`, 'synthetic-prior-take']] : [])]);
-  const world = boot(disk);
-  await world.repo.hydrateLocalStories();
-  const { react, Renderer } = hooksRuntime();
-  const clock = fakeClock();
-  const appListeners = new Set(), dialogs = [], dispatches = [], saved = [], captures = [], sizes = new Map();
-  const settings = { freeBytes, fileBytes: 1_000_000, freeReads: 0, throwFree: false };
-  const events = [];
-  let activeCapture, stops = 0, toggles = 0, routeRenderer, cameraRenderer, beforeRemove;
-  const camera = {
-    getSupportedFeatures: () => ({ toggleRecordingAsyncAvailable: nativePause }),
-    recordAsync(options) {
-      assert.equal(activeCapture, undefined, 'only one native recording at a time');
-      events.push('record'); captures.push(normalize(options));
-      return new Promise(resolve => {
-        const timeout = clock.setTimeout(() => camera.complete(), options.maxDuration * 1000);
-        activeCapture = { resolve, timeout };
-      });
-    },
-    complete() {
-      assert.ok(activeCapture, 'native capture is active');
-      const { resolve, timeout } = activeCapture;
-      activeCapture = undefined;
-      clock.clearTimeout(timeout);
-      const uri = `cache/Camera/capture-${captures.length}.mp4`;
-      disk.op('capture', uri, () => disk.data.set(uri, `synthetic-camera-segment-${captures.length}`));
-      sizes.set(uri, settings.fileBytes);
-      resolve({ uri });
-    },
-    stopRecording() { stops++; if (activeCapture) camera.complete(); },
-    async toggleRecordingAsync() { toggles++; },
-  };
-  const native = {
-    AppState: { addEventListener: (_, fn) => { appListeners.add(fn); return { remove: () => appListeners.delete(fn) }; } },
-    Alert: { alert: (...args) => dialogs.push(args) },
-    StyleSheet: { create: value => value }, Platform: { OS: 'ios' }, Keyboard: { dismiss() {} },
-    View: 'View', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
-  };
-  const data = { ...world.core, ...world.repo, useLocalStories: () => ({ ...world.repo.useLocalStories(), repository: { listBookshelves: () => shelves } }) };
-  let holdSave;
-  data.retryPendingTake = async (...args) => { if (holdSave) await holdSave.promise; return world.repo.retryPendingTake(...args); };
-  const hosts = {
-    react,
-    'react/jsx-runtime': { jsx: (type, props, key) => ({ type, props, key }), jsxs: (type, props, key) => ({ type, props, key }), Fragment: 'Fragment' },
-    'react-native': native,
-    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
-    'expo-camera': { CameraView: 'CameraView' },
-    'expo-file-system': {
-      File: class { constructor(uri) { this.uri = uri; } get size() { return sizes.get(this.uri); } },
-      Paths: { get availableDiskSpace() { settings.freeReads++; if (settings.throwFree) throw new Error('Storage unavailable'); return settings.freeBytes; } },
-    },
-    'expo-screen-orientation': {
-      Orientation: { PORTRAIT_UP: 1, PORTRAIT_DOWN: 2, LANDSCAPE_LEFT: 3, LANDSCAPE_RIGHT: 4 },
-      OrientationLock: { PORTRAIT_UP: 1 }, getOrientationAsync: async () => 1,
-      lockAsync: async () => events.push('lock'), unlockAsync: async () => events.push('unlock'),
-      addOrientationChangeListener: () => ({ remove() {} }),
-    },
-    'expo-router': {
-      router: { replace() {} }, useLocalSearchParams: () => params,
-      useNavigation: () => navigation,
-    },
-    'expo-router/react-navigation': { useHeaderHeight: () => 92 },
-    '@/auth/auth-provider': { useAuth: () => ({ session: { identity: { id: readerId } } }) },
-    '@/auth/story-viewer': { resolveStoryViewer: () => ({ id: readerId, role: 'reader' }) },
-    '@/data/story-repository': {
-      resolveRecordingBookshelf: (bookshelves, requested) => requested
-        ? bookshelves.some(item => item.id === requested) ? { kind: 'selected', bookshelf: bookshelves.find(item => item.id === requested) } : { kind: 'unavailable' }
-        : bookshelves.length === 1 ? { kind: 'selected', bookshelf: bookshelves[0] } : { kind: 'pick', bookshelves },
-    },
-    '@/data': data,
-    '@/lib/haptics': { hapticSuccess() {}, hapticLightImpact() {} },
-    '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {} },
-    '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton' },
-    '@/components/record/draft-review': { DraftReview: 'DraftReview' },
-    '@/components/themed-text': { ThemedText: 'ThemedText' },
-    './permission-gate': { PermissionGate: 'PermissionGate' },
-  };
-  const navigation = { addListener: (_, fn) => { beforeRemove = fn; return () => { beforeRemove = undefined; }; }, dispatch: action => dispatches.push(action) };
-  const context = createContext({ ...clock, __DEV__: false, console });
-  const load = path => {
-    const exports = {};
-    scripts.get(path).runInContext(context)(name => {
-      assert.ok(hosts[name], `Unexpected camera dependency: ${name}`);
-      return hosts[name];
-    }, exports);
-    return exports;
-  };
-  hosts['./recording-budget'] = load('components/record/recording-budget.ts');
-  hosts['./recording-controls'] = load('components/record/recording-controls.ts');
-  hosts['@/components/confirm'] = load('components/confirm.ts');
-  const { CameraRecorder } = load('components/record/camera-recorder.tsx');
-  hosts['@/components/record/camera-recorder'] = { CameraRecorder: 'CameraRecorder' };
-  let cameraKey;
-  const mountCamera = props => {
-    cameraRenderer = new Renderer(CameraRecorder, props, props.ref ?? { current: null }, tree => {
-      const preview = nodes(tree).find(node => node.type === 'CameraView');
-      preview.props.ref.current = camera;
-      if (preview.key !== cameraKey) {
-        cameraKey = preview.key;
-        queueMicrotask(() => { if (cameraRenderer?.active) preview.props.onCameraReady(); });
-      }
-    });
-  };
-  const api = {
-    disk, world, clock, settings, captures, saved, dialogs, dispatches, events,
-    get tree() { return cameraRenderer?.tree; }, get routeTree() { return routeRenderer?.tree; },
-    get stops() { return stops; }, get toggles() { return toggles; },
-    get draft() { return world.repo.getActiveDraft(readerId, bookshelfId); },
-    get bytes() { return mediaPaths(this.draft?.media).map(path => disk.data.get(`document/${path}`)); },
-    async press(id, isRoute = false) {
-      const button = byId(isRoute ? routeRenderer.tree : cameraRenderer.tree, id);
-      assert.ok(button, `Missing button ${id}`); assert.ok(!button.props.disabled, `${id} is enabled`);
-      button.props.onPress(); await settle();
-    },
-    async answer(index = 1) { const dialog = dialogs.at(-1); assert.ok(dialog); dialog[2][index].onPress(); await settle(); },
-    async start() { await api.press('start-recording'); assert.equal(captures.length, 0); await clock.advance(3000); assert.equal(captures.length, 1); },
-    async pause() { await clock.advance(1000); await api.press('pause-recording'); },
-    async finish() { await api.press('stop-recording'); assert.equal(dialogs.at(-1)[0], 'Finish your Story?'); await api.answer(); },
-    background() { for (const fn of appListeners) fn('background'); return settle(); },
-    permissionLost() { nodes(cameraRenderer.tree).find(node => node.type === 'PermissionGate').props.onPermissionLost(); return settle(); },
-    async leave() { let prevented = false; beforeRemove({ preventDefault: () => { prevented = true; }, data: { action: 'GO_BACK' } }); await settle(); assert.ok(prevented); },
-    holdSave() { let resolve; const promise = new Promise(done => { resolve = done; }); holdSave = { promise }; return () => { holdSave = undefined; resolve(); }; },
-    async mountRouteCamera() {
-      const node = nodes(routeRenderer.tree).find(node => node.type === 'CameraRecorder'); assert.ok(node, 'route mounts the recorder');
-      mountCamera(node.props); await settle();
-    },
-    kill() { cameraRenderer.kill(); routeRenderer?.kill(); disk.dead = true; },
-    async close() { cameraRenderer?.unmount(); routeRenderer?.unmount(); await settle(); },
-  };
-  if (route) routeRenderer = new Renderer(load('app/record.tsx').default);
-  else mountCamera({ readerId, bookshelfId, reuseExistingDraft: reuse, onBusyChange() {}, onCaptureActive() {}, onSaved: result => saved.push(normalize(result)) });
-  await settle();
-  return api;
+for (const freeBytes of [undefined, Number.NaN, 'throw', 199_999_999]) {
+  const session = await setup();
+  if (freeBytes === 'throw') session.settings.throwFree = true; else session.settings.freeBytes = freeBytes;
+  await session.press('start-recording');
+  assert.equal(session.captures.length, 0);
+  assert.ok(showsCopy(session, freeBytes === 199_999_999
+    ? 'Your phone is too full to record right now. Free up some space and try again.' : storageCheckCopy));
+  await session.close();
 }
 
 // A storage-limited first render must reach the native call, even though the
@@ -296,8 +61,21 @@ for (const freeBytes of [199_999_999, undefined, Number.NaN, 'throw', 200_000_00
     assert.equal(session.captures.length, 1, 'no native capture below the reserve or with unknown free space');
     assert.deepEqual(session.saved, [{ interrupted: true }]);
     assert.deepEqual(session.bytes, ['synthetic-camera-segment-1'], 'saved segment survives low storage');
+    assert.ok(showsCopy(session, freeBytes === 199_999_999
+      ? 'Your phone is too full to keep recording.' : storageCheckCopy), 'unknown storage has neutral copy');
   }
   assert.ok(session.settings.freeReads >= 3, 'free space is queried between segments');
+  await session.close();
+}
+
+for (const fileBytes of [undefined, Number.NaN, 0, 'throw']) {
+  const session = await setup(); await session.start();
+  if (fileBytes === 'throw') session.settings.throwSize = true; else session.settings.fileBytes = fileBytes;
+  await session.pause(); await session.press('resume-recording');
+  assert.equal(session.captures.length, 1, 'unreadable size stops further capture');
+  assert.deepEqual(session.saved, [{ interrupted: true }]);
+  assert.deepEqual(session.bytes, ['synthetic-camera-segment-1'], 'unreadable size preserves the saved segment');
+  assert.ok(showsCopy(session, storageCheckCopy), 'unreadable size never claims the phone is full');
   await session.close();
 }
 

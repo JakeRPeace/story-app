@@ -341,6 +341,42 @@ BEGIN
 END
 $$;
 
+-- Revoke the actual owning Reader's membership: a non-owner denial alone
+-- would not exercise the active-membership requirement of the title policy.
+RESET ROLE;
+UPDATE public.bookshelf_members SET status = 'removed'
+ WHERE bookshelf_id = '00000000-0000-4000-8000-000000000010'
+   AND user_id = '00000000-0000-4000-8000-000000000002';
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+
+DO $$
+DECLARE
+  changed integer;
+BEGIN
+  UPDATE public.stories SET title = 'Unauthorized removed Reader edit'
+   WHERE id = '00000000-0000-4000-8000-000000000020';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN
+    RAISE EXCEPTION 'A removed owning Reader must not update their Story title';
+  END IF;
+END
+$$;
+
+RESET ROLE;
+DO $$
+BEGIN
+  IF (SELECT title FROM public.stories WHERE id = '00000000-0000-4000-8000-000000000020') IS NOT NULL THEN
+    RAISE EXCEPTION 'The removed Reader title update must leave the stored title unchanged';
+  END IF;
+END
+$$;
+UPDATE public.bookshelf_members SET status = 'active'
+ WHERE bookshelf_id = '00000000-0000-4000-8000-000000000010'
+   AND user_id = '00000000-0000-4000-8000-000000000002';
+SET LOCAL ROLE authenticated;
+
 DO $$
 DECLARE
   actor_id uuid;
@@ -412,12 +448,80 @@ BEGIN
 END
 $$;
 
+-- Model a row that predates migration 0004. Within this rolled-back test only,
+-- insert it before reinstalling the deployed constraint definition as NOT VALID.
+-- Legacy titles stay readable, but every subsequent row update is checked.
+RESET ROLE;
+DO $$
+DECLARE
+  constraint_definition text;
+  validated boolean;
+BEGIN
+  SELECT pg_get_constraintdef(oid), convalidated
+    INTO constraint_definition, validated
+    FROM pg_constraint
+   WHERE conrelid = 'public.stories'::regclass
+     AND conname = 'stories_title_length';
+  IF constraint_definition IS NULL OR validated THEN
+    RAISE EXCEPTION 'The Story title constraint must remain NOT VALID for legacy rows';
+  END IF;
+  ALTER TABLE public.stories DROP CONSTRAINT stories_title_length;
+  INSERT INTO public.stories (id, created_by, story_type, title)
+    VALUES ('00000000-0000-4000-8000-000000000022',
+      '00000000-0000-4000-8000-000000000002', 'personal', repeat('L', 61));
+  EXECUTE format('ALTER TABLE public.stories ADD CONSTRAINT stories_title_length %s', constraint_definition);
+  INSERT INTO public.story_bookshelves (story_id, bookshelf_id)
+    VALUES ('00000000-0000-4000-8000-000000000022', '00000000-0000-4000-8000-000000000010');
+END
+$$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+
+DO $$
+DECLARE
+  changed integer;
+BEGIN
+  IF (SELECT title FROM public.stories WHERE id = '00000000-0000-4000-8000-000000000022') IS DISTINCT FROM repeat('L', 61) THEN
+    RAISE EXCEPTION 'The owning Reader must still be able to read an over-limit legacy title';
+  END IF;
+  BEGIN
+    UPDATE public.stories SET title = title
+     WHERE id = '00000000-0000-4000-8000-000000000022';
+    RAISE EXCEPTION 'Updating a legacy row while keeping its title over 60 characters must fail';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  IF (SELECT title FROM public.stories WHERE id = '00000000-0000-4000-8000-000000000022') IS DISTINCT FROM repeat('L', 61) THEN
+    RAISE EXCEPTION 'The rejected legacy title update must leave the row readable and unchanged';
+  END IF;
+  UPDATE public.stories SET title = repeat('L', 60)
+   WHERE id = '00000000-0000-4000-8000-000000000022';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 OR (SELECT title FROM public.stories WHERE id = '00000000-0000-4000-8000-000000000022') IS DISTINCT FROM repeat('L', 60) THEN
+    RAISE EXCEPTION 'The owning Reader must be able to shorten a legacy title to 60 characters';
+  END IF;
+END
+$$;
+
 RESET ROLE;
 GRANT SELECT ON public.bookshelves, public.bookshelf_members, public.stories,
   public.story_bookshelves, public.recordings TO anon;
 SET LOCAL ROLE anon;
 SET LOCAL request.jwt.claims = '{"role":"anon"}';
 SET LOCAL request.jwt.claim.role = 'anon';
+SET LOCAL request.jwt.claim.sub = '';
+
+DO $$
+BEGIN
+  BEGIN
+    UPDATE public.stories SET title = 'Unauthorized anon edit'
+     WHERE id = '00000000-0000-4000-8000-000000000020';
+    RAISE EXCEPTION 'Anon must not have permission to update Story titles';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$$;
 
 DO $$
 BEGIN

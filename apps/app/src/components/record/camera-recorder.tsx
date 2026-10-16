@@ -18,6 +18,7 @@ import type { StoryType } from '@/domain/types';
 const DEFAULT_MAX_SECONDS = 30 * 60;
 const SAVE_ERROR = "We couldn't save your Story yet.";
 const TAKE_ERROR = "That take couldn't be saved. Please record again.";
+const STORAGE_CHECK_ERROR = "We couldn't check your phone's storage. Please try recording again.";
 function availableDiskSpace(): number | undefined {
   try { return Paths.availableDiskSpace; } catch { return undefined; }
 }
@@ -289,7 +290,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
       if (!mountedRef.current) return;
       const freeBytes = availableDiskSpace();
       if (!canCheckRecordingStorage(freeBytes)) {
-        setMessage("Can't check storage space right now.");
+        setMessage(STORAGE_CHECK_ERROR);
         return;
       }
       const minutes = recordingMinutes(freeBytes, 1);
@@ -323,10 +324,12 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         await waitForCameraReady();
         if (discardRequestedRef.current || interruptedRef.current || !mountedRef.current) break;
         // Use this take's local limit; state updates do not change this async closure.
-        const segmentLimits = recordingSegmentLimits(limit, completedDurationRef.current, savedBytes, availableDiskSpace());
+        const segmentFreeBytes = availableDiskSpace();
+        const segmentLimits = recordingSegmentLimits(limit, completedDurationRef.current, savedBytes, segmentFreeBytes);
         if (!segmentLimits) {
           interruptedRef.current = true;
-          setStorageNote('Your phone is too full to keep recording.');
+          setStorageNote(!canCheckRecordingStorage(segmentFreeBytes) || !Number.isFinite(savedBytes)
+            ? STORAGE_CHECK_ERROR : 'Your phone is too full to keep recording.');
           break;
         }
         const camera = cameraRef.current;
