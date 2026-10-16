@@ -2,20 +2,11 @@
 set -euo pipefail
 
 # Uses the Management API because a database password may be unavailable.
-project_ref="${SUPABASE_PROJECT_REF:-rpnvfmdaceodbcvysdra}"
+project_ref="${SUPABASE_PROJECT_REF:-}"
 access_token="${SUPABASE_ACCESS_TOKEN:-}"
 timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
-fail() {
-  printf 'rls-check failed timestamp=%s\n' "$timestamp"
-  exit 1
-}
-
-if [[ -z "$access_token" || ! "$project_ref" =~ ^[a-z0-9]+$ ]] || ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
-  fail
-fi
-
-sql="SELECT c.relname AS table_name,
+rls_sql="SELECT c.relname AS table_name,
        c.relrowsecurity,
        c.relforcerowsecurity
 FROM pg_class AS c
@@ -23,51 +14,193 @@ JOIN pg_namespace AS n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public'
   AND c.relkind IN ('r', 'p')
 ORDER BY c.relname;"
-payload="$(jq -cn --arg query "$sql" '{query: $query, read_only: true}' 2>/dev/null)" || fail
 
-response="$(printf 'Authorization: Bearer %s\n' "$access_token" | curl --silent --show-error --fail --request POST \
-  --url "https://api.supabase.com/v1/projects/${project_ref}/database/query" \
-  --header @- \
-  --header 'Content-Type: application/json' \
-  --data-binary "$payload" 2>/dev/null)" || fail
+helpers_sql="SELECT n.nspname AS schema_name,
+       p.proname AS function_name,
+       p.prosecdef,
+       COALESCE(EXISTS (
+         SELECT 1
+         FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) AS setting(value)
+         WHERE setting.value = 'search_path=' || chr(34) || chr(34)
+            OR setting.value = 'search_path=' || chr(39) || chr(39)
+       ), false) AS empty_search_path
+FROM pg_proc AS p
+JOIN pg_namespace AS n ON n.oid = p.pronamespace
+WHERE n.nspname = 'private'
+  AND p.proname IN ('is_current_user_bookshelf_member', 'can_current_user_access_story')
+  AND p.prokind = 'f'
+ORDER BY p.proname;"
 
-rows="$(jq -ce '
-  def query_rows:
-    if type == "array" then .
-    elif type == "object" and (.rows | type) == "array" then .rows
-    elif type == "object" and (.result | type) == "array" then .result
-    elif type == "object" and (.data | type) == "array" then .data
-    else error("unexpected query response")
-    end;
-  query_rows | map({
-    table_name: (if has("table_name") then .table_name elif has("relname") then .relname else .name end),
-    relrowsecurity: (if has("relrowsecurity") then .relrowsecurity else .rls_enabled end | tostring),
-    relforcerowsecurity: (if has("relforcerowsecurity") then .relforcerowsecurity else .rls_forced end | tostring)
-  })
-' <<<"$response" 2>/dev/null)" || fail
+grants_sql="WITH required_tables(table_name) AS (
+  VALUES ('bookshelf_members'), ('bookshelves'), ('recordings'), ('stories'), ('story_bookshelves')
+),
+table_privileges(privilege_name) AS (
+  VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')
+  UNION ALL
+  SELECT 'MAINTAIN' WHERE current_setting('server_version_num')::integer >= 170000
+)
+SELECT NOT EXISTS (
+         SELECT 1
+         FROM information_schema.role_table_grants AS g
+         WHERE g.grantee = 'anon'
+           AND g.table_schema = 'public'
+           AND g.table_name IN (SELECT table_name FROM required_tables)
+       ) AS no_anon_role_table_grants,
+       NOT EXISTS (
+         SELECT 1
+         FROM required_tables AS t
+         CROSS JOIN table_privileges AS p
+         WHERE to_regclass(format('%I.%I', 'public', t.table_name)) IS NOT NULL
+           AND has_table_privilege('anon', format('%I.%I', 'public', t.table_name), p.privilege_name)
+       ) AS no_anon_table_privileges,
+       NOT EXISTS (
+         SELECT 1
+         FROM required_tables AS t
+         WHERE t.table_name <> 'recordings' -- recordings is deny-all by design (no policies)
+           AND NOT EXISTS (
+           SELECT 1
+           FROM pg_policies AS p
+           WHERE p.schemaname = 'public'
+             AND p.tablename = t.table_name
+         )
+       ) AS client_tables_have_policies,
+       (
+         SELECT count(*) = 5
+         FROM required_tables AS t
+         JOIN pg_class AS c ON c.relname = t.table_name AND c.relkind IN ('r', 'p')
+         JOIN pg_namespace AS n ON n.oid = c.relnamespace AND n.nspname = 'public'
+       ) AS all_five_tables_exist;"
 
-jq -r --arg timestamp "$timestamp" '
-  .[] | [
-    .table_name,
-    ("relrowsecurity=" + .relrowsecurity),
-    ("relforcerowsecurity=" + .relforcerowsecurity),
-    (if (.relrowsecurity == "true" or .relrowsecurity == "t")
-      and (.relforcerowsecurity == "true" or .relforcerowsecurity == "t")
-      then "ok" else "failed" end),
-    ("timestamp=" + $timestamp)
-  ] | join(" ")
-' <<<"$rows" 2>/dev/null || fail
+can_query=false
+if [[ -n "$access_token" && "$project_ref" =~ ^[a-z0-9]+$ ]] \
+  && command -v curl >/dev/null 2>&1 \
+  && command -v jq >/dev/null 2>&1; then
+  can_query=true
+fi
 
-status="$(jq -r --argjson expected '["bookshelf_members", "bookshelves", "recordings", "stories", "story_bookshelves"]' '
-  if type != "array" or length != 5 then false
-  else
-    (map(.table_name) | sort) == ($expected | sort)
-    and all(.[]; (.relrowsecurity == "true" or .relrowsecurity == "t")
-      and (.relforcerowsecurity == "true" or .relforcerowsecurity == "t"))
-  end
-' <<<"$rows" 2>/dev/null)" || fail
+query_management_api() {
+  local sql="$1"
+  local payload
 
-if [[ "$status" == true ]]; then
+  payload="$(jq -cn --arg query "$sql" '{query: $query, read_only: true}' 2>/dev/null)" || return 1
+  printf 'Authorization: Bearer %s\n' "$access_token" | curl --silent --show-error --fail --request POST \
+    --url "https://api.supabase.com/v1/projects/${project_ref}/database/query" \
+    --header @- \
+    --header 'Content-Type: application/json' \
+    --data-binary "$payload" 2>/dev/null
+}
+
+query_rows() {
+  jq -ce '
+    def query_rows:
+      if type == "array" then .
+      elif type == "object" and (.rows | type) == "array" then .rows
+      elif type == "object" and (.result | type) == "array" then .result
+      elif type == "object" and (.data | type) == "array" then .data
+      else error("unexpected query response")
+      end;
+    query_rows
+  ' <<<"$1" 2>/dev/null
+}
+
+rls_ok=false
+if [[ "$can_query" == true ]]; then
+  response=""
+  rows=""
+  if response="$(query_management_api "$rls_sql")" && rows="$(query_rows "$response")"; then
+    normalized_rows="$(jq -ce '
+      . | map({
+        table_name: (if has("table_name") then .table_name elif has("relname") then .relname else .name end),
+        relrowsecurity: (if has("relrowsecurity") then .relrowsecurity else .rls_enabled end | tostring),
+        relforcerowsecurity: (if has("relforcerowsecurity") then .relforcerowsecurity else .rls_forced end | tostring)
+      })
+    ' <<<"$rows" 2>/dev/null)" || normalized_rows=""
+
+    if [[ -n "$normalized_rows" ]] && jq -r --arg timestamp "$timestamp" '
+      .[] | [
+        .table_name,
+        ("relrowsecurity=" + .relrowsecurity),
+        ("relforcerowsecurity=" + .relforcerowsecurity),
+        (if (.relrowsecurity == "true" or .relrowsecurity == "t")
+          and (.relforcerowsecurity == "true" or .relforcerowsecurity == "t")
+          then "ok" else "failed" end),
+        ("timestamp=" + $timestamp)
+      ] | join(" ")
+    ' <<<"$normalized_rows" 2>/dev/null; then
+      status="$(jq -r '
+        if type != "array" or length != 5 then false
+        else
+          (map(.table_name) | sort) == (["bookshelf_members", "bookshelves", "recordings", "stories", "story_bookshelves"] | sort)
+          and all(.[]; (.relrowsecurity == "true" or .relrowsecurity == "t")
+            and (.relforcerowsecurity == "true" or .relforcerowsecurity == "t"))
+        end
+      ' <<<"$normalized_rows" 2>/dev/null)" || status="false"
+      [[ "$status" == true ]] && rls_ok=true
+    fi
+  fi
+fi
+
+helpers_ok=false
+if [[ "$can_query" == true ]]; then
+  response=""
+  rows=""
+  if response="$(query_management_api "$helpers_sql")" && rows="$(query_rows "$response")"; then
+    status="$(jq -r '
+      def is_true: . == true or . == "true" or . == "t";
+      if type != "array" or length != 2 then false
+      else
+        (map(.function_name // .proname) | sort)
+          == (["can_current_user_access_story", "is_current_user_bookshelf_member"] | sort)
+        and all(.[];
+          (.schema_name == "private" or .nspname == "private")
+          and ((if has("prosecdef") then .prosecdef else .security_definer end) | is_true)
+          and ((if has("empty_search_path") then .empty_search_path else .has_empty_search_path end) | is_true)
+        )
+      end
+    ' <<<"$rows" 2>/dev/null)" || status="false"
+    [[ "$status" == true ]] && helpers_ok=true
+  fi
+fi
+
+if [[ "$helpers_ok" == true ]]; then
+  printf "rls-helpers ok is_current_user_bookshelf_member=definer,search_path='' can_current_user_access_story=definer,search_path='' timestamp=%s\n" "$timestamp"
+else
+  printf 'rls-helpers failed timestamp=%s\n' "$timestamp"
+fi
+
+grants_ok=false
+if [[ "$can_query" == true ]]; then
+  response=""
+  rows=""
+  if response="$(query_management_api "$grants_sql")" && rows="$(query_rows "$response")"; then
+    status="$(jq -r '
+      def is_true:
+        if type == "boolean" then .
+        elif type == "string" then ascii_downcase == "true" or ascii_downcase == "t"
+        else false
+        end;
+      if type != "array" or length != 1 then false
+      else
+        .[0] as $check
+        | [
+            ($check.no_anon_role_table_grants | is_true),
+            ($check.no_anon_table_privileges | is_true),
+            ($check.client_tables_have_policies | is_true),
+            ($check.all_five_tables_exist | is_true)
+          ] | all
+      end
+    ' <<<"$rows" 2>/dev/null)" || status="false"
+    [[ "$status" == true ]] && grants_ok=true
+  fi
+fi
+
+if [[ "$grants_ok" == true ]]; then
+  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true timestamp=%s\n' "$timestamp"
+else
+  printf 'rls-grants failed timestamp=%s\n' "$timestamp"
+fi
+
+if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true ]]; then
   printf 'rls-check ok timestamp=%s\n' "$timestamp"
 else
   printf 'rls-check failed timestamp=%s\n' "$timestamp"

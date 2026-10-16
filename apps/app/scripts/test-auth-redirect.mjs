@@ -23,7 +23,7 @@ try {
   } = await import(pathToFileURL(modulePath));
 
   assert.equal(AUTH_CALLBACK_PATH, '/auth/callback');
-  assert.equal(APP_AUTH_SCHEME, 'com.peacefamily.familystory:');
+  assert.equal(APP_AUTH_SCHEME, 'com.alipeace.familystory:');
   assert.equal(
     resolveAuthRedirectUrl(' https://links.example.test/auth/callback ', () => {
       throw new Error('The override should take priority');
@@ -35,23 +35,23 @@ try {
   assert.equal(
     resolveAuthRedirectUrl('  ', (path) => {
       requestedPath = path;
-      return 'com.peacefamily.familystory:///auth/callback';
+      return 'com.alipeace.familystory:///auth/callback';
     }, true),
-    'com.peacefamily.familystory:///auth/callback',
+    'com.alipeace.familystory:///auth/callback',
   );
   assert.equal(requestedPath, '/auth/callback');
 
   for (const allowed of [
-    'com.peacefamily.familystory:///auth/callback',
-    'com.peacefamily.familystory://auth/callback',
+    'com.alipeace.familystory:///auth/callback',
+    'com.alipeace.familystory://auth/callback',
     'http://localhost:8081/auth/callback',
   ]) assert.equal(isAllowedDevelopmentAuthRedirect(allowed), true, `${allowed} is allowed in development`);
   assert.equal(isAllowedDevelopmentAuthRedirect('https://links.example.test/auth/callback', 'links.example.test'), true);
-  assert.equal(isAllowedAuthRedirect('com.peacefamily.familystory:///auth/callback', {
+  assert.equal(isAllowedAuthRedirect('com.alipeace.familystory:///auth/callback', {
     isDevelopment: false,
     authLinkHost: 'links.example.test',
   }), false, 'release builds do not allow a custom-scheme redirect');
-  assert.equal(isAllowedAuthRedirect('com.peacefamily.familystory://auth/callback', {
+  assert.equal(isAllowedAuthRedirect('com.alipeace.familystory://auth/callback', {
     isDevelopment: false,
     authLinkHost: 'links.example.test',
   }), false, 'release builds do not allow the double-slash custom-scheme form');
@@ -83,8 +83,8 @@ try {
     'https://links.example.test:8443/auth/callback',
     'https://links.example.test/auth/callback/extra',
     'https://*.example.test/auth/callback',
-    'com.peacefamily.familystory:///auth/callback/extra',
-    'com.peacefamily.familystory:///other',
+    'com.alipeace.familystory:///auth/callback/extra',
+    'com.alipeace.familystory:///other',
   ]) {
     assert.equal(isAllowedDevelopmentAuthRedirect(rejected, 'links.example.test'), false, `${rejected} is rejected in development`);
     assert.throws(() => resolveAuthRedirectUrl(rejected, () => 'unused', true, 'links.example.test'), /Unsupported/);

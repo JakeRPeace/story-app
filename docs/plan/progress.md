@@ -56,49 +56,74 @@ Status: **In progress** on vivi/hosted-wiring.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
-| Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Package ID rename, EAS development/preview profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
+| Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Confirmed package ID, EAS development/preview/production build profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
 
-The app package identifiers are now com.peacefamily.familystory. EAS is
-configured for development and preview builds only under @jrp07f/app with
-projectId e0d76813-e3be-4a26-a03d-9915e2bb51dd. There is no production build or
-store submission profile.
+The app package identifiers are `com.alipeace.familystory`. An earlier PR
+renamed the identifier to `com.peacefamily.familystory`; that change was
+reverted, and Jake confirmed `com.alipeace.familystory`. The EAS project
+`@jrp07f/app` and its Android upload keystore were created during the renamed
+period under the other package id. After the revert, a new EAS-managed Android
+upload keystore was generated for `com.alipeace.familystory` (key alias
+`588a91817b42d48b349d715de406750a`, SHA-256
+`69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71`);
+assetlinks uses that package and fingerprint. The earlier peacefamily keystore
+(alias `6fa10726f1329cf1b0be653aa5480ff1`) is unused. No keystore files are
+committed.
+
+EAS has development, preview, and production build profiles under `@jrp07f/app`
+with projectId `e0d76813-e3be-4a26-a03d-9915e2bb51dd`, plus an empty production
+submit profile. No store submission is performed.
 
 ### Hosted configuration recorded
 
-- Universal Links / App Links association files are live on story.peaces.lol.
-  They are deployed from /workspace/story-links-site, outside this git repo, to
-  the Cloudflare Pages project family-story-links.
-- Android assetlinks includes the real SHA-256 fingerprint for
-  com.peacefamily.familystory (`AA:4C:12:D9:57:58:6F:0D:6E:5E:97:D1:A7:97:17:31:73:8C:9F:81:E6:2E:A3:C6:38:63:7B:30:32:E2:02:51`), deployed from
-  `/workspace/story-links-site` to Cloudflare Pages `family-story-links`.
-- The Apple Team ID placeholder remains in apple-app-site-association.
-  Universal Links device verification is deferred pending an Apple Developer
-  account ($99 hold). This account-dependent work does not block this PR.
+- Android App Links assetlinks are live on story.peaces.lol, deployed from
+  `web/links/` in this repo to the Cloudflare Pages project `family-story-links`.
+- The Android assetlinks fingerprint comes from the EAS-managed upload
+  keystore for `com.alipeace.familystory` (alias
+  `588a91817b42d48b349d715de406750a`, SHA-256 `69:7E:...:17:71`). If Play App Signing
+  is used, add the Play app signing key SHA-256 to assetlinks later. No
+  keystore files are committed.
+- The Apple `apple-app-site-association` file was narrowed to `/auth/callback`
+  only and deployed on 2026-10-15, then removed from the live site and deferred
+  until a real Apple Team ID exists. No placeholder is served. iOS Universal
+  Links device verification remains NOT MET until a real Team ID exists.
 - Hosted Storytime auth redirects are configured with these values; no keys or
   tokens are included here:
 
   site_url=https://story.peaces.lol
 
   uri_allow_list:
-  - com.peacefamily.familystory://auth/callback
-  - com.peacefamily.familystory:///auth/callback
   - https://story.peaces.lol/auth/callback
-  - https://story.peaces.lol/**
-  - existing localhost and exp:// development entries
+
+- No wildcard, localhost, `exp://`, or custom-scheme redirects are on hosted
+  Storytime (verified via GET config/auth on 2026-10-15 ~22:00 ET). Development
+  redirects (`com.alipeace.familystory://auth/callback`,
+  `com.alipeace.familystory:///auth/callback`,
+  `exp://127.0.0.1:8081/--/auth/callback`, and
+  `http://localhost:8081/auth/callback`) belong in local
+  `supabase/config.toml` or a future separate Supabase dev project only.
+- `EXPO_PUBLIC_AUTH_LINK_HOST=story.peaces.lol` is set as a plaintext EAS
+  project environment value for preview and production; it is not in git.
+- Added `supabase/migrations/0002_default_privileges.sql` to revoke anon's
+  default table, sequence, and function privileges and public's default
+  function privilege for postgres-created public objects. This migration has
+  not been applied to the hosted project.
 
 ### Hosted-project gate checklist (Freya)
 
 | Requirement | Status | Remaining work |
 |---|---|---|
 | SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired; adapter coverage exists. Check session persistence in a development build on a physical device. |
-| Universal Links / App Links | **Association deploy MET; full device verification NOT MET** | story.peaces.lol serves the association files. Android assetlinks has the real package fingerprint and is wired in the association deploy. Apple Team ID remains a placeholder; Apple account and iOS device verification are deferred. |
+| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. iOS Universal Links remain NOT MET until a real Apple Team ID exists; the AASA file is removed from the live site. |
 | AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Migration rereads SecureStore before deleting AsyncStorage and keeps the old value if confirmation fails. Physical-device check remains. |
-| Release redirect allowlist (Freya finding 5) | **Implementation MET** | Release builds allow the configured HTTPS host; custom scheme redirects remain development-only and use com.peacefamily.familystory:///auth/callback. |
+| Release redirect allowlist (Freya finding 5) | **Implementation MET** | Hosted Storytime allows only `https://story.peaces.lol/auth/callback`; custom-scheme redirects are development-only and are not on the hosted project. |
 | Live RLS verification (local container) | **MET** | PR #47's Docker direct-container run confirmed all five public tables have relrowsecurity=t and relforcerowsecurity=t. |
-| Live RLS verification (hosted) | **MET** | Applied 0001_init.sql via the Supabase Management API. All five public tables reported relrowsecurity=t and relforcerowsecurity=t on 2026-10-15 at about 21:31 ET. |
+| Live RLS verification (hosted) | **MET** | Applied `0001_init.sql` via the Supabase Management API. All five public tables reported relrowsecurity=t and relforcerowsecurity=t on 2026-10-15 at about 21:31 ET. `rls-helpers ok is_current_user_bookshelf_member=definer,search_path='' can_current_user_access_story=definer,search_path=''` (2026-10-15 ~22:00 ET); both are SECURITY DEFINER in schema `private`. Added `0002_default_privileges.sql` for future postgres-created public objects and applied it to hosted on 2026-10-15 ~22:00 ET; `rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true` (recordings is deny-all with no policies by design). |
+| EXPO_PUBLIC_AUTH_LINK_HOST in EAS env | **MET** | Set to `story.peaces.lol` for preview and production EAS environments; `.env.example` only shows a placeholder. |
+| Web session storage | **NOT MET** | Review web session storage (localStorage exposure, XSS posture) before any hosted web build. |
 | Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
-| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | Apple Developer account is pending ($99 hold); TEAMID placeholder remains in apple-app-site-association. This does not block this PR. |
-| iCloud backup verification | **NOT MET** | Verify recording backup behavior and complete the Roadmap 5 native configuration/device work. |
+| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID is required before iOS Universal Links can be verified; the AASA file is removed from the live site and no placeholder is served. This does not block this PR. |
+| iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
 | Async screen wiring | **NOT MET** | Screens still use useLocalStories. Keep EXPO_PUBLIC_STORY_REPOSITORY local until screens await Supabase reads. |
 | Mux | **NOT MET** | Mux integration remains future work. |
 

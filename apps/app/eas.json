@@ -10,6 +10,13 @@
     },
     "preview": {
       "distribution": "internal"
+    },
+    "production": {
+      "autoIncrement": false,
+      "distribution": "store"
     }
+  },
+  "submit": {
+    "production": {}
   }
 }

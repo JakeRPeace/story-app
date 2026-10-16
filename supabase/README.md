@@ -27,7 +27,7 @@ local fixture data.
 
 ## Magic-link redirect setup
 
-The app scheme is `com.peacefamily.familystory`. The default callback path is
+The app scheme is `com.alipeace.familystory`. The default callback path is
 `/auth/callback`; the Expo Router route exchanges the PKCE code and then returns
 to the app. Cold starts and warm links are handled by Expo Router. The Supabase
 client disables automatic URL exchange so this route is the only code-exchange
@@ -41,7 +41,7 @@ default.
 In Supabase Dashboard → Authentication → URL Configuration, use these exact
 redirect entries. Add no wildcards:
 
-- `com.peacefamily.familystory://auth/callback`
+- `com.alipeace.familystory://auth/callback`
 - `http://localhost:8081/auth/callback` (development only)
 - `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/auth/callback` (only when that exact host is configured)
 
@@ -63,13 +63,13 @@ the configured host:
 
 - `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/.well-known/apple-app-site-association`
   - Serve JSON with `Content-Type: application/json`, no file extension.
-  - Set `appID` to `<APPLE_TEAM_ID>.com.peacefamily.familystory`.
+  - Set `appID` to `<APPLE_TEAM_ID>.com.alipeace.familystory`.
   - Set `paths` to exactly `["/auth/callback"]`.
   - Its `applinks.details` entry should have the shape:
-    `{"appID":"<APPLE_TEAM_ID>.com.peacefamily.familystory","paths":["/auth/callback"]}`.
+    `{"appID":"<APPLE_TEAM_ID>.com.alipeace.familystory","paths":["/auth/callback"]}`.
 - `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/.well-known/assetlinks.json`
   - Serve the Android Digital Asset Links JSON for package name
-    `com.peacefamily.familystory` (from app config).
+    `com.alipeace.familystory` (from app config).
   - Replace `<RELEASE_SHA256_CERT_FINGERPRINT>` with the release signing
     certificate fingerprint.
   - The target must use namespace `android_app`, relation
