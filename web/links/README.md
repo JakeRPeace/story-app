@@ -3,8 +3,13 @@
 Deploy this directory to the Cloudflare Pages project with:
 
 ```sh
-wrangler pages deploy web/links --project-name family-story-links --branch main
+cd web/links
+wrangler pages deploy . --project-name family-story-links --branch main
 ```
+
+Run wrangler with `web/links` as the working directory so Pages Functions under
+`functions/` are compiled and uploaded. Deploying `web/links` from the repo root
+uploads static assets only.
 
 Wrangler reads the account ID from the `CLOUDFLARE_ACCOUNT_ID` environment
 variable.
