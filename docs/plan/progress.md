@@ -274,3 +274,5 @@ only, URIs stripped) confirms on device if anything still fails.
   Parent/Reader-owner check when the delete control is built.
 - Record opened from Your Library now labels its back button "Your Library".
 - Web export now includes `+not-found.html` (new `+not-found` route).
+- Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.
+- Player screen: removed the redundant in-page "Back to Bookshelf" link. The header back button (44pt minimum target, accessibilityLabel "Back to Bookshelf") is the way back; with no history (deep link) it replaces to the originating Bookshelf from the `bookshelfId` param.

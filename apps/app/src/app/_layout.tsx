@@ -106,13 +106,20 @@ export default function RootLayout() {
           />
           <Stack.Screen
             name="story/[id]"
-            options={{
+            options={({ route }) => {
+              // The header is the Player's only way back (no in-page link); a deep link
+              // with no history still returns to the originating Bookshelf.
+              const bookshelfId = (route.params as { bookshelfId?: string } | undefined)?.bookshelfId;
+              return {
               title: 'Story',
               headerBackTitle: 'Bookshelf',
               headerShown: true,
-              headerLeft: ({ canGoBack }) => canGoBack
+              headerLeft: ({ canGoBack }: { canGoBack?: boolean }) => canGoBack
                 ? <HeaderBackButton label="Bookshelf" onPress={() => router.back()} />
-                : null,
+                : bookshelfId
+                  ? <HeaderBackButton label="Bookshelf" onPress={() => router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } })} />
+                  : null,
+            };
             }}
           />
         </Stack>
