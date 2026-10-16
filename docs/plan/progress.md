@@ -101,6 +101,13 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
   `/tmp/vivi-supabase-dev-preview.bundle`; the original worktree keeps all
   changes uncommitted until its Git mount becomes writable. Nothing is pushed.
 
+### Draft PR #54 notes (2026-10-16)
+
+- Stacked on #53 (merged `origin/vivi/native-sample-playback` at 68c8a8e); #51 merged to master at 48f7e96.
+- Docker RLS suite ran and passed at af6d3c8 (prior run). The new 0006 Storage policies have **not** had a live RLS run yet (Docker daemon unavailable in this sandbox).
+- iOS native `localUri` playback is not yet confirmed on a device.
+- Known, pre-existing, not fixed here: on web, browser Forward after Back reloads the page and loses the in-memory sign-in, so the Story shows "couldn't find".
+
 ## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
 
 Status: **In progress** — draft [PR #51](https://github.com/ali-peace/story-app/pull/51).
