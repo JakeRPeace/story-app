@@ -4,7 +4,7 @@ export async function onRequest({ request, next }: {
   next: () => Promise<Response>;
 }): Promise<Response> {
   const requestUrl = new URL(request.url);
-  if (requestUrl.pathname.endsWith('/')) return next();
+  if (requestUrl.pathname.endsWith('/') && requestUrl.search === '') return next();
 
   const target = new URL(request.url);
   target.pathname = '/auth/callback/';
