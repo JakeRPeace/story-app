@@ -7,16 +7,31 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'supabase-story-mappers-'));
 try {
-  for (const name of ['story-summary', 'supabase-story-mappers']) {
+  for (const name of ['story-summary', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
     await writeFile(
       join(directory, `${name}.mjs`),
-      outputText.replaceAll("'./story-summary'", "'./story-summary.mjs'"),
+      outputText
+        .replaceAll("'./story-summary'", "'./story-summary.mjs'")
+        .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'"),
     );
   }
+  const repositorySource = await readFile(new URL('../src/data/supabase-story-repository.ts', import.meta.url), 'utf8');
+  const repositoryText = ts.transpileModule(repositorySource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+    .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
+    .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
+    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'");
+  await writeFile(join(directory, 'supabase-story-repository.mjs'), repositoryText);
+  await writeFile(join(directory, 'supabase-client.mjs'), `
+export let activeClient;
+export function setClient(client) { activeClient = client; }
+export async function getSupabaseClient() { return activeClient; }
+`);
 
   const { mapBookshelfRecord, mapStoryLinkRecord, mapStoryRecord } = await import(
     pathToFileURL(join(directory, 'supabase-story-mappers.mjs'))
@@ -77,6 +92,36 @@ try {
   assert.equal(mapStoryLinkRecord({ stories: book }).id, 'story-book-a');
   assert.equal(mapStoryLinkRecord({ stories: [personal] }).id, 'story-personal-a');
   assert.equal(mapStoryLinkRecord({ stories: null }), undefined);
+
+  const { supabaseStoryRepository } = await import(pathToFileURL(join(directory, 'supabase-story-repository.mjs')));
+  const { setClient } = await import(pathToFileURL(join(directory, 'supabase-client.mjs')));
+  const reader = { id: 'reader-a', role: 'reader' };
+  let request;
+  const clientFor = ({ data = { id: 'story-a' }, error = null } = {}) => {
+    request = { filters: [] };
+    const query = {
+      update(values) { request.values = values; return this; },
+      eq(column, value) { request.filters.push([column, value]); return this; },
+      select(columns) { request.columns = columns; return this; },
+      async maybeSingle() { return { data, error }; },
+    };
+    return { from(table) { request.table = table; return query; } };
+  };
+  setClient(clientFor());
+  await supabaseStoryRepository.updateStoryTitle('story-a', `  ${'x'.repeat(130)}  `, reader);
+  assert.equal(request.table, 'stories');
+  assert.equal(request.values.title, 'x'.repeat(120), 'Supabase Story title writes use the shared 120-character sanitizer');
+  assert.deepEqual(request.filters, [['id', 'story-a'], ['created_by', 'reader-a']]);
+  assert.equal(request.columns, 'id');
+  setClient(clientFor());
+  await supabaseStoryRepository.updateStoryTitle('story-a', '  \t  ', reader);
+  assert.equal(request.values.title, null, 'a blank sanitized title clears the custom title');
+  setClient(clientFor({ data: null }));
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle('missing-story', 'Title', reader), /Could not save this Story title/,
+    'an RLS-hidden or missing update target fails closed when zero rows update');
+  setClient(clientFor({ data: null, error: new Error('synthetic Supabase failure') }));
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle('story-a', 'Title', reader), /Could not save this Story title/);
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle('story-a', 'Title', { id: 'parent-a', role: 'parent' }), /Only a Reader/);
   console.log('Supabase story mappers passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

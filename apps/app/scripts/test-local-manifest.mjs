@@ -99,7 +99,7 @@ export class Directory {
   }
 }
 `);
-  const { MANIFEST_VERSION, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { MANIFEST_VERSION, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, sanitizeStoryTitle, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const { values: reminderValues } = await import(pathToFileURL(join(directory, 'async-storage.mjs')));
@@ -177,6 +177,8 @@ export class Directory {
   assert.equal(validManifestRecord({ ...segmented, media: { kind: 'segments', relativePaths: [] } }), false);
   assert.equal(validManifestRecord({ ...segmented, media: { kind: 'segments', relativePaths: ['stories/local-other-take.mp4'] } }), false);
   assert.deepEqual([...fileReferences([segmented])], segmented.media.relativePaths);
+  assert.equal(sanitizeStoryTitle('QA Sample\tTitle'), 'QA Sample Title');
+  assert.equal(sanitizeStoryTitle('QA Sample\nTitle'), 'QA Sample Title');
   const fresh = (clips = [], backups = [], json = JSON.stringify({ version: 1, stories: [] })) => {
     reset(false);
     if (json !== null) files.set(manifest, json);
@@ -297,6 +299,45 @@ export class Directory {
     assert.equal(mock.tombstones().includes(restoredMissingDraft.id), false, 'missing media never drops a restored draft');
     assert.equal(kept.some(record => record.id === finishedMissingStory.id), false,
       'finished Stories with missing media are dropped');
+  }
+  {
+    const existingPart = 'stories/local-missing-segment-draft-a1.mp4';
+    const missingPart = 'stories/local-missing-segment-draft-a2.mp4';
+    const unaccounted = 'stories/local-unaccounted-during-segment-cleanup.mp4';
+    const segmentedDraft = { ...valid, id: 'local-missing-segment-draft', state: 'draft', readerId: 'reader-segments',
+      createdAt: new Date(now - 86400000).toISOString(), updatedAt: new Date(now - 11 * 60 * 1000).toISOString(),
+      media: { kind: 'segments', relativePaths: [existingPart, missingPart] } };
+    const mock = fresh([existingPart, unaccounted], [], JSON.stringify({ version: 2, stories: [segmentedDraft] }));
+    await mock.disableSweep('keep-unaccounted');
+    const kept = await clean(mock);
+    assert.deepEqual(kept, [], 'an ordinary segment draft with a missing part is dropped');
+    assert.ok(mock.tombstones().includes(segmentedDraft.id));
+    assert.ok(mock.tombstones().includes(existingPart));
+    assert.equal(mock.tombstones().includes(missingPart), false, 'tombstones may forget a missing path with no remaining backup');
+    assert.equal(files.has(`document/${existingPart}`), false, 'remaining parts of the unusable draft are cleaned up');
+    assert.equal(files.has(`document/${unaccounted}`), true, 'unaccounted media is preserved while sweeping is disabled');
+  }
+  {
+    const first = 'stories/local-restored-segment-take-a1.mp4';
+    const second = 'stories/local-restored-segment-take-a2.mp4';
+    const other = 'stories/local-restored-other-take-b1.mp4';
+    fresh([first, second, other]);
+    files.set(`document/${first}`, 'segment one');
+    files.set(`document/${second}`, 'segment two');
+    files.set(`document/${other}`, 'other take');
+    modificationTimes.set(`document/${first}`, now - 6000);
+    modificationTimes.set(`document/${second}`, now - 3000);
+    modificationTimes.set(`document/${other}`, now - 2000);
+    const mock = { ...store };
+    const result = await restoreFromNewestBackup(mock, [], now, valid.bookshelfId);
+    assert.equal(result.restored, 2, 'segments sharing an id count as one recovered draft');
+    const restored = JSON.parse(files.get(manifest)).stories;
+    assert.equal(restored.length, 2);
+    const grouped = restored.find(record => record.id === 'local-restored-segment-take');
+    assert.equal(grouped.readerId, 'unknown-reader');
+    assert.deepEqual(grouped.media, { kind: 'segments', relativePaths: [first, second] });
+    assert.equal(grouped.createdAt, new Date(now - 6000).toISOString());
+    assert.equal(restored.find(record => record.id === 'local-restored-other-take').media.relativePath, other);
   }
   {
     const ordinaryDraft = { ...valid, id: 'local-ordinary-duplicate-draft', state: 'draft', readerId: 'reader-preserved',
@@ -841,6 +882,52 @@ export class Directory {
     assert.deepEqual(relaunched.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
     assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
   }
+  // Leaving a re-record keeps the original take through countdown, before the first segment, and after replacement segments are durable.
+  for (const stage of ['countdown-leave', 'discard-before-first-segment']) {
+    const draft = { ...valid, state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    files.set(`document/${valid.media.relativePath}`, 'last good take');
+    const next = await launch();
+    await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true });
+    if (stage === 'discard-before-first-segment') {
+      files.set(uri, 'unfinished replacement');
+      await next.rememberPendingRecording(valid.id, uri, pending.durationMs, { replaceExistingMedia: true });
+    }
+    await next.discardPendingTake();
+    await next.discardDraftReplacement(valid.id);
+    assert.equal(files.get(`document/${valid.media.relativePath}`), 'last good take', stage);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories[0].media, draft.media, stage);
+    assert.equal(files.has(uri), false, `${stage}: unsaved camera media is removed`);
+  }
+  {
+    const draft = { ...valid, state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    files.set(`document/${valid.media.relativePath}`, 'last good take');
+    const next = await launch();
+    await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true });
+    files.set(uri, 'replacement segment one');
+    await next.rememberPendingRecording(valid.id, uri, 3000, { replaceExistingMedia: true });
+    await next.retryPendingTake();
+    const firstSegment = next.getActiveDraft(valid.readerId, valid.bookshelfId).media.relativePath;
+    const secondUri = 'cache/Camera/second-segment.mov';
+    files.set(secondUri, 'replacement segment two');
+    await next.rememberPendingRecording(valid.id, secondUri, 2500, { replaceExistingMedia: false });
+    await next.retryPendingTake();
+    const replacing = next.getActiveDraft(valid.readerId, valid.bookshelfId);
+    assert.deepEqual(replacing.media.kind, 'segments');
+    assert.deepEqual(replacing.previousMedia, draft.media);
+    const replacementPaths = replacing.media.relativePaths;
+    assert.ok(files.has(`document/${firstSegment}`));
+    await next.discardPendingTake();
+    await next.discardDraftReplacement(valid.id);
+    const restored = next.getActiveDraft(valid.readerId, valid.bookshelfId);
+    assert.deepEqual(restored.media, draft.media);
+    assert.equal(restored.durationMs, draft.durationMs);
+    assert.equal(restored.previousMedia, undefined);
+    assert.equal(files.get(`document/${valid.media.relativePath}`), 'last good take');
+    for (const path of replacementPaths) assert.equal(files.has(`document/${path}`), false);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories[0].media, draft.media);
+  }
   // Missing cache and import candidates must not leave recording blocked on launch.
   for (const importPath of [undefined, 'stories/local-test-lost.mp4']) for (const saved of [false, true]) {
     const draft = { ...valid, state: 'draft', media: saved ? valid.media : null };
@@ -1128,6 +1215,28 @@ export class Directory {
       next = await launch();
       assert.deepEqual(new Set(next.listRecoveredRecordings()), new Set(recordings));
       for (const record of recordings) assert.ok(files.has('document/' + record.media.relativePath));
+    } finally { Date.now = realNow; }
+  }
+  {
+    const draft = { ...valid, readerId: 'unknown-reader', state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    const recoveredPath = 'stories/local-test-recovered.mp4';
+    files.set(marker + `.bad-recovery-${valid.id}`, JSON.stringify({
+      ...pending, readerId: 'unknown-reader', replaceExistingMedia: true, importPath: recoveredPath,
+    }));
+    files.set(uri, 'recovered replacement take');
+    const next = await launch();
+    await next.recoverPendingTake(valid.bookshelfId);
+    const updated = JSON.parse(files.get(manifest)).stories.find(record => record.id === valid.id);
+    assert.equal(updated.recovered, undefined, 'recovery does not mark an existing draft as recovered');
+    assert.equal(updated.restoredAt, undefined, 'recovery does not give an existing draft an expiry exemption');
+    assert.deepEqual(updated.previousMedia, draft.media, 'the prior take stays available on a recovered replacement');
+    const realNow = Date.now;
+    try {
+      Date.now = () => now + 15 * 86400000;
+      await next.cleanupExpiredDrafts();
+      assert.equal(JSON.parse(files.get(manifest)).stories.some(record => record.id === valid.id), false,
+        'an existing Reader-unknown draft still expires after its normal retention period');
     } finally { Date.now = realNow; }
   }
   // A failure midway through a batch is resumed without duplicating its first draft.
@@ -1948,6 +2057,23 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     let consent = false;
     const prompts = [];
     globalThis.window = { confirm: message => { prompts.push(message); return consent; } };
+    if (platform === 'web') {
+      fresh();
+      const browser = await launch();
+      renderSnapshot(browser);
+      globalThis.__DEV__ = true;
+      const webScreen = Record();
+      const webNodes = nodes(webScreen);
+      const phoneOnlyMessageIndex = webNodes.findIndex(node => node.props?.children === 'Recording works in the phone app.');
+      const sampleButtonIndex = webNodes.findIndex(node => node.props?.testID === 'use-sample-clip');
+      assert.ok(phoneOnlyMessageIndex >= 0, 'web still explains that camera recording needs the phone app');
+      assert.ok(sampleButtonIndex > phoneOnlyMessageIndex, 'the dev sample clip button renders after the web message');
+      button(webScreen, 'use-sample-clip').props.onPress();
+      await settle();
+      assert.equal(browser.getActiveDraft(valid.readerId, valid.bookshelfId).media.kind, 'sample',
+        'the web sample clip remains usable in development');
+      globalThis.__DEV__ = false;
+    }
     for (const action of ['retry', 'discard']) {
       const savedDraft = { ...valid, state: 'draft' };
       fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [savedDraft] }));

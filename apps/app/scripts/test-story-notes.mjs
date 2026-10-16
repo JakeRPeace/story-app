@@ -354,7 +354,7 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       [undefined, undefined], [null, undefined], [42, undefined], [false, undefined],
       [{ private: privateNote }, undefined], [' \n\t ', undefined],
       ['  A short Story title  ', 'A short Story title'],
-      ['A\u0000\u0001\tB\r\nC', 'ABC'],
+      ['A\u0000\u0001\tB\r\nC', 'A B C'],
       ['😀'.repeat(140), '😀'.repeat(120)],
     ];
     for (const [input, expected] of titleCases) {

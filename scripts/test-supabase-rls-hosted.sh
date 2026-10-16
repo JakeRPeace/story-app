@@ -69,6 +69,15 @@ SELECT NOT EXISTS (
              AND p.tablename = t.table_name
          )
        ) AS client_tables_have_policies,
+       has_column_privilege('authenticated', 'public.stories', 'title', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'author', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'created_by', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'id', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'story_type', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE')
+         AND NOT has_column_privilege('anon', 'public.stories', 'title', 'UPDATE')
+         AS authenticated_can_update_only_story_title,
        (
          SELECT count(*) = 5
          FROM required_tables AS t
@@ -191,6 +200,7 @@ if [[ "$can_query" == true ]]; then
             ($check.no_anon_role_table_grants | is_true),
             ($check.no_anon_table_privileges | is_true),
             ($check.client_tables_have_policies | is_true),
+            ($check.authenticated_can_update_only_story_title | is_true),
             ($check.all_five_tables_exist | is_true)
           ] | all
       end
@@ -200,7 +210,7 @@ if [[ "$can_query" == true ]]; then
 fi
 
 if [[ "$grants_ok" == true ]]; then
-  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true timestamp=%s\n' "$timestamp"
+  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true authenticated_story_update=title-only timestamp=%s\n' "$timestamp"
 else
   printf 'rls-grants failed timestamp=%s\n' "$timestamp"
 fi

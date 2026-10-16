@@ -83,6 +83,8 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
 
   const cameraSource = await source('../src/components/record/camera-recorder.tsx');
   const routeSource = await source('../src/app/record.tsx');
+  const layoutSource = await source('../src/app/_layout.tsx');
+  const devLoginSource = await source('../src/components/dev/dev-login-panel.tsx');
   for (const required of [
     'Ready for story time?', 'A few tips for Story Time', 'Start Recording',
     'Hold your book however feels natural. We recommend turning your phone sideways so ${listenerName} can see both you and the pages.',
@@ -93,6 +95,12 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
   assert.ok(routeSource.includes("navigation.addListener('beforeRemove'"));
   assert.ok(routeSource.includes('confirmLeaveRecording()'));
   assert.ok(routeSource.includes('confirmDiscard()'));
+  assert.ok(cameraSource.includes('if (reuseExistingDraft) {\n      await discardDraftReplacement(draftId);'),
+    'leaving a re-record discards only the replacement attempt');
+  assert.ok(routeSource.includes('label="Use sample clip"'));
+  assert.match(layoutSource, /headerBackTarget:\s*\{[\s\S]*?minWidth:\s*44,[\s\S]*?minHeight:\s*44,/,
+    'custom stack Back buttons have 44 by 44 point targets');
+  assert.equal(devLoginSource.includes('Continue as test user'), false, 'the dev login heading is removed');
   console.info('Countdown, pause clocks, camera controls and finish/leave/discard confirmations passed.');
 } finally {
   delete globalThis.window;

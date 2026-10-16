@@ -9,7 +9,7 @@ import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
-import { createDraft, discardDraft, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
+import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
 import { canCheckRecordingStorage, maxRecordingFileSize, recordingMinutes, recordingWarning } from './recording-budget';
 import { elapsedRecordingMs, pauseRecordingMode, RECORDING_COUNTDOWN } from './recording-controls';
@@ -439,10 +439,14 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
   async function discardCurrentDraft(draftId: string) {
     await discardPendingTake();
-    try {
-      await discardDraft(draftId);
-    } catch (error) {
-      if (!(error instanceof Error && error.message === 'Draft unavailable')) throw error;
+    if (reuseExistingDraft) {
+      await discardDraftReplacement(draftId);
+    } else {
+      try {
+        await discardDraft(draftId);
+      } catch (error) {
+        if (!(error instanceof Error && error.message === 'Draft unavailable')) throw error;
+      }
     }
     hapticLightImpact();
     discardSucceededRef.current = true;

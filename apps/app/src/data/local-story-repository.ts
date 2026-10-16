@@ -98,8 +98,7 @@ async function deleteMedia(record: LocalStoryRecord, includeId = true) {
   // deleted the clip. Avoid immediately pruning that new deletion history.
   const protection = await checkProtection(localStore);
   const allowed = !protection.needsCheck && (entries.every((entry) => protection.tombstones.has(entry)) || await localStore.appendTombstones(entries));
-  if (allowed && record.media?.kind === 'file') localStore.deleteClip(record.media.relativePath);
-  if (allowed && record.media?.kind === 'segments') record.media.relativePaths.forEach((path) => localStore.deleteClip(path));
+  if (allowed) fileReferences([record]).forEach((path) => localStore.deleteClip(path));
   await refreshProtection();
   notify();
 }
@@ -326,18 +325,19 @@ async function recoverCheckedTakes(bookshelfId: string) {
         ? { kind: 'segments', relativePaths: paths }
         : { kind: 'file', relativePath };
       const restoredAt = new Date().toISOString();
+      const previousMedia = existing.previousMedia ?? (take.replaceExistingMedia ? existing.media ?? undefined : undefined);
+      const previousDurationMs = take.replaceExistingMedia
+        ? existing.previousMedia ? existing.previousDurationMs : existing.durationMs
+        : existing.previousDurationMs;
       const record = {
         ...existing,
-        recovered: true,
-        restoredAt: existing.restoredAt ?? restoredAt,
         updatedAt: restoredAt,
         durationMs: (take.replaceExistingMedia ? 0 : existing.durationMs ?? 0) + take.durationMs,
         media,
+        ...(previousMedia ? { previousMedia } : { previousMedia: undefined }),
+        ...(previousDurationMs === undefined ? { previousDurationMs: undefined } : { previousDurationMs }),
       };
       await persist(stories.map((item) => item === existing ? record : item));
-      if (take.replaceExistingMedia && oldPaths.length) {
-        await deleteMedia(existing, false).catch(() => log('saved media cleanup deferred', take.draftId));
-      }
     }
     localStore.deleteSource(localStore.pendingTakeUri(take));
     log('pending recovered', take.draftId);
@@ -412,12 +412,18 @@ export function saveDraftClip(
     const media: NonNullable<LocalStoryRecord['media']> = { kind: 'sample', sampleKey: clip.sampleKey };
     await persist(
       stories.map((s) =>
-        s === draft ? { ...s, media, durationMs, updatedAt: new Date().toISOString() } : s,
+        s === draft ? {
+          ...s,
+          media,
+          durationMs,
+          updatedAt: new Date().toISOString(),
+        } : s,
       ),
     );
-    try {
-      if (draft.media?.kind === 'file' || draft.media?.kind === 'segments') await deleteMedia(draft, false);
-    } catch { log('saved media cleanup deferred', id); }
+    if (draft.media?.kind === 'file' || draft.media?.kind === 'segments') {
+      await deleteMedia({ ...draft, previousMedia: undefined, previousDurationMs: undefined }, false)
+        .catch(() => log('saved media cleanup deferred', id));
+    }
     log('saved', id);
   });
 }
@@ -465,6 +471,10 @@ async function importPendingTake() {
       const media: NonNullable<LocalStoryRecord['media']> = nextPaths.length > 1
         ? { kind: 'segments', relativePaths: nextPaths }
         : { kind: 'file', relativePath };
+      const previousMedia = previous?.previousMedia ?? (take.replaceExistingMedia ? previous?.media ?? undefined : undefined);
+      const previousDurationMs = take.replaceExistingMedia
+        ? previous?.previousMedia ? previous.previousDurationMs : previous?.durationMs
+        : previous?.previousDurationMs;
       const record: LocalStoryRecord = {
         ...previous,
         id: take.draftId,
@@ -475,11 +485,10 @@ async function importPendingTake() {
         updatedAt: new Date().toISOString(),
         durationMs: (take.replaceExistingMedia ? 0 : previous?.durationMs ?? 0) + take.durationMs,
         media,
+        ...(previousMedia ? { previousMedia } : { previousMedia: undefined }),
+        ...(previousDurationMs === undefined ? { previousDurationMs: undefined } : { previousDurationMs }),
       };
       await persist([...stories.filter((record) => record.id !== take.draftId), record]);
-      if (take.replaceExistingMedia && previousPaths.length && previous) {
-        await deleteMedia(previous, false).catch(() => log('saved media cleanup deferred', take.draftId));
-      }
     }
     localStore.deleteSource(localStore.pendingTakeUri(take));
     if (take.importPath && fileReferences([...stories, ...unknownRecords]).has(take.importPath)) {
@@ -575,6 +584,8 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
     stories.map((s) =>
       s === draft ? {
         ...s,
+        previousMedia: undefined,
+        previousDurationMs: undefined,
         ...(options ? { note: sanitizeStoryNote(options.note) } : {}),
         ...(options ? { title: sanitizeStoryTitle(options.title) } : {}),
         recovered: undefined,
@@ -583,6 +594,10 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
       } : s,
     ),
   );
+  if (draft.previousMedia) {
+    await deleteMedia({ ...draft, media: draft.previousMedia, previousMedia: undefined, previousDurationMs: undefined }, false)
+      .catch(() => log('saved media cleanup deferred', draft.id));
+  }
   log('finished', draft.id);
 }
 
@@ -618,6 +633,27 @@ export function discardDraft(id: string): Promise<void> {
     await clearReminderDismissal(draft.id);
     await deleteMedia(draft);
     log('discarded', id);
+  });
+}
+
+/** Drop an unsaved replacement attempt and restore the previous saved take. */
+export function discardDraftReplacement(id: string): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const draft = draftById(id);
+    if (!draft.previousMedia) return;
+    const discardedMedia = draft.media;
+    const restored: LocalStoryRecord = {
+      ...draft,
+      media: draft.previousMedia,
+      durationMs: draft.previousDurationMs,
+      previousMedia: undefined,
+      previousDurationMs: undefined,
+      updatedAt: new Date().toISOString(),
+    };
+    await persist(stories.map((item) => item === draft ? restored : item));
+    await deleteMedia({ ...draft, media: discardedMedia, previousMedia: undefined, previousDurationMs: undefined }, false);
+    log('replacement discarded', id);
   });
 }
 

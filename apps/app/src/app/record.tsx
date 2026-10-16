@@ -170,6 +170,25 @@ export default function RecordScreen() {
       />
     </>
   ) : null;
+  const sampleClipButton = __DEV__ ? (
+    <PlayerButton
+      label="Use sample clip"
+      testID="use-sample-clip"
+      variant="onMediaSecondary"
+      disabled={busy || cameraBusy || needsCheck}
+      onPress={() => void act(async () => {
+        if (needsCheck || !reader || !selectedBookshelf) return;
+        const created = await createDraft(
+          reader.id,
+          selectedBookshelf.id,
+          newTake ? { reuseExistingDraft: true } : undefined,
+        );
+        await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
+        setInterruptedReview(false);
+        setNewTake(false);
+      })}
+    />
+  ) : null;
 
   return (
     <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
@@ -231,7 +250,10 @@ export default function RecordScreen() {
               ) : draft?.media && !newTake && !cameraBusy ? (
                 review
               ) : Platform.OS === 'web' ? (
-                <ThemedText>Recording works in the phone app.</ThemedText>
+                <>
+                  <ThemedText>Recording works in the phone app.</ThemedText>
+                  {sampleClipButton}
+                </>
               ) : (
                 <>
                   {newTake && (
@@ -257,25 +279,7 @@ export default function RecordScreen() {
                       setError(false);
                     }}
                   />
-                  {__DEV__ && (
-                    <PlayerButton
-                      label="Use sample clip"
-                      testID="use-sample-clip"
-                      variant="onMediaSecondary"
-                      disabled={busy || cameraBusy || needsCheck}
-                      onPress={() => void act(async () => {
-                        if (needsCheck) return;
-                        const created = await createDraft(
-                          reader.id,
-                          selectedBookshelf.id,
-                          newTake ? { reuseExistingDraft: true } : undefined,
-                        );
-                        await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
-                        setInterruptedReview(false);
-                        setNewTake(false);
-                      })}
-                    />
-                  )}
+                  {sampleClipButton}
                 </>
               )}
             </>

@@ -6,6 +6,7 @@ import {
   mapStoryRecord,
   type SupabaseStoryLinkRecord,
 } from '@/data/supabase-story-mappers';
+import { sanitizeStoryTitle } from './local-manifest-core';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, author, prompt, created_at';
 const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
@@ -110,10 +111,12 @@ export const supabaseStoryRepository: StoryRepository = {
   async updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void> {
     if (viewer.role !== 'reader') throw new Error('Only a Reader can edit a Story title');
     const client = await getSupabaseClient();
-    const { error } = await client.from('stories').update({ title: title?.trim() || null })
+    const { data, error } = await client.from('stories').update({ title: sanitizeStoryTitle(title) ?? null })
       .eq('id', storyId)
-      .eq('created_by', viewer.id);
-    if (error) throw new Error('Could not save this Story title');
+      .eq('created_by', viewer.id)
+      .select('id')
+      .maybeSingle();
+    if (error || !data) throw new Error('Could not save this Story title');
   },
 
   async deleteStory(): Promise<void> {

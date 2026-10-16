@@ -87,6 +87,17 @@ BEGIN
   IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN
     RAISE EXCEPTION 'Expected authenticated to have no recordings SELECT grant';
   END IF;
+  IF NOT has_column_privilege('authenticated', 'public.stories', 'title', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'author', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'created_by', 'UPDATE') THEN
+    RAISE EXCEPTION 'Expected authenticated to update only the Story title column';
+  END IF;
+  IF has_column_privilege('authenticated', 'public.stories', 'id', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'story_type', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE') THEN
+    RAISE EXCEPTION 'Authenticated must not update other Story columns';
+  END IF;
 END
 $$;
 
@@ -208,6 +219,20 @@ BEGIN
 END
 $$;
 
+DO $$
+DECLARE
+  changed integer;
+BEGIN
+  UPDATE public.stories
+     SET title = 'Synthetic Reader-edited title'
+   WHERE id = '00000000-0000-4000-8000-000000000020';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 1 OR (SELECT title FROM public.stories WHERE id = '00000000-0000-4000-8000-000000000020') <> 'Synthetic Reader-edited title' THEN
+    RAISE EXCEPTION 'The owning Reader must be able to update their Story title';
+  END IF;
+END
+$$;
+
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000003","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000003';
 
@@ -218,6 +243,21 @@ BEGIN
      OR (SELECT count(*) FROM public.stories) <> 0
      OR (SELECT count(*) FROM public.story_bookshelves) <> 0 THEN
     RAISE EXCEPTION 'Non-member must see zero Bookshelf, membership, Story, and Story link rows';
+  END IF;
+END
+$$;
+
+DO $$
+DECLARE
+  changed integer;
+BEGIN
+  PERFORM set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}', true);
+  PERFORM set_config('request.jwt.claim.sub', '00000000-0000-4000-8000-000000000001', true);
+  UPDATE public.stories SET title = 'Unauthorized Parent edit'
+   WHERE id = '00000000-0000-4000-8000-000000000020';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN
+    RAISE EXCEPTION 'A Parent must not update the Reader-owned Story title';
   END IF;
 END
 $$;
@@ -284,7 +324,7 @@ BEGIN
         ('update bookshelf_members', format('UPDATE public.bookshelf_members SET status = ''removed'' WHERE bookshelf_id = ''00000000-0000-4000-8000-000000000010'' AND user_id = %L::uuid', actor_id)),
         ('delete bookshelf_members', format('DELETE FROM public.bookshelf_members WHERE bookshelf_id = ''00000000-0000-4000-8000-000000000010'' AND user_id = %L::uuid', actor_id)),
         ('insert stories', format('INSERT INTO public.stories (created_by, story_type, title) VALUES (%L::uuid, ''personal'', ''Unauthorized'')', actor_id)),
-        ('update stories', 'UPDATE public.stories SET title = ''Unauthorized'' WHERE id = ''00000000-0000-4000-8000-000000000020'''),
+        ('update Story metadata', 'UPDATE public.stories SET author = ''Unauthorized'' WHERE id = ''00000000-0000-4000-8000-000000000020'''),
         ('delete stories', 'DELETE FROM public.stories WHERE id = ''00000000-0000-4000-8000-000000000020'''),
         ('insert story_bookshelves', 'INSERT INTO public.story_bookshelves (story_id, bookshelf_id) VALUES (''00000000-0000-4000-8000-000000000020'', ''00000000-0000-4000-8000-000000000011'')'),
         ('update story_bookshelves', 'UPDATE public.story_bookshelves SET created_at = now() WHERE story_id = ''00000000-0000-4000-8000-000000000020'' AND bookshelf_id = ''00000000-0000-4000-8000-000000000010'''),

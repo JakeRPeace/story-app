@@ -374,7 +374,7 @@ export const localStore = {
   async manifestReferences(path: string): Promise<boolean> {
     const json = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
     const manifest = json === null ? null : JSON.parse(json);
-    return Array.isArray(manifest?.stories) && manifest.stories.some((record: { media?: { relativePath?: string } } | null) => record?.media?.relativePath === path);
+    return Array.isArray(manifest?.stories) && manifest.stories.some((record: unknown) => fileReferences([record]).has(path));
   },
   async writeManifest(json: string): Promise<void> {
     if (typeof window !== 'undefined') {

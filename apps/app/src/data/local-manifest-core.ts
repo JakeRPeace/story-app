@@ -1,5 +1,11 @@
 import { canCleanUp, orphanClips } from './sweep-policy';
 
+export type StoryMedia =
+  | { kind: 'file'; relativePath: string }
+  | { kind: 'segments'; relativePaths: string[] }
+  | { kind: 'sample'; sampleKey: string }
+  | null;
+
 export type ManifestRecord = {
   id: string;
   readerId: string;
@@ -14,11 +20,10 @@ export type ManifestRecord = {
   note?: string;
   /** Optional Reader-supplied display title. */
   title?: string;
-  media:
-    | { kind: 'file'; relativePath: string }
-    | { kind: 'segments'; relativePaths: string[] }
-    | { kind: 'sample'; sampleKey: string }
-    | null;
+  /** The last saved take stays available while a replacement draft is reviewed. */
+  previousMedia?: Exclude<StoryMedia, null>;
+  previousDurationMs?: number;
+  media: StoryMedia;
 };
 
 export const MANIFEST_VERSION = 3;
@@ -40,7 +45,8 @@ export function sanitizeStoryNote(value: unknown): string | undefined {
 /** Keep optional Story titles short and on one line; blank means no title. */
 export function sanitizeStoryTitle(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
-  const clean = value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+  const clean = value.replace(/[\t-\r\u0085]/g, ' ')
+    .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
     .replace(/\s+/g, ' ')
     .trim();
   return Array.from(clean).slice(0, STORY_TITLE_MAX_LENGTH).join('').trimEnd() || undefined;
@@ -202,6 +208,14 @@ export function backupCovers(json: string, other: string, preserveNotes = false)
 
 export function validManifestRecord(value: unknown): value is ManifestRecord {
   const record = value as ManifestRecord;
+  const validMedia = (media: StoryMedia) => media === null ||
+    (media?.kind === 'sample' && media.sampleKey === 'sample-recording') ||
+    (media?.kind === 'file' && typeof media.relativePath === 'string' &&
+      /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(media.relativePath) &&
+      media.relativePath.startsWith(`stories/${record.id}-`)) ||
+    (media?.kind === 'segments' && Array.isArray(media.relativePaths) && media.relativePaths.length > 0 &&
+      media.relativePaths.every((path) => typeof path === 'string' &&
+        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(path) && path.startsWith(`stories/${record.id}-`)));
   return (
     !!record &&
     typeof record.id === 'string' &&
@@ -211,17 +225,11 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
+    (record.previousMedia === undefined || (record.previousMedia !== null && validMedia(record.previousMedia))) &&
+    (record.previousDurationMs === undefined || (Number.isFinite(record.previousDurationMs) && record.previousDurationMs >= 0)) &&
     typeof record.createdAt === 'string' && Number.isFinite(Date.parse(record.createdAt)) &&
     typeof record.updatedAt === 'string' && Number.isFinite(Date.parse(record.updatedAt)) &&
-    (record.media === null ||
-      (record.media?.kind === 'sample' &&
-        record.media.sampleKey === 'sample-recording') ||
-      (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
-        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
-        record.media.relativePath.startsWith(`stories/${record.id}-`)) ||
-      (record.media?.kind === 'segments' && Array.isArray(record.media.relativePaths) && record.media.relativePaths.length > 0 &&
-        record.media.relativePaths.every((path) => typeof path === 'string' &&
-          /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(path) && path.startsWith(`stories/${record.id}-`))))
+    validMedia(record.media)
   );
 }
 
@@ -298,12 +306,20 @@ export interface ManifestStore {
 }
 
 export type RestoreResult = { restored: number; carried: number; unresolvedClips: number; cleared: boolean };
-const recordInfo = (record: unknown) => record as { id?: unknown; readerId?: unknown; media?: { relativePath?: unknown } } | null;
+const recordInfo = (record: unknown) => record as {
+  id?: unknown;
+  readerId?: unknown;
+  media?: { relativePath?: unknown; relativePaths?: unknown } | null;
+  previousMedia?: { relativePath?: unknown; relativePaths?: unknown };
+} | null;
 export function fileReferences(records: unknown[]) {
   return new Set(records.flatMap((record) => {
-    const media = recordInfo(record)?.media as { relativePath?: unknown; relativePaths?: unknown } | null | undefined;
-    if (typeof media?.relativePath === 'string') return [media.relativePath];
-    return Array.isArray(media?.relativePaths) ? media.relativePaths.filter((path): path is string => typeof path === 'string') : [];
+    const info = recordInfo(record);
+    const mediaPaths = (media: { relativePath?: unknown; relativePaths?: unknown } | null | undefined) => {
+      if (typeof media?.relativePath === 'string') return [media.relativePath];
+      return Array.isArray(media?.relativePaths) ? media.relativePaths.filter((path): path is string => typeof path === 'string') : [];
+    };
+    return [...mediaPaths(info?.media), ...mediaPaths(info?.previousMedia)];
   }));
 }
 
@@ -567,6 +583,9 @@ export async function cleanupManifest(
   const removed: ManifestRecord[] = [];
   const removedWithReasons: { record: ManifestRecord; reason: string }[] = [];
   const kept: ManifestRecord[] = [];
+  const mediaHasMissingFiles = (media: StoryMedia) => media?.kind === 'file'
+    ? !store.resolveClipUri(media.relativePath)
+    : media?.kind === 'segments' && media.relativePaths.some((path) => !store.resolveClipUri(path));
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     if (record.id === pending?.draftId) { kept.push(record); continue; }
     const updatedAt = Date.parse(record.updatedAt);
@@ -578,7 +597,7 @@ export async function cleanupManifest(
     let reason: string | undefined;
     const restoredDraft = isRestoredDraft(record);
     if (record.state === 'draft' && !restoredDraft && Date.parse(record.createdAt) <= cutoff) reason = 'expired';
-    else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath) &&
+    else if (mediaHasMissingFiles(record.media) &&
       (record.state === 'finished' || (record.state === 'draft' && !restoredDraft))) reason = 'missing file';
     else if (record.state === 'draft' && !restoredDraft && kept.some((s) => s.state === 'draft' && !isRestoredDraft(s) &&
       s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
@@ -653,12 +672,28 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   const referenced = fileReferences(merged);
   const mergedIds = new Set(merged.map((record) => recordInfo(record)?.id));
   const clips = store.listClipPaths().sort((a, b) => (store.clipModificationTime?.(b) ?? now) - (store.clipModificationTime?.(a) ?? now));
+  const restoredTakeSegments = new Map<string, { paths: string[]; times: number[] }>();
   for (const path of clips) {
     const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4$/.exec(path)?.[1];
     if (!id || tombstones.has(id) || tombstones.has(path) || referenced.has(path) || mergedIds.has(id) || !store.resolveClipUri(path)) continue;
-    const timestamp = new Date(store.clipModificationTime?.(path) ?? now).toISOString();
-    merged.push({ id, readerId: backupReaderIds.get(id) ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
-    mergedIds.add(id); referenced.add(path); restored++;
+    const group = restoredTakeSegments.get(id) ?? { paths: [], times: [] };
+    group.paths.push(path);
+    group.times.push(store.clipModificationTime?.(path) ?? now);
+    restoredTakeSegments.set(id, group);
+  }
+  for (const [id, group] of restoredTakeSegments) {
+    const orderedPaths = group.paths
+      .map((path, index) => ({ path, time: group.times[index] }))
+      .sort((a, b) => a.time - b.time)
+      .map(({ path }) => path);
+    const timestamp = new Date(Math.min(...group.times)).toISOString();
+    const media: Exclude<StoryMedia, null> = orderedPaths.length === 1
+      ? { kind: 'file', relativePath: orderedPaths[0] }
+      : { kind: 'segments', relativePaths: orderedPaths };
+    merged.push({ id, readerId: backupReaderIds.get(id) ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media });
+    mergedIds.add(id);
+    orderedPaths.forEach((path) => referenced.add(path));
+    restored++;
   }
   if (restored || carried) await persistManifest(store, merged, [], [...pendingRestoreBackups, ...usedNames]);
   await store.writeProtectedClips([...previousProtection.paths].filter((path) => !referenced.has(path)));

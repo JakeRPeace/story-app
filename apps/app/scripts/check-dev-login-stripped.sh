@@ -11,7 +11,6 @@ patterns=(
   'familystory-dev-login-sentinel'
   'components/dev/'
   'dev-identities'
-  'Continue as test user'
   'Sign in as demo'
 )
 

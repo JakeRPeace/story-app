@@ -16,7 +16,6 @@ export function DevLoginPanel() {
 
   return (
     <ThemedView testID={DEV_LOGIN_SENTINEL} type="backgroundElement" style={styles.panel}>
-      <ThemedText type="smallBold">Continue as test user</ThemedText>
       {devIdentities.map((identity) => (
         <Pressable
           key={identity.id}
