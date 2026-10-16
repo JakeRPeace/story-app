@@ -56,7 +56,7 @@ Status: **In progress** on vivi/hosted-wiring.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
-| Hosted wiring | In progress | vivi/hosted-wiring | Package ID rename, EAS development/preview profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
+| Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Package ID rename, EAS development/preview profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
 
 The app package identifiers are now com.peacefamily.familystory. EAS is
 configured for development and preview builds only under @jrp07f/app with
@@ -116,7 +116,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged); draft `vivi/hosted-wiring` | Hosted RLS and association deploy are MET; this draft records hosted auth wiring and package/EAS setup. Local remains default and remote auth stays development-only. Async screen wiring, explicit Bookshelf pick after writes, Mux, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this draft. Use synthetic data only. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged); draft [PR #49](https://github.com/ali-peace/story-app/pull/49) | Hosted RLS and association deploy are MET; this draft records hosted auth wiring and package/EAS setup. Local remains default and remote auth stays development-only. Async screen wiring, explicit Bookshelf pick after writes, Mux, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this draft. Use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
