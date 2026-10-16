@@ -30,7 +30,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #32 docs: A-06 recording and upload recovery recommendation | Done | [PR #32](https://github.com/ali-peace/story-app/pull/32) | Added recovery and upload recommendations. |
 | #33 App icon, splash and favicon; Reader badge border; strict lint | Done | [PR #33](https://github.com/ali-peace/story-app/pull/33) | Added branding and strict lint cleanup. |
 | #34 Brand housekeeping (Eiko's #33 nits) | Done | [PR #34](https://github.com/ali-peace/story-app/pull/34) | Completed the brand follow-up. |
-| docs: record A-06 draft expiry decision | In progress | [PR #46](https://github.com/ali-peace/story-app/pull/46) (draft) | Recorded Jake's 2026-10-15 A-06 decision: 14-day expiry, 3-day warning copy, protections. Docs only. |
+| docs: record A-06 draft expiry decision | Done | [PR #46](https://github.com/ali-peace/story-app/pull/46) | Merged 2026-10-15. Recorded Jake's A-06 decision: 14-day expiry, 3-day warning copy, and protections. |
 | #35 On-device Story storage + drafts (B1, local-only POC) | Done | [PR #35](https://github.com/ali-peace/story-app/pull/35) | Added on-device Story storage and drafts. |
 | #36 Recovery follow-ups: restore / start fresh, expiry under flags, .tmp promotion (B2a) | Done | [PR #36](https://github.com/ali-peace/story-app/pull/36) | Added restore, protected recovery, and temp-file promotion. |
 | #37 On-device camera recording (B2b) | Done | [PR #37](https://github.com/ali-peace/story-app/pull/37) | Added camera capture, interruption handling, and pending-take recovery. |
@@ -40,30 +40,43 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #42 UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) | Merged 2026-10-15. Watercolor Garden tokens/fonts/restyle; icon/splash deferred to Roadmap 2b. |
 | #43 App icon and splash (Roadmap 2b) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) | Merged 2026-10-15. Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | #44 Supabase + Mux free-tier milestone | Done | [PR #44](https://github.com/ali-peace/story-app/pull/44) | Merged at `939f5e7`. Added the async AuthProvider contract and development-only Supabase scaffold; local auth/repository remain default. |
+| #45 Hosted Supabase follow-up | Done | [PR #45](https://github.com/ali-peace/story-app/pull/45) | Merged 2026-10-15. Added synthetic RLS visibility/write-denial coverage, callback validation, draft expiry cleanup, pending-take recovery, and recording-size budget. |
 
-## Current fold — PR #45 hosted Supabase follow-up
+## Draft PR — Hosted gate + A-06 warning (vivi/hosted-gate-a06)
 
-Status: **In progress** on `vivi/supabase-hosted-r4`.
+Status: **In progress** on `vivi/hosted-gate-a06`.
 
-This fold adds exact RLS visibility and write-denial coverage, safer development
-auth redirects and callback URL cleanup, 14-day draft expiry (incl. drafts with media, via tombstones; narrow race guard), startup
-recovery for pending takes, and one shared recording-size budget that fails
-closed when free space is unknown. The RLS script is documented as a local
-Docker/Supabase CLI check and has not been run live.
+| Draft PR | Status | Branch | Notes |
+|---|---|---|---|
+| Hosted gate + A-06 warning (vivi/hosted-gate-a06) | In progress | `vivi/hosted-gate-a06` | SecureStore, link config/docs, expiry warning and day-7 reminder, and direct-container RLS script. Live local RLS rerun passed (exit 0). |
+
+This fold adds native SecureStore sessions with chunking, strict auth callback
+validation, optional Universal Links / App Links configuration and setup docs,
+A-06's expiry warning and day-7 reminder, cleanup guard tests, and a direct-
+container Supabase RLS script. Local auth and repository remain the defaults;
+remote auth remains `__DEV__`-gated.
 
 Deferred items:
 
 - Explicit Bookshelf pick after Supabase writes land.
-- SecureStore; deferred and required by the hosted-project gate.
 - Screens still use `useLocalStories`; the Supabase repository flag stays off
   until async screen wiring lands.
 - iOS backup exclusion: the current Expo FileSystem API has no supported
   per-directory exclusion. Tracked under Roadmap 5; it needs a native
   module/config plugin and physical-iPhone verification.
 
-**Hosted-project gate (Freya):** before real users on a hosted project — RLS
-script passes in a live run, SecureStore in, verified Universal Links / App
-Links set up. Gate stands; **NOT met.**
+### Hosted-project gate checklist (Freya)
+
+| Requirement | Status | Remaining work |
+|---|---|---|
+| SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired and adapter coverage exists. A development build and on-device session persistence check remain. |
+| Universal Links / App Links | **Config MET; end-to-end verification NOT MET** | Real domain, Apple Team ID, Android signing fingerprint, hosted association files, and device verification remain. |
+| Live RLS verification (local container) | **MET** | `./scripts/test-supabase-rls-docker.sh` exit 0 on 2026-10-15 ~21:05 ET: migrations, seed, `tests/rls.sql` applied with `ON_ERROR_STOP`; all 5 public tables RLS enabled + forced. Hosted project RLS not yet run. See [Supabase test evidence](../../supabase/tests/README.md). |
+
+**Current live RLS result:** **MET (local Docker container)**. A Codex-sandbox attempt hit `docker.sock: operation not permitted` (exit 126); re-run directly on the box passed with exit 0, all five public tables `relrowsecurity = t` and `relforcerowsecurity = t`. Not run against the hosted Supabase project.
+
+The hosted-project gate remains **NOT met** until the domain-link prerequisites
+and physical-device verification are complete.
 
 ## Roadmap work
 
@@ -73,10 +86,10 @@ Links set up. Gate stands; **NOT met.**
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Hosted Supabase readiness | In progress | [PR #45](https://github.com/ali-peace/story-app/pull/45) | #44 merged at `939f5e7`; #45 adds RLS access/write coverage, callback cleanup and development redirect validation, and recording recovery/budget fixes. Local remains default; remote selection stays development-only. Deferred: explicit Bookshelf pick after writes; SecureStore; async screen wiring (do not set `EXPO_PUBLIC_STORY_REPOSITORY=supabase` until screens await reads); Mux; verified Universal Links/App Links; live RLS run. Hosted-project gate below is not met. Use synthetic data only. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #45](https://github.com/ali-peace/story-app/pull/45) | #45 and #46 merged; this draft adds SecureStore and link configuration/docs. Live RLS is MET via the Docker direct-container path (re-verified 2026-10-15). Local remains default; remote auth stays development-only. Deferred: explicit Bookshelf pick after writes; async screen wiring (do not set `EXPO_PUBLIC_STORY_REPOSITORY=supabase` until screens await reads); Mux; real domain, Apple Team ID, Android fingerprint, hosted files, and verified Universal Links/App Links. Hosted-project gate below is not met. Use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | Not started | — (no PR yet) | Add durable segments, manifest migration, checksum validation, and physical-device evidence. Preserve every unaccounted recording. |
-| Roadmap 7: Day-7 reminder and on-device encryption | Not started | — (no PR yet) | Day-7 reminder kept alongside the 3-day expiry warning (decided by Jake, 2026-10-15). Define the key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
+| Roadmap 7: Day-7 reminder and on-device encryption | In progress | Hosted gate + A-06 warning (vivi/hosted-gate-a06) | The 3-day warning and day-7 reminder are implemented in this draft. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
 | Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Build account/profile setup, child and Bookshelf creation, and multi-Bookshelf Library behavior on the cloud repository. |
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry are Assumption (logged); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |

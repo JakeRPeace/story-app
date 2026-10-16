@@ -21,6 +21,7 @@
     "expo-linking": "~57.0.13",
     "expo-router": "~57.0.28",
     "expo-screen-orientation": "~57.0.3",
+    "expo-secure-store": "~57.0.4",
     "expo-splash-screen": "~57.0.10",
     "expo-status-bar": "~57.0.1",
     "expo-symbols": "~57.0.3",
@@ -51,7 +52,7 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "lint": "expo lint --max-warnings 0",
-    "test:sweep": "node scripts/test-auth-redirect.mjs && node scripts/test-supabase-story-mappers.mjs && node scripts/test-sweep-policy.mjs && node scripts/test-local-manifest.mjs && node scripts/test-recording-budget.mjs && node scripts/test-story-notes.mjs && node scripts/test-storage-crash.mjs",
+    "test:sweep": "node scripts/test-auth-redirect.mjs && node scripts/test-secure-store-adapter.mjs && node scripts/test-draft-expiry-notice.mjs && node scripts/test-supabase-story-mappers.mjs && node scripts/test-sweep-policy.mjs && node scripts/test-local-manifest.mjs && node scripts/test-recording-budget.mjs && node scripts/test-story-notes.mjs && node scripts/test-storage-crash.mjs",
     "check:dev-login": "bash scripts/check-dev-login-stripped.sh",
     "phone": "expo start --tunnel --go"
   },

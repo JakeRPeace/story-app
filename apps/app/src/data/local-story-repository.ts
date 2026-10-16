@@ -215,10 +215,9 @@ localStore.subscribe(() => {
 export async function cleanupExpiredDrafts(sweep = true): Promise<void> {
   if (loadError) return;
   const now = Date.now();
-  const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep);
-  for (const record of stories) {
-    if (!kept.includes(record)) log('dropped', record.id);
-  }
+  const kept = await cleanupManifest(localStore, stories, unknownRecords, now, sweep, (record, reason) => {
+    log(`dropped: ${reason}`, record.id);
+  });
   stories = kept;
   await refreshProtection();
 }

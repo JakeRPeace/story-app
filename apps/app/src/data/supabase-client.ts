@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { createSecureStoreAdapter } from './secure-store-adapter';
 
 let clientPromise: Promise<SupabaseClient> | undefined;
 
@@ -11,10 +12,10 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
   }
 
   const { createClient } = await import('@supabase/supabase-js');
-  const nativeStorage =
-    Platform.OS === 'web'
-      ? undefined
-      : (await import('@react-native-async-storage/async-storage')).default;
+  const asyncStorage = (await import('@react-native-async-storage/async-storage')).default;
+  const storage = Platform.OS === 'web'
+    ? asyncStorage
+    : createSecureStoreAdapter(await import('expo-secure-store'));
 
   return createClient(url, anonKey, {
     auth: {
@@ -22,7 +23,7 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
       detectSessionInUrl: false,
       flowType: 'pkce',
       persistSession: true,
-      ...(nativeStorage ? { storage: nativeStorage } : {}),
+      storage,
     },
   });
 }

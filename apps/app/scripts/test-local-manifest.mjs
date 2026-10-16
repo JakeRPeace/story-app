@@ -174,21 +174,53 @@ export class Directory {
     const oldDate = new Date(now - 30 * 86400000).toISOString();
     const recentDate = new Date(now - 5 * 60 * 1000).toISOString();
     const pastGuardDate = new Date(now - 11 * 60 * 1000).toISOString();
+    const exactExpiryDate = new Date(now - 14 * 86400000).toISOString();
     const recentMediaDraft = { ...valid, id: 'local-recent-old-media-draft', state: 'draft', createdAt: oldDate, updatedAt: recentDate,
       media: { kind: 'file', relativePath: 'stories/local-recent-old-media-draft-take.mp4' } };
     const expiredMediaDraft = { ...valid, id: 'local-expired-media-draft', state: 'draft', createdAt: oldDate, updatedAt: pastGuardDate,
       media: { kind: 'file', relativePath: 'stories/local-expired-media-draft-take.mp4' } };
+    const exactExpiryDraft = { ...valid, id: 'local-exact-expiry-draft', state: 'draft', createdAt: exactExpiryDate, updatedAt: pastGuardDate,
+      media: { kind: 'file', relativePath: 'stories/local-exact-expiry-draft-take.mp4' } };
     assert.equal(validManifestRecord(expiredMediaDraft), true);
-    const mock = fresh([recentMediaDraft.media.relativePath, expiredMediaDraft.media.relativePath], [],
-      JSON.stringify({ version: 2, stories: [recentMediaDraft, expiredMediaDraft] }));
+    const mock = fresh([recentMediaDraft.media.relativePath, expiredMediaDraft.media.relativePath, exactExpiryDraft.media.relativePath], [],
+      JSON.stringify({ version: 2, stories: [recentMediaDraft, expiredMediaDraft, exactExpiryDraft] }));
     const kept = await clean(mock);
     assert.deepEqual(kept.map(record => record.id), [recentMediaDraft.id]);
     assert.ok(files.has(`document/${recentMediaDraft.media.relativePath}`), 'An old draft updated within ten minutes is kept');
     assert.equal(files.has(`document/${expiredMediaDraft.media.relativePath}`), false, 'An old draft beyond the guard expires');
+    assert.equal(files.has(`document/${exactExpiryDraft.media.relativePath}`), false, 'A draft expires at the exact 14-day boundary');
     assert.ok(mock.tombstones().includes(expiredMediaDraft.id));
     assert.ok(mock.tombstones().includes(expiredMediaDraft.media.relativePath));
+    assert.ok(mock.tombstones().includes(exactExpiryDraft.id));
+    assert.ok(mock.tombstones().includes(exactExpiryDraft.media.relativePath));
     assert.equal(mock.tombstones().includes(recentMediaDraft.id), false);
     assert.equal(mock.tombstones().includes(recentMediaDraft.media.relativePath), false);
+  }
+  {
+    const recentEmptyDraft = { ...valid, id: 'local-recent-empty-draft', state: 'draft',
+      createdAt: new Date(now - 86400000).toISOString(), updatedAt: new Date(now - 5 * 60 * 1000).toISOString(), media: null };
+    const abandonedEmptyDraft = { ...recentEmptyDraft, id: 'local-abandoned-empty-draft',
+      readerId: 'reader-abandoned-empty',
+      updatedAt: new Date(now - 11 * 60 * 1000).toISOString() };
+    const expiredEmptyDraft = { ...abandonedEmptyDraft, id: 'local-expired-empty-draft',
+      readerId: 'reader-expired-empty',
+      createdAt: new Date(now - 14 * 86400000).toISOString() };
+    const restoredEmptyDraft = { ...abandonedEmptyDraft, id: 'local-restored-empty-draft', recovered: true,
+      restoredAt: new Date(now - 86400000).toISOString() };
+    const restoredAtOnlyDraft = { ...expiredEmptyDraft, id: 'local-restored-at-only-draft',
+      restoredAt: new Date(now - 30 * 86400000).toISOString() };
+    const mock = fresh([], [], JSON.stringify({ version: 2, stories: [recentEmptyDraft, abandonedEmptyDraft,
+      restoredEmptyDraft, restoredAtOnlyDraft, expiredEmptyDraft] }));
+    const kept = await clean(mock);
+    assert.deepEqual(kept.map(record => record.id), [recentEmptyDraft.id, abandonedEmptyDraft.id,
+      restoredEmptyDraft.id, restoredAtOnlyDraft.id]);
+    assert.ok(!mock.tombstones().includes(abandonedEmptyDraft.id), 'empty drafts remain until their 14-day expiry');
+    assert.ok(mock.tombstones().includes(expiredEmptyDraft.id), 'empty drafts expire at 14 days');
+    assert.ok(!mock.tombstones().includes(recentEmptyDraft.id), 'an empty draft inside the 10-minute guard is protected');
+    assert.ok(!mock.tombstones().includes(restoredEmptyDraft.id), 'recovered drafts never expire');
+    assert.ok(!mock.tombstones().includes(restoredAtOnlyDraft.id), 'restoredAt drafts never expire without the recovered flag');
+    assert.ok(events.indexOf('write:tombstones.json.tmp') < events.indexOf('write:manifest.json.tmp'),
+      'removal tombstones are durable before the manifest save');
   }
   {
     const newer = { ...valid, id: 'local-newer-media-draft', state: 'draft', createdAt: new Date(now - 86400000).toISOString(),
@@ -210,10 +242,36 @@ export class Directory {
     const recentMissingDraft = { ...missingDraft, id: 'local-recent-missing-file-draft', readerId: 'reader-recent-missing',
       createdAt: new Date(now - 30 * 86400000).toISOString(), updatedAt: new Date(now - 5 * 60 * 1000).toISOString(),
       media: { kind: 'file', relativePath: 'stories/local-recent-missing-file-draft-take.mp4' } };
-    const mock = fresh([], [], JSON.stringify({ version: 2, stories: [missingDraft, recentMissingDraft] }));
+    const restoredMissingDraft = { ...missingDraft, id: 'local-restored-missing-file-draft', readerId: 'reader-restored',
+      recovered: true, restoredAt: new Date(now - 86400000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-restored-missing-file-draft-take.mp4' } };
+    const finishedMissingStory = { ...missingDraft, id: 'local-finished-missing-file-story', readerId: 'reader-finished',
+      state: 'finished', media: { kind: 'file', relativePath: 'stories/local-finished-missing-file-story-take.mp4' } };
+    const mock = fresh([], [], JSON.stringify({ version: 2, stories: [missingDraft, recentMissingDraft, restoredMissingDraft, finishedMissingStory] }));
     const kept = await clean(mock);
-    assert.deepEqual(kept.map(record => record.id), [recentMissingDraft.id]);
+    assert.deepEqual(kept.map(record => record.id), [recentMissingDraft.id, restoredMissingDraft.id, finishedMissingStory.id]);
     assert.equal(mock.tombstones().includes(recentMissingDraft.id), false);
+    assert.equal(mock.tombstones().includes(restoredMissingDraft.id), false, 'missing media never drops a restored draft');
+    assert.equal(mock.tombstones().includes(finishedMissingStory.id), false, 'missing media never drops a finished Story');
+  }
+  {
+    const ordinaryDraft = { ...valid, id: 'local-ordinary-duplicate-draft', state: 'draft', readerId: 'reader-preserved',
+      updatedAt: new Date(now - 12 * 60 * 1000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-ordinary-duplicate-draft-take.mp4' } };
+    const restoredDraft = { ...ordinaryDraft, id: 'local-restored-duplicate-draft', recovered: true,
+      restoredAt: new Date(now - 86400000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-restored-duplicate-draft-take.mp4' } };
+    const finishedStory = { ...ordinaryDraft, id: 'local-finished-duplicate-story', state: 'finished',
+      media: { kind: 'file', relativePath: 'stories/local-finished-duplicate-story-take.mp4' } };
+    const mock = fresh([ordinaryDraft.media.relativePath, restoredDraft.media.relativePath, finishedStory.media.relativePath], [],
+      JSON.stringify({ version: 2, stories: [ordinaryDraft, restoredDraft, finishedStory] }));
+    const kept = await clean(mock);
+    assert.deepEqual(new Set(kept.map(record => record.id)), new Set([ordinaryDraft.id, restoredDraft.id, finishedStory.id]));
+    for (const record of [restoredDraft, finishedStory]) {
+      assert.ok(files.has(`document/${record.media.relativePath}`), 'duplicate cleanup keeps restored and finished takes');
+      assert.equal(mock.tombstones().includes(record.id), false);
+      assert.equal(mock.tombstones().includes(record.media.relativePath), false);
+    }
   }
   for (const malformed of [
     { label: 'non-array', raw: '{ "not": "an array" }', validCount: 0 },
@@ -1749,6 +1807,13 @@ export class Directory {
   // Render the real screens and confirmation helpers with small host-component
   // stubs, then exercise their buttons against the real native repository.
   await writeFile(join(directory, 'ui-fixtures.mjs'), `
+const reminderValues = new Map();
+const reminderKey = draftId => 'familystory.draft-reminder-dismissed.' + draftId;
+const AsyncStorage = {
+  async getItem(key) { return reminderValues.get(key) ?? null; },
+  async setItem(key, value) { reminderValues.set(key, value); },
+};
+export default AsyncStorage;
 export const uiState = { snapshot: null, repo: null, readerId: '', os: 'ios', alerts: [] };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
@@ -1757,11 +1822,14 @@ export const useCallback = value => value, useEffect = effect => effect(), useFo
 export const useHeaderHeight = () => 64;
 export const useLocalStories = () => uiState.snapshot;
 export const useAuth = () => ({ session: { identity: { id: uiState.readerId, role: 'reader' } } });
-export const router = { replace() {} }, clearAutoplayRequest = () => {};
+export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
+export const draftNotice = () => null;
+export const isDraftReminderDismissed = async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed';
+export const dismissDraftReminder = async (storage, draftId) => storage.setItem(reminderKey(draftId), 'dismissed');
 export const Alert = { alert: (...args) => uiState.alerts.push(args) };
 export const Platform = { get OS() { return uiState.os; } }, StyleSheet = { create: value => value };
-export const Palette = {}, Radii = {}, SpacingScale = {}, BookshelfMaxWidth = 100;
+export const Palette = {}, Radii = {}, SpacingScale = {}, FontFamily = { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth = 100;
 export const Pressable = 'Pressable', ScrollView = 'ScrollView', View = 'View', SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView';
 export const Keyboard = { dismiss() {} };
 export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton';

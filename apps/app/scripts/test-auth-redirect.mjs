@@ -13,15 +13,22 @@ try {
   });
   const modulePath = join(directory, 'auth-redirect.mjs');
   await writeFile(modulePath, outputText);
-  const { APP_AUTH_SCHEME, AUTH_CALLBACK_PATH, isAllowedDevelopmentAuthRedirect, resolveAuthRedirectUrl } = await import(pathToFileURL(modulePath));
+  const {
+    APP_AUTH_SCHEME,
+    AUTH_CALLBACK_PATH,
+    getConfiguredAuthLinkHost,
+    isAllowedAuthRedirect,
+    isAllowedDevelopmentAuthRedirect,
+    resolveAuthRedirectUrl,
+  } = await import(pathToFileURL(modulePath));
 
   assert.equal(AUTH_CALLBACK_PATH, '/auth/callback');
   assert.equal(APP_AUTH_SCHEME, 'com.alipeace.familystory:');
   assert.equal(
-    resolveAuthRedirectUrl(' https://app.example.com/auth/callback ', () => {
+    resolveAuthRedirectUrl(' https://links.example.test/auth/callback ', () => {
       throw new Error('The override should take priority');
-    }, true),
-    'https://app.example.com/auth/callback',
+    }, true, 'links.example.test'),
+    'https://links.example.test/auth/callback',
   );
 
   let requestedPath;
@@ -37,20 +44,38 @@ try {
   for (const allowed of [
     'com.alipeace.familystory://auth/callback',
     'http://localhost:8081/auth/callback',
-    'https://preview.example.com/auth/callback',
   ]) assert.equal(isAllowedDevelopmentAuthRedirect(allowed), true, `${allowed} is allowed in development`);
+  assert.equal(isAllowedDevelopmentAuthRedirect('https://links.example.test/auth/callback', 'links.example.test'), true);
+  assert.equal(isAllowedAuthRedirect('https://links.example.test/auth/callback', {
+    isDevelopment: false,
+    authLinkHost: 'links.example.test',
+  }), true, 'the configured HTTPS callback is allowed in production');
+
+  for (const invalidHost of [
+    'https://links.example.test',
+    'links.example.test:8443',
+    'links.example.test/auth/callback',
+    '*.example.test',
+    'user@links.example.test',
+  ]) assert.throws(() => getConfiguredAuthLinkHost(invalidHost), /bare hostname/);
+
   for (const rejected of [
     'exp://192.168.0.2:8081/--/auth/callback',
     'http://localhost:8082/auth/callback',
     'http://example.com/auth/callback',
+    'http://localhost:8081/other',
     'ftp://example.com/auth/callback',
     'https://user@example.com/auth/callback',
+    'https://other.example.test/auth/callback',
+    'https://links.example.test:8443/auth/callback',
+    'https://links.example.test/auth/callback/extra',
+    'https://*.example.test/auth/callback',
   ]) {
-    assert.equal(isAllowedDevelopmentAuthRedirect(rejected), false, `${rejected} is rejected in development`);
-    assert.throws(() => resolveAuthRedirectUrl(rejected, () => 'unused', true), /Unsupported development/);
-    assert.equal(resolveAuthRedirectUrl(rejected, () => 'unused', false), rejected, 'production overrides remain exact');
+    assert.equal(isAllowedDevelopmentAuthRedirect(rejected, 'links.example.test'), false, `${rejected} is rejected in development`);
+    assert.throws(() => resolveAuthRedirectUrl(rejected, () => 'unused', true, 'links.example.test'), /Unsupported/);
+    assert.throws(() => resolveAuthRedirectUrl(rejected, () => 'unused', false, 'links.example.test'), /Unsupported/);
   }
-  assert.throws(() => resolveAuthRedirectUrl(undefined, () => 'exp://invalid/auth/callback', true), /Unsupported development/);
+  assert.throws(() => resolveAuthRedirectUrl(undefined, () => 'exp://invalid/auth/callback', true), /Unsupported/);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
   assert.match(callbackSource, /exchangeCodeForSession\(code\)/);

@@ -1,0 +1,61 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config';
+
+const appIdentifier = 'com.alipeace.familystory';
+const authCallbackPath = '/auth/callback';
+
+function getConfiguredAuthLinkHost(): string | undefined {
+  const candidate = process.env.EXPO_PUBLIC_AUTH_LINK_HOST?.trim();
+  if (!candidate) return undefined;
+
+  try {
+    const url = new URL(`https://${candidate}`);
+    if (
+      candidate.includes('*') ||
+      url.username ||
+      url.password ||
+      url.port ||
+      url.pathname !== '/' ||
+      url.search ||
+      url.hash ||
+      url.host !== candidate.toLowerCase()
+    ) {
+      throw new Error('Invalid authentication link host');
+    }
+    return url.hostname;
+  } catch {
+    throw new Error('EXPO_PUBLIC_AUTH_LINK_HOST must be a bare hostname without a scheme, path, port, or wildcard');
+  }
+}
+
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const authLinkHost = getConfiguredAuthLinkHost();
+  const ios: NonNullable<ExpoConfig['ios']> = {
+    ...config.ios,
+    bundleIdentifier: config.ios?.bundleIdentifier ?? appIdentifier,
+  };
+  const android: NonNullable<ExpoConfig['android']> = {
+    ...config.android,
+    package: config.android?.package ?? appIdentifier,
+  };
+
+  if (authLinkHost) {
+    ios.associatedDomains = [`applinks:${authLinkHost}`];
+    android.intentFilters = [{
+      action: 'VIEW',
+      autoVerify: true,
+      data: [{ scheme: 'https', host: authLinkHost, pathPrefix: authCallbackPath }],
+      category: ['BROWSABLE', 'DEFAULT'],
+    }];
+  } else {
+    delete ios.associatedDomains;
+    delete android.intentFilters;
+  }
+
+  return {
+    ...config,
+    name: config.name ?? 'app',
+    slug: config.slug ?? 'app',
+    ios,
+    android,
+  };
+};
