@@ -43,9 +43,32 @@ try {
     'the legacy PKCE verifier is copied when SecureStore has no value');
   assert.equal(oldValues.has(sessionKey), false, 'the old session is removed after migration');
   assert.equal(oldValues.has(verifierKey), false, 'the old PKCE verifier is removed after migration');
-  assert.ok(events.indexOf(`secure:get:${sessionKey}`) < events.indexOf(`old:remove:${sessionKey}`));
-  assert.ok(events.indexOf(`secure:set:${verifierKey}`) < events.indexOf(`old:remove:${verifierKey}`),
-    'legacy values are deleted only after the secure destination is written');
+  assert.deepEqual(events.filter((event) => event.endsWith(sessionKey)), [
+    `old:get:${sessionKey}`,
+    `secure:get:${sessionKey}`,
+    `secure:get:${sessionKey}`,
+    `old:remove:${sessionKey}`,
+  ], 'an existing secure session is re-read before removing the old copy');
+  assert.deepEqual(events.filter((event) => event.endsWith(verifierKey)), [
+    `old:get:${verifierKey}`,
+    `secure:get:${verifierKey}`,
+    `secure:set:${verifierKey}`,
+    `secure:get:${verifierKey}`,
+    `old:remove:${verifierKey}`,
+  ], 'a copied legacy value is re-read before removing its old copy');
+
+  const unconfirmedValues = new Map([[sessionKey, 'legacy-session']]);
+  await migrateLegacySupabaseSession({
+    async getItem(key) { return unconfirmedValues.get(key) ?? null; },
+    async setItem() {},
+    async removeItem(key) { unconfirmedValues.delete(key); },
+  }, {
+    async getItem() { return null; },
+    async setItem() {},
+    async removeItem() {},
+  }, 'https://project-ref.supabase.co');
+  assert.equal(unconfirmedValues.get(sessionKey), 'legacy-session',
+    'the old value remains when SecureStore cannot confirm the copy');
 
   const retainedValues = new Map([[sessionKey, 'legacy-session']]);
   await assert.rejects(migrateLegacySupabaseSession({

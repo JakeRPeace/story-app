@@ -12,6 +12,7 @@ const originalDev = globalThis.__DEV__;
 const consoles = new Map();
 const logs = [];
 const privateNote = 'PRIVATE_FAMILY_NOTE_7a93f2: Sweet dreams, my listener. ❤️';
+const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
   // Use real repositories and both stores, with only platform hosts replaced.
   for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
@@ -102,7 +103,15 @@ export const useVideoPlayer = source => {
 export const Platform = { get OS() { return ui.os; } }, StyleSheet = { create: value => value };
 export const Keyboard = { dismiss() { ui.dismisses++; } };
 export const useHeaderHeight = () => 92;
-export const useAuth = () => ({ session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } });
+export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } });
+export const resolveStoryViewer = session => {
+  if (session) {
+    const role = session.identity.role;
+    if (role !== 'parent' && role !== 'reader') return null;
+    return { id: session.identity.id, role };
+  }
+  return null;
+};
 export const useLocalStories = () => ui.repo.useLocalStories();
 export const useLocalSearchParams = () => ({ id: ui.storyId });
 export const router = { replace() {} }, storyRepository = { listStoryIds: () => [] };
@@ -170,9 +179,9 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
   const { files, writeFaults, readFaults, deleteFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { stories: fixtureStories } = await import(pathToFileURL(join(directory, 'family.mjs')));
-  const fixture = fixtureStories.find(story => fixtureStoryRepository.getStory(story.id));
+  const fixture = fixtureStories.find(story => fixtureStoryRepository.getStory(story.id, testParentViewer));
   fixture.note = privateNote;
-  assert.equal(fixtureStoryRepository.getStory(fixture.id).note, privateNote);
+  assert.equal(fixtureStoryRepository.getStory(fixture.id, testParentViewer).note, privateNote);
   delete fixture.note;
 
   let launchId = 0;
@@ -258,15 +267,15 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     assert.equal(repo.getDraftPlaybackSource(draft.id), 1);
     fault(true);
     await assert.rejects(repo.finishDraft(draft.id, base.readerId, { note: privateNote }), /Write failed/);
-    assert.equal(repo.localStoryRepository.getStory(draft.id), undefined);
+    assert.equal(repo.localStoryRepository.getStory(draft.id, testParentViewer), undefined);
     assert.equal(allPersisted().includes(privateNote), false);
     fault(false);
     await repo.finishDraft(draft.id, base.readerId, { note: ` \n${privateNote}\n ` });
     assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
     assertBackupsNoteFree();
     const cold = await launch();
-    assert.equal(cold.localStoryRepository.getStory(draft.id).note, privateNote);
-    assert.equal(cold.useLocalStories().repository.listStories(base.bookshelfId).find(story => story.id === draft.id).note, privateNote);
+    assert.equal(cold.localStoryRepository.getStory(draft.id, testParentViewer).note, privateNote);
+    assert.equal(cold.useLocalStories().repository.listStories(base.bookshelfId, testParentViewer).find(story => story.id === draft.id).note, privateNote);
 
     // Old array/envelope backups, including resolved copies and future records,
     // migrate once without touching the live note or unrelated metadata.
@@ -276,7 +285,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     put(backupPath, JSON.stringify({ version: 99, stories: [saved, other, future], metadata: { keep: true } }));
     await store.clearRecoveryFlags([backupName], false);
     const migrated = await launch();
-    assert.equal(migrated.localStoryRepository.getStory(draft.id).note, privateNote);
+    assert.equal(migrated.localStoryRepository.getStory(draft.id, testParentViewer).note, privateNote);
     assert.deepEqual(JSON.parse(backupText()), {
       version: 99, stories: [JSON.parse(JSON.stringify({ ...saved, note: undefined })), { ...base, id: other.id }, unknown], metadata: { keep: true },
     });
@@ -291,10 +300,10 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     await migrated.localStoryRepository.deleteStory(draft.id);
     assert.equal(allPersisted().includes(privateNote), false);
     assertBackupsNoteFree();
-    assert.equal((await launch()).localStoryRepository.getStory(draft.id), undefined);
+    assert.equal((await launch()).localStoryRepository.getStory(draft.id, testParentViewer), undefined);
     await migrated.restoreOlderStories(base.bookshelfId);
-    assert.equal(migrated.localStoryRepository.getStory(draft.id), undefined); // Tombstones prevent resurrection.
-    assert.equal(migrated.localStoryRepository.getStory(other.id).note, undefined);
+    assert.equal(migrated.localStoryRepository.getStory(draft.id, testParentViewer), undefined); // Tombstones prevent resurrection.
+    assert.equal(migrated.localStoryRepository.getStory(other.id, testParentViewer).note, undefined);
     assertBackupsNoteFree();
 
     // Bad optional values never quarantine or drop an otherwise valid Story.
@@ -327,7 +336,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.deepEqual(result.records[1], unknown);
       await persistManifest(store, result.records);
       assert.equal(JSON.parse(persisted()).stories[0].note, expected);
-      assert.equal((await launch()).localStoryRepository.getStory(base.id).note, expected);
+      assert.equal((await launch()).localStoryRepository.getStory(base.id, testParentViewer).note, expected);
     }
 
     // Saving strips every C0/C1 control except newlines, as does read sanitizing.
@@ -341,7 +350,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     const sanitizing = await launch();
     await sanitizing.finishDraft(base.id, base.readerId, { note: dirtyNote });
     assert.equal(JSON.parse(persisted()).stories[0].note, 'AB\nC\nD\nE');
-    assert.equal((await launch()).localStoryRepository.getStory(base.id).note, 'AB\nC\nD\nE');
+    assert.equal((await launch()).localStoryRepository.getStory(base.id, testParentViewer).note, 'AB\nC\nD\nE');
 
     // Whitespace-only input is absent after saving; existing callers still work.
     for (const options of [undefined, { note: ' \n\t ' }, { note: { unexpected: true } }]) {
@@ -358,8 +367,8 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     const restoring = await launch();
     assertBackupsNoteFree();
     await restoring.restoreOlderStories(base.bookshelfId);
-    assert.equal(restoring.localStoryRepository.getStory(base.id).note, privateNote);
-    assert.equal(restoring.localStoryRepository.getStory(other.id).note, undefined);
+    assert.equal(restoring.localStoryRepository.getStory(base.id, testParentViewer).note, privateNote);
+    assert.equal(restoring.localStoryRepository.getStory(other.id, testParentViewer).note, undefined);
     assert.deepEqual(JSON.parse(persisted()).stories.find(record => record.id === unknown.id), unknown);
     assertBackupsNoteFree();
 
@@ -397,7 +406,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     fault(true);
     await assert.rejects(failing.localStoryRepository.deleteStory(base.id), /Write failed/);
     assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
-    assert.equal(failing.localStoryRepository.getStory(base.id).note, privateNote);
+    assert.equal(failing.localStoryRepository.getStory(base.id, testParentViewer).note, privateNote);
     assert.equal(backupText(), originalBackup);
     if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), true);
     fault(false);
@@ -412,7 +421,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     fault(true, backupPath + '.tmp');
     const migrationFailure = await launch();
     assert.equal(migrationFailure.useLocalStories().needsCheck, true);
-    assert.equal(migrationFailure.localStoryRepository.getStory(base.id).note, privateNote);
+    assert.equal(migrationFailure.localStoryRepository.getStory(base.id, testParentViewer).note, privateNote);
     assert.equal(JSON.parse(backupText())[0].note, other.note);
     const migrationReload = await launch();
     assert.equal(migrationReload.useLocalStories().needsCheck, true); // The failed one-time strip remains visible after relaunch.
@@ -452,7 +461,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     readingFaults.add(backupPath);
     const unreadable = await launch();
     assert.equal(unreadable.useLocalStories().needsCheck, false);
-    assert.equal(unreadable.localStoryRepository.getStory(base.id).note, privateNote);
+    assert.equal(unreadable.localStoryRepository.getStory(base.id, testParentViewer).note, privateNote);
     if (platform === 'native') {
       const unreadableAside = [...files].find(([name]) => name.startsWith(backupPath + '.bad-'));
       assert.ok(unreadableAside);
@@ -474,7 +483,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
     assert.deepEqual(JSON.parse(persisted()).stories, []);
     assertBackupsNoteFree();
     await quarantined.restoreOlderStories(base.bookshelfId);
-    assert.equal(quarantined.localStoryRepository.getStory(base.id).note, undefined);
+    assert.equal(quarantined.localStoryRepository.getStory(base.id, testParentViewer).note, undefined);
     assertBackupsNoteFree();
 
     for (const method of ['load', 'save']) {
@@ -552,7 +561,7 @@ export { STORY_NOTE_MAX_LENGTH, NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PEN
       assert.equal(ui.dismisses, dismisses + 1);
       byId(tree, 'finish-story').props.onPress();
       await settle();
-      const story = ui.repo.localStoryRepository.getStory(base.id);
+      const story = ui.repo.localStoryRepository.getStory(base.id, testParentViewer);
       assert.equal(story.note, privateNote);
       assertBackupsNoteFree();
       assert.equal(nodes(StoryNote({ story })).some(node => Object.hasOwn(node.props ?? {}, 'selectable')), false);

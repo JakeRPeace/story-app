@@ -31,7 +31,7 @@ export function EmptyBookshelf({
   if (isReader) {
     return (
       <ThemedView type="backgroundElement" style={styles.container}>
-        <ThemedText type="default" style={[styles.heading, styles.centered]}>
+        <ThemedText type="default" accessibilityRole="header" style={[styles.heading, styles.centered]}>
           A Story from you would make this Bookshelf even more special. ❤️
         </ThemedText>
         <Pressable

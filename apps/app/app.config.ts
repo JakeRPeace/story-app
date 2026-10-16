@@ -1,7 +1,9 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const { assertProductionBuildAllowed } = require('./scripts/production-build-gate.cjs');
+
 const appIdentifier = 'com.alipeace.familystory';
-const authCallbackPath = '/auth/callback';
 
 function getConfiguredAuthLinkHost(): string | undefined {
   const candidate = process.env.EXPO_PUBLIC_AUTH_LINK_HOST?.trim();
@@ -28,6 +30,7 @@ function getConfiguredAuthLinkHost(): string | undefined {
 }
 
 export default ({ config }: ConfigContext): ExpoConfig => {
+  assertProductionBuildAllowed();
   const authLinkHost = getConfiguredAuthLinkHost();
   const ios: NonNullable<ExpoConfig['ios']> = {
     ...config.ios,
@@ -43,7 +46,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android.intentFilters = [{
       action: 'VIEW',
       autoVerify: true,
-      data: [{ scheme: 'https', host: authLinkHost, pathPrefix: authCallbackPath }],
+      data: [{ scheme: 'https', host: authLinkHost, path: '/auth/callback' }],
       category: ['BROWSABLE', 'DEFAULT'],
     }];
   } else {

@@ -1,10 +1,10 @@
 # Current state
 
-**Snapshot:** 2026-10-15, master at a42cdae (PR #47).
+**Snapshot:** 2026-10-15, master at 2aecc2e (PR #50).
 
 ## Merged
 
-Merged PRs on master: #2–#7 and #17–#47 (#8–#16 are issues, not PRs). Recent milestones:
+Merged PRs on master: #2–#7 and #17–#50 (#8–#16 are issues, not PRs). Recent milestones:
 
 - **#35:** local Story storage and drafts, with recovery state behind the repository boundary.
 - **#36:** recovery follow-ups for missing or corrupt manifests, restored recordings, and protected media.
@@ -14,6 +14,8 @@ Merged PRs on master: #2–#7 and #17–#47 (#8–#16 are issues, not PRs). Rece
 - **#42–#43:** Watercolor Garden tokens, fonts, and screen restyle; app icon and splash.
 - **#44–#45, #47:** development-only Supabase auth/read/RLS scaffold, SecureStore sessions, link configuration, draft expiry cleanup, and the A-06 3-day expiry warning and day-7 reminder.
 - **#46:** A-06 draft expiry decision docs.
+- **#49:** hosted wiring: `com.alipeace.familystory` package ID, EAS profiles, App Links on story.peaces.lol, hosted RLS script.
+- **#50:** Reader-scoped Story lists in fixture, local, and Supabase reads; signed-out remote screens fail closed.
 - **#40:** project plan docs (merged). Ali's follow-up on master (`1dd8e5e`) moved the PRD to `docs/design/product-requirements.md` and added the design archive entry point, tokens, AGENTS.md, FigJam snapshot, and chair-fabric reference.
 
 The Expo Router app is in [apps/app](../../apps/app/). Current screens cover the fixture Bookshelf, recording, draft review, and Story Player. The app has synthetic Stories and sample clips, a local Story store, camera recording, recovered-recording flows, and optional listener notes. Local auth and the local repository are the defaults. A development-only Supabase auth/read/RLS scaffold exists; there is no hosted Supabase project and no Mux upload or playback flow.

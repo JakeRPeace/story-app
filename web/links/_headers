@@ -1,0 +1,6 @@
+/.well-known/assetlinks.json
+  Content-Type: application/json
+
+/.well-known/apple-app-site-association
+  Cache-Control: no-store, max-age=0
+  X-Robots-Tag: noindex

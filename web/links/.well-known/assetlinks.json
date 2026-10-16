@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.alipeace.familystory",
+      "sha256_cert_fingerprints": [
+        "69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71"
+      ]
+    }
+  }
+]

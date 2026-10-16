@@ -15,6 +15,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
+import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
   finishDraft,
@@ -52,9 +53,11 @@ export default function BookshelfScreen() {
   const [error, setError] = useState(false);
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
-  const { session, provider: authProvider } = useAuth();
+  const { session, provider: authProvider, status: authStatus } = useAuth();
+  const viewer = resolveStoryViewer(session);
+  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
-  const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
+  const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
 
@@ -68,7 +71,6 @@ export default function BookshelfScreen() {
     }
   }, [refreshing, retryLoad]);
 
-  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const recovered = reader ? listRecoveredRecordings() : [];
@@ -406,7 +408,20 @@ export default function BookshelfScreen() {
                     )}
                   </View>
                 )}
-                {stories.length === 0 ? (
+                {!viewer ? (
+                  authStatus === 'loading' ? (
+                    <ThemedText testID="bookshelf-auth-loading">Checking your sign-in…</ThemedText>
+                  ) : (
+                    <View testID="signed-out-bookshelf" style={styles.list}>
+                      <ThemedText type="subtitle" accessibilityRole="header">
+                        Sign in to see this Bookshelf.
+                      </ThemedText>
+                      <ThemedText themeColor="textSecondary">
+                        Your Stories will appear here after you sign in.
+                      </ThemedText>
+                    </View>
+                  )
+                ) : stories.length === 0 ? (
                   <EmptyBookshelf
                     bookshelfName={bookshelf.name}
                     childName={bookshelf.childName}
@@ -419,6 +434,11 @@ export default function BookshelfScreen() {
                   />
                 ) : (
                   <View style={styles.list}>
+                    {reader && (
+                      <ThemedText type="subtitle" accessibilityRole="header">
+                        Your Stories
+                      </ThemedText>
+                    )}
                     {stories.map((story) => (
                       <StoryCard key={story.id} story={story} />
                     ))}

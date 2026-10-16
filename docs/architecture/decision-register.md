@@ -4,7 +4,7 @@ Use this list to distinguish decisions needed for the first production slice fro
 
 **Last reviewed:** 2026-10-15
 **Companion:** [Platform and architecture recommendation](platform-recommendation.md)  
-**Current implementation (2026-10-15, master a42cdae / PR #47):** local providers are the default, with fixture Bookshelf, recording, Story routes, draft review playback, optional listener notes, the Watercolor Garden restyle and icon, A-06 expiry notices, and a development-only Supabase auth/read/RLS scaffold (no hosted project, no Mux flow). **Next near-term work:** Your Library navigation, then the rest of the cloud milestone. **Next cloud milestone (Jake, 2026-10-15):** Supabase email magic-link Auth and database plus Mux video on free tiers; local providers remain available behind their seams.
+**Current implementation (2026-10-15, master 2aecc2e / PR #50):** local providers are the default, with fixture Bookshelf, recording, Story routes, draft review playback, optional listener notes, the Watercolor Garden restyle and icon, A-06 expiry notices, Reader-scoped Story lists (#50), hosted wiring and EAS profiles (#49), and a development-only Supabase auth/read/RLS scaffold (no hosted project, no Mux flow). **Next near-term work:** Your Library navigation, then the rest of the cloud milestone. **Next cloud milestone (Jake, 2026-10-15):** Supabase email magic-link Auth and database plus Mux video on free tiers; local providers remain available behind their seams.
 **Product baseline:** [MVP product requirements](../design/product-requirements.md)
 
 ## Needed before the first production vertical slice

@@ -764,7 +764,7 @@ PRD §9.11: after choosing the Book or Personal Story, a Reader with access to m
 
 ### Context
 
-PRD §§9.4 and 10.2: on a Bookshelf, a Reader sees only the Stories they recorded; a Parent sees all. The Codex audit (2026-10-15) found that the local repository returns every fixture Story to the Bookshelf screen without filtering by Reader. Supabase RLS already scopes reads but is not wired to screens.
+PRD §§9.4 and 10.2: on a Bookshelf, a Reader sees only the Stories they recorded; a Parent sees all. **Status: repository filtering done via [PR #50](https://github.com/ali-peace/story-app/pull/50) (merged 2026-10-15):** fixture, local, and Supabase reads filter by Reader ownership, and signed-out remote screens fail closed. Remaining criteria below (labels, Player next-Story) are verified with Roadmap 1.
 
 ### Acceptance criteria
 

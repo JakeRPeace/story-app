@@ -13,7 +13,7 @@ export function legacySupabaseSessionKeys(supabaseUrl: string): [string, string]
   return [sessionKey, `${sessionKey}-code-verifier`];
 }
 
-/** Copy any pre-SecureStore native sessions, then remove their AsyncStorage copies. */
+/** Copy pre-SecureStore sessions and remove old copies only after SecureStore confirms them. */
 export async function migrateLegacySupabaseSession(
   oldStorage: SessionStorageLike,
   secureStorage: SessionStorageLike,
@@ -25,6 +25,10 @@ export async function migrateLegacySupabaseSession(
 
     const secureValue = await secureStorage.getItem(key);
     if (secureValue === null) await secureStorage.setItem(key, oldValue);
-    await oldStorage.removeItem(key);
+
+    const confirmedValue = await secureStorage.getItem(key);
+    if (confirmedValue === oldValue || (secureValue !== null && confirmedValue === secureValue)) {
+      await oldStorage.removeItem(key);
+    }
   }
 }

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
+const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
   for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
@@ -30,6 +31,7 @@ try {
 export const useSyncExternalStore = (_, get) => get();
 export const sampleClipByKey = { 'sample-recording': 1 };
 export const PERSONAL_STORY_FALLBACK_TITLE = 'Story', READER_FALLBACK_NAME = 'Reader';
+export const isStoryVisibleToViewer = (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id);
 export const fixtureStoryRepository = { listStories: () => [], getStory: () => undefined };
 `);
   await writeFile(join(directory, 'async-storage.mjs'), `
@@ -326,7 +328,7 @@ export class Directory {
     await assert.rejects(persistManifest(store, [valid]), NeedsCheckError);
     assert.equal(await store.readManifest(), manifestJson, `${malformed.label}: other writes cannot drop the raw journal`);
     assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0, `${malformed.label}: startup does not resurrect the deleted Story`);
-    assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
+    assert.equal(repo.localStoryRepository.getStory(removed.id, testParentViewer), undefined);
 
     await repo.repairProtection();
     assert.equal(repo.useLocalStories().needsCheck, false, `${malformed.label}: Repair clears needs-check`);
@@ -336,7 +338,7 @@ export class Directory {
     assert.equal(quarantine[1], malformed.raw, `${malformed.label}: quarantine retains the raw value bytes`);
     assert.ok(store.tombstones().includes(removed.id), `${malformed.label}: backup Story stays tombstoned`);
     assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0, `${malformed.label}: Repair does not permit resurrection`);
-    assert.equal(repo.localStoryRepository.getStory(removed.id), undefined);
+    assert.equal(repo.localStoryRepository.getStory(removed.id, testParentViewer), undefined);
   }
   {
     const keptPath = 'stories/local-start-fresh-kept.mp4';
@@ -629,7 +631,7 @@ export class Directory {
     assert.equal(snapshot.protectionUnreadable, true);
     assert.equal(snapshot.needsCheck, true);
     assert.equal(snapshot.recoveryPending, true);
-    assert.equal(snapshot.repository.getStory(valid.id).id, valid.id);
+    assert.equal(snapshot.repository.getStory(valid.id, testParentViewer).id, valid.id);
     assert.equal(snapshot.getActiveDraft(valid.readerId, valid.bookshelfId).id, expiredRecord.id);
     assert.equal(files.get(manifest), json);
     assert.equal(store.listClipPaths().length, 3);
@@ -1141,7 +1143,7 @@ export class Directory {
     await relaunched.recoverPendingTake(valid.bookshelfId);
     assert.equal(relaunched.listRecoveredRecordings().length, handled === 'retry' ? 2 : 1);
     if (handled === 'retry') assert.deepEqual(relaunched.listRecoveredRecordings().find(record => record.id === first.id), first);
-    if (handled === 'add') assert.ok(relaunched.useLocalStories().repository.getStory(first.id));
+    if (handled === 'add') assert.ok(relaunched.useLocalStories().repository.getStory(first.id, testParentViewer));
     const finalRecords = JSON.parse(files.get(manifest)).stories;
     assert.deepEqual(new Set(finalRecords.map(record => files.get('document/' + record.media.relativePath))), new Set(handled === 'discard' ? ['second'] : ['first', 'second']));
     assert.equal(relaunched.useLocalStories().pendingTakeNeedsCheck, false);
@@ -1595,7 +1597,7 @@ export class Directory {
     assert.equal(kept.state, 'finished');
     assert.equal(kept.recovered, undefined);
     await repo.retryLoad();
-    assert.ok(repo.useLocalStories().repository.getStory(valid.id));
+    assert.ok(repo.useLocalStories().repository.getStory(valid.id, testParentViewer));
     assert.ok(files.has('document/' + valid.media.relativePath));
   }
   {
@@ -1615,7 +1617,7 @@ export class Directory {
     assert.equal(assigned.readerId, 'person-aunt-sarah');
     assert.equal(assigned.state, 'draft');
     assert.equal(assigned.recovered, true);
-    assert.equal(repo.useLocalStories().repository.getStory(valid.id), undefined);
+    assert.equal(repo.useLocalStories().repository.getStory(valid.id, testParentViewer), undefined);
     await repo.retryLoad();
     assert.deepEqual(repo.listRecoveredRecordings(), [assigned]);
     await assert.rejects(repo.keepRecoveredRecording(valid.id, 'person-grandma'), /Only the assigned Reader/);
@@ -1628,7 +1630,7 @@ export class Directory {
     assert.equal(kept.recovered, undefined);
     await repo.retryLoad();
     assert.deepEqual(repo.listRecoveredRecordings(), []);
-    assert.equal(repo.useLocalStories().repository.getStory(valid.id).readerName, 'Aunt Sarah');
+    assert.equal(repo.useLocalStories().repository.getStory(valid.id, testParentViewer).readerName, 'Aunt Sarah');
   }
   for (const backups of [[], [[backupName, backupJson([{ ...valid, state: 'draft', createdAt: new Date(now - 30 * 86400000).toISOString() }])]]]) {
     fresh([valid.media.relativePath], backups, null);
@@ -1664,7 +1666,7 @@ export class Directory {
     files.set('document/' + valid.media.relativePath, 'clip');
     await repo.retryLoad();
     assert.equal((await repo.restoreOlderStories(valid.bookshelfId)).restored, 0);
-    assert.deepEqual(repo.useLocalStories().repository.listStories(valid.bookshelfId), []);
+    assert.deepEqual(repo.useLocalStories().repository.listStories(valid.bookshelfId, testParentViewer), []);
     assert.deepEqual(repo.listRecoveredRecordings(), []);
   }
   {
@@ -1674,7 +1676,7 @@ export class Directory {
     assert.equal(repo.listRecoveredRecordings().length, 2);
     assert.equal(repo.listRecoveredRecordings()[0].readerId, valid.readerId);
     assert.equal(repo.getActiveDraft(valid.readerId, valid.bookshelfId), undefined);
-    assert.deepEqual(repo.useLocalStories().repository.listStories(valid.bookshelfId), []);
+    assert.deepEqual(repo.useLocalStories().repository.listStories(valid.bookshelfId, testParentViewer), []);
     const draft = await repo.createDraft(valid.readerId, valid.bookshelfId);
     await repo.saveDraftClip(draft.id, { sampleKey: 'sample-recording' }, 1000);
     await repo.retryLoad(); // Recently recovered clips coexist with a regular draft.
@@ -1855,7 +1857,15 @@ export const useState = value => [value, () => {}], useRef = value => ({ current
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
 export const useHeaderHeight = () => 64;
 export const useLocalStories = () => uiState.snapshot;
-export const useAuth = () => ({ session: { identity: { id: uiState.readerId, role: 'reader' } } });
+export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
+export const resolveStoryViewer = session => {
+  if (session) {
+    const role = session.identity.role;
+    if (role !== 'parent' && role !== 'reader') return null;
+    return { id: session.identity.id, role };
+  }
+  return null;
+};
 export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const draftNotice = () => null;
