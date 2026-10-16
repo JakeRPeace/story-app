@@ -53,7 +53,7 @@ The `supabase start` path using Supabase CLI 2.121.0 failed in that run with
 `DbSetupError` / database container exit 1 (earlier attempts also saw a
 Realtime migration timeout, including with `-x realtime`).
 
-## Latest worktree attempt (2026-10-15 ~21:05 ET)
+## Latest worktree attempt (2026-10-15 21:12:48 ET, exit 0)
 
 A first attempt from inside the Codex sandbox exited 126 (Docker socket
 `operation not permitted` in that sandbox only). Re-run directly on the box,

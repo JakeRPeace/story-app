@@ -65,6 +65,7 @@ export function draftNotice(
 export type DraftReminderStorage = {
   getItem(key: string): Promise<string | null>;
   setItem(key: string, value: string): Promise<void>;
+  removeItem(key: string): Promise<void>;
 };
 
 function reminderStorageKey(draftId: string): string {
@@ -77,4 +78,8 @@ export async function isDraftReminderDismissed(storage: DraftReminderStorage, dr
 
 export async function dismissDraftReminder(storage: DraftReminderStorage, draftId: string): Promise<void> {
   await storage.setItem(reminderStorageKey(draftId), 'dismissed');
+}
+
+export async function clearDraftReminder(storage: DraftReminderStorage, draftId: string): Promise<void> {
+  await storage.removeItem(reminderStorageKey(draftId));
 }

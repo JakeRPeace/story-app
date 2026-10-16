@@ -35,21 +35,34 @@ try {
   assert.equal(
     resolveAuthRedirectUrl('  ', (path) => {
       requestedPath = path;
-      return 'com.alipeace.familystory://auth/callback';
+      return 'com.alipeace.familystory:///auth/callback';
     }, true),
-    'com.alipeace.familystory://auth/callback',
+    'com.alipeace.familystory:///auth/callback',
   );
   assert.equal(requestedPath, '/auth/callback');
 
   for (const allowed of [
+    'com.alipeace.familystory:///auth/callback',
     'com.alipeace.familystory://auth/callback',
     'http://localhost:8081/auth/callback',
   ]) assert.equal(isAllowedDevelopmentAuthRedirect(allowed), true, `${allowed} is allowed in development`);
   assert.equal(isAllowedDevelopmentAuthRedirect('https://links.example.test/auth/callback', 'links.example.test'), true);
+  assert.equal(isAllowedAuthRedirect('com.alipeace.familystory:///auth/callback', {
+    isDevelopment: false,
+    authLinkHost: 'links.example.test',
+  }), false, 'release builds do not allow a custom-scheme redirect');
+  assert.equal(isAllowedAuthRedirect('com.alipeace.familystory://auth/callback', {
+    isDevelopment: false,
+    authLinkHost: 'links.example.test',
+  }), false, 'release builds do not allow the double-slash custom-scheme form');
   assert.equal(isAllowedAuthRedirect('https://links.example.test/auth/callback', {
     isDevelopment: false,
     authLinkHost: 'links.example.test',
   }), true, 'the configured HTTPS callback is allowed in production');
+  assert.equal(isAllowedAuthRedirect('https://other.example.test/auth/callback', {
+    isDevelopment: false,
+    authLinkHost: 'links.example.test',
+  }), false, 'release builds allow only the configured HTTPS host');
 
   for (const invalidHost of [
     'https://links.example.test',
@@ -70,6 +83,8 @@ try {
     'https://links.example.test:8443/auth/callback',
     'https://links.example.test/auth/callback/extra',
     'https://*.example.test/auth/callback',
+    'com.alipeace.familystory:///auth/callback/extra',
+    'com.alipeace.familystory:///other',
   ]) {
     assert.equal(isAllowedDevelopmentAuthRedirect(rejected, 'links.example.test'), false, `${rejected} is rejected in development`);
     assert.throws(() => resolveAuthRedirectUrl(rejected, () => 'unused', true, 'links.example.test'), /Unsupported/);
@@ -78,6 +93,8 @@ try {
   assert.throws(() => resolveAuthRedirectUrl(undefined, () => 'exp://invalid/auth/callback', true), /Unsupported/);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  const providerSource = await readFile(new URL('../src/auth/supabase-auth-provider.tsx', import.meta.url), 'utf8');
+  assert.match(providerSource, /Linking\.createURL\('\/auth\/callback', \{ isTripleSlashed: true \}\)/);
   assert.match(callbackSource, /exchangeCodeForSession\(code\)/);
   assert.match(callbackSource, /router\.replace\('\/auth\/callback'\)/);
   assert.match(callbackSource, /window\.history\.replaceState/);

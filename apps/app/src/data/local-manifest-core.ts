@@ -524,7 +524,7 @@ export async function cleanupManifest(
   unknownRecords: unknown[],
   now: number,
   sweep = true,
-  onRemoval?: (record: ManifestRecord, reason: string) => void,
+  onRemoval?: (record: ManifestRecord, reason: string) => void | Promise<void>,
 ) {
   const protection = await checkProtection(store);
   // Unreadable protection must preserve loaded Stories as well as every clip.
@@ -553,8 +553,8 @@ export async function cleanupManifest(
     let reason: string | undefined;
     const restoredDraft = isRestoredDraft(record);
     if (record.state === 'draft' && !restoredDraft && Date.parse(record.createdAt) <= cutoff) reason = 'expired';
-    else if (record.state === 'draft' && !restoredDraft && record.media?.kind === 'file' &&
-      !store.resolveClipUri(record.media.relativePath)) reason = 'missing file';
+    else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath) &&
+      (record.state === 'finished' || (record.state === 'draft' && !restoredDraft))) reason = 'missing file';
     else if (record.state === 'draft' && !restoredDraft && kept.some((s) => s.state === 'draft' && !isRestoredDraft(s) &&
       s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
     if (reason) {
@@ -572,7 +572,7 @@ export async function cleanupManifest(
   // Explicitly removed draft clips can be deleted during recovery; they were
   // tombstoned above and are not protected or merely unreferenced files.
   for (const path of deleted) if (!protectedPaths.has(path) && !await store.manifestReferences?.(path)) store.deleteClip(path);
-  for (const { record, reason } of removedWithReasons) onRemoval?.(record, reason);
+  for (const { record, reason } of removedWithReasons) await onRemoval?.(record, reason);
   return kept;
 }
 

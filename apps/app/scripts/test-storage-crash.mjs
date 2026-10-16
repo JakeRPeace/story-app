@@ -7,7 +7,7 @@ import ts from 'typescript';
 // Each boot has a new module cache and JS realm. Only Disk.data survives a kill.
 // Host operations are poisoned after a kill: catches/finally cannot do more IO.
 const scripts = new Map();
-for (const name of ['sweep-policy', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
   const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -249,6 +249,7 @@ function boot(disk) {
   const hosts = {
     'expo-file-system': filesystem(disk),
     react: { useSyncExternalStore: (_, get) => get() },
+    '@react-native-async-storage/async-storage': { default: storage(disk) },
     '@/fixtures/family': { people: [], readerRelationships: [] },
     '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
     './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },

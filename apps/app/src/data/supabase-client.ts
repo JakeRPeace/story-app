@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { createSecureStoreAdapter } from './secure-store-adapter';
+import { createSecureStoreAdapter, type SessionStorageLike } from './secure-store-adapter';
+import { migrateLegacySupabaseSession } from './legacy-session-migration';
 
 let clientPromise: Promise<SupabaseClient> | undefined;
 
@@ -13,9 +14,12 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
 
   const { createClient } = await import('@supabase/supabase-js');
   const asyncStorage = (await import('@react-native-async-storage/async-storage')).default;
-  const storage = Platform.OS === 'web'
-    ? asyncStorage
-    : createSecureStoreAdapter(await import('expo-secure-store'));
+  let storage: SessionStorageLike = asyncStorage;
+  if (Platform.OS !== 'web') {
+    const secureStore = await import('expo-secure-store');
+    storage = createSecureStoreAdapter(secureStore);
+    await migrateLegacySupabaseSession(asyncStorage, storage, url);
+  }
 
   return createClient(url, anonKey, {
     auth: {

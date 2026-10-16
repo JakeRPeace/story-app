@@ -35,7 +35,7 @@ handler.
 
 Native Supabase sessions use `expo-secure-store`; values larger than 2048 UTF-8
 bytes emit a value-free warning and are persisted in chunks. Web continues to
-use AsyncStorage. Remote auth remains `__DEV__`-gated, with local auth as the
+use AsyncStorage (browser localStorage), which any script running on the page can read; treat web sessions as XSS-exposed. Remote auth remains `__DEV__`-gated, with local auth as the
 default.
 
 In Supabase Dashboard → Authentication → URL Configuration, use these exact

@@ -39,7 +39,11 @@ export function isAllowedAuthRedirect(
     if (!hasNoCredentialsOrExtraParts(url)) return false;
 
     if (url.protocol === APP_AUTH_SCHEME) {
-      return !url.port && url.hostname === 'auth' && url.pathname === '/callback';
+      if (!options.isDevelopment || url.port) return false;
+      // Linking.createURL('/auth/callback') may produce the empty-host form
+      // `scheme:///auth/callback`; accept Expo's two-slash authority form too.
+      return (url.hostname === '' && url.pathname === AUTH_CALLBACK_PATH) ||
+        (url.hostname === 'auth' && url.pathname === '/callback');
     }
 
     if (url.protocol === 'http:') {

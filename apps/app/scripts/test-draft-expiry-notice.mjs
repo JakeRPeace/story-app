@@ -18,6 +18,7 @@ try {
     draftNotice,
     isDraftReminderDismissed,
     dismissDraftReminder,
+    clearDraftReminder,
   } = await import(pathToFileURL(modulePath));
 
   const hourMs = 60 * 60 * 1000;
@@ -73,12 +74,16 @@ try {
   const storage = {
     async getItem(key) { return stored.get(key) ?? null; },
     async setItem(key, value) { stored.set(key, value); },
+    async removeItem(key) { stored.delete(key); },
   };
   assert.equal(await isDraftReminderDismissed(storage, 'local-draft-a'), false);
   await dismissDraftReminder(storage, 'local-draft-a');
   assert.equal(await isDraftReminderDismissed(storage, 'local-draft-a'), true);
   assert.equal(await isDraftReminderDismissed(storage, 'local-draft-b'), false,
     'reminder dismissal is persisted per draft id');
+  await clearDraftReminder(storage, 'local-draft-a');
+  assert.equal(await isDraftReminderDismissed(storage, 'local-draft-a'), false,
+    'discard and expiry cleanup can remove the per-draft dismissal key');
   console.info('Draft expiry notice tests passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

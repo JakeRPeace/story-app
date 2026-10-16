@@ -7,15 +7,17 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
 try {
-  for (const name of ['sweep-policy', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+  for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
     await writeFile(join(directory, `${name}.mjs`), outputText
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
+      .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
       .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
       .replaceAll("'./local-store'", "'./local-store.mjs'")
+      .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")
       .replaceAll("'@/fixtures/family'", "'./family.mjs'")
       .replace(/'(react|@\/fixtures\/sample-media|\.\/story-repository)'/g, "'./fixtures.mjs'")
       .replaceAll("'expo-file-system'", "'./filesystem.mjs'"));
@@ -29,6 +31,14 @@ export const useSyncExternalStore = (_, get) => get();
 export const sampleClipByKey = { 'sample-recording': 1 };
 export const PERSONAL_STORY_FALLBACK_TITLE = 'Story', READER_FALLBACK_NAME = 'Reader';
 export const fixtureStoryRepository = { listStories: () => [], getStory: () => undefined };
+`);
+  await writeFile(join(directory, 'async-storage.mjs'), `
+export const values = new Map();
+export default {
+  async getItem(key) { return values.get(key) ?? null; },
+  async setItem(key, value) { values.set(key, value); },
+  async removeItem(key) { values.delete(key); },
+};
 `);
   globalThis.__DEV__ = false;
   // Exercise the native store with iOS-style overwrite and interrupted moves.
@@ -90,6 +100,7 @@ export class Directory {
   const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
+  const { values: reminderValues } = await import(pathToFileURL(join(directory, 'async-storage.mjs')));
   const { files, events, moveFaults, readFaults, modificationTimes, lastModifiedTimes, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
@@ -167,6 +178,28 @@ export class Directory {
     const { records } = await loadManifest(mock);
     return cleanupManifest(mock, records.filter(validManifestRecord), records.filter(record => !validManifestRecord(record)), cleanupAt, sweep);
   };
+  {
+    const id = 'local-expired-reminder-cleanup';
+    const expired = { ...valid, id, state: 'draft', media: null,
+      createdAt: new Date(now - 15 * 86400000).toISOString(),
+      updatedAt: new Date(now - 20 * 60 * 1000).toISOString() };
+    const key = `familystory.draft-reminder-dismissed.${id}`;
+    reminderValues.set(key, 'dismissed');
+    fresh([], [], JSON.stringify({ version: 2, stories: [expired] }));
+    await repo.retryLoad();
+    assert.equal(reminderValues.has(key), false, 'expiring a draft also clears its dismissal key');
+    assert.ok(store.tombstones().includes(id));
+  }
+  {
+    const id = 'local-discarded-reminder-cleanup';
+    const draft = { ...valid, id, state: 'draft', media: null };
+    const key = `familystory.draft-reminder-dismissed.${id}`;
+    reminderValues.set(key, 'dismissed');
+    fresh([], [], JSON.stringify({ version: 2, stories: [draft] }));
+    await repo.retryLoad();
+    await repo.discardDraft(id);
+    assert.equal(reminderValues.has(key), false, 'discarding a draft also clears its dismissal key');
+  }
   const backupPath = 'document/stories/manifest.corrupt-123.json';
   const backupName = backupPath.split('/').at(-1);
   const backupJson = records => JSON.stringify({ version: 99, stories: records });
@@ -249,10 +282,11 @@ export class Directory {
       state: 'finished', media: { kind: 'file', relativePath: 'stories/local-finished-missing-file-story-take.mp4' } };
     const mock = fresh([], [], JSON.stringify({ version: 2, stories: [missingDraft, recentMissingDraft, restoredMissingDraft, finishedMissingStory] }));
     const kept = await clean(mock);
-    assert.deepEqual(kept.map(record => record.id), [recentMissingDraft.id, restoredMissingDraft.id, finishedMissingStory.id]);
+    assert.deepEqual(kept.map(record => record.id), [recentMissingDraft.id, restoredMissingDraft.id]);
     assert.equal(mock.tombstones().includes(recentMissingDraft.id), false);
     assert.equal(mock.tombstones().includes(restoredMissingDraft.id), false, 'missing media never drops a restored draft');
-    assert.equal(mock.tombstones().includes(finishedMissingStory.id), false, 'missing media never drops a finished Story');
+    assert.equal(kept.some(record => record.id === finishedMissingStory.id), false,
+      'finished Stories with missing media are dropped');
   }
   {
     const ordinaryDraft = { ...valid, id: 'local-ordinary-duplicate-draft', state: 'draft', readerId: 'reader-preserved',

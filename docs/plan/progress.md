@@ -71,7 +71,25 @@ Deferred items:
 |---|---|---|
 | SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired and adapter coverage exists. A development build and on-device session persistence check remain. |
 | Universal Links / App Links | **Config MET; end-to-end verification NOT MET** | Real domain, Apple Team ID, Android signing fingerprint, hosted association files, and device verification remain. |
-| Live RLS verification (local container) | **MET** | `./scripts/test-supabase-rls-docker.sh` exit 0 on 2026-10-15 ~21:05 ET: migrations, seed, `tests/rls.sql` applied with `ON_ERROR_STOP`; all 5 public tables RLS enabled + forced. Hosted project RLS not yet run. See [Supabase test evidence](../../supabase/tests/README.md). |
+| AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Native client moves any #45 AsyncStorage `sb-<project-ref>-auth-token` (and `-code-verifier`) into SecureStore, then removes it from AsyncStorage before `createClient`. Covered by `test-legacy-session-migration`. Device check remains. |
+| Release redirect allowlist (Freya finding 5) | **Implementation MET** | Release builds accept only the verified https host (`EXPO_PUBLIC_AUTH_LINK_HOST`); custom scheme is development-only and accepts Expo's real `com.alipeace.familystory:///auth/callback` form. |
+| iCloud / device backup | **NOT MET (verify)** | SecureStore uses `AFTER_FIRST_UNLOCK` (this-device keychain items are not restored to a new device, so users sign in again). Local recordings in app data are included in iCloud device backup; confirm and state this in the privacy copy. |
+| Live RLS verification (local container) | **MET** | `./scripts/test-supabase-rls-docker.sh` exit 0 on 2026-10-15 21:12:48 ET (re-run after the 21:00 commit; trimmed log below): migrations, seed, `tests/rls.sql` applied with `ON_ERROR_STOP`; all 5 public tables RLS enabled + forced. Hosted project RLS not yet run. See [Supabase test evidence](../../supabase/tests/README.md). |
+
+Trimmed passing log (2026-10-15 21:12:48 ET, exit 0):
+
+```
+      relname      | relrowsecurity | relforcerowsecurity
+ bookshelf_members | t              | t
+ bookshelves       | t              | t
+ recordings        | t              | t
+ stories           | t              | t
+ story_bookshelves | t              | t
+(5 rows)
+Supabase RLS checks passed; all public tables have RLS enabled and forced.
+```
+
+A-06 note: the 3-day expiry notice and day-7 reminder only appear when the Bookshelf screen is open; there is no push notification.
 
 **Current live RLS result:** **MET (local Docker container)**. A Codex-sandbox attempt hit `docker.sock: operation not permitted` (exit 126); re-run directly on the box passed with exit 0, all five public tables `relrowsecurity = t` and `relforcerowsecurity = t`. Not run against the hosted Supabase project.
 

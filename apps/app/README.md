@@ -14,3 +14,7 @@ pnpm start
 Use `pnpm web` to start the web target, `pnpm android` with Android Studio, the Android SDK, and a configured emulator, or `pnpm ios` on macOS with Xcode and an iOS Simulator. A physical Android or iOS device can connect through Expo Go while the development server is running.
 
 Routes are in `src/app/`.
+
+On web, Supabase auth uses the browser's `localStorage` through AsyncStorage.
+Page scripts running on the same origin can read that session, so browser
+storage does not provide the same protection as native SecureStore.
