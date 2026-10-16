@@ -53,7 +53,7 @@ export default function BookshelfScreen() {
   const [error, setError] = useState(false);
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
-  const { session, provider: authProvider } = useAuth();
+  const { session, provider: authProvider, status: authStatus } = useAuth();
   const viewer = resolveStoryViewer(session, authProvider);
   const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
@@ -408,7 +408,20 @@ export default function BookshelfScreen() {
                     )}
                   </View>
                 )}
-                {stories.length === 0 ? (
+                {!viewer ? (
+                  authStatus === 'loading' ? (
+                    <ThemedText testID="bookshelf-auth-loading">Checking your sign-in…</ThemedText>
+                  ) : (
+                    <View testID="signed-out-bookshelf" style={styles.list}>
+                      <ThemedText type="subtitle" accessibilityRole="header">
+                        Sign in to see this Bookshelf.
+                      </ThemedText>
+                      <ThemedText themeColor="textSecondary">
+                        Your Stories will appear here after you sign in.
+                      </ThemedText>
+                    </View>
+                  )
+                ) : stories.length === 0 ? (
                   <EmptyBookshelf
                     bookshelfName={bookshelf.name}
                     childName={bookshelf.childName}

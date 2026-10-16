@@ -87,7 +87,11 @@ export default function StoryPlayerScreen() {
                   We couldn&apos;t find this Story.
                 </ThemedText>
                 <ThemedText themeColor="textSecondary">
-                  It may have been removed from this Bookshelf.
+                  {viewer
+                    ? 'It may have been removed from this Bookshelf.'
+                    : authStatus === 'signed-out'
+                      ? 'Sign in to see Stories on this Bookshelf.'
+                      : 'This Story is not available to this account.'}
                 </ThemedText>
               </View>
             )}

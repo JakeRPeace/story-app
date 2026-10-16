@@ -18,7 +18,7 @@ try {
 
   assert.equal(resolveStoryViewer(null, 'supabase'), null, 'remote signed-out state has no viewer');
   assert.equal(resolveStoryViewer(null, 'other-remote-provider'), null, 'unknown providers fail closed');
-  assert.deepEqual(resolveStoryViewer(null, 'local'), { id: 'person-parent', role: 'parent' });
+  assert.equal(resolveStoryViewer(null, 'local'), null, 'local signed-out state has no viewer');
 
   const readerSession = {
     identity: { id: 'person-grandma', role: 'reader', displayName: 'Grandma' },
@@ -52,7 +52,7 @@ try {
   assert.deepEqual(resolveStoryViewer(parentSession, 'local'), {
     id: 'person-parent',
     role: 'parent',
-  });
+  }, 'an explicit local demo Parent session grants the Parent viewer');
 
   console.log('Signed-out Story viewer resolution passed.');
 } finally {

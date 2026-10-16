@@ -21,16 +21,14 @@ export function DevLoginPanel() {
         <Pressable
           key={identity.id}
           accessibilityRole="button"
-          accessibilityLabel={`Continue as ${identity.role}: ${identity.displayName}`}
+          accessibilityLabel={`Sign in as demo ${identity.role === 'reader' ? 'Reader' : 'Parent'}`}
           testID={`dev-login-${identity.role}`}
           onPress={() => signIn(identity)}
           style={({ pressed }) => [
             styles.button,
             { backgroundColor: pressed ? theme.backgroundSelected : theme.background },
           ]}>
-          <ThemedText>
-            {identity.role === 'reader' ? 'Reader' : 'Parent'}: {identity.displayName}
-          </ThemedText>
+          <ThemedText>{`Sign in as demo ${identity.role === 'reader' ? 'Reader' : 'Parent'}`}</ThemedText>
         </Pressable>
       ))}
       {session && (

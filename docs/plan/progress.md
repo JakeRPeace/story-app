@@ -92,10 +92,8 @@ Do not make production or store builds (`eas build --profile production` / `eas 
   is used, add the Play app signing key SHA-256 to assetlinks later. No
   keystore files are committed.
 - The AASA source is absent from `web/links/`, and the Pages deployment has no
-  AASA file. A stale edge/zone response may still serve the old
-  an old Team ID placeholder body at the plain URL until Jake purges
-  the peaces.lol zone or the cache expires. iOS Universal Links device
-  verification remains NOT MET until a real Apple Team ID exists.
+  AASA file. iOS Universal Links device verification remains NOT MET until a
+  real Apple Team ID exists. The stale edge response is documented below.
 - Hosted Storytime auth redirects are configured with these values; no keys or
   tokens are included here:
 
@@ -127,7 +125,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | Requirement | Status | Remaining work |
 |---|---|---|
 | SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired; adapter coverage exists. Check session persistence in a development build on a physical device. |
-| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. The source and Pages deployment have no AASA file; a stale edge/zone response may still serve an old Team ID placeholder body on the plain URL until Jake purges the peaces.lol zone or the cache expires. iOS Universal Links remain NOT MET until a real Apple Team ID exists. |
+| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. The source and Pages deployment have no AASA file; iOS verification remains NOT MET until a real Apple Team ID exists. |
 | AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Migration rereads SecureStore before deleting AsyncStorage and keeps the old value if confirmation fails. Physical-device check remains. |
 | Release redirect allowlist (Freya finding 5) | **Implementation MET** | Hosted Storytime allows only `https://story.peaces.lol/auth/callback`; custom-scheme redirects are development-only and are not on the hosted project. |
 | Live RLS verification (local container) | **MET** | PR #47's Docker direct-container run confirmed all five public tables have relrowsecurity=t and relforcerowsecurity=t. |
@@ -135,7 +133,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | EXPO_PUBLIC_AUTH_LINK_HOST in EAS env | **MET** | Set to `story.peaces.lol` for preview and production EAS environments; `.env.example` only shows a placeholder. |
 | Web session storage | **NOT MET** | Review web session storage (localStorage exposure, XSS posture) before any hosted web build. |
 | Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
-| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID is required before iOS Universal Links can be verified. The AASA source in `web/links/` and Pages deployment have no AASA file; a stale edge/zone response may still serve an old Team ID placeholder body on the plain URL until Jake purges the peaces.lol zone or the cache expires. This does not block this PR. |
+| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID and an AASA source/deployment are required before iOS Universal Links can be verified. This does not block this PR. |
 | iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
 | Async screen wiring | **NOT MET** | Screens still use useLocalStories. Keep EXPO_PUBLIC_STORY_REPOSITORY local until screens await Supabase reads. |
 | Mux | **NOT MET** | Mux integration remains future work. |
@@ -236,8 +234,8 @@ does not close A-02 or A-03.
 ### story.peaces.lol AASA (for Zidane/Freya)
 
 The AASA source in `web/links/` is absent, and the current Pages deployment has
-no AASA file. A stale edge/zone response may still serve the old
-an old Team ID placeholder body at the plain
+no AASA file. A stale edge/zone response may still serve an old Team ID
+placeholder body at the plain
 `/.well-known/apple-app-site-association` URL until Jake purges the peaces.lol
 zone or the cache expires. The `web/links/_headers` rule sets
 `Cache-Control: no-store, max-age=0` for that path. Do not redeploy Cloudflare

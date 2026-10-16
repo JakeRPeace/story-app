@@ -14,6 +14,11 @@ try {
   }).outputText);
   await writeFile(join(directory, 'sample-media.mjs'), 'export const sampleMediaByStoryId = {}, sampleClipByKey = {};');
 
+  const viewerSource = await readFile(new URL('../src/auth/story-viewer.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'story-viewer.mjs'), ts.transpileModule(viewerSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+
   const repositorySource = await readFile(new URL('../src/data/story-repository.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'story-repository.mjs'), ts.transpileModule(repositorySource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -50,11 +55,18 @@ export class NeedsCheckError extends Error {}
 `);
 
   const family = await import(pathToFileURL(join(directory, 'family.mjs')));
+  const { resolveStoryViewer } = await import(pathToFileURL(join(directory, 'story-viewer.mjs')));
   const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { localStoryRepository, createSnapshot } = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const grandma = { id: 'person-grandma', role: 'reader' };
   const auntSarah = { id: 'person-aunt-sarah', role: 'reader' };
-  const parent = { id: 'person-parent', role: 'parent' };
+  const signedOutViewer = resolveStoryViewer(null, 'local');
+  assert.equal(signedOutViewer, null, 'local signed-out sessions have no Story viewer');
+  const parentSession = {
+    identity: { id: 'person-parent', role: 'parent', displayName: 'Sample Parent' },
+  };
+  const parent = resolveStoryViewer(parentSession, 'local');
+  assert.deepEqual(parent, { id: 'person-parent', role: 'parent' }, 'explicit dev Parent sign-in resolves to the Parent viewer');
   const bookshelfId = 'bookshelf-bitsy';
 
   // Place Aunt Sarah's fixture Story between Grandma's two so next navigation
@@ -63,6 +75,8 @@ export class NeedsCheckError extends Error {}
 
   const repositories = [fixtureStoryRepository, localStoryRepository];
   for (const repository of repositories) {
+    assert.deepEqual(signedOutViewer ? repository.listStories(bookshelfId, signedOutViewer) : [], [], 'signed-out screens expose an empty Story list');
+    assert.equal(signedOutViewer ? repository.getStory('story-peter-rabbit', signedOutViewer) : undefined, undefined, 'signed-out Story routes cannot open a Story');
     const grandmaStories = repository.listStories(bookshelfId, grandma);
     const auntStories = repository.listStories(bookshelfId, auntSarah);
     const parentStories = repository.listStories(bookshelfId, parent);
