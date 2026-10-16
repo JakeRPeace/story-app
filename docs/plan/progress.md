@@ -58,6 +58,14 @@ Status: **In progress** on vivi/hosted-wiring.
 |---|---|---|---|
 | Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Confirmed `com.alipeace.familystory` package ID, EAS development/preview/production build profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
 
+## Draft PR — Reader-scoped Stories and hosted nits (stacked on #49)
+
+Status: **In progress** on vivi/reader-filter.
+
+| Draft PR | Status | Branch | Notes |
+|---|---|---|---|
+| Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning. |
+
 The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
 a peacefamily identifier; it was reverted and Jake locked
 `com.alipeace.familystory`. The EAS-managed Android upload keystore for
@@ -141,7 +149,7 @@ work is deferred and is not a prerequisite for this PR.
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
-| Roadmap 1: Your Library → Bookshelf → Story navigation | Not started | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged) | PR #38 supplies stack headers for current fixture routes; add real Your Library and multi-Bookshelf routes, preserve the originating Bookshelf in Player navigation, and keep Reader visibility scoped. |
+| Roadmap 1: Your Library → Bookshelf → Story navigation | In progress | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged); draft stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Reader Story visibility is now repository-scoped; add real Your Library and multi-Bookshelf routes and preserve the originating Bookshelf in Player navigation. |
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |

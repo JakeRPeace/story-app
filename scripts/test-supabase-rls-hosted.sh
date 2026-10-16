@@ -6,6 +6,11 @@ project_ref="${SUPABASE_PROJECT_REF:-}"
 access_token="${SUPABASE_ACCESS_TOKEN:-}"
 timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 
+if [[ -z "$project_ref" ]]; then
+  echo 'Set SUPABASE_PROJECT_REF in the environment to the hosted project ref.' >&2
+  exit 2
+fi
+
 rls_sql="SELECT c.relname AS table_name,
        c.relrowsecurity,
        c.relforcerowsecurity

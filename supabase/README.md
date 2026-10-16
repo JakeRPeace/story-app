@@ -111,6 +111,11 @@ fixed empty `search_path`, and must be owned by a role with `BYPASSRLS` (the
 local Supabase `postgres` role). `FORCE ROW LEVEL SECURITY` applies to table
 owners that do not bypass RLS, so the definer owner must retain that attribute.
 
+Migration 0002 revokes `anon` default privileges, and 0003 revokes
+`authenticated` default privileges. Every new public table therefore needs
+explicit, minimal grants where access is required, plus enabled and forced RLS
+with policies before app use.
+
 The hosted project must use a US region. `config.toml` configures local CLI
 services only and does not select a hosted region. Confirm the region in the
 Supabase project settings before any hosted use.

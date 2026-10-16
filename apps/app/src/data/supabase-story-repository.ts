@@ -1,4 +1,4 @@
-import type { StoryRepository, StorySummary, BookshelfSummary } from '@/data/story-repository';
+import type { StoryRepository, StorySummary, BookshelfSummary, StoryViewer } from '@/data/story-repository';
 import { getSupabaseClient } from '@/data/supabase-client';
 import {
   mapBookshelfRecord,
@@ -37,7 +37,7 @@ export const supabaseStoryRepository: StoryRepository = {
     return data ? mapBookshelfRecord(data) : undefined;
   },
 
-  async listStories(bookshelfId: string): Promise<StorySummary[]> {
+  async listStories(bookshelfId: string, _viewer: StoryViewer): Promise<StorySummary[]> {
     const client = await getSupabaseClient();
     const { data, error } = await client
       .from('story_bookshelves')
@@ -52,7 +52,7 @@ export const supabaseStoryRepository: StoryRepository = {
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   },
 
-  async getStory(storyId: string): Promise<StorySummary | undefined> {
+  async getStory(storyId: string, _viewer: StoryViewer): Promise<StorySummary | undefined> {
     const client = await getSupabaseClient();
     const { data, error } = await client
       .from('stories')
@@ -79,8 +79,9 @@ export const supabaseStoryRepository: StoryRepository = {
   async getNextStory(
     bookshelfId: string,
     storyId: string,
+    viewer: StoryViewer,
   ): Promise<StorySummary | undefined> {
-    const stories = await supabaseStoryRepository.listStories(bookshelfId);
+    const stories = await supabaseStoryRepository.listStories(bookshelfId, viewer);
     const currentIndex = stories.findIndex((story) => story.id === storyId);
     return currentIndex < 0 ? undefined : stories[currentIndex + 1];
   },

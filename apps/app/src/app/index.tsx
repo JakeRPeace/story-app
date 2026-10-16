@@ -32,6 +32,7 @@ import {
   draftNotice,
   isDraftReminderDismissed,
 } from '@/data/draft-expiry-notice';
+import type { StoryViewer } from '@/data/story-repository';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
@@ -53,8 +54,13 @@ export default function BookshelfScreen() {
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const { session, provider: authProvider } = useAuth();
+  const viewer: StoryViewer = {
+    id: session?.identity.id ?? 'person-parent',
+    role: session?.identity.role ?? 'parent',
+  };
+  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const bookshelf = storyRepository.getDefaultBookshelf();
-  const stories = bookshelf ? storyRepository.listStories(bookshelf.id) : [];
+  const stories = bookshelf ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
 
@@ -68,7 +74,6 @@ export default function BookshelfScreen() {
     }
   }, [refreshing, retryLoad]);
 
-  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const recovered = reader ? listRecoveredRecordings() : [];
@@ -419,6 +424,11 @@ export default function BookshelfScreen() {
                   />
                 ) : (
                   <View style={styles.list}>
+                    {reader && (
+                      <ThemedText type="subtitle" accessibilityRole="header">
+                        Your Stories
+                      </ThemedText>
+                    )}
                     {stories.map((story) => (
                       <StoryCard key={story.id} story={story} />
                     ))}

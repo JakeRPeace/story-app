@@ -10,7 +10,9 @@ import { StoryNote } from '@/components/story-note';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
+import { useAuth } from '@/auth/auth-provider';
 import { useLocalStories, storyRepository } from '@/data';
+import type { StoryViewer } from '@/data/story-repository';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -34,11 +36,16 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  */
 export default function StoryPlayerScreen() {
   const { repository, hydrated, loadError, retryLoad } = useLocalStories();
+  const { session } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const story = id ? repository.getStory(id) : undefined;
+  const viewer: StoryViewer = {
+    id: session?.identity.id ?? 'person-parent',
+    role: session?.identity.role ?? 'parent',
+  };
+  const story = id ? repository.getStory(id, viewer) : undefined;
   const bookshelf = repository.getDefaultBookshelf();
   const nextStory =
-    story && bookshelf ? repository.getNextStory(bookshelf.id, story.id) : undefined;
+    story && bookshelf ? repository.getNextStory(bookshelf.id, story.id, viewer) : undefined;
 
 
   return (
