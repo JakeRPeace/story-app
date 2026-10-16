@@ -60,14 +60,6 @@ export default function StoryPlayerScreen() {
       <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
-            {bookshelf && (
-              <PlayerLinkButton
-                href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }}
-                label="Back to Bookshelf"
-                testID="player-back-to-bookshelf"
-                variant="tertiary"
-              />
-            )}
             {loadError && (
               <View style={styles.meta}>
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>

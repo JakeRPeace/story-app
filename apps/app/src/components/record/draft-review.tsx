@@ -7,6 +7,7 @@ import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from '@/data';
 import type { StorySummary } from '@/data/story-repository';
+import { usePlayableSources } from '@/components/player/use-playable-sources';
 
 /** A paused preview and an optional family note, held in memory until Finish. */
 export function DraftReview({ source, listenerName, title, onChangeTitle, note, onChangeNote, busy }: {
@@ -18,8 +19,11 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
   onChangeNote(note: string): void;
   busy: boolean;
 }) {
-  const sources = source === undefined ? [] : Array.isArray(source) ? source : [source];
-  const player = useVideoPlayer(sources[0] ?? null);
+  const playbackSources = source === undefined ? [] : Array.isArray(source) ? source : [source];
+  const { sources: resolvedSources, failed: sourceResolutionFailed } = usePlayableSources(playbackSources);
+  const sources = resolvedSources ?? [];
+  const sourceResolutionPending = resolvedSources === undefined && !sourceResolutionFailed;
+  const player = useVideoPlayer(resolvedSources?.[0] ?? null);
   const segmentIndexRef = useRef(0);
   const { status } = useEvent(player, 'statusChange', { status: player.status });
   useEventListener(player, 'playToEnd', () => {
@@ -33,9 +37,11 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
   const titleLength = Array.from(title).length;
   const noteLength = Array.from(note).length;
   const videoLabel = 'Review your recorded Story';
+  const showPlaybackError = sourceResolutionFailed || (!sourceResolutionPending && (source === undefined || status === 'error'));
 
   return (
     <View style={styles.content}>
+      {__DEV__ ? <DraftPlaybackErrorListener player={player} /> : null}
       <View
         style={styles.preview}
         {...(Platform.OS === 'web' ? { role: 'group' as const, 'aria-label': videoLabel } : null)}>
@@ -50,7 +56,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           testID="draft-preview"
         />
       </View>
-      {(source === undefined || status === 'error') && (
+      {showPlaybackError && (
         <ThemedText>We couldn&apos;t play this take. You can still finish or record again.</ThemedText>
       )}
       <View style={styles.note}>
@@ -116,6 +122,15 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
       </View>
     </View>
   );
+}
+
+function DraftPlaybackErrorListener({ player }: { player: ReturnType<typeof useVideoPlayer> }) {
+  useEventListener(player, 'statusChange', ({ status }) => {
+    if (status === 'error') {
+      console.warn('[draft-review] playback error draft');
+    }
+  });
+  return null;
 }
 
 const styles = StyleSheet.create({

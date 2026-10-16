@@ -99,6 +99,8 @@ export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
+export const safePlaybackErrorMessage = message => message || 'unknown';
+export const usePlayableSources = sources => ({ sources, failed: false });
 export const useVideoPlayer = source => {
   ui.sources.push(source);
   return { status: 'readyToPlay', addListener: () => ({ remove() {} }) };
@@ -703,7 +705,7 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       ui.storyId = base.id; ui.bookshelfId = base.bookshelfId; ui.hooks = [];
       let details = render(Details);
       assert.equal(nodes(details).filter(node => node.props?.testID === 'story-note').length, 1);
-      assert.equal(byId(details, 'player-back-to-bookshelf').props.href.params.id, base.bookshelfId);
+      assert.equal(nodes(details).some(node => node.props?.testID === 'player-back-to-bookshelf'), false);
       assert.equal(byId(details, 'story-title-edit-input').props.value, 'A Story at Sunset');
       assert.equal(byId(details, 'story-title-edit-input').props.maxLength, 60);
       assert.equal(byId(details, 'story-title-edit-counter').props.children, '17/60');

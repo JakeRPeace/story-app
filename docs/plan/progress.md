@@ -301,3 +301,24 @@ placeholder body at the plain
 zone or the cache expires. The `web/links/_headers` rule sets
 `Cache-Control: no-store, max-age=0` for that path. Do not redeploy Cloudflare
 for this stale response; Android is unaffected and iOS waits on a real Team ID.
+
+### Native sample playback in Expo Go (vivi/native-sample-playback)
+
+Android Expo Go via the https tunnel showed "We couldn't play this story right
+now" for bundled sample Stories while web played. expo-video 57 turns a
+`require()` asset number into the remote Metro URL
+(`/assets/?unstable_path=…/x.mp4?platform=android&hash=…`, no file extension in
+the path); the clip serves over the tunnel (200/206, `video/mp4`), so the
+suspected cause is ExoPlayer failing on that dev-server URL rather than
+cleartext (the tunnel bundle URL is https). Players now resolve bundled
+numbers with `Asset.fromModule(...).downloadAsync()` on native and play the
+local file URI; web is unchanged. A `__DEV__`-only log
+`[story-player] playback error story=<id> message=<redacted message>` (ids
+only, URIs stripped) confirms on device if anything still fails.
+
+- Roadmap 12 follow-up: local `deleteStory` has no role check yet; add a
+  Parent/Reader-owner check when the delete control is built.
+- Record opened from Your Library now labels its back button "Your Library".
+- Web export now includes `+not-found.html` (new `+not-found` route).
+- Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.
+- Player screen: removed the redundant in-page "Back to Bookshelf" link. The header back button (44pt minimum target, accessibilityLabel "Back to Bookshelf") goes back only when the previous route is the origin Bookshelf; otherwise (cold deep link, where the `index` anchor puts the Library underneath) it replaces to the origin Bookshelf from `bookshelfId` (first value if an array) or the repository lookup, else `/`. Tested in `scripts/test-player-back.mjs`.
