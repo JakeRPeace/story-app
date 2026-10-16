@@ -23,6 +23,7 @@ This is a dated index. The [decision register](../architecture/decision-register
 | 2026-10-15 | **Listener notes (via #39):** optional Reader note to the listener is in product. #39 merged with the note; PRD requirement added. | Decided (assumption from #39 merge) |
 | 2026-10-15 | **Story title (Jake, 2026-10-15, relayed by Zidane):** the Reader can give each Story an optional title, entered on the post-recording review screen where the listener note is added. See the [behavior spec](#story-title-behavior-spec) and Roadmap 14. | Decided by Jake; plan only |
 | 2026-10-15 | **Story title editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time; a narrow exception to submitted-Story immutability. | Decided by Jake |
+| 2026-10-16 | **Story title default and backups (Freya, 2026-10-16):** titles are stripped from local recovery backups, and a missing title shows **Untitled Story**. Garnet aligned the PRD default: Book title for a Book Reading, the prompt for a Personal Story, otherwise “Untitled Story” (replaces “[Reader name]'s Story”). Cap stays 60 characters, trimmed (code moves from 120 to 60 in #51). | Decided by Freya |
 | 2026-10-15 | **Invites, notifications, removed Readers (Jake, 2026-10-15, relayed by Zidane):** email invitations expire after 7 days; Parents get in-app notifications only; removed Readers lose access, including to their own past Stories, until re-invited. | Decided by Jake |
 | 2026-10-15 | **Deferred (Jake, 2026-10-15):** recording limits (30 min / 720p / 10 Mbps) until measured on a physical phone; paid Mux usage until testing nears the free 10-video limit. | Deferred with triggers |
 | 2026-10-15 | **Cloud milestone (Jake, 2026-10-15, relayed by Zidane):** after navigation, UI, and draft status/review playback work, build Supabase email magic-link Auth and database plus Mux video on free tiers. Keep the local StoryRepository and AuthProvider implementations available behind their seams. A-08 and Freya's privacy sign-off gate use of family media in the cloud. | Decided by Jake; implementation not started |
@@ -54,12 +55,12 @@ Optional subline under the banner: “Unsent drafts are removed after 14 days.�
 Source: Jake, 2026-10-15 (relayed by Zidane). Full copy in [PRD §9.14](../design/product-requirements.md).
 
 - Field on the review screen next to the listener note. Label **Story title (optional)**, placeholder **Give your Story a name**.
-- **Assumption (logged):** max 60 characters, trimmed; empty means no title.
-- **Assumption (logged):** with no title, a Book Reading shows the Book title; a Personal Story shows its prompt, or **[Reader name]'s Story**. Display-only, never stored.
+- Max 60 characters, trimmed; empty means no title.
+- **Default (Freya, 2026-10-16):** with no title, a Book Reading shows the Book title; a Personal Story shows its prompt; otherwise **Untitled Story**. Display-only, never stored.
 - **Assumption (logged):** a §9.10 Personal Story title prefills the field.
 - **Editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time, including after submission. Narrow exception to Roadmap 12's “submitted Stories can't be edited,” which otherwise still applies.
 - **Assumption (logged):** after submission, edit from **Edit title** in the Story's menu on the card and in the Player.
-- Privacy: titles are treated like notes. Logs, error reports, and Mux metadata carry IDs only, never the title (Freya's rule).
+- Privacy: titles are treated like notes. Logs, error reports, and Mux metadata carry IDs only, never the title (Freya's rule). Titles are stripped from local recovery backups (Freya, 2026-10-16), so a draft or Story restored from a backup has no title and shows the default.
 
 ## Assumptions logged for implementation
 

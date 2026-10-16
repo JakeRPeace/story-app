@@ -15,6 +15,7 @@
 - **Local storage:** recordings live in app-private storage until the server confirms the upload; then the local copy is deleted. The Expo proof of concept has no app-level media encryption. Platform-managed file protection is an **Assumption (logged)** pending physical-device verification; do not claim that current local media is encrypted at rest until verified. App-level encryption is separate roadmap work.
 - **Expiry:** unsent drafts expire on a fixed schedule, on the device and on the server (abandoned uploads are purged; ties into A-05 item 9).
 - **Logs:** IDs only. Never media URLs, file names, Story titles, or people's names.
+- **Recovery backups:** Story titles are stripped from local recovery backups (Freya, 2026-10-16); a draft restored from a backup shows the default title (Book title, prompt, or “Untitled Story”).
 - **Deletion (A-05):** deleting removes every copy, including thumbnails, renditions, CDN and offline copies; backup restores reapply deletions.
 
 ## The core promise (one sentence)

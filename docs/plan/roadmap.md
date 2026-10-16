@@ -708,10 +708,10 @@ Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Sto
 ### Acceptance criteria
 
 - The review screen shows **Story title (optional)** with placeholder **Give your Story a name**, alongside the listener note.
-- Input is capped at 60 characters and trimmed; empty saves no title (**Assumption (logged)**).
+- Input is capped at 60 characters and trimmed; empty saves no title.
 - A §9.10 Personal Story title prefills the field (**Assumption (logged)**).
-- With no title, cards and Player show the Book title, the Personal Story prompt, or “[Reader name]'s Story” (**Assumption (logged)**); the default is never stored.
-- The title survives Record Again, relaunch, draft recovery, and upload; existing drafts and Stories migrate with no title and lose nothing.
+- With no title, cards and Player show the Book title (Book Reading), the prompt (Personal Story), or otherwise “Untitled Story” (Freya, 2026-10-16); the default is never stored.
+- The title survives Record Again, relaunch, recovery from the primary manifest, and upload. It is stripped from local recovery backups (Freya, 2026-10-16); a draft restored from a backup has no title and shows the default; existing drafts and Stories migrate with no title and lose nothing.
 - The title never appears in logs, error reports, analytics, or Mux metadata; tests assert IDs only.
 - The owning Reader can edit the title at any time, including after submission (Jake, 2026-10-15), from **Edit title** in the Story's menu on the card and in the Player (**Assumption (logged)**). Same limit and default rules; clearing restores the default. Parents and other Readers cannot edit it. Editing requires an active Reader relationship to a Bookshelf where the Story is available: a removed Reader cannot edit until re-invited (Jake, 2026-10-15 removal rule). A later edit does not rewrite an already-delivered Parent notification (**Assumption (logged)**). The edit updates only the title field and never touches media, attribution, Bookshelf links, or the note.
 
@@ -719,7 +719,7 @@ Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Sto
 
 - **Permissions:** only the owning Reader sets or edits the title (server-enforced after submission); anyone who can watch the Story on that Bookshelf sees it.
 - **Deletion:** deleting or discarding the Story/draft removes the title with it.
-- **Privacy:** same as listener notes; IDs only outside the Story record.
+- **Privacy:** same as listener notes; IDs only outside the Story record. Titles are never written to local recovery backups (Freya, 2026-10-16).
 
 ## 15. Recording setup and controls
 
