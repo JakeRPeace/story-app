@@ -113,6 +113,7 @@ and physical-device verification are complete.
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry are Assumption (logged); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |
 | Roadmap 11: Book and prompt selection | Not started | — (no PR yet) | Open Library, US only, manual entry fallback (P-02). Search and manual entry share the same US public-domain eligibility rule. |
 | Roadmap 12: Story sharing, deletion, and notifications | Not started | — (no PR yet) | Preserve one Story across Bookshelves; implement A-05 recovery/erasure, P-05 confirm-then-Recently-Deleted Undo, and the Assumption (logged) in-app Parent notification. |
+| Roadmap 14: Optional Story title | Not started | — (no PR yet) | Jake, 2026-10-15. Plan in this PR; post-submission editing pending Jake. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
 | Physical-device recording-recovery checklist | Not started | [PR #18](https://github.com/ali-peace/story-app/pull/18) | PR #18 added the checklist; no complete device results are recorded yet. |
 

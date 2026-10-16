@@ -693,6 +693,33 @@ The PRD includes adding an existing Story to other Bookshelves, removing availab
 - **Notification delivery:** Event creation is idempotent on submission ID. In-app delivery, mark-read, and Story destination are **Assumption (logged)**; delivery must not notify the wrong Parent or disclose another Bookshelf's Story.
 - **Privacy gate:** Do not use real family media until the A-08/counsel/processor prerequisites and item 13 operations acceptance pass.
 
+## 14. Optional Story title
+
+### Context
+
+Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Story an optional title on the post-recording review screen, where the listener note is added. Plan only; not implemented. Spec: [PRD §9.14](../design/product-requirements.md) and [decisions](decisions.md#story-title-behavior-spec).
+
+### Exact files and modules
+
+- Draft review screen and note input (from PR #39), Story/draft types and the local manifest, StoryRepository, Story card and Player heading; exact paths named in the implementation PR.
+- Supabase Story record from item 4, when cloud work lands.
+
+### Acceptance criteria
+
+- The review screen shows **Story title (optional)** with placeholder **Give your Story a name**, alongside the listener note.
+- Input is capped at 60 characters and trimmed; empty saves no title (**Assumption (logged)**).
+- A §9.10 Personal Story title prefills the field (**Assumption (logged)**).
+- With no title, cards and Player show the Book title, the Personal Story prompt, or “[Reader name]'s Story” (**Assumption (logged)**); the default is never stored.
+- The title survives Record Again, relaunch, draft recovery, and upload; existing drafts and Stories migrate with no title and lose nothing.
+- The title never appears in logs, error reports, analytics, or Mux metadata; tests assert IDs only.
+- Editing after submission is out of scope until Jake decides (conflicts with item 12's Reader immutability).
+
+### Behavior spec
+
+- **Permissions:** only the owning Reader sets the title; anyone who can watch the Story on that Bookshelf sees it.
+- **Deletion:** deleting or discarding the Story/draft removes the title with it.
+- **Privacy:** same as listener notes; IDs only outside the Story record.
+
 ## 13. Production operations and real-data readiness
 
 ### Context

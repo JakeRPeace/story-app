@@ -79,6 +79,7 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 ### Included
 
 - Optional short Reader note to the listener at draft review (see §9.14; shipped in PR #39).
+- Optional Reader-given Story title at draft review (see §9.14; decided 2026-10-15, not yet built).
 
 - Account creation, sign-in, and a basic personal profile.
 - Parent creation of a child and that child's Bookshelf.
@@ -455,6 +456,17 @@ Show a preview and the selected Story details plus recipient, e.g., **The Tale o
 
 **Optional note to the listener (PR #39):** On the review screen, the Reader may add an optional short note addressed to the child/listener (for example “Note to Bitsy”). Cap at 280 characters; an empty note is omitted. Anyone who can watch the Story on that Bookshelf can see the note. When present, show it on Story details and in the Player as a note from the Reader (for example “A note from Grandma”). Deleting the Story removes the note. Notes are family content: do not log note text.
 
+**Optional Story title (Jake, 2026-10-15, relayed by Zidane):** On the same review screen, above the note, the Reader may give the Story an optional title. See [decisions](../plan/decisions.md#story-title-behavior-spec) and Roadmap 14.
+
+- **Field copy:** label **Story title (optional)**; placeholder **Give your Story a name**. Light-only, per the Watercolor Garden v1 rule.
+- **Prefill:** a Personal Story title entered on the §9.10 screen prefills this field; the Reader can change or clear it here (**Assumption (logged)**).
+- **Max length:** 60 characters; trim leading/trailing spaces; an empty or all-space title counts as no title (**Assumption (logged)**).
+- **Default when there is no title (Assumption (logged)):** a Book Reading shows the Book title (as today). A Personal Story shows its prompt when one was chosen, otherwise **[Reader name]'s Story** (for example **Grandma's Story**). The card and Player already show “Read by [Reader name]” and the date, so the default does not repeat the date. The default is display-only and is never saved as the title.
+- **Display:** when present, the Reader's title is the card and Player heading in place of the Book title or default; a Book Reading still shows its book cover and Book title as secondary text (**Assumption (logged)**). The Parent notification uses the title when present.
+- **Editing:** the Reader can change the title at review, as often as they like, until the Story is added. Editing after submission (by the owning Reader, from the same place as the note) is **proposed, pending Jake**: it conflicts with Roadmap 12's “Reader-submitted Stories are immutable to Readers,” and no note-edit-after-submission spec exists yet.
+- **Visibility:** anyone who can watch the Story on that Bookshelf sees the title, like the note. Deleting the Story removes the title.
+- **Privacy (Freya's rule, same as notes):** titles are family content. Logs, error reports, analytics, and Mux metadata carry IDs only, never the title (see the note rule above, the [A-06 memo](../decisions/A-06-recording-upload-recovery.md) “Logs: IDs only… never Story titles”, and the [A-08 memo](../decisions/A-08-region-residency-storage.md) “IDs only (no titles or names)”).
+
 Actions:
 
 - **Watch**
@@ -637,7 +649,7 @@ This section describes information the product needs to represent; it does not p
 | **Reader relationship** | Connects a Person to a Bookshelf; records status such as pending, active, removed, declined, or expired as needed for the product experience. |
 | **Invitation** | Invited name/contact, selected Bookshelves, status, and the ability to cancel/resend where appropriate. |
 | **Book** | Title, optional author, public-domain eligibility for the supported territory, book cover when available, and source reference when selected. Manually entered Books require a public-domain confirmation. |
-| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, optional short note to the listener (PR #39), Reader, creation date, upload/submission state, and Bookshelves where it is available. |
+| **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, optional short note to the listener (PR #39), optional Reader-given Story title (max 60 characters; Jake, 2026-10-15), Reader, creation date, upload/submission state, and Bookshelves where it is available. |
 | **Story–Bookshelf availability** | The relationship that determines which Bookshelves can access a Story. This enables sharing without duplication. |
 | **Notification** | Recipient, trigger, content, delivery/read state, and destination such as a newly added Story. |
 

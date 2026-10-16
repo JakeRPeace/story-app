@@ -21,6 +21,7 @@ This is a dated index. The [decision register](../architecture/decision-register
 | 2026-10-15 | **P-06 — Operations:** Jake and Ali own operations. EAS for builds/releases, Supabase built-in backups, family email inbox for privacy requests (Jake, 2026-10-15, relayed by Zidane). | Decided by Jake |
 | 2026-10-15 | **App icon:** Jake picked icon option 1 (book with blossoms) from the Codex v1 reference (`docs/plan/assets/v1.png`). Replace the current app icon and splash with it. | Decided by Jake |
 | 2026-10-15 | **Listener notes (via #39):** optional Reader note to the listener is in product. #39 merged with the note; PRD requirement added. | Decided (assumption from #39 merge) |
+| 2026-10-15 | **Story title (Jake, 2026-10-15, relayed by Zidane):** the Reader can give each Story an optional title, entered on the post-recording review screen where the listener note is added. See the [behavior spec](#story-title-behavior-spec) and Roadmap 14. | Decided by Jake; plan only |
 | 2026-10-15 | **Cloud milestone (Jake, 2026-10-15, relayed by Zidane):** after navigation, UI, and draft status/review playback work, build Supabase email magic-link Auth and database plus Mux video on free tiers. Keep the local StoryRepository and AuthProvider implementations available behind their seams. A-08 and Freya's privacy sign-off gate use of family media in the cloud. | Decided by Jake; implementation not started |
 
 ## A-06 draft expiry behavior spec
@@ -44,6 +45,17 @@ Optional subline under the banner: “Unsent drafts are removed after 14 days.�
 - **Assumption (logged): day counting.** “Days left” is whole days remaining, rounded up from elapsed hours since createdAt (3 days left from 264 hours); the banner shows on the next Bookshelf visit.
 - **Day-7 reminder (decided by Jake, 2026-10-15):** keep the day-7 “You have a Story waiting to be added” reminder alongside the 3-day expiry warning, with its existing actions (Finish, Review, Discard, Dismiss). Dismissing the day-7 reminder never suppresses the 3-day expiry warning; once the 3-day warning applies, it replaces the day-7 reminder on that card. The 168-hour threshold and per-draft dismissal remain **Assumption (logged)**.
 - The warning is shown only to the Reader who owns the draft, never to Parents.
+
+## Story title behavior spec
+
+Source: Jake, 2026-10-15 (relayed by Zidane). Full copy in [PRD §9.14](../design/product-requirements.md).
+
+- Field on the review screen next to the listener note. Label **Story title (optional)**, placeholder **Give your Story a name**.
+- **Assumption (logged):** max 60 characters, trimmed; empty means no title.
+- **Assumption (logged):** with no title, a Book Reading shows the Book title; a Personal Story shows its prompt, or **[Reader name]'s Story**. Display-only, never stored.
+- **Assumption (logged):** a §9.10 Personal Story title prefills the field.
+- Editable at review until the Story is added. **Pending Jake:** editing after submission conflicts with Roadmap 12 (“Reader-submitted Stories are immutable to Readers”).
+- Privacy: titles are treated like notes. Logs, error reports, and Mux metadata carry IDs only, never the title (Freya's rule).
 
 ## Assumptions logged for implementation
 
