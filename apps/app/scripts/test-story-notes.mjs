@@ -99,6 +99,8 @@ export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
+export const safePlaybackErrorMessage = message => message || 'unknown';
+export const usePlayableSources = sources => ({ sources, failed: false });
 export const useVideoPlayer = source => {
   ui.sources.push(source);
   return { status: 'readyToPlay', addListener: () => ({ remove() {} }) };

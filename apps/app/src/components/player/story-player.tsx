@@ -1,5 +1,5 @@
 import { useEventListener } from 'expo';
-import { useVideoPlayer, VideoView } from 'expo-video';
+import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -9,6 +9,8 @@ import {
   PlayerLinkButton,
 } from '@/components/player/player-buttons';
 import { consumeAutoplay, requestAutoplay } from '@/components/player/autoplay-intent';
+import { safePlaybackErrorMessage } from '@/components/player/safe-playback-error-message';
+import { usePlayableSources } from '@/components/player/use-playable-sources';
 import { StoryNote } from '@/components/story-note';
 import {
   hasMediaError,
@@ -45,10 +47,13 @@ export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true }: 
 }
 
 function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string }) {
-  const sources = story.playbackSource === undefined
+  const playbackSources = story.playbackSource === undefined
     ? []
     : Array.isArray(story.playbackSource) ? story.playbackSource : [story.playbackSource];
-  const source = sources[0] ?? null;
+  const { sources: resolvedSources, failed: sourceResolutionFailed } = usePlayableSources(playbackSources);
+  const sources = resolvedSources ?? [];
+  const source = resolvedSources?.[0] ?? null;
+  const sourceResolutionPending = resolvedSources === undefined && !sourceResolutionFailed;
   const player = useVideoPlayer(source);
   const viewRef = useRef<VideoView>(null);
   const segmentIndexRef = useRef(0);
@@ -81,8 +86,8 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
     () => false,
   );
 
-  const hasClip = sources.length > 0;
-  const failed = !hasClip || loadFailed || playRefused;
+  const hasClip = playbackSources.length > 0;
+  const failed = sourceResolutionFailed || (!sourceResolutionPending && (!hasClip || loadFailed || playRefused));
   // Native controls exist only while no card covers the player, so keyboard and
   // screen-reader users can't reach hidden controls behind Play/Up Next/The End/error.
   const showControls = phase === 'playing' && !failed;
@@ -117,12 +122,18 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
     setPlayRefused(true);
   }, []);
 
+  useEffect(() => {
+    if (__DEV__ && sourceResolutionFailed) {
+      console.warn(`[story-player] source resolve failed story=${story.id}`);
+    }
+  }, [sourceResolutionFailed, story.id]);
+
   // Start right away only when the person tapped "Play Next Story" on the previous Story.
   useEffect(() => {
-    if (hasClip && container && consumeAutoplay(story.id)) {
+    if (hasClip && !sourceResolutionPending && container && consumeAutoplay(story.id)) {
       playMedia(player, container).catch(handlePlaybackRejection);
     }
-  }, [player, hasClip, container, story.id, handlePlaybackRejection]);
+  }, [player, hasClip, sourceResolutionPending, container, story.id, handlePlaybackRejection]);
 
   // Classify rejections by name only; nothing is logged or rethrown.
   const play = () => {
@@ -141,7 +152,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
     }
   };
   const tryAgain = () => {
-    if (!hasClip) return;
+    if (!hasClip || sourceResolutionPending || source === null) return;
     segmentIndexRef.current = 0;
     setPhase('playing');
     setPlayRefused(false);
@@ -150,6 +161,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
 
   return (
     <View style={styles.stage}>
+      {__DEV__ ? <StoryPlaybackErrorListener player={player} storyId={story.id} /> : null}
       {/*
         expo-video's web <video> drops accessibility props, so on web the name
         sits on a labelled group around it; native keeps it on the VideoView.
@@ -194,7 +206,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
             )}
           </View>
         </Overlay>
-      ) : phase === 'ready' ? (
+      ) : sourceResolutionPending ? null : phase === 'ready' ? (
         <Pressable
           style={({ pressed }) => [styles.playScrim, pressed && styles.pressed]}
           onPress={play}
@@ -246,6 +258,15 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
       ) : null}
     </View>
   );
+}
+
+function StoryPlaybackErrorListener({ player, storyId }: { player: VideoPlayer; storyId: string }) {
+  useEventListener(player, 'statusChange', ({ status, error }) => {
+    if (status === 'error') {
+      console.warn(`[story-player] playback error story=${storyId} message=${safePlaybackErrorMessage(error?.message)}`);
+    }
+  });
+  return null;
 }
 
 function BackToBookshelf({ bookshelfId }: { bookshelfId?: string }) {
