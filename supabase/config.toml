@@ -15,3 +15,6 @@ shadow_port = 54320
 [db.seed]
 enabled = true
 sql_paths = ["./seed.sql"]
+
+[functions.mux-upload]
+verify_jwt = true

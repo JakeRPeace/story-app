@@ -9,7 +9,8 @@ DECLARE
     'bookshelf_members',
     'stories',
     'story_bookshelves',
-    'recordings'
+    'recordings',
+    'story_uploads'
   ];
   table_count integer;
   public_table_count integer;
@@ -48,11 +49,11 @@ BEGIN
   WHERE n.nspname = 'public'
     AND c.relkind = 'r';
 
-  IF public_table_count <> 5
-     OR table_count <> 5
-     OR enabled_count <> 5
-     OR forced_count <> 5 THEN
-    RAISE EXCEPTION 'Expected all five public tables to have enabled and forced RLS';
+  IF public_table_count <> 6
+     OR table_count <> 6
+     OR enabled_count <> 6
+     OR forced_count <> 6 THEN
+    RAISE EXCEPTION 'Expected all six public tables to have enabled and forced RLS';
   END IF;
 
   SELECT count(*),
@@ -60,7 +61,12 @@ BEGIN
          count(*) FILTER (
            WHERE f.proname IN (
              'is_current_user_bookshelf_member',
-             'can_current_user_access_story'
+             'can_current_user_access_story',
+             'is_current_user_bookshelf_reader',
+             'can_read_story_media',
+             'can_write_story_media',
+             'can_publish_story_upload',
+             'can_link_story_upload'
            )
          )
     INTO definer_count, bypass_owner_count, expected_definer_count
@@ -70,8 +76,8 @@ BEGIN
   WHERE n.nspname = 'private'
     AND f.prosecdef;
 
-  IF definer_count <> 2
-     OR expected_definer_count <> 2
+  IF definer_count <> 7
+     OR expected_definer_count <> 7
      OR bypass_owner_count <> definer_count THEN
     RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
   END IF;
@@ -80,7 +86,8 @@ BEGIN
      OR has_table_privilege('anon', 'public.bookshelf_members', 'SELECT')
      OR has_table_privilege('anon', 'public.stories', 'SELECT')
      OR has_table_privilege('anon', 'public.story_bookshelves', 'SELECT')
-     OR has_table_privilege('anon', 'public.recordings', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.recordings', 'SELECT')
+     OR has_table_privilege('anon', 'public.story_uploads', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
   END IF;
 
@@ -96,6 +103,8 @@ BEGIN
      OR has_column_privilege('authenticated', 'public.stories', 'story_type', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'UPDATE')
+     OR has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE') THEN
     RAISE EXCEPTION 'Authenticated must not update other Story columns';
   END IF;
@@ -542,5 +551,8 @@ BEGIN
   END IF;
 END
 $$;
+
+RESET ROLE;
+\ir storage-rls.sql
 
 ROLLBACK;
