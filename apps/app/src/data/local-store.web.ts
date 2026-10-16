@@ -1,4 +1,4 @@
-import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
@@ -33,7 +33,7 @@ function quarantine(name: string, backup: string): void {
   if (manifestSource) {
     try {
       JSON.parse(contents);
-      contents = backupWithoutNotes(contents);
+      contents = backupWithoutStoryContent(contents);
     } catch {
       contents = parseFailedMarker();
       target = parseFailedBackupKey(backup.startsWith(`${key}.corrupt-`) ? backup : name);
@@ -213,7 +213,7 @@ export const localStore = {
         json = window.localStorage.getItem(name);
       } catch { continue; } // A failed read keeps the source bytes untouched.
       if (json === null || name.includes('.bad-')) continue;
-      try { next = backupWithoutNotes(json); }
+      try { next = backupWithoutStoryContent(json); }
       catch {
         try {
           await this.disableSweep('unreadable-backup');
@@ -293,7 +293,7 @@ export const localStore = {
     if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
     const records = [...manifest.stories, ...current];
     const liveIds = new Set(manifest.stories.map((record: { id?: unknown } | null) => record?.id));
-    const deleted = entries.filter((entry) => !liveIds.has(entry.id));
+    const deleted = entries.filter((entry) => !entry.mediaOnly && !liveIds.has(entry.id));
     const removals = deleted.map((entry) => entry.id);
     await this.writeTombstones([...this.tombstones(), ...removals], false, records);
   },
@@ -374,7 +374,7 @@ export const localStore = {
   async manifestReferences(path: string): Promise<boolean> {
     const json = typeof window === 'undefined' ? null : window.localStorage.getItem(key);
     const manifest = json === null ? null : JSON.parse(json);
-    return Array.isArray(manifest?.stories) && manifest.stories.some((record: { media?: { relativePath?: string } } | null) => record?.media?.relativePath === path);
+    return Array.isArray(manifest?.stories) && manifest.stories.some((record: unknown) => fileReferences([record]).has(path));
   },
   async writeManifest(json: string): Promise<void> {
     if (typeof window !== 'undefined') {

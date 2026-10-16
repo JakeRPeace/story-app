@@ -10,6 +10,14 @@ export async function confirmDiscard(): Promise<boolean> {
   return window.confirm('Discard this Story?');
 }
 
+export async function confirmFinishStory(): Promise<boolean> {
+  return window.confirm('Finish your Story?');
+}
+
+export async function confirmLeaveRecording(): Promise<boolean> {
+  return window.confirm("You're still recording\nAre you sure you want to leave?");
+}
+
 export async function confirmRecordAgain(): Promise<boolean> {
   return window.confirm('Record again? Your last take is kept until you save a new one.');
 }

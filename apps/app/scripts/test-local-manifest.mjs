@@ -8,7 +8,7 @@ import ts from 'typescript';
 const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
 const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
-  for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -16,6 +16,7 @@ try {
     await writeFile(join(directory, `${name}.mjs`), outputText
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
+      .replaceAll("'./story-summary'", "'./story-summary.mjs'")
       .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
       .replaceAll("'./local-store'", "'./local-store.mjs'")
       .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")
@@ -99,7 +100,7 @@ export class Directory {
   }
 }
 `);
-  const { loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { MANIFEST_VERSION, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, sanitizeStoryTitle, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const { values: reminderValues } = await import(pathToFileURL(join(directory, 'async-storage.mjs')));
@@ -125,7 +126,7 @@ export class Directory {
   assert.match(backup, /manifest\.corrupt-.*\.json\.bad-/);
   const verified = events.indexOf('read:' + backup.split('/').at(-1));
   assert.ok(verified >= 0 && verified < events.indexOf('delete:manifest.json'));
-  assert.deepEqual(JSON.parse(files.get(manifest)), { version: 2, stories: [] });
+  assert.deepEqual(JSON.parse(files.get(manifest)), { version: MANIFEST_VERSION, stories: [] });
   const backupsBefore = await store.listCorruptBackups();
   assert.equal((await loadManifest(store)).recoveryNotice, true);
   const quarantinedBackups = await store.listCorruptBackups();
@@ -169,6 +170,16 @@ export class Directory {
     createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
     media: { kind: 'file', relativePath: 'stories/local-test-take.mp4' },
   };
+  const segmented = {
+    ...valid,
+    media: { kind: 'segments', relativePaths: ['stories/local-test-first.mp4', 'stories/local-test-second.mp4'] },
+  };
+  assert.equal(validManifestRecord(segmented), true);
+  assert.equal(validManifestRecord({ ...segmented, media: { kind: 'segments', relativePaths: [] } }), false);
+  assert.equal(validManifestRecord({ ...segmented, media: { kind: 'segments', relativePaths: ['stories/local-other-take.mp4'] } }), false);
+  assert.deepEqual([...fileReferences([segmented])], segmented.media.relativePaths);
+  assert.equal(sanitizeStoryTitle('QA Sample\tTitle'), 'QA Sample Title');
+  assert.equal(sanitizeStoryTitle('QA Sample\nTitle'), 'QA Sample Title');
   const fresh = (clips = [], backups = [], json = JSON.stringify({ version: 1, stories: [] })) => {
     reset(false);
     if (json !== null) files.set(manifest, json);
@@ -289,6 +300,230 @@ export class Directory {
     assert.equal(mock.tombstones().includes(restoredMissingDraft.id), false, 'missing media never drops a restored draft');
     assert.equal(kept.some(record => record.id === finishedMissingStory.id), false,
       'finished Stories with missing media are dropped');
+  }
+  for (const state of ['draft', 'finished']) {
+    const existingPart = 'stories/local-missing-segment-draft-a1.mp4';
+    const missingPart = 'stories/local-missing-segment-draft-a2.mp4';
+    const unaccounted = 'stories/local-unaccounted-during-segment-cleanup.mp4';
+    const segmentedDraft = { ...valid, id: 'local-missing-segment-draft', state, readerId: 'reader-segments',
+      createdAt: new Date(now - 86400000).toISOString(), updatedAt: new Date(now - 11 * 60 * 1000).toISOString(),
+      media: { kind: 'segments', relativePaths: [existingPart, missingPart] } };
+    const mock = fresh([existingPart, unaccounted], [], JSON.stringify({ version: 2, stories: [segmentedDraft] }));
+    await mock.disableSweep('keep-unaccounted');
+    const kept = await clean(mock);
+    assert.equal(kept.length, 1, `a partial segmented ${state} is kept`);
+    assert.equal(kept[0].state, state);
+    assert.deepEqual(kept[0].media, { kind: 'segments', relativePaths: [existingPart] });
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, JSON.parse(JSON.stringify(kept)));
+    assert.equal(mock.tombstones().includes(segmentedDraft.id), false);
+    assert.equal(mock.tombstones().includes(existingPart), false);
+    assert.equal(files.has(`document/${existingPart}`), true, 'surviving segments are never deleted');
+    assert.equal(files.has(`document/${unaccounted}`), true, 'unaccounted media is preserved while sweeping is disabled');
+    assert.equal((await loadManifest(mock)).needsCheck, true, 'partial recovery durably flags the existing needs-check flow');
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().needsCheck, true, 'the needs-check status survives relaunch');
+    if (state === 'draft') assert.deepEqual(repo.getActiveDraft(segmentedDraft.readerId, segmentedDraft.bookshelfId).media, kept[0].media);
+    else assert.ok(repo.localStoryRepository.getStory(segmentedDraft.id, testParentViewer), 'the finished Story remains available');
+    await repo.repairProtection();
+    assert.equal(repo.useLocalStories().needsCheck, false, 'the existing Repair action clears the check');
+    await clean(mock);
+    assert.equal(files.has(`document/${existingPart}`), true);
+    assert.equal(events.includes('delete:' + existingPart.split('/').at(-1)), false);
+  }
+  for (const state of ['draft', 'finished']) for (const missingIndex of [-1, 0, 1, 2]) {
+    const paths = ['stories/local-backup-segments-first.mp4', 'stories/local-backup-segments-middle.mp4', 'stories/local-backup-segments-last.mp4'];
+    const surviving = paths.filter((_, index) => index !== missingIndex);
+    const backedUp = { ...valid, id: 'local-backup-segments', state, durationMs: 9000,
+      media: { kind: 'segments', relativePaths: paths } };
+    const mock = fresh(surviving, [[backupName, backupJson([backedUp])]]);
+    const result = await restoreFromNewestBackup(mock, [], now, valid.bookshelfId);
+    assert.equal(result.restored, 1, `${state}: a segmented backup restores as one Story`);
+    assert.equal(result.cleared, missingIndex === -1, `${state}: partial restore cannot report recovery complete`);
+    const [restored] = JSON.parse(files.get(manifest)).stories;
+    assert.equal(restored.state, state);
+    assert.deepEqual(restored.media, { kind: 'segments', relativePaths: surviving }, `${state}: every segment is checked before restore returns`);
+    assert.equal(restored.durationMs, missingIndex === -1 ? 9000 : undefined);
+    assert.equal(restored.recovered, state === 'draft' ? true : undefined);
+    assert.equal((await loadManifest(mock)).needsCheck, missingIndex !== -1);
+    assert.equal(mock.tombstones().includes(backedUp.id), false);
+    for (const path of surviving) {
+      assert.equal(files.get(`document/${path}`), 'clip');
+      assert.equal(mock.tombstones().includes(path), false, 'restored survivors are never tombstoned');
+    }
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().needsCheck, missingIndex !== -1);
+    for (const path of surviving) assert.equal(files.get(`document/${path}`), 'clip', 'restored survivors persist across restart');
+  }
+  for (const state of ['draft', 'finished']) for (const previousKind of ['file', 'segments']) {
+    const newPath = 'stories/local-backup-replacement-new.mp4';
+    const previousPaths = ['stories/local-backup-replacement-prior1.mp4', ...(previousKind === 'segments' ? ['stories/local-backup-replacement-prior2.mp4'] : [])];
+    const previousMedia = previousKind === 'file'
+      ? { kind: 'file', relativePath: previousPaths[0] } : { kind: 'segments', relativePaths: previousPaths };
+    const backedUp = { ...valid, id: 'local-backup-replacement', state, durationMs: 9000,
+      media: { kind: 'segments', relativePaths: [newPath, 'stories/local-backup-replacement-missing.mp4'] },
+      previousMedia, previousDurationMs: 4000 };
+    const mock = fresh([newPath, ...previousPaths], [[backupName, backupJson([backedUp])]]);
+    const result = await restoreFromNewestBackup(mock, [], now, valid.bookshelfId);
+    assert.equal(result.restored, 1);
+    const [restored] = JSON.parse(files.get(manifest)).stories;
+    assert.equal(restored.state, state);
+    assert.deepEqual(restored.media, previousMedia, `${state}: backup recovery switches back to the complete earlier take`);
+    assert.equal(restored.durationMs, 4000);
+    assert.equal(restored.previousMedia, undefined);
+    assert.equal(mock.needsCheck(), false);
+    assert.equal(mock.tombstones().includes(backedUp.id), false);
+    assert.equal(mock.tombstones().includes(newPath), true);
+    assert.equal(files.has(`document/${newPath}`), false, 'backup switch-back releases the failed replacement');
+    for (const path of previousPaths) {
+      assert.equal(files.get(`document/${path}`), 'clip');
+      assert.equal(mock.tombstones().includes(path), false);
+    }
+  }
+  for (const age of ['recent', 'expired', 'restored']) {
+    const first = 'stories/local-partial-draft-first.mp4', last = 'stories/local-partial-draft-last.mp4';
+    const draft = { ...valid, id: 'local-partial-draft', state: 'draft', durationMs: 9000,
+      createdAt: new Date(now - 30 * 86400000).toISOString(),
+      updatedAt: new Date(now - (age === 'recent' ? 5 : 11) * 60 * 1000).toISOString(),
+      ...(age === 'restored' ? { recovered: true } : {}),
+      media: { kind: 'segments', relativePaths: [first, 'stories/local-partial-draft-missing.mp4', last] } };
+    const mock = fresh([first, last], [], JSON.stringify({ version: 3, stories: [draft] }));
+    const kept = await clean(mock);
+    assert.equal(kept.length, 1, `${age}: recovery runs before expiry or the recent-draft guard`);
+    assert.deepEqual(kept[0].media, { kind: 'segments', relativePaths: [first, last] }, 'survivors keep their playback order');
+    assert.equal(kept[0].durationMs, undefined, 'the incomplete take no longer claims the full duration');
+    assert.equal(mock.needsCheck(), true);
+    for (const path of [first, last]) assert.equal(files.get(`document/${path}`), 'clip');
+  }
+  for (const previousKind of ['file', 'segments']) for (const currentKind of ['file', 'segments']) for (const pendingImport of ['none', 'new', 'previous']) {
+    const first = 'stories/local-rerecord-first.mp4';
+    const missing = 'stories/local-rerecord-missing.mp4';
+    const previousPaths = ['stories/local-rerecord-prior1.mp4', ...(previousKind === 'segments' ? ['stories/local-rerecord-prior2.mp4'] : [])];
+    const previousMedia = previousKind === 'file'
+      ? { kind: 'file', relativePath: previousPaths[0] }
+      : { kind: 'segments', relativePaths: previousPaths };
+    const draft = { ...valid, id: 'local-rerecord', state: 'draft', note: 'Keep this note', title: 'Keep this title',
+      createdAt: new Date(now - 30 * 86400000).toISOString(), updatedAt: new Date(now - 11 * 60 * 1000).toISOString(),
+      media: currentKind === 'file' ? { kind: 'file', relativePath: missing } : { kind: 'segments', relativePaths: [first, missing] },
+      durationMs: 9000, previousMedia, previousDurationMs: 4000 };
+    const mock = fresh([...(currentKind === 'segments' ? [first] : []), ...previousPaths], [], JSON.stringify({ version: 3, stories: [draft] }));
+    for (const path of previousPaths) files.set(`document/${path}`, 'intact prior take ' + path);
+    const before = previousPaths.map(path => files.get(`document/${path}`));
+    const pendingPath = pendingImport === 'previous' ? previousPaths[0] : 'stories/local-rerecord-pending.mp4';
+    const cachePath = 'cache/Camera/rerecord.mov';
+    if (pendingImport !== 'none') {
+      files.set(cachePath, 'unfinished replacement segment');
+      if (pendingImport === 'new') {
+        files.set(`document/${pendingPath}`, 'pending replacement');
+        files.set(`document/${pendingPath}.tmp`, 'pending replacement');
+      }
+      await mock.writePendingTake({ draftId: draft.id, readerId: draft.readerId, bookshelfId: draft.bookshelfId,
+        cacheFileName: 'rerecord.mov', importPath: pendingPath, durationMs: 2000, createdAt: draft.createdAt });
+    }
+    await repo.retryLoad();
+    const restored = repo.getActiveDraft(draft.readerId, draft.bookshelfId);
+    assert.deepEqual(restored.media, previousMedia, `${previousKind}/${currentKind}/${pendingImport}: the complete earlier take is restored before expiry or pending import`);
+    assert.equal(restored.durationMs, draft.previousDurationMs);
+    assert.equal(restored.previousMedia, undefined);
+    assert.equal(restored.previousDurationMs, undefined);
+    assert.equal(restored.note, draft.note);
+    assert.equal(restored.title, draft.title);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories, JSON.parse(JSON.stringify([restored])));
+    assert.equal(mock.readPendingTake(), null);
+    assert.equal(repo.useLocalStories().pendingTake, null);
+    assert.equal(files.has(cachePath), false);
+    assert.equal(files.has(`document/${first}`), false, 'only the broken replacement is discarded');
+    assert.equal(mock.tombstones().includes(draft.id), false);
+    for (const [index, path] of previousPaths.entries()) {
+      assert.equal(files.get(`document/${path}`), before[index], 'earlier take bytes stay intact');
+      assert.equal(events.includes('delete:' + path.split('/').at(-1)), false);
+      assert.equal(mock.tombstones().includes(path), false);
+    }
+    await repo.retryLoad();
+    assert.deepEqual(repo.getActiveDraft(draft.readerId, draft.bookshelfId).media, previousMedia);
+  }
+  // Automatic maintenance retains ownership; deliberate removal releases both takes.
+  for (const reason of ['expired', 'duplicate', 'missing file', 'finished missing segment', 'persist removal', 'persist removal with stale journal', 'discard', 'delete']) {
+    const previousPaths = ['stories/local-preserve-prior-a1.mp4', 'stories/local-preserve-prior-a2.mp4'];
+    const draft = { ...valid, id: 'local-preserve-prior', state: ['finished missing segment', 'delete'].includes(reason) ? 'finished' : 'draft',
+      createdAt: new Date(now - (reason === 'expired' ? 30 : 1) * 86400000).toISOString(),
+      updatedAt: new Date(now - 20 * 60 * 1000).toISOString(),
+      media: reason === 'finished missing segment'
+        ? { kind: 'segments', relativePaths: ['stories/local-preserve-prior-new.mp4', 'stories/local-preserve-prior-missing.mp4'] }
+        : { kind: 'file', relativePath: 'stories/local-preserve-prior-new.mp4' },
+      previousMedia: { kind: 'segments', relativePaths: previousPaths } };
+    const newer = { ...valid, id: 'local-preserve-newer', state: 'draft', updatedAt: new Date(now - 12 * 60 * 1000).toISOString(),
+      media: { kind: 'file', relativePath: 'stories/local-preserve-newer-take.mp4' } };
+    const deliberate = ['persist removal', 'persist removal with stale journal', 'discard', 'delete'].includes(reason);
+    // Incomplete previousMedia cannot be restored, but its surviving files remain referenced.
+    const existing = reason.includes('missing') ? [previousPaths[0]] : previousPaths;
+    const current = reason === 'missing file' ? [] : ['stories/local-preserve-prior-new.mp4'];
+    const records = [draft, ...(reason === 'duplicate' ? [newer] : [])];
+    const mock = fresh([...existing, ...current, ...(reason === 'duplicate' ? [newer.media.relativePath] : [])], [],
+      JSON.stringify({ version: 3, stories: records,
+        ...(reason.endsWith('stale journal') ? { pendingStoryRemovals: [{ id: draft.id, paths: previousPaths }] } : {}) }));
+    if (reason.startsWith('persist removal')) await persistManifest(mock, []);
+    else if (['discard', 'delete'].includes(reason)) {
+      await repo.retryLoad();
+      if (reason === 'discard') await repo.discardDraft(draft.id);
+      else await repo.deleteStory(draft.id);
+    }
+    else assert.equal((await clean(mock)).some(record => record.id === draft.id), true, reason);
+    await loadManifest(mock);
+    await clean(mock);
+    for (const path of existing) {
+      assert.equal(files.get(`document/${path}`), deliberate ? undefined : 'clip', `${reason}: earlier media follows its owner's lifecycle`);
+      assert.equal(events.includes('delete:' + path.split('/').at(-1)), deliberate, `${reason}: only deliberate removal deletes earlier media`);
+      if (!deliberate) {
+        assert.equal(mock.tombstones().includes(path), false, `${reason}: no deletion intent for earlier media`);
+        assert.ok(fileReferences(JSON.parse(files.get(manifest)).stories).has(path), `${reason}: the record still owns its earlier media`);
+      }
+      assert.equal(mock.protectedClipPaths().includes(path), false, `${reason}: earlier media needs no permanent protection`);
+    }
+  }
+  {
+    const earlier = 'stories/local-mixed-replacement-prior.mp4';
+    const switchedOut = 'stories/local-mixed-replacement-new.mp4';
+    const survivor = 'stories/local-mixed-partial-survivor.mp4';
+    const replacement = { ...valid, id: 'local-mixed-replacement', state: 'draft',
+      media: { kind: 'segments', relativePaths: [switchedOut, 'stories/local-mixed-replacement-missing.mp4'] },
+      previousMedia: { kind: 'file', relativePath: earlier }, previousDurationMs: 4000 };
+    const partial = { ...valid, id: 'local-mixed-partial', state: 'finished',
+      media: { kind: 'segments', relativePaths: [survivor, 'stories/local-mixed-partial-missing.mp4'] } };
+    const mock = fresh([earlier, switchedOut, survivor], [], JSON.stringify({ version: 3, stories: [replacement, partial] }));
+    await repo.retryLoad();
+    assert.equal(repo.useLocalStories().needsCheck, true);
+    assert.deepEqual(repo.getActiveDraft(replacement.readerId, replacement.bookshelfId).media, replacement.previousMedia);
+    assert.ok(mock.tombstones().includes(switchedOut), 'mixed recovery tombstones the switched-out clip before needs-check');
+    assert.ok(JSON.parse(files.get(manifest)).pendingStoryRemovals.some(entry => entry.mediaOnly && entry.paths.includes(switchedOut)),
+      'the switched-out clip has a durable deletion intent while needs-check blocks deletion');
+    await repo.retryLoad();
+    await repo.repairProtection();
+    await repo.cleanupExpiredDrafts();
+    assert.equal(files.has(`document/${switchedOut}`), false, 'Repair/restart finishes the committed clip removal');
+    for (const path of [earlier, survivor]) assert.equal(files.get(`document/${path}`), 'clip');
+    assert.equal(mock.tombstones().includes(replacement.id), false, 'a media-only removal never deletes the Story');
+  }
+  {
+    const first = 'stories/local-restored-segment-take-a1.mp4';
+    const second = 'stories/local-restored-segment-take-a2.mp4';
+    const other = 'stories/local-restored-other-take-b1.mp4';
+    fresh([first, second, other]);
+    files.set(`document/${first}`, 'segment one');
+    files.set(`document/${second}`, 'segment two');
+    files.set(`document/${other}`, 'other take');
+    modificationTimes.set(`document/${first}`, now - 6000);
+    modificationTimes.set(`document/${second}`, now - 3000);
+    modificationTimes.set(`document/${other}`, now - 2000);
+    const mock = { ...store };
+    const result = await restoreFromNewestBackup(mock, [], now, valid.bookshelfId);
+    assert.equal(result.restored, 2, 'segments sharing an id count as one recovered draft');
+    const restored = JSON.parse(files.get(manifest)).stories;
+    assert.equal(restored.length, 2);
+    const grouped = restored.find(record => record.id === 'local-restored-segment-take');
+    assert.equal(grouped.readerId, 'unknown-reader');
+    assert.deepEqual(grouped.media, { kind: 'segments', relativePaths: [first, second] });
+    assert.equal(grouped.createdAt, new Date(now - 6000).toISOString());
+    assert.equal(restored.find(record => record.id === 'local-restored-other-take').media.relativePath, other);
   }
   {
     const ordinaryDraft = { ...valid, id: 'local-ordinary-duplicate-draft', state: 'draft', readerId: 'reader-preserved',
@@ -833,6 +1068,52 @@ export class Directory {
     assert.deepEqual(relaunched.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
     assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
   }
+  // Leaving a re-record keeps the original take through countdown, before the first segment, and after replacement segments are durable.
+  for (const stage of ['countdown-leave', 'discard-before-first-segment']) {
+    const draft = { ...valid, state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    files.set(`document/${valid.media.relativePath}`, 'last good take');
+    const next = await launch();
+    await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true });
+    if (stage === 'discard-before-first-segment') {
+      files.set(uri, 'unfinished replacement');
+      await next.rememberPendingRecording(valid.id, uri, pending.durationMs, { replaceExistingMedia: true });
+    }
+    await next.discardPendingTake();
+    await next.discardDraftReplacement(valid.id);
+    assert.equal(files.get(`document/${valid.media.relativePath}`), 'last good take', stage);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories[0].media, draft.media, stage);
+    assert.equal(files.has(uri), false, `${stage}: unsaved camera media is removed`);
+  }
+  {
+    const draft = { ...valid, state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    files.set(`document/${valid.media.relativePath}`, 'last good take');
+    const next = await launch();
+    await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true });
+    files.set(uri, 'replacement segment one');
+    await next.rememberPendingRecording(valid.id, uri, 3000, { replaceExistingMedia: true });
+    await next.retryPendingTake();
+    const firstSegment = next.getActiveDraft(valid.readerId, valid.bookshelfId).media.relativePath;
+    const secondUri = 'cache/Camera/second-segment.mov';
+    files.set(secondUri, 'replacement segment two');
+    await next.rememberPendingRecording(valid.id, secondUri, 2500, { replaceExistingMedia: false });
+    await next.retryPendingTake();
+    const replacing = next.getActiveDraft(valid.readerId, valid.bookshelfId);
+    assert.deepEqual(replacing.media.kind, 'segments');
+    assert.deepEqual(replacing.previousMedia, draft.media);
+    const replacementPaths = replacing.media.relativePaths;
+    assert.ok(files.has(`document/${firstSegment}`));
+    await next.discardPendingTake();
+    await next.discardDraftReplacement(valid.id);
+    const restored = next.getActiveDraft(valid.readerId, valid.bookshelfId);
+    assert.deepEqual(restored.media, draft.media);
+    assert.equal(restored.durationMs, draft.durationMs);
+    assert.equal(restored.previousMedia, undefined);
+    assert.equal(files.get(`document/${valid.media.relativePath}`), 'last good take');
+    for (const path of replacementPaths) assert.equal(files.has(`document/${path}`), false);
+    assert.deepEqual(JSON.parse(files.get(manifest)).stories[0].media, draft.media);
+  }
   // Missing cache and import candidates must not leave recording blocked on launch.
   for (const importPath of [undefined, 'stories/local-test-lost.mp4']) for (const saved of [false, true]) {
     const draft = { ...valid, state: 'draft', media: saved ? valid.media : null };
@@ -1120,6 +1401,29 @@ export class Directory {
       next = await launch();
       assert.deepEqual(new Set(next.listRecoveredRecordings()), new Set(recordings));
       for (const record of recordings) assert.ok(files.has('document/' + record.media.relativePath));
+    } finally { Date.now = realNow; }
+  }
+  {
+    const draft = { ...valid, readerId: 'unknown-reader', state: 'draft', durationMs: 900 };
+    fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [draft] }));
+    const recoveredPath = 'stories/local-test-recovered.mp4';
+    files.set(marker + `.bad-recovery-${valid.id}`, JSON.stringify({
+      ...pending, readerId: 'unknown-reader', replaceExistingMedia: true, importPath: recoveredPath,
+    }));
+    files.set(uri, 'recovered replacement take');
+    const next = await launch();
+    await next.recoverPendingTake(valid.bookshelfId);
+    const updated = JSON.parse(files.get(manifest)).stories.find(record => record.id === valid.id);
+    assert.equal(updated.recovered, undefined, 'recovery does not mark an existing draft as recovered');
+    assert.equal(updated.restoredAt, undefined, 'recovery does not give an existing draft an expiry exemption');
+    assert.deepEqual(updated.previousMedia, draft.media, 'the prior take stays available on a recovered replacement');
+    const realNow = Date.now;
+    try {
+      Date.now = () => now + 15 * 86400000;
+      await next.cleanupExpiredDrafts();
+      assert.equal(JSON.parse(files.get(manifest)).stories.some(record => record.id === valid.id), true,
+        'automatic expiry keeps a replacement record that still owns an earlier take');
+      assert.equal(files.get(`document/${draft.media.relativePath}`), 'clip');
     } finally { Date.now = realNow; }
   }
   // A failure midway through a batch is resumed without duplicating its first draft.
@@ -1850,12 +2154,14 @@ const AsyncStorage = {
   async setItem(key, value) { reminderValues.set(key, value); },
 };
 export default AsyncStorage;
-export const uiState = { snapshot: null, repo: null, readerId: '', os: 'ios', alerts: [] };
+export const uiState = { snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [] };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = value => [value, () => {}], useRef = value => ({ current: value });
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
 export const useHeaderHeight = () => 64;
+export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
+export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useLocalStories = () => uiState.snapshot;
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
 export const resolveStoryViewer = session => {
@@ -1867,6 +2173,15 @@ export const resolveStoryViewer = session => {
   return null;
 };
 export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
+export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
+  if (requestedId) {
+    const bookshelf = bookshelves.find(item => item.id === requestedId);
+    return bookshelf ? { kind: 'selected', bookshelf } : { kind: 'unavailable' };
+  }
+  if (bookshelves.length === 1) return { kind: 'selected', bookshelf: bookshelves[0] };
+  if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
+  return { kind: 'unavailable' };
+};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const draftNotice = () => null;
 export const isDraftReminderDismissed = async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed';
@@ -1912,18 +2227,40 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
   const renderSnapshot = (repo, bookshelfId = valid.bookshelfId) => {
     uiState.repo = repo;
     uiState.readerId = valid.readerId;
+    uiState.bookshelfId = bookshelfId;
     uiState.snapshot = { ...repo.useLocalStories(), repository: {
-      ...repo.useLocalStories().repository, getDefaultBookshelf: () => ({ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }),
+      ...repo.useLocalStories().repository,
+      getDefaultBookshelf: () => ({ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }),
+      getBookshelf: (id) => id === bookshelfId ? ({ id, name: 'Bookshelf', childName: 'Child' }) : undefined,
+      listBookshelves: () => [{ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }],
     } };
   };
   for (const platform of ['native', 'web']) {
     await compileScreen(`components/confirm${platform === 'web' ? '.web' : ''}.ts`, `ui-confirm-${platform}.mjs`);
-    const { default: Bookshelf } = await compileScreen('app/index.tsx', `ui-bookshelf-${platform}.mjs`, platform);
+    const { BookshelfScreen: BookshelfComponent } = await compileScreen('components/bookshelf/bookshelf-screen.tsx', `ui-bookshelf-${platform}.mjs`, platform);
+    const Bookshelf = () => BookshelfComponent({ bookshelfId: uiState.bookshelfId || valid.bookshelfId });
     const { default: Record } = await compileScreen('app/record.tsx', `ui-record-${platform}.mjs`, platform);
     uiState.os = platform === 'web' ? 'web' : 'ios';
     let consent = false;
     const prompts = [];
     globalThis.window = { confirm: message => { prompts.push(message); return consent; } };
+    if (platform === 'web') {
+      fresh();
+      const browser = await launch();
+      renderSnapshot(browser);
+      globalThis.__DEV__ = true;
+      const webScreen = Record();
+      const webNodes = nodes(webScreen);
+      const phoneOnlyMessageIndex = webNodes.findIndex(node => node.props?.children === 'Recording works in the phone app.');
+      const sampleButtonIndex = webNodes.findIndex(node => node.props?.testID === 'use-sample-clip');
+      assert.ok(phoneOnlyMessageIndex >= 0, 'web still explains that camera recording needs the phone app');
+      assert.ok(sampleButtonIndex > phoneOnlyMessageIndex, 'the dev sample clip button renders after the web message');
+      button(webScreen, 'use-sample-clip').props.onPress();
+      await settle();
+      assert.equal(browser.getActiveDraft(valid.readerId, valid.bookshelfId).media.kind, 'sample',
+        'the web sample clip remains usable in development');
+      globalThis.__DEV__ = false;
+    }
     for (const action of ['retry', 'discard']) {
       const savedDraft = { ...valid, state: 'draft' };
       fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [savedDraft] }));
@@ -2000,6 +2337,31 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     assert.equal(button(Bookshelf(), `recovered-keep-${recovered.id}`), undefined);
     uiState.readerId = 'person-aunt-sarah';
     assert.ok(button(Bookshelf(), `recovered-keep-${recovered.id}`));
+
+    // The general Record entry point picks among multiple Bookshelves, while
+    // a shelf-specific entry point and a single-shelf Reader skip the picker.
+    renderSnapshot(recovering, 'bookshelf-bitsy');
+    uiState.bookshelfId = '';
+    const recordRepository = uiState.snapshot.repository;
+    recordRepository.listBookshelves = () => [
+      { id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy' },
+      { id: 'bookshelf-sample-b', name: "Sample Child B's Bookshelf", childName: 'Sample Child B' },
+    ];
+    uiState.os = 'ios';
+    let picker = Record();
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), true);
+    assert.equal(button(picker, 'choose-bookshelf-bookshelf-bitsy').props.label, "Bitsy's Bookshelf");
+    assert.equal(button(picker, 'choose-bookshelf-bookshelf-sample-b').props.label, "Sample Child B's Bookshelf");
+    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), false);
+    uiState.bookshelfId = 'bookshelf-bitsy';
+    picker = Record();
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
+    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
+    uiState.bookshelfId = '';
+    recordRepository.listBookshelves = () => [{ id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy' }];
+    picker = Record();
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
+    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
     delete globalThis.window;
   }
   console.info('Local manifest integration tests passed');

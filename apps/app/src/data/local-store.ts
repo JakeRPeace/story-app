@@ -5,7 +5,7 @@
  * exclusion on a physical iPhone before using real family media.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
@@ -77,7 +77,7 @@ async function replaceWithVerified(temporary: File, file: File, json: string, va
   if (leftover.exists) leftover.delete();
 }
 
-/** Every recovery copy is verified before retiring its source, and omits notes. */
+/** Recovery backups are verified before retiring the source and strip Story titles and notes. */
 async function archiveManifest(file: File, backup = backupFile()): Promise<void> {
   let json: string;
   try { json = await file.text(); }
@@ -94,7 +94,7 @@ async function archiveManifest(file: File, backup = backupFile()): Promise<void>
     file.delete();
     return;
   }
-  try { json = backupWithoutNotes(json); }
+  try { json = backupWithoutStoryContent(json); }
   catch {
     const marker = parseFailedMarker();
     await writeVerified(parseFailedBackupFile(file, backup), marker, (stored) => { JSON.parse(stored); }, 'Backup marker verification failed');
@@ -530,7 +530,7 @@ export const localStore = {
         continue;
       }
       let next: string;
-      try { next = backupWithoutNotes(json); }
+      try { next = backupWithoutStoryContent(json); }
       catch {
         try {
           await this.disableSweep('unreadable-backup');
@@ -632,7 +632,7 @@ export const localStore = {
     if (!Array.isArray(manifest?.stories)) throw new Error('Manifest unreadable');
     const records = [...manifest.stories, ...current];
     const liveIds = new Set(manifest.stories.map((record: { id?: unknown } | null) => record?.id));
-    const deleted = entries.filter((entry) => !liveIds.has(entry.id));
+    const deleted = entries.filter((entry) => !entry.mediaOnly && !liveIds.has(entry.id));
     // Repair trusts only the Story ids for tombstones. The log may be corrupt,
     // so its paths must never unprotect or delete media; the normal sweep is
     // gated by protection and Start-fresh retention.
@@ -742,7 +742,7 @@ export const localStore = {
       const file = new File(directory(), name);
       if (file.exists) {
         const manifest = JSON.parse(await file.text());
-        if (Array.isArray(manifest?.stories) && manifest.stories.some((record: { media?: { relativePath?: string } } | null) => record?.media?.relativePath === path)) return true;
+        if (Array.isArray(manifest?.stories) && fileReferences(manifest.stories).has(path)) return true;
       }
     }
     return false;

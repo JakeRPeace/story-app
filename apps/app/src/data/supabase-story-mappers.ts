@@ -1,5 +1,6 @@
 import type { BookshelfSummary, StorySummary } from './story-repository';
-import { bookshelfName, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+import { sanitizeStoryTitle } from './local-manifest-core';
+import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
 export type SupabaseBookshelfRecord = {
   id: string;
@@ -8,8 +9,10 @@ export type SupabaseBookshelfRecord = {
 
 export type SupabaseStoryRecord = {
   id: string;
+  created_by?: string;
   story_type: 'book-reading' | 'personal';
   title: string | null;
+  book_title?: string | null;
   author: string | null;
   prompt: string | null;
   created_at: string;
@@ -34,15 +37,17 @@ export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSumma
 }
 
 export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
-  const storedTitle = nonBlank(row.title);
+  const storedTitle = sanitizeStoryTitle(row.title);
+  const bookTitle = nonBlank(row.book_title);
   const prompt = nonBlank(row.prompt);
-  const title =
-    row.story_type === 'book-reading'
-      ? (storedTitle ?? 'Untitled Book')
-      : (storedTitle ?? prompt ?? PERSONAL_STORY_FALLBACK_TITLE);
+  const fallbackTitle = row.story_type === 'personal' ? prompt ?? PERSONAL_STORY_FALLBACK_TITLE : bookTitle;
+  const title = displayStoryTitle(storedTitle, fallbackTitle);
 
   return {
     id: row.id,
+    readerId: row.created_by ?? '',
+    ...(storedTitle ? { customTitle: storedTitle } : {}),
+    titleEditable: !!row.created_by,
     type: row.story_type,
     title,
     author: nonBlank(row.author),

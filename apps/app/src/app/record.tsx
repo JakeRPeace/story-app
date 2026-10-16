@@ -1,14 +1,15 @@
-import { router } from 'expo-router';
+import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
-import { confirmDiscard, confirmRecordAgain } from '@/components/confirm';
+import { confirmDiscard, confirmLeaveRecording, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
-import { PlayerButton } from '@/components/player/player-buttons';
-import { CameraRecorder } from '@/components/record/camera-recorder';
+import { resolveStoryViewer } from '@/auth/story-viewer';
+import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
+import { CameraRecorder, type CameraRecorderHandle } from '@/components/record/camera-recorder';
 import { DraftReview } from '@/components/record/draft-review';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
@@ -23,18 +24,36 @@ import {
   PROTECTION_CHECK_MESSAGE,
   useLocalStories,
 } from '@/data';
+import { resolveRecordingBookshelf } from '@/data/story-repository';
+import type { StoryType } from '@/domain/types';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository: storyRepository, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useLocalStories();
+  const { repository, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useLocalStories();
   const { session } = useAuth();
-  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
+  const viewer = resolveStoryViewer(session);
+  const reader = viewer?.role === 'reader' ? session?.identity : undefined;
+  const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
+  const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
+  const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
+  const bookshelfOptions = viewer?.role === 'reader' ? repository.listBookshelves(viewer) : [];
+  const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
+  const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();
+  const selectedBookshelf = requestedId
+    ? initialChoice.kind === 'selected' ? initialChoice.bookshelf : undefined
+    : pickedBookshelfId
+      ? bookshelfOptions.find((item) => item.id === pickedBookshelfId)
+      : initialChoice.kind === 'selected' ? initialChoice.bookshelf : undefined;
+  const shouldPickBookshelf = !requestedId && !selectedBookshelf && initialChoice.kind === 'pick';
+  const unavailableBookshelf = !!requestedId && initialChoice.kind === 'unavailable';
+  const draft = reader && selectedBookshelf ? getActiveDraft(reader.id, selectedBookshelf.id) : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
-  const bookshelf = storyRepository.getDefaultBookshelf();
-  const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
   const headerHeight = useHeaderHeight();
+  const navigation = useNavigation();
   const [draftNote, setDraftNote] = useState<{ draftId: string; value: string }>();
+  const [draftTitle, setDraftTitle] = useState<{ draftId: string; value: string }>();
   const note = draftNote && draftNote.draftId === draft?.id ? draftNote.value : draft?.note ?? '';
+  const title = draftTitle && draftTitle.draftId === draft?.id ? draftTitle.value : draft?.title ?? '';
   const [busy, setBusy] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -42,10 +61,36 @@ export default function RecordScreen() {
   const [interruptedReview, setInterruptedReview] = useState(false);
   const pending = useRef(false);
   const mountedRef = useRef(true);
+  const recorderRef = useRef<CameraRecorderHandle>(null);
+  const captureActiveRef = useRef(false);
+  const allowRemovalRef = useRef(false);
+  const promptOpenRef = useRef(false);
+  const storyType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
+
   useEffect(() => {
     mountedRef.current = true;
     return () => { mountedRef.current = false; };
   }, []);
+
+  useEffect(() => navigation.addListener('beforeRemove', (event) => {
+    if (!captureActiveRef.current || allowRemovalRef.current) return;
+    event.preventDefault();
+    if (promptOpenRef.current) return;
+    promptOpenRef.current = true;
+    void (async () => {
+      try {
+        if (!await confirmLeaveRecording()) return;
+        if (!await confirmDiscard()) return;
+        await recorderRef.current?.discardAndWait();
+        allowRemovalRef.current = true;
+        navigation.dispatch(event.data.action);
+      } catch {
+        if (mountedRef.current) setError(true);
+      } finally {
+        promptOpenRef.current = false;
+      }
+    })();
+  }), [navigation]);
 
   async function act(operation: () => Promise<void>) {
     if (pending.current || !mountedRef.current) return;
@@ -54,8 +99,8 @@ export default function RecordScreen() {
     setError(false);
     try {
       await operation();
-    } catch (error) {
-      if (mountedRef.current) setError(!(error instanceof NeedsCheckError));
+    } catch (caught) {
+      if (mountedRef.current) setError(!(caught instanceof NeedsCheckError));
     } finally {
       pending.current = false;
       if (mountedRef.current) setBusy(false);
@@ -66,7 +111,9 @@ export default function RecordScreen() {
     <>
       <DraftReview
         source={getDraftPlaybackSource(draft.id)}
-        listenerName={bookshelf?.childName}
+        listenerName={selectedBookshelf?.childName}
+        title={title}
+        onChangeTitle={(value) => setDraftTitle({ draftId: draft.id, value })}
         note={note}
         onChangeNote={(value) => setDraftNote({ draftId: draft.id, value })}
         busy={busy}
@@ -85,18 +132,19 @@ export default function RecordScreen() {
         disabled={busy}
         onPress={() => void act(async () => {
           Keyboard.dismiss();
-          await finishDraft(draft.id, reader?.id, { note: note.trim() || undefined });
-          if (mountedRef.current) setDraftNote(undefined);
+          await finishDraft(draft.id, reader?.id, { note: note.trim() || undefined, title: title.trim() || undefined });
+          setDraftNote(undefined);
+          setDraftTitle(undefined);
           hapticSuccess();
-          if (mountedRef.current) router.replace(`/story/${draft.id}`);
+          router.replace({ pathname: '/story/[id]', params: { id: draft.id, bookshelfId: selectedBookshelf?.id } });
         })}
       />
       <PlayerButton
         label="Record Again"
         testID="record-again"
-        disabled={busy || !bookshelf || needsCheck}
+        disabled={busy || !selectedBookshelf || needsCheck}
         onPress={() => void act(async () => {
-          if (!bookshelf || needsCheck) return;
+          if (!selectedBookshelf || needsCheck) return;
           if (await confirmRecordAgain() && mountedRef.current) {
             Keyboard.dismiss();
             setInterruptedReview(false);
@@ -112,13 +160,35 @@ export default function RecordScreen() {
         onPress={() => void act(async () => {
           if (needsCheck || !await confirmDiscard() || !mountedRef.current) return;
           await discardDraft(draft.id);
-          if (mountedRef.current) setDraftNote(undefined);
+          setDraftNote(undefined);
+          setDraftTitle(undefined);
           Keyboard.dismiss();
           hapticLightImpact();
-          if (mountedRef.current) router.replace('/');
+          router.replace(selectedBookshelf
+            ? { pathname: '/bookshelf/[id]', params: { id: selectedBookshelf.id } }
+            : '/');
         })}
       />
     </>
+  ) : null;
+  const sampleClipButton = __DEV__ ? (
+    <PlayerButton
+      label="Use sample clip"
+      testID="use-sample-clip"
+      variant="onMediaSecondary"
+      disabled={busy || cameraBusy || needsCheck}
+      onPress={() => void act(async () => {
+        if (needsCheck || !reader || !selectedBookshelf) return;
+        const created = await createDraft(
+          reader.id,
+          selectedBookshelf.id,
+          newTake ? { reuseExistingDraft: true } : undefined,
+        );
+        await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
+        setInterruptedReview(false);
+        setNewTake(false);
+      })}
+    />
   ) : null;
 
   return (
@@ -133,23 +203,37 @@ export default function RecordScreen() {
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
           {!reader ? (
             <ThemedText>Sign in as a Reader to record a Story.</ThemedText>
+          ) : unavailableBookshelf ? (
+            <View style={styles.messageCard}>
+              <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this Bookshelf.</ThemedText>
+              <PlayerLinkButton href="/" label="Back to Your Library" />
+            </View>
+          ) : shouldPickBookshelf ? (
+            <View style={styles.messageCard} testID="bookshelf-picker">
+              <ThemedText type="subtitle" accessibilityRole="header">Who is this Story for?</ThemedText>
+              {bookshelfOptions.map((bookshelf) => (
+                <PlayerButton
+                  key={bookshelf.id}
+                  label={bookshelf.name}
+                  testID={`choose-bookshelf-${bookshelf.id}`}
+                  onPress={() => setPickedBookshelfId(bookshelf.id)}
+                />
+              ))}
+            </View>
+          ) : !selectedBookshelf ? (
+            <ThemedText>Your Bookshelves are getting ready.</ThemedText>
           ) : (
             <>
               <ThemedText type="title">Record a Story</ThemedText>
               <ThemedText>Stories can be up to 30 minutes.</ThemedText>
-              {Platform.OS !== 'web' && (
-                <View style={styles.tipCard}>
-                  <ThemedText type="small">Your Story is saved on this phone.</ThemedText>
-                </View>
-              )}
               {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
               {pendingTakeWriteFailed && (
                 <>
                   <ThemedText testID="pending-take-unsaved">{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
                   {!cameraBusy && (
                     <>
-                      <PlayerButton label="Try saving again" disabled={busy || needsCheck || !bookshelf} onPress={() => void act(async () => {
-                        await retryPendingTake(bookshelf?.id);
+                      <PlayerButton label="Try saving again" disabled={busy || needsCheck} onPress={() => void act(async () => {
+                        await retryPendingTake(selectedBookshelf.id);
                         hapticSuccess();
                       })} />
                       <PlayerButton label="Discard" variant="destructive" disabled={busy || needsCheck} onPress={() => void act(async () => {
@@ -166,6 +250,11 @@ export default function RecordScreen() {
                 <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
               ) : draft?.media && !newTake && !cameraBusy ? (
                 review
+              ) : Platform.OS === 'web' ? (
+                <>
+                  <ThemedText>Recording works in the phone app.</ThemedText>
+                  {sampleClipButton}
+                </>
               ) : (
                 <>
                   {newTake && (
@@ -174,43 +263,24 @@ export default function RecordScreen() {
                       <PlayerButton label="Keep last take" disabled={busy || cameraBusy} onPress={() => setNewTake(false)} />
                     </>
                   )}
-                  {Platform.OS === 'web' ? (
-                    <ThemedText>Recording works in the phone app.</ThemedText>
-                  ) : bookshelf ? (
-                    <CameraRecorder
-                      readerId={reader.id}
-                      bookshelfId={bookshelf.id}
-                      reuseExistingDraft={newTake}
-                      onBusyChange={setCameraBusy}
-                      onSaved={({ interrupted }) => {
-                        setInterruptedReview(interrupted);
-                        setNewTake(false);
-                        setError(false);
-                      }}
-                    />
-                  ) : (
-                    <ThemedText>Your bookshelf is getting ready.</ThemedText>
-                  )}
-                  {__DEV__ && (
-                    <PlayerButton
-                      label="Use sample clip"
-                      testID="use-sample-clip"
-                      variant="onMediaSecondary"
-                      disabled={busy || cameraBusy || !bookshelf || needsCheck}
-                      onPress={() => void act(async () => {
-                        if (!bookshelf || needsCheck) return;
-                        const created = await createDraft(
-                          reader.id,
-                          bookshelf.id,
-                          newTake ? { reuseExistingDraft: true } : undefined,
-                        );
-                        await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
-                        if (!mountedRef.current) return;
-                        setInterruptedReview(false);
-                        setNewTake(false);
-                      })}
-                    />
-                  )}
+                  <CameraRecorder
+                    ref={recorderRef}
+                    readerId={reader.id}
+                    bookshelfId={selectedBookshelf.id}
+                    listenerName={selectedBookshelf.childName}
+                    storyType={storyType}
+                    reuseExistingDraft={newTake}
+                    onBusyChange={setCameraBusy}
+                    onCaptureActive={(active) => {
+                      captureActiveRef.current = active;
+                    }}
+                    onSaved={({ interrupted }) => {
+                      setInterruptedReview(interrupted);
+                      setNewTake(false);
+                      setError(false);
+                    }}
+                  />
+                  {sampleClipButton}
                 </>
               )}
             </>
@@ -223,16 +293,11 @@ export default function RecordScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: Palette.page,
-  },
-  content: {
-    padding: SpacingScale.gutter,
-    gap: SpacingScale.lg,
-  },
-  tipCard: {
-    padding: SpacingScale.md,
+  screen: { flex: 1, backgroundColor: Palette.page },
+  content: { padding: SpacingScale.gutter, gap: SpacingScale.lg },
+  messageCard: {
+    gap: SpacingScale.md,
+    padding: SpacingScale.lg,
     borderWidth: 1,
     borderColor: Palette.cardBorder,
     borderRadius: SpacingScale.md,

@@ -1,273 +1,5 @@
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
-
-// Each boot has a new module cache and JS realm. Only Disk.data survives a kill.
-// Host operations are poisoned after a kill: catches/finally cannot do more IO.
-const scripts = new Map();
-for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
-  const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
-  scripts.set(name, new Script(`(function(require, exports) { ${outputText}\n})`, { filename: name }));
-}
-const realParse = JSON.parse;
-const json = stories => JSON.stringify({ version: 2, stories });
-const key = 'familystory.localStories.v1';
-const now = Date.now();
-const privateNote = 'PRIVATE_CRASH_NOTE_f35a';
-const testParentViewer = { id: 'person-parent', role: 'parent' };
-const record = (id, platform, extra = {}) => ({
-  id: `local-${id}`, readerId: `reader-${id}`, bookshelfId: 'bookshelf-test', state: 'finished',
-  createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
-  media: platform === 'native' ? { kind: 'file', relativePath: `stories/local-${id}-take.mp4` } : { kind: 'sample', sampleKey: 'sample-recording' },
-  ...extra,
-});
-const normalize = value => realParse(JSON.stringify(value));
-
-class Kill extends Error {}
-class Disk {
-  constructor(platform, seed, removed = []) {
-    this.platform = platform;
-    this.data = new Map(seed);
-    this.removed = new Set(removed);
-    this.log = [];
-    this.reads = new Map();
-    this.verified = new Map();
-    this.faults = new Set();
-    this.rewrite = new Map();
-    this.count = 0;
-    this.dead = false;
-    this.killAt = Infinity;
-    this.before = this.readableStories();
-    this.manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
-    const live = this.data.get(this.manifest);
-    let liveVersion;
-    try { liveVersion = realParse(live).version; } catch { /* No readable live manifest. */ }
-    this.notesBefore = [1, 2].includes(liveVersion) ? this.records(live).filter(story => story.note !== undefined && !this.removed.has(story.id)) : [];
-    this.violations = [];
-  }
-  records(text) {
-    try {
-      const value = realParse(text);
-      const records = Array.isArray(value) ? value : value?.stories;
-      return Array.isArray(records) ? records.filter(value => value && /^local-[a-z0-9-]+$/.test(value.id) &&
-        ['draft', 'finished'].includes(value.state) && typeof value.readerId === 'string' && typeof value.bookshelfId === 'string' &&
-        Number.isFinite(Date.parse(value.createdAt)) && Number.isFinite(Date.parse(value.updatedAt))) : [];
-    } catch { return []; }
-  }
-  readableStories() {
-    const copies = new Map();
-    for (const [path, text] of this.data) {
-      if (this.faults.has(path)) continue;
-      for (const story of this.records(text)) {
-        if (story.media?.kind === 'file' && !this.data.get(`document/${story.media.relativePath}`)) continue;
-        copies.set(story.id, [...(copies.get(story.id) ?? []), path]);
-      }
-    }
-    return copies;
-  }
-  parse(text, reviver) {
-    const value = realParse(text, reviver);
-    const valid = (Array.isArray(value) || Array.isArray(value?.stories));
-    if (valid || [...this.reads].some(([path, read]) => read === text && path.includes('pending-story-removals.bad-'))) for (const [path, read] of this.reads) if (read === text && this.data.get(path) === text &&
-      (valid || path.includes('pending-story-removals.bad-'))) {
-      this.verified.set(path, text);
-      this.log.push({ op: 'validate', path, text });
-    }
-    return value;
-  }
-  checkedReplacement(path, replacement) {
-    const before = this.data.get(path);
-    // Every manifest/backup overwrite must have a read-back AND parsed stage.
-    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) || path.includes('pending-story-removals.bad-');
-    if (before !== undefined && document && replacement !== undefined) {
-      const staged = [...this.data].some(([other, text]) => other !== path && text === replacement && this.verified.get(other) === text);
-      if (!staged) this.violations.push(`I1: ${path} overwritten without a verified stage`);
-    }
-    // If this path owns the final readable copy, a verified copy must exist
-    // before deletion. Atomic rename transfers an already verified source.
-    for (const story of this.records(before)) {
-      if (this.removed.has(story.id)) continue;
-      const safe = [...this.data].some(([other, text]) => other !== path && this.verified.get(other) === text &&
-        this.records(text).some(next => next.id === story.id));
-      if (!safe) this.violations.push(`I1: last copy of ${story.id} removed at ${path}`);
-    }
-  }
-  op(op, path, run = () => undefined, extra = {}) {
-    if (this.dead) throw new Kill('Process abandoned');
-    let result, failure;
-    try { result = run(); } catch (error) { failure = error; }
-    this.count++;
-    this.log.push({ op, path, failed: failure !== undefined, ...extra });
-    if (['write', 'truncate', 'unlink', 'rename', 'set', 'remove'].includes(op)) {
-      const readable = this.readableStories();
-      for (const id of this.before.keys()) if (!this.removed.has(id) && !readable.has(id)) {
-        this.violations.push(`I2: ${id} lost after ${op} ${path}`);
-      }
-    }
-    if (this.count === this.killAt) {
-      this.dead = true;
-      throw new Kill(`Killed after operation ${this.count}: ${op}`);
-    }
-    if (failure !== undefined) throw failure;
-    return result;
-  }
-  read(path) {
-    return this.op('read', path, () => {
-      if (this.faults.has(path)) throw new Error('Unreadable file');
-      if (!this.data.has(path)) throw new Error('Missing file');
-      const text = this.data.get(path);
-      this.reads.set(path, text);
-      return text;
-    });
-  }
-  write(path, text) {
-    // Model a kill during a write as well as immediately after it. This also
-    // catches copy(overwrite) implementations that truncate a retained backup.
-    this.op('truncate', path, () => {
-      this.checkedReplacement(path, text);
-      this.data.set(path, ''); this.verified.delete(path);
-    });
-    this.op('write', path, () => this.data.set(path, this.rewrite.get(path) ?? text));
-  }
-  unlink(path, replacement) {
-    this.op('unlink', path, () => {
-      this.checkedReplacement(path, replacement);
-      this.data.delete(path); this.verified.delete(path);
-    });
-  }
-  resume() {
-    this.dead = false; this.killAt = Infinity; this.count = 0;
-    this.reads.clear(); this.verified.clear();
-  }
-  assertSafe(label) {
-    assert.deepEqual(this.violations, [], label);
-    for (const id of this.before.keys()) if (!this.removed.has(id)) assert.ok(this.readableStories().has(id), `${label}: ${id} readable`);
-    for (const before of this.notesBefore) assert.ok([this.manifest, this.manifest + '.tmp'].some(path =>
-      this.records(this.data.get(path)).some(story => story.id === before.id && story.note === before.note)), `${label}: live note for ${before.id} retained`);
-  }
-  assertBackupsNoteFree(label) {
-    for (const [path, text] of this.data) {
-      if (path === this.manifest) continue;
-      assert.ok(!text.includes(privateNote), `${label}: private note outside live manifest at ${path}`);
-      let parsed;
-      try { parsed = realParse(text); } catch { continue; }
-      const records = Array.isArray(parsed) ? parsed : parsed?.stories;
-      if (Array.isArray(records)) for (const story of records) if (story && typeof story === 'object') {
-        assert.equal(Object.hasOwn(story, 'note'), false, `${label}: note in ${path}`);
-      }
-    }
-  }
-}
-
-function filesystem(disk) {
-  class File {
-    constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
-    get name() { return this.uri.split('/').at(-1); }
-    get exists() { return disk.op('exists', this.uri, () => disk.data.has(this.uri)); }
-    get size() { return disk.op('size', this.uri, () => Buffer.byteLength(disk.data.get(this.uri) ?? '')); }
-    get modificationTime() { return disk.op('mtime', this.uri, () => now - 3600000); }
-    get lastModified() { return this.modificationTime; }
-    textSync() { return disk.read(this.uri); }
-    async text() { return this.textSync(); }
-    write(text) { disk.write(this.uri, text); }
-    delete() { disk.unlink(this.uri); }
-    async copy(target, options = {}) {
-      if (target.exists && !options.overwrite) throw new Error('Destination exists');
-      const text = this.textSync();
-      disk.write(target.uri, text);
-    }
-    async move(target, options = {}) {
-      const source = this.uri, destination = target.uri;
-      if (target.exists) {
-        if (!options.overwrite) throw new Error('Destination exists');
-        // SDK 57 iOS unlinks first; keep this as an independent kill point.
-        disk.unlink(destination, disk.data.get(source));
-      }
-      disk.op('rename', source, () => {
-        if (!disk.data.has(source)) throw new Error('Source missing');
-        const text = disk.data.get(source), verified = disk.verified.get(source) === text;
-        disk.data.set(destination, text); disk.data.delete(source);
-        disk.verified.delete(source);
-        if (verified) disk.verified.set(destination, text);
-        this.uri = destination;
-      }, { destination });
-    }
-  }
-  class Directory {
-    constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
-    get exists() { return disk.op('directory-exists', this.uri, () => true); }
-    create() { disk.op('mkdir', this.uri); }
-    list() {
-      return disk.op('list', this.uri, () => {
-        const prefix = this.uri + '/';
-        const names = [...new Set([...disk.data.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))];
-        return names.map(name => [...disk.data.keys()].some(path => path.startsWith(prefix + name + '/')) ? new Directory(this, name) : new File(this, name));
-      });
-    }
-  }
-  return { File, Directory, Paths: { document: 'document', cache: { uri: 'cache' } } };
-}
-
-function storage(disk) {
-  const host = Object.create(null);
-  Object.defineProperties(host, {
-    getItem: { value: name => disk.op('get', name, () => {
-      if (disk.faults.has(name)) throw new Error('Unreadable storage');
-      const text = disk.data.get(name) ?? null;
-      if (text !== null) disk.reads.set(name, text);
-      return text;
-    }) },
-    setItem: { value: (name, text) => disk.op('set', name, () => {
-      disk.checkedReplacement(name, text);
-      disk.data.set(name, disk.rewrite.get(name) ?? text); disk.verified.delete(name);
-    }) },
-    removeItem: { value: name => disk.op('remove', name, () => {
-      disk.checkedReplacement(name);
-      disk.data.delete(name); disk.verified.delete(name);
-    }) },
-  });
-  return new Proxy(host, {
-    ownKeys: () => disk.op('keys', 'localStorage', () => [...disk.data.keys(), ...Reflect.ownKeys(host)]),
-    getOwnPropertyDescriptor: (target, name) => Reflect.getOwnPropertyDescriptor(target, name) ??
-      (disk.data.has(name) ? { enumerable: true, configurable: true, value: disk.data.get(name) } : undefined),
-  });
-}
-
-function boot(disk) {
-  const logs = [];
-  const context = createContext({
-    __DEV__: true,
-    console: { info: (...args) => logs.push(args.join(' ')) },
-    JSON: { stringify: JSON.stringify, parse: (text, reviver) => disk.parse(text, reviver) },
-    ...(disk.platform === 'web' ? { window: { localStorage: storage(disk), addEventListener() {} } } : {}),
-  });
-  const modules = new Map();
-  const hosts = {
-    'expo-file-system': filesystem(disk),
-    react: { useSyncExternalStore: (_, get) => get() },
-    '@react-native-async-storage/async-storage': { default: storage(disk) },
-    '@/fixtures/family': { people: [], readerRelationships: [] },
-    '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
-  };
-  const require = name => {
-    if (hosts[name]) return hosts[name];
-    name = name.replace(/^\.\//, '');
-    if (name === 'local-store' && disk.platform === 'web') name += '.web';
-    if (modules.has(name)) return modules.get(name);
-    const exports = {};
-    modules.set(name, exports);
-    assert.ok(scripts.has(name), `Unexpected import ${name}`);
-    scripts.get(name).runInContext(context)(require, exports);
-    return exports;
-  };
-  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs };
-}
+import { Disk, boot, json, key, now, privateNote, realParse, record, normalize, testParentViewer } from './storage-test-harness.mjs';
 
 function scenarios(platform) {
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
@@ -461,6 +193,226 @@ function scenarios(platform) {
       },
     },
     ...(platform === 'native' ? [
+      ...['draft', 'finished', 'replacement'].map(mode => {
+        const replacement = mode === 'replacement';
+        const first = 'stories/local-missing-media-first.mp4';
+        const missing = 'stories/local-missing-media-missing.mp4';
+        const priorPaths = ['stories/local-missing-media-prior1.mp4', 'stories/local-missing-media-prior2.mp4'];
+        const prior = { kind: 'segments', relativePaths: priorPaths };
+        const draft = record('missing-media', platform, {
+          state: mode === 'finished' ? 'finished' : 'draft', createdAt: new Date(now - 86400000).toISOString(),
+          updatedAt: new Date(now - 11 * 60 * 1000).toISOString(), durationMs: 9000,
+          media: { kind: 'segments', relativePaths: [first, missing] },
+          ...(replacement ? { previousMedia: prior, previousDurationMs: 4000 } : {}),
+        });
+        const pendingPath = 'stories/local-missing-media-pending.mp4';
+        const pending = { draftId: draft.id, readerId: draft.readerId, bookshelfId: draft.bookshelfId,
+          cacheFileName: 'replacement.mov', importPath: pendingPath, createdAt: draft.createdAt, durationMs: 2000 };
+        return {
+          name: replacement ? 'restore prior take after missing replacement segment' : `partial ${mode} segment needs-check`,
+          discardedClips: replacement ? [first] : [],
+          ...(replacement ? { takeLifecycle: { id: draft.id, earlierPaths: priorPaths } } : {}),
+          seed: [[manifest, json([draft, one])], [`document/${first}`, 'surviving-new-segment'],
+            [`document/${one.media.relativePath}`, 'unrelated-video'],
+            ...(replacement ? [...priorPaths.map(path => [`document/${path}`, 'intact-previous-' + path]),
+              [path('pending-take'), JSON.stringify(pending)], ['cache/Camera/replacement.mov', 'pending-camera-segment'],
+              [`document/${pendingPath}`, 'pending-import'], [`document/${pendingPath}.tmp`, 'pending-import']] : [])],
+          run: async (world, disk) => {
+            const before = realParse(disk.data.get(manifest)).stories.find(story => story.id === draft.id);
+            await world.repo.retryLoad();
+            if (!replacement && before.media?.relativePaths?.includes(missing)) assert.equal(world.repo.useLocalStories().needsCheck, true);
+          },
+          final: async (world, disk) => {
+            await final(world, disk, [draft.id, one.id]);
+            const current = realParse(disk.data.get(manifest)).stories.find(story => story.id === draft.id);
+            assert.deepEqual(current.media, replacement ? prior : { kind: 'segments', relativePaths: [first] });
+            assert.equal(current.previousMedia, undefined);
+            assert.equal(current.durationMs, replacement ? 4000 : undefined);
+            assert.equal(world.store.tombstones().includes(draft.id), false);
+            if (replacement) {
+              for (const path of priorPaths) assert.equal(disk.data.get(`document/${path}`), 'intact-previous-' + path);
+              assert.equal(disk.data.has(`document/${first}`), false, 'journal replay removes the switched-out clip even after Repair');
+              assert.equal(disk.data.has('cache/Camera/replacement.mov'), false);
+              assert.equal(disk.data.has(`document/${pendingPath}`), false);
+              assert.equal(world.store.readPendingTake(), null);
+              assert.equal(world.repo.useLocalStories().pendingTake, null);
+            } else {
+              assert.equal(disk.data.get(`document/${first}`), 'surviving-new-segment');
+              assert.equal(world.store.tombstones().includes(first), false, 'partial Story survivors are never tombstoned');
+            }
+          },
+        };
+      }),
+      ...['draft', 'finished'].map(state => {
+        const first = 'stories/local-backup-partial-first.mp4';
+        const missing = 'stories/local-backup-partial-missing.mp4';
+        const last = 'stories/local-backup-partial-last.mp4';
+        const backedUp = record('backup-partial', platform, { state, durationMs: 9000,
+          media: { kind: 'segments', relativePaths: [first, missing, last] } });
+        return {
+          name: `restore partial segmented ${state} keeps survivors`,
+          seed: [[manifest, json([one])], [backup, json([backedUp])],
+            [`document/${one.media.relativePath}`, 'unrelated-video'],
+            [`document/${first}`, 'first-surviving-segment'], [`document/${last}`, 'last-surviving-segment']],
+          run: async world => {
+            const loaded = await world.core.loadManifest(world.store);
+            await world.core.restoreFromNewestBackup(world.store, loaded.records, now, one.bookshelfId);
+          },
+          final: async (world, disk) => {
+            await final(world, disk, [one.id, backedUp.id]);
+            const current = realParse(disk.data.get(manifest)).stories.find(story => story.id === backedUp.id);
+            assert.equal(current.state, state);
+            assert.deepEqual(current.media, { kind: 'segments', relativePaths: [first, last] });
+            assert.equal(current.durationMs, undefined);
+            assert.equal(world.store.tombstones().includes(backedUp.id), false);
+            for (const path of [first, last]) assert.equal(world.store.tombstones().includes(path), false);
+            assert.equal(disk.data.get(`document/${first}`), 'first-surviving-segment');
+            assert.equal(disk.data.get(`document/${last}`), 'last-surviving-segment');
+          },
+        };
+      }),
+      {
+        name: 'automatic expiry retains the live previous take',
+        seed: [[manifest, json([record('expiring-replacement', platform, {
+          state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt,
+          previousMedia: { kind: 'file', relativePath: 'stories/local-expiring-replacement-prior.mp4' },
+        }), one])],
+        ['document/stories/local-expiring-replacement-take.mp4', 'expired-new-take'],
+        ['document/stories/local-expiring-replacement-prior.mp4', 'intact-prior-take'],
+        [`document/${one.media.relativePath}`, 'unrelated-video']],
+        takeLifecycle: { id: 'local-expiring-replacement', earlierPaths: ['stories/local-expiring-replacement-prior.mp4'] },
+        run: async world => {
+          const loaded = await world.core.loadManifest(world.store);
+          await world.core.cleanupManifest(world.store, loaded.records.filter(world.core.validManifestRecord), [], now);
+        },
+        final: async (world, disk) => {
+          await final(world, disk, [one.id, 'local-expiring-replacement']);
+          assert.equal(disk.data.get('document/stories/local-expiring-replacement-prior.mp4'), 'intact-prior-take');
+          assert.equal(disk.data.has('document/stories/local-expiring-replacement-take.mp4'), true);
+          assert.equal(world.store.protectedClipPaths().includes('stories/local-expiring-replacement-prior.mp4'), false);
+        },
+      },
+      {
+        name: 'mixed switch-back and partial finished Story needs-check',
+        discardedClips: ['stories/local-mixed-new.mp4'],
+        takeLifecycle: { id: 'local-mixed', earlierPaths: ['stories/local-mixed-prior.mp4'] },
+        seed: [[manifest, json([
+          record('mixed', platform, { state: 'draft', durationMs: 9000,
+            media: { kind: 'segments', relativePaths: ['stories/local-mixed-new.mp4', 'stories/local-mixed-missing.mp4'] },
+            previousMedia: { kind: 'file', relativePath: 'stories/local-mixed-prior.mp4' }, previousDurationMs: 4000 }),
+          record('mixed-partial', platform, {
+            media: { kind: 'segments', relativePaths: ['stories/local-mixed-partial-survivor.mp4', 'stories/local-mixed-partial-missing.mp4'] } }), one,
+        ])], ['document/stories/local-mixed-new.mp4', 'switched-out-video'],
+        ['document/stories/local-mixed-prior.mp4', 'intact-earlier-take'],
+        ['document/stories/local-mixed-partial-survivor.mp4', 'partial-surviving-video'],
+        [`document/${one.media.relativePath}`, 'unrelated-video']],
+        run: world => world.repo.retryLoad(),
+        final: async (world, disk) => {
+          // A needs-check block may defer deletion, but never its tombstone/intent.
+          const state = realParse(disk.data.get(manifest));
+          assert.ok(world.store.tombstones().includes('stories/local-mixed-new.mp4'));
+          if (world.repo.useLocalStories().needsCheck) {
+            assert.ok(state.pendingStoryRemovals.some(entry => entry.mediaOnly && entry.paths.includes('stories/local-mixed-new.mp4')));
+            await world.repo.repairProtection();
+          }
+          await final(world, disk, [one.id, 'local-mixed', 'local-mixed-partial']);
+          assert.equal(disk.data.has('document/stories/local-mixed-new.mp4'), false);
+          assert.equal(disk.data.get('document/stories/local-mixed-prior.mp4'), 'intact-earlier-take');
+          assert.equal(disk.data.get('document/stories/local-mixed-partial-survivor.mp4'), 'partial-surviving-video');
+          assert.equal(world.store.tombstones().includes('local-mixed'), false);
+        },
+      },
+      ...['file', 'segments'].flatMap(kind => ['discard', 'delete switched-back', 'delete finished with previous', 'finish newer'].map(action => {
+        const earlierPaths = ['stories/local-release-prior1.mp4', ...(kind === 'segments' ? ['stories/local-release-prior2.mp4'] : [])];
+        const currentPaths = ['stories/local-release-new1.mp4', 'stories/local-release-new2.mp4'];
+        const draft = record('release', platform, {
+          state: action === 'delete finished with previous' ? 'finished' : 'draft',
+          durationMs: 9000, previousDurationMs: 4000,
+          media: { kind: 'segments', relativePaths: currentPaths },
+          previousMedia: kind === 'file' ? { kind, relativePath: earlierPaths[0] } : { kind, relativePaths: earlierPaths },
+        });
+        return {
+          name: `${action} re-recorded ${kind} take`,
+          removed: action === 'finish newer' ? [] : [draft.id],
+          discardedClips: action === 'finish newer' ? earlierPaths : [],
+          takeLifecycle: { id: draft.id, earlierPaths },
+          seed: [[manifest, json([draft, one])], [backup, json([{ ...draft, note: undefined, title: undefined }])],
+            ...earlierPaths.map(path => [`document/${path}`, 'intact-earlier-take']),
+            ...currentPaths.map(path => [`document/${path}`, 'newer-take']), [`document/${one.media.relativePath}`, 'unrelated-video']],
+          run: async world => {
+            await world.repo.hydrateLocalStories();
+            const active = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
+            const saved = world.repo.localStoryRepository.getStory(draft.id, testParentViewer);
+            if (action === 'discard') {
+              if (active) await world.repo.discardDraft(draft.id);
+            } else if (action === 'delete switched-back') {
+              if (active) {
+                await world.repo.discardDraftReplacement(draft.id);
+                await world.repo.finishDraft(draft.id);
+              }
+              if (active || saved) await world.repo.deleteStory(draft.id);
+            } else if (action === 'delete finished with previous') {
+              if (saved) await world.repo.deleteStory(draft.id);
+            } else if (active) await world.repo.finishDraft(draft.id);
+          },
+          final: async (world, disk) => {
+            await final(world, disk, action === 'finish newer' ? [one.id, draft.id] : [one.id], action === 'finish newer' ? [] : [draft.id]);
+            await world.repo.cleanupExpiredDrafts();
+            const storyClips = normalize(world.store.listClipPaths()).filter(path => path.startsWith(`stories/${draft.id}-`));
+            assert.deepEqual(storyClips.sort(), action === 'finish newer' ? currentPaths : [], 'B: no leaked Story clips or orphans after restart/removal');
+            assert.equal(world.store.protectedClipPaths().some(path => path.startsWith(`stories/${draft.id}-`)), false, 'B: no protected earlier take leaks');
+            for (const path of earlierPaths) assert.equal(disk.data.has(`document/${path}`), false, 'B: the earlier take is released');
+            if (action === 'finish newer') {
+              const saved = world.repo.localStoryRepository.getStory(draft.id, testParentViewer);
+              assert.ok(saved?.playbackSource, 'the newer take remains playable after save');
+              assert.equal(realParse(disk.data.get(manifest)).stories.find(story => story.id === draft.id).previousMedia, undefined);
+              assert.equal(world.store.tombstones().includes(draft.id), false, 'clip release never tombstones the live Story');
+            } else assert.ok(world.store.tombstones().includes(draft.id));
+          },
+        };
+      })),
+      ...['file', 'segments'].flatMap(kind => [false, true].map(replaceExistingMedia => {
+        const first = 'stories/local-segments-first.mp4';
+        const second = 'stories/local-segments-second.mp4';
+        const draft = record('segments', platform, {
+          state: 'draft', note: privateNote, durationMs: kind === 'file' ? 4000 : 10000,
+          media: kind === 'file' ? { kind, relativePath: first } : { kind, relativePaths: [first, second] },
+        });
+        const source = 'cache/Camera/next-segment.mov';
+        const payload = 'synthetic-next-segment';
+        const paths = media => media?.kind === 'file' ? [media.relativePath] : media?.relativePaths ?? [];
+        return {
+          name: `${replaceExistingMedia ? 'replaceExistingMedia' : 'segment save'} after ${kind}`,
+          ...(replaceExistingMedia ? { takeLifecycle: { id: draft.id, earlierPaths: paths(draft.media) } } : {}),
+          seed: [[manifest, JSON.stringify({ version: 3, stories: [draft, one] })],
+            [`document/${first}`, 'synthetic-first-segment'],
+            ...(kind === 'segments' ? [[`document/${second}`, 'synthetic-second-segment']] : []),
+            [`document/${one.media.relativePath}`, 'unrelated-video']],
+          run: async (world, disk) => {
+            await world.repo.hydrateLocalStories();
+            // A retry after a kill must finish the same save, never append it twice.
+            if (world.repo.useLocalStories().pendingTakeNeedsCheck && world.store.readPendingTake()) await world.repo.retryPendingTake();
+            const current = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
+            if (paths(current?.media).some(path => disk.data.get(`document/${path}`) === payload)) return;
+            if (!disk.data.has(source)) disk.op('capture', source, () => disk.data.set(source, payload));
+            await world.repo.rememberPendingRecording(draft.id, source, 6000, { replaceExistingMedia });
+            await world.repo.retryPendingTake();
+          },
+          final: async (world, disk) => {
+            await final(world, disk, [draft.id, one.id]);
+            const current = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
+            const currentPaths = paths(current.media);
+            assert.equal(current.durationMs, (replaceExistingMedia ? 0 : draft.durationMs) + 6000, 'segment duration counted once');
+            assert.equal(currentPaths.length, replaceExistingMedia ? 1 : paths(draft.media).length + 1);
+            assert.equal(disk.data.get(`document/${currentPaths.at(-1)}`), payload);
+            assert.deepEqual(current.previousMedia && normalize(current.previousMedia), replaceExistingMedia ? draft.media : undefined);
+            assert.equal(current.previousDurationMs, replaceExistingMedia ? draft.durationMs : undefined);
+            assert.equal(current.note, privateNote);
+            for (const path of [...currentPaths, ...paths(current.previousMedia)]) assert.ok(disk.data.has(`document/${path}`));
+            assert.equal(world.store.readPendingTake(), null);
+          },
+        };
+      })),
       {
         name: 'pending take marker startup import',
         seed: [
@@ -536,18 +488,18 @@ function scenarios(platform) {
 let crashCount = 0;
 for (const platform of ['native', 'web']) {
   for (const flow of scenarios(platform)) {
-    const complete = new Disk(platform, flow.seed, flow.removed);
+    const complete = new Disk(platform, flow.seed, flow.removed, flow.discardedClips, flow.takeLifecycle);
     const initial = boot(complete);
-    await flow.run(initial);
+    await flow.run(initial, complete);
     const operations = complete.count;
     complete.assertSafe(`${platform} ${flow.name}: complete`);
     await flow.final(initial, complete);
     complete.assertBackupsNoteFree(`${platform} ${flow.name}: complete`);
     for (let nth = 1; nth <= operations; nth++) {
-      const disk = new Disk(platform, flow.seed, flow.removed);
+      const disk = new Disk(platform, flow.seed, flow.removed, flow.discardedClips, flow.takeLifecycle);
       const world = boot(disk);
       disk.killAt = nth;
-      try { await flow.run(world); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }
+      try { await flow.run(world, disk); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }
       const label = `${platform} ${flow.name}, kill ${nth}/${operations}`;
       assert.ok(disk.dead, `${label}: kill reached`);
       assert.equal(disk.count, nth, `${label}: no IO after kill`);
@@ -565,7 +517,7 @@ for (const platform of ['native', 'web']) {
           await fresh.repo.repairProtection();
           assert.equal(fresh.repo.useLocalStories().needsCheck, false, `${label}: Repair completed`);
         }
-        await flow.run(fresh);
+        await flow.run(fresh, disk);
         await flow.final(fresh, disk);
       } catch (error) { throw new Error(`${label}: retry/final; keys: ${[...disk.data.keys()].join(', ')}`, { cause: error }); }
       disk.assertSafe(`${label}: retry`);
@@ -662,4 +614,4 @@ for (const platform of ['native', 'web']) {
   assert.ok(unsafe.violations.some(message => message.startsWith('I1:')));
   assert.ok(unsafe.violations.some(message => message.startsWith('I2:')));
 }
-console.info(`Storage crash tests passed: ${crashCount} kills, native + web; startup, I1/I2/I3, retries and unrelated Stories checked`);
+console.info(`Storage crash tests passed: ${crashCount} kills, native + web; startup, I1/I2/I3, take lifecycle A/B, tombstone-first release, retries and unrelated Stories checked`);

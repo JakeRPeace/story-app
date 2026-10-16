@@ -11,9 +11,10 @@ import {
   Lora_700Bold,
 } from '@expo-google-fonts/lora';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { FontFamily, Palette } from '@/constants/theme';
@@ -25,6 +26,20 @@ SplashScreen.preventAutoHideAsync();
 export const unstable_settings = {
   anchor: 'index',
 };
+
+function HeaderBackButton({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Back to ${label}`}
+      testID="header-back-button"
+      hitSlop={4}
+      onPress={onPress}
+      style={({ pressed }) => [styles.headerBackTarget, pressed && styles.headerBackPressed]}>
+      <Text style={styles.headerBackLabel}>{`‹ ${label}`}</Text>
+    </Pressable>
+  );
+}
 
 export default function RootLayout() {
   useEffect(() => {
@@ -59,7 +74,19 @@ export default function RootLayout() {
             headerTintColor: Palette.sageButton,
             headerTitleStyle: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
           }}>
-          <Stack.Screen name="index" options={{ title: 'Bookshelf', headerShown: false }} />
+          <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false }} />
+          <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
+          <Stack.Screen
+            name="bookshelf/[id]"
+            options={{
+              title: 'Bookshelf',
+              headerBackTitle: 'Your Library',
+              headerShown: true,
+              headerLeft: ({ canGoBack }) => canGoBack
+                ? <HeaderBackButton label="Your Library" onPress={() => router.back()} />
+                : null,
+            }}
+          />
           <Stack.Screen name="auth/callback" options={{ title: 'Sign in', headerShown: false }} />
           <Stack.Screen
             name="record"
@@ -67,14 +94,39 @@ export default function RootLayout() {
               title: 'Record a Story',
               headerBackTitle: 'Bookshelf',
               headerShown: true,
+              headerLeft: ({ canGoBack }) => canGoBack
+                ? <HeaderBackButton label="Bookshelf" onPress={() => router.back()} />
+                : null,
             }}
           />
           <Stack.Screen
             name="story/[id]"
-            options={{ title: 'Story', headerBackTitle: 'Bookshelf', headerShown: true }}
+            options={{
+              title: 'Story',
+              headerBackTitle: 'Bookshelf',
+              headerShown: true,
+              headerLeft: ({ canGoBack }) => canGoBack
+                ? <HeaderBackButton label="Bookshelf" onPress={() => router.back()} />
+                : null,
+            }}
           />
         </Stack>
       </AuthProvider>
     </ThemeProvider>
   );
 }
+
+const styles = StyleSheet.create({
+  headerBackTarget: {
+    minWidth: 44,
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  headerBackLabel: {
+    color: Palette.sageButton,
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 14,
+  },
+  headerBackPressed: { opacity: 0.7 },
+});

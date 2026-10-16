@@ -58,6 +58,8 @@ type StoryBase = {
   submissionState: StorySubmissionState;
   /** Story–Bookshelf availability: one Story, shared without duplication. */
   bookshelfIds: string[];
+  /** Optional title supplied by the Reader; book title/prompt remain the fallback. */
+  title?: string;
   /** Playback source; added with the Story Player milestone. */
   videoUrl?: string;
   /** Optional private message from the Reader to the listener. */

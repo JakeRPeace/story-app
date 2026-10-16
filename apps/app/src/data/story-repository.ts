@@ -11,12 +11,15 @@ import type { Story, StoryType } from '@/domain/types';
 import type { Role } from '@/auth/types';
 import * as fixtures from '@/fixtures/family';
 import { sampleMediaByStoryId } from '@/fixtures/sample-media';
+import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+
+export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
 /**
  * Where a Story plays from: a bundled sample asset (a require() module id) or
  * a URL. Kept SDK-neutral; both forms are accepted by expo-video as a source.
  */
-type StoryPlaybackSource = number | string;
+export type StoryPlaybackSource = number | string | (number | string)[];
 
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
@@ -25,11 +28,21 @@ export type BookshelfSummary = {
   childName?: string;
   /** e.g. "Bitsy's Bookshelf", or "Your Bookshelf" without a child name. */
   name: string;
+  /** Count visible to the current viewer. */
+  storyCount?: number;
+  /** Active Reader count; available to Parents. */
+  readerCount?: number;
 };
 
 /** A Story resolved for display on a card or in the Player. */
 export type StorySummary = {
   id: string;
+  /** Original Reader identity, used only for owner-scoped controls. */
+  readerId: string;
+  /** Optional Reader-supplied title, distinct from the fallback display title. */
+  customTitle?: string;
+  /** True only when the current repository can persist Reader-owned edits. */
+  titleEditable?: boolean;
   type: StoryType;
   /** Book title, Personal Story title, prompt, or a fallback. */
   title: string;
@@ -54,13 +67,17 @@ export type RepositoryResult<T> = T | Promise<T>;
 export type StoryViewer = { id: string; role: Role };
 
 export interface StoryRepository {
-  /** The Bookshelf the app opens to until Your Library exists. */
+  /** Legacy default kept for callers that have not adopted Your Library yet. */
   getDefaultBookshelf(): RepositoryResult<BookshelfSummary | undefined>;
-  getBookshelf(bookshelfId: string): RepositoryResult<BookshelfSummary | undefined>;
+  getBookshelf(bookshelfId: string, viewer?: StoryViewer): RepositoryResult<BookshelfSummary | undefined>;
+  /** Bookshelves available to this contextual viewer, with role-scoped counts. */
+  listBookshelves(viewer: StoryViewer): RepositoryResult<BookshelfSummary[]>;
   /** Stories visible to this viewer on the Bookshelf, newest first. */
   listStories(bookshelfId: string, viewer: StoryViewer): RepositoryResult<StorySummary[]>;
   /** A Story visible to this viewer on an accessible Bookshelf; undefined otherwise. */
-  getStory(storyId: string, viewer: StoryViewer): RepositoryResult<StorySummary | undefined>;
+  getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): RepositoryResult<StorySummary | undefined>;
+  /** An owning Reader may set or clear a Story's optional title. */
+  updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void>;
   /** Delete a locally saved Story and its family content. Sample Stories are read-only. */
   deleteStory(storyId: string): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
@@ -80,20 +97,31 @@ export interface StoryRepository {
 /** Synchronous extension used only by the local recording and fixture flow. */
 export interface LocalStoryRepository extends StoryRepository {
   getDefaultBookshelf(): BookshelfSummary | undefined;
-  getBookshelf(bookshelfId: string): BookshelfSummary | undefined;
+  getBookshelf(bookshelfId: string, viewer?: StoryViewer): BookshelfSummary | undefined;
   listStories(bookshelfId: string, viewer: StoryViewer): StorySummary[];
-  getStory(storyId: string, viewer: StoryViewer): StorySummary | undefined;
+  listBookshelves(viewer: StoryViewer): BookshelfSummary[];
+  getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): StorySummary | undefined;
   listStoryIds(): string[];
   getNextStory(bookshelfId: string, storyId: string, viewer: StoryViewer): StorySummary | undefined;
 }
 
-export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
-/** Used when a Reader's name is missing, e.g. "Read by someone special". */
-export const READER_FALLBACK_NAME = 'someone special';
+export type RecordingBookshelfChoice =
+  | { kind: 'selected'; bookshelf: BookshelfSummary }
+  | { kind: 'pick'; bookshelves: BookshelfSummary[] }
+  | { kind: 'unavailable' };
 
-/** "Bitsy's Bookshelf", or "Your Bookshelf" when the child's name is missing. */
-export function bookshelfName(childName?: string): string {
-  return childName ? `${childName}'s Bookshelf` : 'Your Bookshelf';
+/** Resolve an explicit Bookshelf or apply PRD §9.11's one-versus-many rule. */
+export function resolveRecordingBookshelf(
+  bookshelves: readonly BookshelfSummary[],
+  requestedBookshelfId?: string,
+): RecordingBookshelfChoice {
+  if (requestedBookshelfId) {
+    const bookshelf = bookshelves.find((item) => item.id === requestedBookshelfId);
+    return bookshelf ? { kind: 'selected', bookshelf } : { kind: 'unavailable' };
+  }
+  if (bookshelves.length === 1) return { kind: 'selected', bookshelf: bookshelves[0] };
+  if (bookshelves.length > 1) return { kind: 'pick', bookshelves: [...bookshelves] };
+  return { kind: 'unavailable' };
 }
 
 /**
@@ -125,18 +153,29 @@ function accessibleBookshelfIds(): string[] {
   return fixtures.bookshelves.map((bookshelf) => bookshelf.id);
 }
 
+function viewerCanAccessBookshelf(bookshelfId: string, viewer: StoryViewer): boolean {
+  const bookshelf = fixtures.bookshelves.find((item) => item.id === bookshelfId);
+  if (!bookshelf) return false;
+  if (viewer.role === 'parent') return bookshelf.ownerId === viewer.id;
+  if (viewer.role === 'reader') return fixtures.readerRelationships.some((relationship) =>
+    relationship.bookshelfId === bookshelfId && relationship.personId === viewer.id && relationship.status === 'active');
+  return false;
+}
+
 function toSummary(story: Story): StorySummary {
   const reader = fixtures.people.find((person) => person.id === story.readerId);
   const readerDisplayName = reader?.displayName.trim();
   const book =
     story.type === 'book-reading' ? fixtures.books.find((b) => b.id === story.bookId) : undefined;
-  const title =
-    story.type === 'book-reading'
-      ? (book?.title ?? 'Untitled Book')
-      : (story.personalTitle ?? story.prompt ?? PERSONAL_STORY_FALLBACK_TITLE);
+  const fallbackTitle = story.type === 'book-reading'
+    ? book?.title
+    : story.personalTitle || story.prompt || PERSONAL_STORY_FALLBACK_TITLE;
+  const title = displayStoryTitle(story.title, fallbackTitle);
 
   return {
     id: story.id,
+    readerId: story.readerId,
+    ...(story.title?.trim() ? { customTitle: story.title.trim() } : {}),
     type: story.type,
     title,
     author: book?.author,
@@ -155,12 +194,29 @@ export const fixtureStoryRepository: LocalStoryRepository = {
     return fixtureStoryRepository.getBookshelf(fixtures.DEFAULT_BOOKSHELF_ID);
   },
 
-  getBookshelf(bookshelfId) {
+  getBookshelf(bookshelfId, viewer) {
     const bookshelf = fixtures.bookshelves.find((b) => b.id === bookshelfId);
-    if (!bookshelf) return undefined;
+    if (!bookshelf || (viewer && !viewerCanAccessBookshelf(bookshelfId, viewer))) return undefined;
     const child = fixtures.children.find((c) => c.id === bookshelf.childId);
     const childName = child?.name.trim() || undefined;
     return { id: bookshelf.id, childName, name: bookshelfName(childName) };
+  },
+
+  listBookshelves(viewer) {
+    return fixtures.bookshelves
+      .filter((bookshelf) => viewerCanAccessBookshelf(bookshelf.id, viewer))
+      .map((bookshelf) => {
+        const summary = fixtureStoryRepository.getBookshelf(bookshelf.id)!;
+        const result: BookshelfSummary = {
+          ...summary,
+          storyCount: fixtureStoryRepository.listStories(bookshelf.id, viewer).length,
+        };
+        if (viewer.role === 'parent') {
+          result.readerCount = fixtures.readerRelationships.filter((relationship) =>
+            relationship.bookshelfId === bookshelf.id && relationship.status === 'active').length;
+        }
+        return result;
+      });
   },
 
   listStories(bookshelfId, viewer) {
@@ -170,9 +226,16 @@ export const fixtureStoryRepository: LocalStoryRepository = {
       .map(toSummary);
   },
 
-  getStory(storyId, viewer) {
+  getStory(storyId, viewer, bookshelfId) {
     const story = fixtures.stories.find((s) => s.id === storyId);
-    return story && isStoryVisible(story, accessibleBookshelfIds(), viewer) ? toSummary(story) : undefined;
+    const visibleBookshelves = bookshelfId
+      ? viewerCanAccessBookshelf(bookshelfId, viewer) ? [bookshelfId] : []
+      : fixtureStoryRepository.listBookshelves(viewer).map((item) => item.id);
+    return story && isStoryVisible(story, visibleBookshelves, viewer) ? toSummary(story) : undefined;
+  },
+
+  async updateStoryTitle() {
+    throw new Error('Sample Stories cannot be edited');
   },
 
   async deleteStory() {

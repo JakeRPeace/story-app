@@ -13,6 +13,10 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
   await writeFile(join(directory, 'sample-media.mjs'), 'export const sampleMediaByStoryId = {}, sampleClipByKey = {};');
+  const summarySource = await readFile(new URL('../src/data/story-summary.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'story-summary.mjs'), ts.transpileModule(summarySource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
 
   const viewerSource = await readFile(new URL('../src/auth/story-viewer.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'story-viewer.mjs'), ts.transpileModule(viewerSource, {
@@ -24,7 +28,8 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
     .replaceAll("'@/fixtures/family'", "'./family.mjs'")
-    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'"));
+    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'"));
 
   // The local repository's read path is exercised with an empty storage adapter;
   // its sample Stories still come from the real fixture repository above.
@@ -37,6 +42,7 @@ try {
     .replaceAll("'@/fixtures/family'", "'./family.mjs'")
     .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
     .replaceAll("'./story-repository'", "'./story-repository.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
     .replaceAll("'./local-store'", "'./local-store.mjs'")
     .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'"));
@@ -48,7 +54,8 @@ try {
   await writeFile(join(directory, 'local-manifest-core.mjs'), `
 export const checkProtection = async () => ({}), cleanupManifest = async () => [], fileReferences = () => new Set();
 export const loadManifest = async () => ({ records: [] }), persistManifest = async () => {};
-export const repairPendingStoryRemovals = async () => ({}), sanitizeStoryNote = value => value;
+export const recoverMissingMedia = async (_, records) => records;
+export const repairPendingStoryRemovals = async () => ({}), sanitizeStoryNote = value => value, sanitizeStoryTitle = value => value;
 export const validManifestRecord = () => true, restoreFromNewestBackup = async () => ({}), startFresh = async () => {};
 export const DRAFT_RETENTION_DAYS = 14;
 export class NeedsCheckError extends Error {}
@@ -56,7 +63,7 @@ export class NeedsCheckError extends Error {}
 
   const family = await import(pathToFileURL(join(directory, 'family.mjs')));
   const { resolveStoryViewer } = await import(pathToFileURL(join(directory, 'story-viewer.mjs')));
-  const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
+  const { fixtureStoryRepository, resolveRecordingBookshelf } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { localStoryRepository, createSnapshot } = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const grandma = { id: 'person-grandma', role: 'reader' };
   const auntSarah = { id: 'person-aunt-sarah', role: 'reader' };
@@ -151,7 +158,36 @@ export class NeedsCheckError extends Error {}
     [],
   );
 
-console.log('Reader Story visibility passed for fixture, local fixture, and local saved Stories.');
+  // Your Library and the record picker use role-scoped Bookshelf access.
+  const grandmaBookshelves = fixtureStoryRepository.listBookshelves(grandma);
+  const auntBookshelves = fixtureStoryRepository.listBookshelves(auntSarah);
+  const parentBookshelves = fixtureStoryRepository.listBookshelves(parent);
+  assert.deepEqual(grandmaBookshelves.map(({ id, storyCount }) => [id, storyCount]), [
+    ['bookshelf-bitsy', 2],
+    ['bookshelf-sample-b', 1],
+  ]);
+  assert.deepEqual(auntBookshelves.map(({ id, storyCount }) => [id, storyCount]), [['bookshelf-bitsy', 1]]);
+  assert.deepEqual(parentBookshelves.map(({ id, storyCount, readerCount }) => [id, storyCount, readerCount]), [
+    ['bookshelf-bitsy', 3, 2],
+    ['bookshelf-sample-b', 1, 1],
+  ]);
+  assert.deepEqual(resolveRecordingBookshelf(grandmaBookshelves), {
+    kind: 'pick', bookshelves: grandmaBookshelves,
+  });
+  assert.equal(resolveRecordingBookshelf(auntBookshelves).bookshelf.id, 'bookshelf-bitsy');
+  assert.equal(resolveRecordingBookshelf(grandmaBookshelves, 'bookshelf-sample-b').bookshelf.id, 'bookshelf-sample-b');
+  assert.equal(resolveRecordingBookshelf(auntBookshelves, 'bookshelf-sample-b').kind, 'unavailable');
+  assert.equal(fixtureStoryRepository.getBookshelf('bookshelf-sample-b', auntSarah), undefined);
+
+  // A Story shared across shelves still gets an Up Next Story from its origin.
+  assert.deepEqual(
+    fixtureStoryRepository.listStories('bookshelf-sample-b', grandma).map(story => story.id),
+    ['story-peter-rabbit'],
+  );
+  assert.equal(fixtureStoryRepository.getNextStory('bookshelf-sample-b', 'story-peter-rabbit', grandma), undefined);
+  assert.equal(fixtureStoryRepository.getStory('story-velveteen-rabbit', parent, 'bookshelf-sample-b'), undefined);
+
+  console.log('Reader Story visibility and Bookshelf-scoped Library/recording picker tests passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

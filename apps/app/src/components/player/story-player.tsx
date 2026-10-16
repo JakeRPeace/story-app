@@ -35,19 +35,23 @@ type Phase = 'ready' | 'playing' | 'ended';
  * the Play, Up Next, The End and error states overlay the player instead of
  * shifting the page.
  */
-export function StoryPlayer({ story, nextStory, showNote = true }: { story: StorySummary; nextStory?: StorySummary; showNote?: boolean }) {
+export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; showNote?: boolean }) {
   return (
     <View style={styles.content}>
-      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} />
+      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} />
       {showNote && <StoryNote story={story} />}
     </View>
   );
 }
 
-function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory?: StorySummary }) {
-  const source = story.playbackSource ?? null;
+function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string }) {
+  const sources = story.playbackSource === undefined
+    ? []
+    : Array.isArray(story.playbackSource) ? story.playbackSource : [story.playbackSource];
+  const source = sources[0] ?? null;
   const player = useVideoPlayer(source);
   const viewRef = useRef<VideoView>(null);
+  const segmentIndexRef = useRef(0);
   const isFullscreen = useRef(false);
   const [phase, setPhase] = useState<Phase>('ready');
   // The element around the VideoView (a DOM node on web), for the media helpers.
@@ -77,7 +81,7 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
     () => false,
   );
 
-  const hasClip = source !== null;
+  const hasClip = sources.length > 0;
   const failed = !hasClip || loadFailed || playRefused;
   // Native controls exist only while no card covers the player, so keyboard and
   // screen-reader users can't reach hidden controls behind Play/Up Next/The End/error.
@@ -88,6 +92,11 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
     if (isPlaying) setPhase('playing');
   });
   useEventListener(player, 'playToEnd', () => {
+    if (segmentIndexRef.current + 1 < sources.length) {
+      segmentIndexRef.current += 1;
+      void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => setPlayRefused(true));
+      return;
+    }
     setPhase('ended');
     // Bring the person back to Up Next / The End if they watched full screen.
     if (isFullscreen.current) viewRef.current?.exitFullscreen().catch(() => {});
@@ -123,11 +132,17 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
   };
   const watchAgain = () => {
     hapticLightImpact();
+    segmentIndexRef.current = 0;
     setPhase('playing');
-    restartMedia(player, container).catch(handlePlaybackRejection);
+    if (sources.length > 1) {
+      player.replaceAsync(source).then(() => restartMedia(player, container)).catch(handlePlaybackRejection);
+    } else {
+      restartMedia(player, container).catch(handlePlaybackRejection);
+    }
   };
   const tryAgain = () => {
     if (!hasClip) return;
+    segmentIndexRef.current = 0;
     setPhase('playing');
     setPlayRefused(false);
     reloadMedia(player, container, source).catch(handlePlaybackRejection);
@@ -203,7 +218,7 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
               <Text style={styles.overlayBody}>{`Read by ${nextStory.readerName}`}</Text>
               <PlayerButtonRow center>
                 <PlayerLinkButton
-                  href={{ pathname: '/story/[id]', params: { id: nextStory.id } }}
+                  href={{ pathname: '/story/[id]', params: { id: nextStory.id, bookshelfId } }}
                   replace
                   onPress={() => {
                     hapticLightImpact();
@@ -213,7 +228,7 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
                   accessibilityLabel={`Play Next Story: ${nextStory.title}, read by ${nextStory.readerName}`}
                   variant="onMediaPrimary"
                 />
-                <BackToBookshelf />
+                <BackToBookshelf bookshelfId={bookshelfId} />
               </PlayerButtonRow>
             </>
           ) : (
@@ -223,7 +238,7 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
               </Text>
               <PlayerButtonRow center>
                 <PlayerButton label="Watch Again" variant="onMediaPrimary" onPress={watchAgain} />
-                <BackToBookshelf />
+                <BackToBookshelf bookshelfId={bookshelfId} />
               </PlayerButtonRow>
             </>
           )}
@@ -233,10 +248,10 @@ function StoryPlayerStage({ story, nextStory }: { story: StorySummary; nextStory
   );
 }
 
-function BackToBookshelf() {
+function BackToBookshelf({ bookshelfId }: { bookshelfId?: string }) {
   return (
     <PlayerLinkButton
-      href="/"
+      href={bookshelfId ? { pathname: '/bookshelf/[id]', params: { id: bookshelfId } } : '/'}
       dismissTo
       label="Back to Bookshelf"
       testID="back-to-bookshelf"

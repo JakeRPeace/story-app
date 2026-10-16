@@ -1,0 +1,517 @@
+import { router, useFocusEffect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import * as ReactNative from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
+import { confirmDiscard, confirmDismissPendingCheck, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
+import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
+import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
+import { RecoveredRecordingCard } from '@/components/bookshelf/recovered-recording-card';
+import { StoryCard } from '@/components/bookshelf/story-card';
+import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
+import { ThemedText } from '@/components/themed-text';
+import { ThemedView } from '@/components/themed-view';
+import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { useAuth } from '@/auth/auth-provider';
+import { resolveStoryViewer } from '@/auth/story-viewer';
+import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
+import {
+  finishDraft,
+  discardDraft,
+  assignRecoveredRecordingReader,
+  keepRecoveredRecording,
+  NeedsCheckError,
+  PENDING_TAKE_CHECK_MESSAGE,
+  PENDING_TAKE_UNSAVED_MESSAGE,
+  PROTECTION_CHECK_MESSAGE,
+  useLocalStories,
+} from '@/data';
+import {
+  dismissDraftReminder,
+  draftNotice,
+  isDraftReminderDismissed,
+} from '@/data/draft-expiry-notice';
+
+const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
+
+// TODO(A-03): delete when real auth lands
+const DevLoginPanel = __DEV__
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
+  : null;
+
+/** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
+export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
+  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
+  const [showRecovery, setShowRecovery] = useState(false);
+  const [restoreMessage, setRestoreMessage] = useState('');
+  const finishing = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(false);
+  const [noticeNow, setNoticeNow] = useState(() => Date.now());
+  const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
+  const { session, provider: authProvider, status: authStatus } = useAuth();
+  const viewer = resolveStoryViewer(session);
+  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
+  const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
+  const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
+  const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
+  const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
+
+  const refreshBookshelf = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await retryLoad();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshing, retryLoad]);
+
+  const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
+  const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
+  const recovered = reader ? listRecoveredRecordings() : [];
+  const olderSize = olderRecordingsBytes >= 1e9 ? `${(olderRecordingsBytes / 1e9).toFixed(1)} GB` : `${Math.round(olderRecordingsBytes / 1e6)} MB`;
+  const draftId = draft?.id;
+
+  useEffect(() => {
+    if (!draftId) return;
+
+    let active = true;
+    void isDraftReminderDismissed(AsyncStorage, draftId)
+      .then((dismissed) => {
+        if (active) setReminderDismissal({ draftId, dismissed });
+      })
+      .catch(() => {
+        if (active) setReminderDismissal({ draftId, dismissed: false });
+      });
+    return () => { active = false; };
+  }, [draftId]);
+
+  const reminderDismissed = reminderDismissal?.draftId === draftId && reminderDismissal?.dismissed === true;
+  const notice = draft && reminderDismissal?.draftId === draft.id
+    ? draftNotice(draft, noticeNow, {
+      dismissedReminderIds: reminderDismissed ? [draft.id] : [],
+      viewerIsOwner: !!reader && draft.readerId === reader.id,
+      isParent: session?.identity.role === 'parent',
+    })
+    : null;
+
+  // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
+  useFocusEffect(
+    useCallback(() => {
+      clearAutoplayRequest();
+      setNoticeNow(Date.now());
+    }, []),
+  );
+
+  async function handleDraft(discard: boolean) {
+    if (!draft || finishing.current || (discard && needsCheck)) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (discard) {
+        if (await confirmDiscard()) {
+          await discardDraft(draft.id);
+          hapticLightImpact();
+        }
+      } else {
+        await finishDraft(draft.id);
+        hapticSuccess();
+        if (bookshelf) router.replace({ pathname: '/story/[id]', params: { id: draft.id, bookshelfId: bookshelf.id } });
+      }
+    } catch (error) {
+      setError(!(error instanceof NeedsCheckError));
+    } finally {
+      finishing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function handleDismissDraftReminder() {
+    if (!draft || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      await dismissDraftReminder(AsyncStorage, draft.id);
+      setReminderDismissal({ draftId: draft.id, dismissed: true });
+      hapticLightImpact();
+    } catch {
+      setError(true);
+    } finally {
+      finishing.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function handleRecovered(id: string, discard: boolean) {
+    if (!reader || finishing.current || (discard && needsCheck)) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (discard ? await confirmDiscard() : await confirmKeepRecovered()) {
+        if (discard) {
+          await discardDraft(id);
+          hapticLightImpact();
+        } else {
+          await keepRecoveredRecording(id, reader.id);
+          hapticSuccess();
+        }
+      }
+    } catch (error) { setError(!(error instanceof NeedsCheckError)); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  async function handlePending(discard: boolean) {
+    if ((!readerPendingTake && !pendingTakeWriteFailed) || finishing.current || (discard && needsCheck)) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (discard) {
+        if (await confirmDiscard()) {
+          await discardPendingTake();
+          hapticLightImpact();
+        }
+      } else {
+        await retryPendingTake(bookshelf?.id);
+        hapticSuccess();
+      }
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  async function handlePendingCheck(recover: boolean) {
+    if (finishing.current || (recover && (!reader || !bookshelf))) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      if (recover && reader && bookshelf) await recoverPendingTake(bookshelf.id);
+      else if (await confirmDismissPendingCheck()) await dismissPendingTakeCheck();
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  async function handleAssignReader(id: string, readerId: string) {
+    if (!reader || finishing.current) return;
+    finishing.current = true;
+    setBusy(true);
+    setError(false);
+    try {
+      await assignRecoveredRecordingReader(id, readerId);
+    } catch { setError(true); }
+    finally { finishing.current = false; setBusy(false); }
+  }
+
+  return (
+    <ThemedView style={styles.screen}>
+      <SafeAreaView style={styles.screen}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <ReactNative.RefreshControl refreshing={refreshing} onRefresh={() => void refreshBookshelf()} />
+          }>
+          <View style={styles.content}>
+            {DevLoginPanel && authProvider === 'local' && <DevLoginPanel />}
+            {loadError && (
+              <View style={styles.list}>
+                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
+                <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
+              </View>
+            )}
+            {needsCheck && (
+              <View style={styles.protectionCard}>
+                {pendingStoryRemovalRepair ? (
+                  <>
+                    <ThemedText>{`The removal log has ${pendingStoryRemovalRepair.validEntryIds.length} readable ${pendingStoryRemovalRepair.validEntryIds.length === 1 ? 'request' : 'requests'} and ${pendingStoryRemovalRepair.unreadableCount} unreadable ${pendingStoryRemovalRepair.unreadableCount === 1 ? 'entry' : 'entries'}. Nothing will be restored while this check is open.`}</ThemedText>
+                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won&apos;t delete recordings.</ThemedText>
+                  </>
+                ) : <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>}
+                <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>
+                <PlayerButton label="Repair" testID="repair-protection" disabled={busy} onPress={() => {
+                  setBusy(true);
+                  setError(false);
+                  void repairProtection().then(() => setRestoreMessage('')).catch(() => setError(true)).finally(() => setBusy(false));
+                }} />
+              </View>
+            )}
+            {pendingTakeWriteFailed && (
+              <View testID="bookshelf-pending-take-unsaved" style={styles.protectionCard}>
+                <ThemedText>{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
+                <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => void handlePending(false)} />
+                <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+              </View>
+            )}
+            {pendingTakeNeedsCheck && (
+              <View testID="pending-take-needs-check" style={styles.protectionCard}>
+                <ThemedText>{PENDING_TAKE_CHECK_MESSAGE}</ThemedText>
+                <PlayerButton label="Try to recover" testID="recover-pending-take" disabled={busy || !reader || !bookshelf} onPress={() => void handlePendingCheck(true)} />
+                <PlayerButton label="Dismiss" testID="dismiss-pending-check" disabled={busy} onPress={() => void handlePendingCheck(false)} />
+              </View>
+            )}
+            {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (
+              <Pressable
+                testID="older-stories"
+                accessibilityRole="button"
+                accessibilityLabel={Platform.OS !== 'web' && olderRecordingsBytes > 0
+                  ? `Older Stories. Older recordings use about ${olderSize}.`
+                  : 'Older Stories'}
+                accessibilityHint="Show options for older recordings"
+                onPress={() => setShowRecovery(true)}
+                style={styles.olderStories}>
+                <ThemedText type="link">Older Stories</ThemedText>
+                {Platform.OS !== 'web' && olderRecordingsBytes > 0 && <ThemedText>{`Older recordings use about ${olderSize}`}</ThemedText>}
+              </Pressable>
+            )}
+            {!needsCheck && (recoveryNotice || (recoveryPending && showRecovery)) && (
+              <View style={styles.list}>
+                <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>
+                <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
+                  if (!bookshelf) return;
+                  setBusy(true);
+                  void restoreOlderStories(bookshelf.id).then(({ restored, unresolvedClips }) => {
+                    setRestoreMessage(restored > 0
+                      ? `We brought back ${restored} ${restored === 1 ? 'recording' : 'recordings'}.${unresolvedClips ? ` Some older recordings are still saved ${savedLocation}.` : ''}`
+                      : restoreFailed);
+                    setShowRecovery(false);
+                  }).catch(() => setRestoreMessage(restoreFailed)).finally(() => setBusy(false));
+                }} />
+                <PlayerButton label="Start fresh" testID="start-fresh" disabled={busy} onPress={() => {
+                  void (async () => {
+                    if (!await confirmStartFresh()) return;
+                    setBusy(true);
+                    await startFreshKeepingFiles();
+                    setShowRecovery(false);
+                  })().catch(() => setError(true)).finally(() => setBusy(false));
+                }} />
+                <PlayerButton label="OK" testID="dismiss-recovery-notice" onPress={() => {
+                  void dismissRecoveryNotice().then(() => setShowRecovery(false)).catch(() => setError(true));
+                }} />
+              </View>
+            )}
+            {!!restoreMessage && <ThemedText>{restoreMessage}</ThemedText>}
+            {bookshelf ? (
+              <>
+                <BookshelfHeader name={bookshelf.name} />
+                {reader && stories.length > 0 && (
+                  <PlayerLinkButton
+                    href={{ pathname: '/record', params: { bookshelfId: bookshelf.id } }}
+                    label="Record a Story"
+                    testID="record-story"
+                    variant="onMediaPrimary"
+                    disabled={!!pendingTake || pendingTakeWriteFailed}
+                  />
+                )}
+                {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
+                {readerPendingTake && !pendingTakeWriteFailed && (
+                  <View style={styles.list}>
+                    <ThemedText>A recording is waiting to be saved.</ThemedText>
+                    <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
+                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                  </View>
+                )}
+                {recovered.length > 0 && (
+                  <View testID="recovered-recordings" style={styles.list}>
+                    <ThemedText>Recovered recordings</ThemedText>
+                    {recovered.map((record, index) => (
+                      <RecoveredRecordingCard
+                        key={record.id}
+                        record={record}
+                        number={index + 1}
+                        signedInReaderId={reader?.id}
+                        busy={busy}
+                        discardBlocked={needsCheck}
+                        onAssignReader={(readerId) => void handleAssignReader(record.id, readerId)}
+                        onAdd={() => void handleRecovered(record.id, false)}
+                        onDiscard={() => void handleRecovered(record.id, true)}
+                      />
+                    ))}
+                  </View>
+                )}
+                {draft && !readerPendingTake && (draft.media || notice) && (
+                  <View testID="draft-card" style={[styles.list, styles.draftCard]}>
+                    {notice?.kind === 'expiry' ? (
+                      <View testID="draft-expiry-notice" style={styles.draftNotice}>
+                        <ThemedText accessibilityLiveRegion="polite" style={styles.draftNoticeTitle}>
+                          {notice.daysLeft === 1
+                            ? 'This draft expires tomorrow'
+                            : `This draft expires in ${notice.daysLeft} days`}
+                        </ThemedText>
+                        <ThemedText style={styles.draftNoticeSubline}>Unsent drafts are removed after 14 days.</ThemedText>
+                        <PlayerButton
+                          label="Keep working"
+                          testID="draft-keep-working"
+                          variant="onMediaSecondary"
+                          disabled={busy}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                        />
+                      </View>
+                    ) : notice?.kind === 'reminder' ? (
+                      <View testID="draft-day-7-reminder" style={styles.draftNotice}>
+                        <ThemedText accessibilityLiveRegion="polite" style={styles.draftNoticeTitle}>
+                          You have a Story waiting to be added
+                        </ThemedText>
+                        <PlayerButton
+                          label="Finish"
+                          testID="draft-reminder-finish"
+                          variant="onMediaPrimary"
+                          disabled={busy}
+                          onPress={() => draft.media ? void handleDraft(false) : router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                        />
+                        <PlayerButton
+                          label="Review"
+                          testID="draft-reminder-review"
+                          variant="onMediaSecondary"
+                          disabled={busy}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                        />
+                        <PlayerButton
+                          label="Discard"
+                          testID="draft-reminder-discard"
+                          variant="destructive"
+                          disabled={busy || needsCheck}
+                          onPress={() => void handleDraft(true)}
+                        />
+                        <PlayerButton
+                          label="Dismiss"
+                          testID="draft-reminder-dismiss"
+                          variant="tertiary"
+                          disabled={busy}
+                          onPress={() => void handleDismissDraftReminder()}
+                        />
+                      </View>
+                    ) : (
+                      <>
+                        <ThemedText>Your Story is still here.</ThemedText>
+                        <PlayerButton
+                          label="Finish"
+                          testID="draft-finish"
+                          variant="onMediaPrimary"
+                          disabled={busy}
+                          onPress={() => void handleDraft(false)}
+                        />
+                        <PlayerButton
+                          label="Discard"
+                          testID="draft-discard"
+                          variant="destructive"
+                          disabled={busy || needsCheck}
+                          onPress={() => void handleDraft(true)}
+                        />
+                      </>
+                    )}
+                  </View>
+                )}
+                {!viewer ? (
+                  authStatus === 'loading' ? (
+                    <ThemedText testID="bookshelf-auth-loading">Checking your sign-in…</ThemedText>
+                  ) : (
+                    <View testID="signed-out-bookshelf" style={styles.list}>
+                      <ThemedText type="subtitle" accessibilityRole="header">
+                        Sign in to see this Bookshelf.
+                      </ThemedText>
+                      <ThemedText themeColor="textSecondary">
+                        Your Stories will appear here after you sign in.
+                      </ThemedText>
+                    </View>
+                  )
+                ) : stories.length === 0 ? (
+                  <EmptyBookshelf
+                    bookshelfName={bookshelf.name}
+                    childName={bookshelf.childName}
+                    isReader={!!reader}
+                    onRecordStory={
+                      reader && !pendingTake && !pendingTakeWriteFailed
+                        ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })
+                        : undefined
+                    }
+                  />
+                ) : (
+                  <View style={styles.list}>
+                    {reader && (
+                      <ThemedText type="subtitle" accessibilityRole="header">
+                        Your Stories
+                      </ThemedText>
+                    )}
+                    {stories.map((story) => (
+                      <StoryCard key={story.id} story={story} bookshelfId={bookshelf.id} />
+                    ))}
+                  </View>
+                )}
+              </>
+            ) : (
+              <View style={styles.list}>
+                <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this Bookshelf.</ThemedText>
+                <PlayerLinkButton href="/" label="Back to Your Library" testID="back-to-library" />
+              </View>
+            )}
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </ThemedView>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Palette.page,
+  },
+  scrollContent: {
+    alignItems: 'center',
+    paddingHorizontal: SpacingScale.gutter,
+    paddingVertical: SpacingScale.xxl,
+  },
+  content: {
+    width: '100%',
+    maxWidth: BookshelfMaxWidth,
+    gap: SpacingScale.xl,
+  },
+  list: {
+    gap: SpacingScale.md,
+  },
+  olderStories: {
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
+    justifyContent: 'center',
+    gap: SpacingScale.xs,
+  },
+  protectionCard: {
+    gap: SpacingScale.md,
+    padding: SpacingScale.lg,
+    backgroundColor: Palette.notice,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+  },
+  draftCard: {
+    padding: SpacingScale.md,
+    backgroundColor: Palette.card,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.xl,
+  },
+  draftNotice: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    backgroundColor: Palette.green,
+    borderRadius: Radii.lg,
+  },
+  draftNoticeTitle: {
+    color: Palette.greenText,
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  draftNoticeSubline: {
+    color: Palette.muted,
+    fontSize: 13,
+    lineHeight: 20,
+  },
+});

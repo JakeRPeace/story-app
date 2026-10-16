@@ -1,5 +1,11 @@
 import { canCleanUp, orphanClips } from './sweep-policy';
 
+export type StoryMedia =
+  | { kind: 'file'; relativePath: string }
+  | { kind: 'segments'; relativePaths: string[] }
+  | { kind: 'sample'; sampleKey: string }
+  | null;
+
 export type ManifestRecord = {
   id: string;
   readerId: string;
@@ -12,11 +18,17 @@ export type ManifestRecord = {
   durationMs?: number;
   /** Private family content; never include in diagnostics. */
   note?: string;
-  media: { kind: 'file'; relativePath: string } | { kind: 'sample'; sampleKey: string } | null;
+  /** Optional Reader-supplied display title. */
+  title?: string;
+  /** The last saved take stays available while a replacement draft is reviewed. */
+  previousMedia?: Exclude<StoryMedia, null>;
+  previousDurationMs?: number;
+  media: StoryMedia;
 };
 
-export const MANIFEST_VERSION = 2;
+export const MANIFEST_VERSION = 3;
 export const STORY_NOTE_MAX_LENGTH = 280;
+export const STORY_TITLE_MAX_LENGTH = 60;
 export const RECENT_DRAFT_GUARD_MS = 10 * 60 * 1000;
 
 /** Optional family content must never make an otherwise readable Story fail to load. */
@@ -30,15 +42,32 @@ export function sanitizeStoryNote(value: unknown): string | undefined {
   return Array.from(clean).slice(0, STORY_NOTE_MAX_LENGTH).join('').trimEnd() || undefined;
 }
 
-function sanitizeRecordNote(value: unknown): unknown {
-  if (!validManifestRecord(value) || !Object.hasOwn(value, 'note')) return value;
-  const { note, ...rest } = value as Record<string, unknown>;
-  const sanitized = sanitizeStoryNote(note);
-  if (sanitized !== undefined && sanitized === note) return value;
-  return sanitized === undefined ? rest : { ...rest, note: sanitized };
+/** Keep optional Story titles short and on one line; blank means no title. */
+export function sanitizeStoryTitle(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const clean = value.replace(/[\t-\r\u0085]/g, ' ')
+    .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(clean).slice(0, STORY_TITLE_MAX_LENGTH).join('').trimEnd() || undefined;
 }
 
-export type StoryRemoval = { id: string; paths: string[] };
+function sanitizeRecordNote(value: unknown): unknown {
+  if (!validManifestRecord(value)) return value;
+  const record = value as Record<string, unknown>;
+  const sanitizedNote = sanitizeStoryNote(record.note);
+  const sanitizedTitle = sanitizeStoryTitle(record.title);
+  if (sanitizedNote === record.note && sanitizedTitle === record.title) return value;
+  const { note: _note, title: _title, ...rest } = record;
+  return { ...rest, ...(sanitizedNote ? { note: sanitizedNote } : {}), ...(sanitizedTitle ? { title: sanitizedTitle } : {}) };
+}
+
+export type StoryRemoval = {
+  id: string;
+  paths: string[];
+  /** Release clips without tombstoning the still-live Story id. */
+  mediaOnly?: boolean;
+};
 export type PendingStoryRemovalInspection = {
   present: boolean;
   validEntries: StoryRemoval[];
@@ -49,6 +78,7 @@ export type PendingStoryRemovalInspection = {
 function validStoryRemoval(entry: unknown): entry is StoryRemoval {
   return !!entry && typeof entry === 'object' && !Array.isArray(entry) &&
     typeof (entry as StoryRemoval).id === 'string' && Array.isArray((entry as StoryRemoval).paths) &&
+    ((entry as StoryRemoval).mediaOnly === undefined || typeof (entry as StoryRemoval).mediaOnly === 'boolean') &&
     (entry as StoryRemoval).paths.every((path: unknown) => typeof path === 'string');
 }
 
@@ -131,10 +161,10 @@ function pendingStoryRemovals(value: unknown): StoryRemoval[] {
   return entries;
 }
 
-/** v1 records need no new fields. Preserve unknown records and all unrelated data. */
+/** Old manifests need no new fields. Preserve unknown records and all unrelated data. */
 export function migrateManifest(value: unknown): { version: number; stories: unknown[] } {
   const manifest = value as { version?: unknown; stories?: unknown } | null;
-  if (!manifest || (manifest.version !== 1 && manifest.version !== MANIFEST_VERSION) || !Array.isArray(manifest.stories)) {
+  if (!manifest || ![1, 2, MANIFEST_VERSION].includes(manifest.version as number) || !Array.isArray(manifest.stories)) {
     throw new Error('Invalid manifest');
   }
   return { version: MANIFEST_VERSION, stories: manifest.stories.map(sanitizeRecordNote) };
@@ -159,31 +189,40 @@ export function validateStringListJson(json: string): void {
   if (!Array.isArray(values) || !values.every((value) => typeof value === 'string')) throw new Error('Invalid list');
 }
 
-function withoutRecordNote(record: unknown): unknown {
-  if (!record || typeof record !== 'object' || Array.isArray(record) || !Object.hasOwn(record, 'note')) return record;
-  const { note: _note, ...rest } = record as Record<string, unknown>;
+function withoutRecordStoryContent(record: unknown): unknown {
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+    (!Object.hasOwn(record, 'note') && !Object.hasOwn(record, 'title'))) return record;
+  const { note: _note, title: _title, ...rest } = record as Record<string, unknown>;
   return rest;
 }
 
-/** Backups retain all Story metadata, including future records, but never notes. */
-export function backupWithoutNotes(json: string): string {
+/** Recovery backups retain record metadata, but never notes or Story titles. */
+export function backupWithoutStoryContent(json: string): string {
   const parsed = JSON.parse(json);
   const records: unknown[] = Array.isArray(parsed) ? parsed : parsed?.stories;
   if (!Array.isArray(records)) throw new Error('Invalid backup');
-  const next = records.map(withoutRecordNote);
+  const next = records.map(withoutRecordStoryContent);
   return next.every((record, index) => record === records[index]) ? json :
     JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next });
 }
 
-/** Notes do not belong to recovery copies. Live stages can require exact coverage. */
-export function backupCovers(json: string, other: string, preserveNotes = false): boolean {
-  const serialize = (record: unknown) => JSON.stringify(preserveNotes ? record : withoutRecordNote(record));
+/** Family Story content does not belong to recovery copies. Live stages can require exact coverage. */
+export function backupCovers(json: string, other: string, preserveStoryContent = false): boolean {
+  const serialize = (record: unknown) => JSON.stringify(preserveStoryContent ? record : withoutRecordStoryContent(record));
   const records = new Set(backupRecords(json).map(serialize));
   return backupRecords(other).every((record) => records.has(serialize(record)));
 }
 
 export function validManifestRecord(value: unknown): value is ManifestRecord {
   const record = value as ManifestRecord;
+  const validMedia = (media: StoryMedia) => media === null ||
+    (media?.kind === 'sample' && media.sampleKey === 'sample-recording') ||
+    (media?.kind === 'file' && typeof media.relativePath === 'string' &&
+      /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(media.relativePath) &&
+      media.relativePath.startsWith(`stories/${record.id}-`)) ||
+    (media?.kind === 'segments' && Array.isArray(media.relativePaths) && media.relativePaths.length > 0 &&
+      media.relativePaths.every((path) => typeof path === 'string' &&
+        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(path) && path.startsWith(`stories/${record.id}-`)));
   return (
     !!record &&
     typeof record.id === 'string' &&
@@ -193,14 +232,11 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
+    (record.previousMedia === undefined || (record.previousMedia !== null && validMedia(record.previousMedia))) &&
+    (record.previousDurationMs === undefined || (Number.isFinite(record.previousDurationMs) && record.previousDurationMs >= 0)) &&
     typeof record.createdAt === 'string' && Number.isFinite(Date.parse(record.createdAt)) &&
     typeof record.updatedAt === 'string' && Number.isFinite(Date.parse(record.updatedAt)) &&
-    (record.media === null ||
-      (record.media?.kind === 'sample' &&
-        record.media.sampleKey === 'sample-recording') ||
-      (record.media?.kind === 'file' && typeof record.media.relativePath === 'string' &&
-        /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(record.media.relativePath) &&
-        record.media.relativePath.startsWith(`stories/${record.id}-`)))
+    validMedia(record.media)
   );
 }
 
@@ -225,6 +261,8 @@ export type PendingTake = {
   importPath?: string;
   durationMs: number;
   createdAt: string;
+  /** Replace the prior take after the first new segment becomes durable. */
+  replaceExistingMedia?: boolean;
 };
 
 export function validCameraCacheFileName(value: unknown): value is string {
@@ -238,12 +276,15 @@ export function validPendingTake(value: unknown): value is PendingTake {
     validCameraCacheFileName(take.cacheFileName) &&
     (take.importPath === undefined || (typeof take.importPath === 'string' &&
       /^stories\/[a-z0-9-]+-[a-z0-9]+\.mp4$/.test(take.importPath) && take.importPath.startsWith(`stories/${take.draftId}-`))) &&
+    (take.replaceExistingMedia === undefined || typeof take.replaceExistingMedia === 'boolean') &&
     Number.isFinite(take.durationMs) && take.durationMs > 0 && take.durationMs <= 1800000 &&
     typeof take.createdAt === 'string' && Number.isFinite(Date.parse(take.createdAt));
 }
 
 export interface ManifestStore {
   readPendingTake(): PendingTake | null;
+  clearPendingTake(): void;
+  deletePendingTakeFiles(take: PendingTake): void;
   listCorruptBackups(includeResolved?: boolean): Promise<{ name: string; json: string }[]>;
   clearRecoveryFlags(names: string[], enableSweep: boolean): Promise<void>;
   protectedClipPaths(): string[];
@@ -274,11 +315,20 @@ export interface ManifestStore {
 }
 
 export type RestoreResult = { restored: number; carried: number; unresolvedClips: number; cleared: boolean };
-const recordInfo = (record: unknown) => record as { id?: unknown; readerId?: unknown; media?: { relativePath?: unknown } } | null;
+const recordInfo = (record: unknown) => record as {
+  id?: unknown;
+  readerId?: unknown;
+  media?: { relativePath?: unknown; relativePaths?: unknown } | null;
+  previousMedia?: { relativePath?: unknown; relativePaths?: unknown };
+} | null;
 export function fileReferences(records: unknown[]) {
   return new Set(records.flatMap((record) => {
-    const path = recordInfo(record)?.media?.relativePath;
-    return typeof path === 'string' ? [path] : [];
+    const info = recordInfo(record);
+    const mediaPaths = (media: { relativePath?: unknown; relativePaths?: unknown } | null | undefined) => {
+      if (typeof media?.relativePath === 'string') return [media.relativePath];
+      return Array.isArray(media?.relativePaths) ? media.relativePaths.filter((path): path is string => typeof path === 'string') : [];
+    };
+    return [...mediaPaths(info?.media), ...mediaPaths(info?.previousMedia)];
   }));
 }
 
@@ -365,6 +415,13 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
   });
 }
 
+/** Take lifecycle: (A) an earlier take survives every failed or abandoned re-record
+ * (crash, missing new clip, leave, cancel, countdown exit, permission/background loss)
+ * through a live record's media/previousMedia references, never permanent protection.
+ * (B) deliberate Story/draft discard or deletion releases every clip, earlier takes
+ * included; successfully saving a newer take releases all superseded clips. Every
+ * release uses a durable removal intent and tombstone-first deletion.
+ */
 export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = [], restoreBackups?: string[]) {
   const next = [...stories, ...unknownRecords].map(sanitizeRecordNote);
   const previousJson = await store.readManifest();
@@ -387,11 +444,19 @@ export async function persistManifest(store: ManifestStore, stories: unknown[], 
   } catch { /* The loader quarantines unreadable manifests before mutation. */ }
   const ids = new Set(next.map((record) => recordInfo(record)?.id));
   const removed = previous.filter((record): record is ManifestRecord => validManifestRecord(record) && !ids.has(record.id));
-  const protection = removed.length ? await checkProtection(store) : null;
-  if (protection?.needsCheck) throw new NeedsCheckError();
+  const referenced = fileReferences(next);
+  // Commit clip releases with the new references, including successful saves and
+  // switch-backs, so a kill cannot strand a superseded take as an orphan.
+  const released = previous.filter((record): record is ManifestRecord => validManifestRecord(record) && ids.has(record.id))
+    .map((record) => ({ id: record.id, mediaOnly: true, paths: [...fileReferences([record])].filter((path) => !referenced.has(path)) }))
+    .filter((entry) => entry.paths.length > 0);
+  const protection = removed.length || released.length ? await checkProtection(store) : null;
+  if (removed.length && protection?.needsCheck) throw new NeedsCheckError();
   // Record only paths whose deletion was authorized at commit time. Existing
   // keep-files protection survives expiry; Repair must not protect a pending deletion.
-  removals = [...removals, ...removed.map((record) => ({ id: record.id, paths: [...fileReferences([record])].filter((path) => !protection?.paths.has(path)) }))];
+  removals = [...removals,
+    ...removed.map((record) => ({ id: record.id, paths: [...fileReferences([record])].filter((path) => !protection?.paths.has(path)) })),
+    ...released.map((entry) => ({ ...entry, paths: entry.paths.filter((path) => !protection?.paths.has(path)) }))];
   pendingRestoreBackups = [...new Set([...pendingRestoreBackups, ...(restoreBackups ?? [])])];
   await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next, ...(removals.length ? { pendingStoryRemovals: removals } : {}), ...(pendingRestoreBackups.length ? { pendingRestoreBackups } : {}) }));
   if (removals.length) await replayStoryRemovals(store);
@@ -426,9 +491,9 @@ async function replayStoryRemovals(store: ManifestStore): Promise<void> {
     if (removals.length) {
       const referenced = fileReferences(manifest.stories);
       const liveIds = new Set(manifest.stories.map((record: unknown) => recordInfo(record)?.id));
-      const deleted = removals.filter((entry) => !liveIds.has(entry.id));
+      const deleted = removals.filter((entry) => entry.mediaOnly || !liveIds.has(entry.id));
       const paths = [...new Set(deleted.flatMap((entry) => entry.paths))].filter((path) => !referenced.has(path));
-      if (await store.appendTombstones([...deleted.map((entry) => entry.id), ...paths])) {
+      if (await store.appendTombstones([...deleted.filter((entry) => !entry.mediaOnly).map((entry) => entry.id), ...paths])) {
         // Replays are idempotent; no clip is deleted before durable tombstones.
         const protection = await checkProtection(store);
         if (!protection.needsCheck) {
@@ -518,6 +583,58 @@ function isRestoredDraft(record: ManifestRecord): boolean {
   return record.state === 'draft' && (record.recovered === true || record.restoredAt !== undefined);
 }
 
+const mediaHasMissingFiles = (store: ManifestStore, media: StoryMedia) => media?.kind === 'file'
+  ? !store.resolveClipUri(media.relativePath)
+  : media?.kind === 'segments' && media.relativePaths.some((path) => !store.resolveClipUri(path));
+
+/** Reconcile damaged takes before expiry, deduplication, or pending imports. */
+export async function recoverMissingMedia(store: ManifestStore, stories: ManifestRecord[], unknownRecords: unknown[], now: number) {
+  const replacements: ManifestRecord[] = [];
+  let needsMediaCheck = false;
+  const next = stories.map((record) => {
+    if (!mediaHasMissingFiles(store, record.media)) return record;
+    if (record.previousMedia && !mediaHasMissingFiles(store, record.previousMedia)) {
+      replacements.push(record);
+      return { ...record, media: record.previousMedia, durationMs: record.previousDurationMs,
+        previousMedia: undefined, previousDurationMs: undefined, updatedAt: new Date(now).toISOString() };
+    }
+    if (record.media?.kind === 'segments') {
+      const surviving = record.media.relativePaths.filter((path) => store.resolveClipUri(path));
+      needsMediaCheck = true;
+      return { ...record, media: surviving.length ? { kind: 'segments' as const, relativePaths: surviving } : null,
+        durationMs: undefined, updatedAt: new Date(now).toISOString() };
+    }
+    // An incomplete earlier take still belongs to this live record. Repair must
+    // keep its surviving files rather than dropping the record as missing-file.
+    if (record.previousMedia) needsMediaCheck = true;
+    return record;
+  });
+  if (!replacements.length && !needsMediaCheck) return stories;
+  const protection = await checkProtection(store);
+  if (protection.needsCheck) return stories;
+  const pending = store.readPendingTake();
+  if (pending && replacements.some((record) => record.id === pending.draftId)) {
+    // Clear the broken attempt before committing the restored take, so a kill
+    // cannot cause startup to append its pending segment to the earlier take.
+    const referenced = fileReferences([...stories, ...unknownRecords]);
+    const importPath = pending.importPath && !referenced.has(pending.importPath) ? pending.importPath : undefined;
+    if (importPath && !await store.appendTombstones([importPath, `${importPath}.tmp`])) return stories;
+    store.deletePendingTakeFiles({ ...pending, importPath });
+    store.clearPendingTake();
+  }
+  const referenced = fileReferences([...next, ...unknownRecords]);
+  const discarded = [...fileReferences(replacements.map((record) => ({ media: record.media })))].filter((path) =>
+    !referenced.has(path) && !protection.paths.has(path));
+  // Tombstone switched-out clips even when another record needs a check. The
+  // manifest's media-only removal journal finishes deletion after Repair/restart.
+  if (!await store.appendTombstones(discarded)) return stories;
+  // The existing Repair flow clears this durable block. Write it before the
+  // manifest so an interrupted repair cannot silently lose the needs-check flag.
+  if (needsMediaCheck) await store.quarantineProtection([]);
+  await persistManifest(store, next, unknownRecords);
+  return next;
+}
+
 export async function cleanupManifest(
   store: ManifestStore,
   stories: ManifestRecord[],
@@ -526,6 +643,7 @@ export async function cleanupManifest(
   sweep = true,
   onRemoval?: (record: ManifestRecord, reason: string) => void | Promise<void>,
 ) {
+  stories = await recoverMissingMedia(store, stories, unknownRecords, now);
   const protection = await checkProtection(store);
   // Unreadable protection must preserve loaded Stories as well as every clip.
   if (protection.needsCheck) return stories;
@@ -544,6 +662,9 @@ export async function cleanupManifest(
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
     if (record.id === pending?.draftId) { kept.push(record); continue; }
+    // Automatic expiry/deduplication cannot abandon ownership of an earlier take.
+    // Only an explicit discard/delete or successful newer-take save releases it.
+    if (record.previousMedia) { kept.push(record); continue; }
     const updatedAt = Date.parse(record.updatedAt);
     // Keep recently touched drafts for ten minutes, including empty drafts.
     if (record.state === 'draft' && updatedAt >= now - RECENT_DRAFT_GUARD_MS && updatedAt <= now) {
@@ -553,7 +674,7 @@ export async function cleanupManifest(
     let reason: string | undefined;
     const restoredDraft = isRestoredDraft(record);
     if (record.state === 'draft' && !restoredDraft && Date.parse(record.createdAt) <= cutoff) reason = 'expired';
-    else if (record.media?.kind === 'file' && !store.resolveClipUri(record.media.relativePath) &&
+    else if (mediaHasMissingFiles(store, record.media) &&
       (record.state === 'finished' || (record.state === 'draft' && !restoredDraft))) reason = 'missing file';
     else if (record.state === 'draft' && !restoredDraft && kept.some((s) => s.state === 'draft' && !isRestoredDraft(s) &&
       s.readerId === record.readerId && s.bookshelfId === record.bookshelfId)) reason = 'duplicate draft';
@@ -586,7 +707,7 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   await store.disableSweep('restore');
   const before = JSON.parse(await store.readManifest() ?? 'null');
   const pendingRestoreBackups: string[] = Array.isArray(before?.pendingRestoreBackups) ? before.pendingRestoreBackups.filter((name: unknown) => typeof name === 'string') : [];
-  const merged = [...current];
+  let merged = [...current];
   const ids = new Set(current.map((record) => recordInfo(record)?.id));
   const tombstones = previousProtection.tombstones;
   const usedNames: string[] = [];
@@ -598,7 +719,7 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   for (const backup of backups) {
     let records: unknown[];
     try {
-      const parsed = JSON.parse(backupWithoutNotes(backup.json));
+      const parsed = JSON.parse(backupWithoutStoryContent(backup.json));
       records = (Array.isArray(parsed) ? parsed : parsed?.stories)?.map(sanitizeRecordNote);
       if (!Array.isArray(records)) throw new Error('Invalid backup');
       // A kill before manifest promotion can leave the restore journal only in
@@ -619,23 +740,48 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
       if (typeof info?.id === 'string') ids.add(info.id);
       if (!validManifestRecord(record)) {
         merged.push(record); carried++; used++;
-      } else if (record.media?.kind !== 'file' || store.resolveClipUri(record.media.relativePath)) {
+      } else if (!mediaHasMissingFiles(store, record.media) || record.media?.kind === 'segments' || record.previousMedia) {
+        // Keep partial segmented takes and earlier takes owned until the shared
+        // missing-media recovery below can reconcile every referenced segment.
         merged.push(record.state === 'draft' ? { ...record, recovered: true, restoredAt } : record); restored++; used++;
       }
     }
     if (used) usedNames.push(backup.name);
   }
-  const referenced = fileReferences(merged);
+  let referenced = fileReferences(merged);
   const mergedIds = new Set(merged.map((record) => recordInfo(record)?.id));
   const clips = store.listClipPaths().sort((a, b) => (store.clipModificationTime?.(b) ?? now) - (store.clipModificationTime?.(a) ?? now));
+  const restoredTakeSegments = new Map<string, { paths: string[]; times: number[] }>();
   for (const path of clips) {
     const id = /^stories\/(local-[a-z0-9-]+)-[a-z0-9]+\.mp4$/.exec(path)?.[1];
     if (!id || tombstones.has(id) || tombstones.has(path) || referenced.has(path) || mergedIds.has(id) || !store.resolveClipUri(path)) continue;
-    const timestamp = new Date(store.clipModificationTime?.(path) ?? now).toISOString();
-    merged.push({ id, readerId: backupReaderIds.get(id) ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media: { kind: 'file', relativePath: path } });
-    mergedIds.add(id); referenced.add(path); restored++;
+    const group = restoredTakeSegments.get(id) ?? { paths: [], times: [] };
+    group.paths.push(path);
+    group.times.push(store.clipModificationTime?.(path) ?? now);
+    restoredTakeSegments.set(id, group);
   }
-  if (restored || carried) await persistManifest(store, merged, [], [...pendingRestoreBackups, ...usedNames]);
+  for (const [id, group] of restoredTakeSegments) {
+    const orderedPaths = group.paths
+      .map((path, index) => ({ path, time: group.times[index] }))
+      .sort((a, b) => a.time - b.time)
+      .map(({ path }) => path);
+    const timestamp = new Date(Math.min(...group.times)).toISOString();
+    const media: Exclude<StoryMedia, null> = orderedPaths.length === 1
+      ? { kind: 'file', relativePath: orderedPaths[0] }
+      : { kind: 'segments', relativePaths: orderedPaths };
+    merged.push({ id, readerId: backupReaderIds.get(id) ?? 'unknown-reader', bookshelfId, state: 'draft', recovered: true, restoredAt, createdAt: timestamp, updatedAt: timestamp, media });
+    mergedIds.add(id);
+    orderedPaths.forEach((path) => referenced.add(path));
+    restored++;
+  }
+  if (restored || carried) {
+    // Commit ownership and the restore journal before recovery can set a
+    // needs-check block. Startup can then finish recovery after any interruption.
+    await persistManifest(store, merged, [], [...pendingRestoreBackups, ...usedNames]);
+    const unknown = merged.filter((record) => !validManifestRecord(record));
+    merged = [...await recoverMissingMedia(store, merged.filter(validManifestRecord), unknown, now), ...unknown];
+    referenced = fileReferences(merged);
+  }
   await store.writeProtectedClips([...previousProtection.paths].filter((path) => !referenced.has(path)));
   const unresolved = store.listClipPaths().filter((path) => !referenced.has(path));
   const protection = await checkProtection(store);
