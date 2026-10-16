@@ -55,6 +55,52 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 #50 notes, kept for reference: Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; remote signed-out screens fail closed; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning; EAS release/store builds use the committed-config hosted gate. |
 
+## Supabase synthetic dev preview (`vivi/supabase-dev-preview`)
+
+Status: **In progress** — implementation prepared locally for Jake's preview;
+no hosted migrations, deployments, secret changes, or smoke calls were made.
+
+- Public URL/publishable-key configuration normalizes copied REST URLs and
+  retains the legacy anon-key fallback. Development and the committed internal
+  preview can select hosted Auth/Stories; production remains closed. The
+  preview pins the existing exact HTTPS auth callback and uses single-page web
+  output for hosted UUID routes. Library sign-in uses the magic-link seam with
+  pre-provisioned accounts; roles come from active Bookshelf relationships.
+- Library, Bookshelf, recorder, and Player await remote snapshots without
+  fixture fallback. Migration `0006_story_media_storage.sql` adds private
+  synthetic MP4 Storage, id-only paths, owning-Reader writes, member/Story-scoped
+  reads, and restrictive boundaries against broad Storage policies. The client
+  signs playback URLs for 300 seconds and publishes one Story/link only after
+  all objects exist. Failed uploads keep the local draft; retries reuse the
+  same server reservation and skip rewriting already published media.
+- Mux remains **off**. The client interface and Edge Function stub create only
+  signed-policy uploads, pass only a Story UUID to Mux, and read API/signing
+  secrets only in the server runtime. Missing credentials/server enablement
+  returns 501. No Data SDK, webhook finalization, or playback-token issuer is
+  added. The Storage preview does not require Mux credentials.
+- The shared SQL suite and hosted helper cover member/non-member/anon reads,
+  owner/non-owner writes, removal, pending-media privacy, and publication
+  retries. **Live 0006 RLS remains outstanding:** Docker's daemon/socket is
+  unavailable; a local PostgreSQL socket attempt is also sandbox-denied.
+  Earlier hosted RLS evidence applies only to migrations through 0005.
+- [Hosted steps for Zidane](../../supabase/README.md#hosted-steps-for-zidane)
+  include explicit project selection, timestamp-history repair for 0004/0005
+  before `db push`, function deployment, secret names only, hosted RLS, and the
+  synthetic recording/playback smoke check. Device auth/persistence, iCloud,
+  web session review, Freya/counsel/A-08, and production gates remain open work.
+- The external assumptions-log append was attempted directly but the file is
+  mounted read-only in this environment. The prepared append is saved at
+  `/tmp/vivi-supabase-preview-assumptions.md` for the operator.
+- Validation (2026-10-16): app TypeScript, strict lint, `test:sweep` (13,460
+  native/web storage crash points), dev-login stripping exports, prototype
+  checks, and production-gate denial all passed. The Mux handler typecheck and
+  mocked hosted-helper success/denial paths passed without network calls.
+- Git staging in this worktree is blocked because its shared Git metadata at
+  `/workspace/story-app/.git` is mounted read-only. The handoff includes logical
+  commits in a writable temporary Git checkout and
+  `/tmp/vivi-supabase-dev-preview.bundle`; the original worktree keeps all
+  changes uncommitted until its Git mount becomes writable. Nothing is pushed.
+
 ## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
 
 Status: **In progress** — draft [PR #51](https://github.com/ali-peace/story-app/pull/51).
@@ -144,8 +190,8 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
 | Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID and an AASA source/deployment are required before iOS Universal Links can be verified. This does not block this PR. |
 | iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
-| Async screen wiring | **NOT MET** | Screens still use useLocalStories. Keep EXPO_PUBLIC_STORY_REPOSITORY local until screens await Supabase reads. |
-| Mux | **NOT MET** | Mux integration remains future work. |
+| Async screen wiring | **Implementation MET for synthetic dev preview; live verification NOT MET** | `useAppStories` awaits RLS-backed remote reads; the internal preview selects remote providers. Migration 0006 deployment, live Storage RLS, and recording/playback smoke evidence remain outstanding. Production remains closed. |
+| Mux | **NOT MET** | Default-off upload-session seam/stub only; signed policy and id-only passthrough. Webhook/finalization and playback-token issuance remain future work. |
 
 PR #47's 3-day expiry notice and day-7 reminder appear while the Bookshelf
 screen is open; there is no push notification. The hosted RLS result is met,
@@ -161,7 +207,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47), [PR #49](https://github.com/ali-peace/story-app/pull/49), [PR #50](https://github.com/ali-peace/story-app/pull/50) (merged) | Hosted RLS and association deploy are MET; #49 added hosted auth wiring and package/EAS setup; #50 added callback fallback and grant/RLS guidance. Local remains default and remote auth stays development-only. Async screen wiring, explicit Bookshelf pick after writes, Mux, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this work. Use synthetic data only. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47), [PR #49](https://github.com/ali-peace/story-app/pull/49), [PR #50](https://github.com/ali-peace/story-app/pull/50) (merged) | Hosted RLS and association deploy are MET; #49 added hosted auth wiring and package/EAS setup; #50 added callback fallback and grant/RLS guidance. Local remains the default outside the internal preview. The synthetic dev-preview branch adds async screens, explicit Bookshelf upload reservations, private Storage, and a default-off Mux stub. Live 0006 RLS/deployment, Mux finalization/playback, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this work. Use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
 | Roadmap 6: Segment recording and checksums | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | This branch adds durable recording segments and a v1/v2-to-v3 manifest migration to preserve takes across pause/camera changes. Older builds see v3 as needs-check (unreadable/newer version); downgrading carries risk. Checksums and physical-device evidence remain outstanding; preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
