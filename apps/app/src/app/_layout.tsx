@@ -90,13 +90,18 @@ export default function RootLayout() {
           <Stack.Screen name="auth/callback" options={{ title: 'Sign in', headerShown: false }} />
           <Stack.Screen
             name="record"
-            options={{
-              title: 'Record a Story',
-              headerBackTitle: 'Bookshelf',
-              headerShown: true,
-              headerLeft: ({ canGoBack }) => canGoBack
-                ? <HeaderBackButton label="Bookshelf" onPress={() => router.back()} />
-                : null,
+            options={({ route }) => {
+              // Record opened from Your Library has no bookshelfId; label the way back accordingly.
+              const fromBookshelf = !!(route.params as { bookshelfId?: string } | undefined)?.bookshelfId;
+              const backLabel = fromBookshelf ? 'Bookshelf' : 'Your Library';
+              return {
+                title: 'Record a Story',
+                headerBackTitle: backLabel,
+                headerShown: true,
+                headerLeft: ({ canGoBack }: { canGoBack?: boolean }) => canGoBack
+                  ? <HeaderBackButton label={backLabel} onPress={() => router.back()} />
+                  : null,
+              };
             }}
           />
           <Stack.Screen
