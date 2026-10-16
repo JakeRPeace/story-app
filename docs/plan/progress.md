@@ -107,6 +107,10 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
 - Docker RLS suite ran and passed at af6d3c8 (prior run). The new 0006 Storage policies have **not** had a live RLS run yet (Docker daemon unavailable in this sandbox).
 - iOS native `localUri` playback is not yet confirmed on a device.
 - Known, pre-existing, not fixed here: on web, browser Forward after Back reloads the page and loses the in-memory sign-in, so the Story shows "couldn't find".
+- #53 follow-ups (7faa906): Try Again re-runs sample resolution (`usePlayableSources` retry) with a resolve timeout and a Loading status overlay; `safePlaybackErrorMessage` redacts bare absolute paths (tested); Android hardware back and stack pops route through `resolvePlayerBack`; the back label reads "Your Library" when the destination is `/`; draft-review title input normalizes tabs/control whitespace; `test:sweep` list cleaned up.
+- Beatrix web cross-tab (c53d3a5): `persist` re-reads the stored manifest, rebases this tab's edits onto the fresh record, and releases only media paths also present in the freshly read record; second-tab regression in the crash harness.
+- Freya expiry (7c15124): an abandoned re-record of a finished Story expires 14 days after the replacement started — only the new clips are released (tombstone-first), the Story reverts to `previousMedia`, and the Story plus earlier take are kept. A re-recorded never-finished draft uses normal 14-day expiry from `createdAt`, releasing both takes. The 10-minute guard stays; nothing expires while a take is pending; recovered unknown-Reader drafts are exempt. Rows added to the take-lifecycle matrix.
+- Freya gaps (e5d781f): matrix row for discard/delete during needs-check (blocked; queued releases finish after Repair); finished Stories that lost a segment keep a persisted `recoveryIncomplete` marker shown on the Story card and Player after Repair; an intact current take with a broken `previousMedia` now raises needs-check instead of returning early.
 
 ## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
 
