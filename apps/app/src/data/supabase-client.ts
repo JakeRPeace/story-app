@@ -2,15 +2,17 @@ import { Platform } from 'react-native';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createSecureStoreAdapter, type SessionStorageLike } from './secure-store-adapter';
 import { migrateLegacySupabaseSession } from './legacy-session-migration';
+import { readSupabaseConfig } from './supabase-config';
+import { isHostedPreviewEnabled } from './hosted-preview';
 
 let clientPromise: Promise<SupabaseClient> | undefined;
 
 async function createSupabaseClient(): Promise<SupabaseClient> {
-  const url = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
-  const anonKey = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim();
-  if (!url || !anonKey) {
-    throw new Error('Supabase public URL and anon key are required for the Supabase provider');
-  }
+  const { url, key } = readSupabaseConfig(
+    process.env.EXPO_PUBLIC_SUPABASE_URL,
+    process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
+  );
 
   const { createClient } = await import('@supabase/supabase-js');
   const asyncStorage = (await import('@react-native-async-storage/async-storage')).default;
@@ -21,7 +23,7 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
     await migrateLegacySupabaseSession(asyncStorage, storage, url);
   }
 
-  return createClient(url, anonKey, {
+  return createClient(url, key, {
     auth: {
       autoRefreshToken: false,
       detectSessionInUrl: false,
@@ -37,8 +39,8 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
  * selected. The local app path never reads or requires Supabase configuration.
  */
 export async function getSupabaseClient(): Promise<SupabaseClient> {
-  if (!__DEV__) {
-    throw new Error('Supabase client is unavailable outside development builds');
+  if (!isHostedPreviewEnabled()) {
+    throw new Error('Supabase client is unavailable outside development and preview builds');
   }
 
   clientPromise ??= createSupabaseClient();

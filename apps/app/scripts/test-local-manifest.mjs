@@ -2163,6 +2163,7 @@ export const useHeaderHeight = () => 64;
 export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useLocalStories = () => uiState.snapshot;
+export const useAppStories = useLocalStories;
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
 export const resolveStoryViewer = session => {
   if (session) {
@@ -2198,9 +2199,11 @@ export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlayback
 export const createDraft = (...args) => uiState.repo.createDraft(...args);
 export const saveDraftClip = (...args) => uiState.repo.saveDraftClip(...args);
 export const finishDraft = (...args) => uiState.repo.finishDraft(...args);
+export const submitDraft = async (...args) => { await uiState.repo.finishDraft(...args); return args[0]; };
 export const discardDraft = (...args) => uiState.repo.discardDraft(...args);
 export const assignRecoveredRecordingReader = (...args) => uiState.repo.assignRecoveredRecordingReader(...args);
 export const keepRecoveredRecording = (...args) => uiState.repo.keepRecoveredRecording(...args);
+export const submitRecoveredRecording = async (...args) => { await uiState.repo.keepRecoveredRecording(...args); return args[0]; };
 export { people, readerRelationships } from './family.mjs';
 export { READER_FALLBACK_NAME } from './fixtures.mjs';
 export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';

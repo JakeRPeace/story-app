@@ -16,27 +16,28 @@ import { Palette, SpacingScale } from '@/constants/theme';
 import {
   createDraft,
   saveDraftClip,
-  finishDraft,
+  submitDraft,
   discardDraft,
   getDraftPlaybackSource,
   NeedsCheckError,
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
-  useLocalStories,
+  useAppStories,
 } from '@/data';
 import { resolveRecordingBookshelf } from '@/data/story-repository';
 import type { StoryType } from '@/domain/types';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
-  const { repository, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useLocalStories();
+  const { repository, hydrated, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
   const { session } = useAuth();
   const viewer = resolveStoryViewer(session);
   const reader = viewer?.role === 'reader' ? session?.identity : undefined;
   const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
   const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
   const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
-  const bookshelfOptions = viewer?.role === 'reader' ? repository.listBookshelves(viewer) : [];
+  const bookshelfOptions = viewer?.role === 'reader' ? repository.listBookshelves(viewer)
+    .filter((shelf) => !shelf.viewerRole || shelf.viewerRole === 'reader') : [];
   const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
   const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();
   const selectedBookshelf = requestedId
@@ -132,11 +133,11 @@ export default function RecordScreen() {
         disabled={busy}
         onPress={() => void act(async () => {
           Keyboard.dismiss();
-          await finishDraft(draft.id, reader?.id, { note: note.trim() || undefined, title: title.trim() || undefined });
+          const storyId = await submitDraft(draft.id, reader?.id, { note: note.trim() || undefined, title: title.trim() || undefined });
           setDraftNote(undefined);
           setDraftTitle(undefined);
           hapticSuccess();
-          router.replace({ pathname: '/story/[id]', params: { id: draft.id, bookshelfId: selectedBookshelf?.id } });
+          router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: selectedBookshelf?.id } });
         })}
       />
       <PlayerButton
@@ -201,7 +202,9 @@ export default function RecordScreen() {
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
-          {!reader ? (
+          {!hydrated ? (
+            <ThemedText>Opening your Bookshelves…</ThemedText>
+          ) : !reader ? (
             <ThemedText>Sign in as a Reader to record a Story.</ThemedText>
           ) : unavailableBookshelf ? (
             <View style={styles.messageCard}>

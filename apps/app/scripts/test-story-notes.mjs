@@ -116,8 +116,10 @@ export const resolveStoryViewer = session => {
   return null;
 };
 export const useLocalStories = () => ui.repo.useLocalStories();
+export const useAppStories = useLocalStories;
 export const useLocalSearchParams = () => ({ id: ui.storyId, bookshelfId: ui.bookshelfId });
 export const router = { replace() {} }, storyRepository = { listStoryIds: () => [] };
+export const fixtureStoryRepository = storyRepository;
 export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
   if (requestedId) {
     const bookshelf = bookshelves.find(item => item.id === requestedId);
@@ -133,9 +135,11 @@ export const hapticSuccess = () => {}, hapticLightImpact = () => {};
 export const createDraft = (...args) => ui.repo.createDraft(...args);
 export const saveDraftClip = (...args) => ui.repo.saveDraftClip(...args);
 export const finishDraft = (...args) => ui.repo.finishDraft(...args);
+export const submitDraft = async (...args) => { await ui.repo.finishDraft(...args); return args[0]; };
 export const discardDraft = (...args) => ui.repo.discardDraft(...args);
 export const assignRecoveredRecordingReader = (...args) => ui.repo.assignRecoveredRecordingReader(...args);
 export const keepRecoveredRecording = (...args) => ui.repo.keepRecoveredRecording(...args);
+export const submitRecoveredRecording = async (...args) => { await ui.repo.keepRecoveredRecording(...args); return args[0]; };
 export const getDraftPlaybackSource = (...args) => ui.repo.getDraftPlaybackSource(...args);
 export const hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
 export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};

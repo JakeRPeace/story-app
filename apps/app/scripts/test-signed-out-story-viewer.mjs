@@ -52,6 +52,17 @@ try {
     role: 'parent',
   }, 'an explicit local demo Parent session grants the Parent viewer');
 
+  const mixedSession = { identity: {
+    id: 'test-cloud-account', displayName: 'Signed-in account',
+    bookshelfRoles: { 'test-parent-shelf': 'parent', 'test-reader-shelf': 'reader' },
+  } };
+  assert.deepEqual(resolveStoryViewer(mixedSession), { id: 'test-cloud-account', role: 'reader' });
+  assert.deepEqual(resolveStoryViewer(mixedSession, 'test-parent-shelf'), { id: 'test-cloud-account', role: 'parent' });
+  assert.deepEqual(resolveStoryViewer(mixedSession, 'test-reader-shelf'), { id: 'test-cloud-account', role: 'reader' });
+  assert.equal(resolveStoryViewer(mixedSession, 'other-shelf'), null, 'membership never grants access to another Bookshelf');
+  assert.equal(resolveStoryViewer({ identity: { ...mixedSession.identity, role: 'parent', bookshelfRoles: {} } }), null,
+    'empty hosted membership must not fall back to a local/global role');
+
   console.log('Signed-out Story viewer resolution passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

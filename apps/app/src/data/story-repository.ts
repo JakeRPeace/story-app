@@ -24,6 +24,8 @@ export type StoryPlaybackSource = number | string | (number | string)[];
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
   id: string;
+  /** Hosted contextual role; local fixtures retain their existing viewer rule. */
+  viewerRole?: Role;
   /** Undefined when the child's name is missing. */
   childName?: string;
   /** e.g. "Bitsy's Bookshelf", or "Your Bookshelf" without a child name. */

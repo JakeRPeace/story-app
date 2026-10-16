@@ -7,6 +7,8 @@ export interface Identity {
   id: string;
   /** Roles are local test-fixture context, not a global role on cloud accounts. */
   role?: Role;
+  /** Cloud roles come from active Bookshelf membership, never user metadata. */
+  bookshelfRoles?: Record<string, Role>;
   displayName: string;
 }
 

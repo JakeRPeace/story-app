@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { assertProductionBuildAllowed: g } = require('./production-build-gate.cjs');
+const { assertProductionBuildAllowed: g, isInternalPreview } = require('./production-build-gate.cjs');
 const closed = {
   build: {
     development: { distribution: 'internal' },
@@ -26,4 +26,17 @@ g({ EAS_BUILD_PROFILE: 'production' }, open);
 g({ EAS_BUILD_PROFILE: 'preview' }, closed);
 g({ EAS_BUILD_PROFILE: 'development' }, closed);
 g({}, closed);
+assert.equal(isInternalPreview({ EAS_BUILD_PROFILE: 'preview' }, closed), true);
+for (const env of [
+  {},
+  { EAS_BUILD_PROFILE: 'production' },
+  { EAS_BUILD_PROFILE: 'preview', EAS_BUILD_DISTRIBUTION: 'store' },
+  { EAS_BUILD_PROFILE: 'custom', EXPO_PUBLIC_APP_ENV: 'preview' },
+]) assert.equal(isInternalPreview(env, closed), false);
+assert.equal(isInternalPreview({ EAS_BUILD_PROFILE: 'preview' }, { build: {} }), false);
+g({ EAS_BUILD_PROFILE: 'preview', EXPO_PUBLIC_STORY_REPOSITORY: 'supabase' }, closed);
+assert.throws(() => g({ EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_STORY_REPOSITORY: 'supabase', EXPO_PUBLIC_MUX_UPLOAD: 'on' }, closed), /hosted gate/);
+// The real checked-in profile must stay closed throughout this preview work.
+assert.throws(() => g({ EAS_BUILD_PROFILE: 'production', FAMILY_STORY_HOSTED_GATE: 'open' }), /hosted gate/);
+assert.equal(isInternalPreview({ EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_APP_ENV: 'preview' }), false);
 console.log('Production build gate passed');

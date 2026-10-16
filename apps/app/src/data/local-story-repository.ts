@@ -396,6 +396,12 @@ function draftById(id: string) {
   return draft;
 }
 
+/** Read-only upload snapshot; publishing never edits the recovery manifest. */
+export function getDraftForUpload(id: string): LocalStoryRecord {
+  if (needsCheck) throw new NeedsCheckError();
+  return draftById(id);
+}
+
 /** A-06: save relative media paths with an atomic manifest write; log ids only. */
 export function saveDraftClip(
   id: string,

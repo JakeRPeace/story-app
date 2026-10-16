@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'supabase-story-mappers-'));
 try {
-  for (const name of ['story-summary', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core']) {
+  for (const name of ['story-summary', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -26,7 +26,8 @@ try {
   }).outputText
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
-    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'");
+    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
+    .replaceAll("'./story-media'", "'./story-media.mjs'");
   await writeFile(join(directory, 'supabase-story-repository.mjs'), repositoryText);
   await writeFile(join(directory, 'supabase-client.mjs'), `
 export let activeClient;
@@ -184,6 +185,105 @@ export async function getSupabaseClient() { return activeClient; }
   const cloudStories = await supabaseStoryRepository.listStories('shelf-a', { id: 'parent-a', role: 'parent' });
   assert.match(readRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
+
+  const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
+  const upload = {
+    submissionId: 'local-test-submission', bookshelfId: 'test-shelf', readerId: reader.id,
+    title: `  ${'x'.repeat(61)}  `, note: '  Synthetic\u0000 note  ', fileCount: 2,
+    async readFile(index) { return new Uint8Array([index + 1]).buffer; },
+  };
+  const hostedId = 'test-hosted-story';
+  const uploadEvents = [];
+  let finalized = false;
+  let failSecondSegment = true;
+  let failFinalize = false;
+  setClient({
+    auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
+    from(table) {
+      assert.equal(table, 'stories');
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: finalized ? { id: hostedId } : null, error: null }; },
+      };
+    },
+    storage: { from(bucket) {
+      assert.equal(bucket, 'story-media');
+      return { async upload(path, bytes, options) {
+        uploadEvents.push(['object', path]);
+        assert.equal(bytes.byteLength, 1);
+        assert.deepEqual(options, { contentType: 'video/mp4', cacheControl: '0', upsert: true });
+        return { error: failSecondSegment && path.endsWith('0001.mp4') ? new Error('Synthetic private error') : null };
+      } };
+    } },
+    async rpc(name, args) {
+      uploadEvents.push([name, args]);
+      if (name === 'begin_story_upload') return { data: hostedId, error: null };
+      assert.equal(name, 'publish_story_upload');
+      if (failFinalize) return { data: null, error: new Error('Synthetic finalization failure') };
+      finalized = true;
+      return { data: hostedId, error: null };
+    },
+  });
+  await assert.rejects(supabaseStoryRepository.publishStory(upload), /^Error: Your Story is still here\. Please try again\.$/);
+  assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload'), false,
+    'partial media upload must never publish the Story');
+  const firstPaths = uploadEvents.filter(([name]) => name === 'object').map(([, path]) => path);
+  uploadEvents.length = 0;
+  failSecondSegment = false;
+  failFinalize = true;
+  await assert.rejects(supabaseStoryRepository.publishStory(upload), /Your Story is still here/);
+  assert.equal(finalized, false);
+  uploadEvents.length = 0;
+  failFinalize = false;
+  assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
+  assert.deepEqual(uploadEvents.filter(([name]) => name === 'object').map(([, path]) => path), firstPaths,
+    'retry overwrites the same ordered id-only paths');
+  const [, publishArguments] = uploadEvents.at(-1);
+  assert.equal(publishArguments.story_title, 'x'.repeat(60));
+  assert.equal(publishArguments.story_note, 'Synthetic note');
+  assert.deepEqual(publishArguments.target_media_paths, firstPaths);
+  uploadEvents.length = 0;
+  assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
+  assert.deepEqual(uploadEvents.map(([name]) => name), ['begin_story_upload'],
+    'retry after a lost successful finalization response must not overwrite published media');
+  finalized = false;
+  for (const fileCount of [0, -1, 1.5, 513]) {
+    await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, fileCount }), /Your Story is still here/);
+  }
+  await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, readerId: 'other-reader' }), /Your Story is still here/);
+  for (const byteLength of [0, STORY_MEDIA_MAX_BYTES + 1]) {
+    uploadEvents.length = 0;
+    await assert.rejects(supabaseStoryRepository.publishStory({ ...upload, async readFile() { return { byteLength }; } }), /Your Story is still here/);
+    assert.equal(uploadEvents.some(([name]) => name === 'object'), false, 'bad sizes never reach Storage');
+  }
+
+  let signingError = false;
+  let signedCalls = 0;
+  const mediaPaths = ['test-shelf/test-story/0000.mp4', 'test-shelf/test-story/0001.mp4'];
+  setClient({
+    from() {
+      return {
+        select() { return this; }, eq() { return this; },
+        async maybeSingle() { return { data: { ...cloudBook, media_paths: mediaPaths }, error: null }; },
+      };
+    },
+    storage: { from(bucket) {
+      assert.equal(bucket, 'story-media');
+      return { async createSignedUrls(paths, ttl) {
+        signedCalls++;
+        assert.deepEqual(paths, mediaPaths);
+        assert.equal(ttl, 300, 'private playback URLs expire in five minutes');
+        return { data: paths.map((path, index) => ({ path, signedUrl: `https://media.example.com/test-${index}` })),
+          error: signingError ? new Error('Synthetic private signing error') : null };
+      } };
+    } },
+  });
+  assert.deepEqual((await supabaseStoryRepository.getStory('test-story', reader)).playbackSource,
+    ['https://media.example.com/test-0', 'https://media.example.com/test-1']);
+  await supabaseStoryRepository.getStory('test-story', reader);
+  assert.equal(signedCalls, 2, 'opening the Player again signs fresh URLs');
+  signingError = true;
+  await assert.rejects(supabaseStoryRepository.getStory('test-story', reader), /^Error: Could not open this Story media$/);
   console.log('Supabase story mappers passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

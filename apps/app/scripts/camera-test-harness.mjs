@@ -155,6 +155,8 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     View: 'View', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
   };
   const data = { ...world.core, ...world.repo, useLocalStories: () => ({ ...world.repo.useLocalStories(), repository: { listBookshelves: () => shelves } }) };
+  data.useAppStories = data.useLocalStories;
+  data.submitDraft = async (...args) => { await world.repo.finishDraft(...args); return args[0]; };
   let holdSave;
   data.retryPendingTake = async (...args) => { if (holdSave) await holdSave.promise; return world.repo.retryPendingTake(...args); };
   const hosts = {

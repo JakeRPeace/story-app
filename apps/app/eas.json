@@ -10,7 +10,13 @@
     },
     "preview": {
       "distribution": "internal",
-      "autoIncrement": true
+      "autoIncrement": true,
+      "env": {
+        "EXPO_PUBLIC_AUTH_PROVIDER": "supabase",
+        "EXPO_PUBLIC_STORY_REPOSITORY": "supabase",
+        "EXPO_PUBLIC_AUTH_REDIRECT_URL": "https://story.peaces.lol/auth/callback",
+        "EXPO_PUBLIC_MUX_UPLOAD": "off"
+      }
     },
     "production": {
       "autoIncrement": true,
