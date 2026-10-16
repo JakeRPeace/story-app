@@ -75,6 +75,7 @@ SELECT NOT EXISTS (
          AND NOT has_column_privilege('authenticated', 'public.stories', 'id', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'story_type', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE')
          AND NOT has_column_privilege('anon', 'public.stories', 'title', 'UPDATE')
          AS authenticated_can_update_only_story_title,
