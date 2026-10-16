@@ -19,6 +19,7 @@ const json = stories => JSON.stringify({ version: 2, stories });
 const key = 'familystory.localStories.v1';
 const now = Date.now();
 const privateNote = 'PRIVATE_CRASH_NOTE_f35a';
+const testParentViewer = { id: 'person-parent', role: 'parent' };
 const record = (id, platform, extra = {}) => ({
   id: `local-${id}`, readerId: `reader-${id}`, bookshelfId: 'bookshelf-test', state: 'finished',
   createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
@@ -252,7 +253,7 @@ function boot(disk) {
     '@react-native-async-storage/async-storage': { default: storage(disk) },
     '@/fixtures/family': { people: [], readerRelationships: [] },
     '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
+    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
   };
   const require = name => {
     if (hosts[name]) return hosts[name];
@@ -435,7 +436,7 @@ function scenarios(platform) {
       run: async world => {
         await world.repo.hydrateLocalStories();
         if (kind === 'discard' && world.repo.getActiveDraft(removed.readerId, removed.bookshelfId)) await world.repo.discardDraft(removed.id);
-        else if (kind === 'delete' && world.repo.localStoryRepository.getStory(removed.id)) await world.repo.deleteStory(removed.id);
+        else if (kind === 'delete' && world.repo.localStoryRepository.getStory(removed.id, testParentViewer)) await world.repo.deleteStory(removed.id);
         else await world.core.loadManifest(world.store);
       },
       final: async (world, disk) => { await final(world, disk, [one.id, two.id], [removed.id]); assert.ok(![...disk.data.values()].join('').includes(privateNote)); assert.ok(world.store.tombstones().includes(removed.id)); if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false); },

@@ -1,0 +1,157 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const directory = await mkdtemp(join(tmpdir(), 'reader-filter-'));
+
+try {
+  const familySource = await readFile(new URL('../src/fixtures/family.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'family.mjs'), ts.transpileModule(familySource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+  await writeFile(join(directory, 'sample-media.mjs'), 'export const sampleMediaByStoryId = {}, sampleClipByKey = {};');
+
+  const viewerSource = await readFile(new URL('../src/auth/story-viewer.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'story-viewer.mjs'), ts.transpileModule(viewerSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+
+  const repositorySource = await readFile(new URL('../src/data/story-repository.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'story-repository.mjs'), ts.transpileModule(repositorySource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+    .replaceAll("'@/fixtures/family'", "'./family.mjs'")
+    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'"));
+
+  // The local repository's read path is exercised with an empty storage adapter;
+  // its sample Stories still come from the real fixture repository above.
+  const localRepositorySource = await readFile(new URL('../src/data/local-story-repository.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'local-story-repository.mjs'), ts.transpileModule(localRepositorySource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText
+    .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")
+    .replaceAll("'react'", "'./react.mjs'")
+    .replaceAll("'@/fixtures/family'", "'./family.mjs'")
+    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
+    .replaceAll("'./story-repository'", "'./story-repository.mjs'")
+    .replaceAll("'./local-store'", "'./local-store.mjs'")
+    .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
+    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'"));
+
+  await writeFile(join(directory, 'async-storage.mjs'), 'export default {};');
+  await writeFile(join(directory, 'react.mjs'), 'export const useSyncExternalStore = (_, get) => get();');
+  await writeFile(join(directory, 'local-store.mjs'), 'export const localStore = { subscribe() {} };');
+  await writeFile(join(directory, 'draft-expiry-notice.mjs'), 'export const clearDraftReminder = async () => {};');
+  await writeFile(join(directory, 'local-manifest-core.mjs'), `
+export const checkProtection = async () => ({}), cleanupManifest = async () => [], fileReferences = () => new Set();
+export const loadManifest = async () => ({ records: [] }), persistManifest = async () => {};
+export const repairPendingStoryRemovals = async () => ({}), sanitizeStoryNote = value => value;
+export const validManifestRecord = () => true, restoreFromNewestBackup = async () => ({}), startFresh = async () => {};
+export const DRAFT_RETENTION_DAYS = 14;
+export class NeedsCheckError extends Error {}
+`);
+
+  const family = await import(pathToFileURL(join(directory, 'family.mjs')));
+  const { resolveStoryViewer } = await import(pathToFileURL(join(directory, 'story-viewer.mjs')));
+  const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
+  const { localStoryRepository, createSnapshot } = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
+  const grandma = { id: 'person-grandma', role: 'reader' };
+  const auntSarah = { id: 'person-aunt-sarah', role: 'reader' };
+  const signedOutViewer = resolveStoryViewer(null);
+  assert.equal(signedOutViewer, null, 'local signed-out sessions have no Story viewer');
+  const parentSession = {
+    identity: { id: 'person-parent', role: 'parent', displayName: 'Sample Parent' },
+  };
+  const parent = resolveStoryViewer(parentSession);
+  assert.deepEqual(parent, { id: 'person-parent', role: 'parent' }, 'explicit dev Parent sign-in resolves to the Parent viewer');
+  const bookshelfId = 'bookshelf-bitsy';
+
+  // Place Aunt Sarah's fixture Story between Grandma's two so next navigation
+  // proves it skips another Reader's Story rather than stopping early.
+  family.stories.find((story) => story.id === 'story-velveteen-rabbit').createdAt = '2026-09-22T16:00:00Z';
+
+  const repositories = [fixtureStoryRepository, localStoryRepository];
+  for (const repository of repositories) {
+    assert.deepEqual(signedOutViewer ? repository.listStories(bookshelfId, signedOutViewer) : [], [], 'signed-out screens expose an empty Story list');
+    assert.equal(signedOutViewer ? repository.getStory('story-peter-rabbit', signedOutViewer) : undefined, undefined, 'signed-out Story routes cannot open a Story');
+    const grandmaStories = repository.listStories(bookshelfId, grandma);
+    const auntStories = repository.listStories(bookshelfId, auntSarah);
+    const parentStories = repository.listStories(bookshelfId, parent);
+
+    assert.deepEqual(grandmaStories.map((story) => story.id), [
+      'story-when-grandma-was-little',
+      'story-peter-rabbit',
+    ]);
+    assert.deepEqual(auntStories.map((story) => story.id), ['story-velveteen-rabbit']);
+    assert.deepEqual(parentStories.map((story) => story.id), [
+      'story-when-grandma-was-little',
+      'story-velveteen-rabbit',
+      'story-peter-rabbit',
+    ]);
+
+    assert.equal(repository.getStory('story-velveteen-rabbit', grandma), undefined);
+    assert.equal(repository.getStory('story-peter-rabbit', auntSarah), undefined);
+    assert.equal(repository.getStory('story-velveteen-rabbit', parent).id, 'story-velveteen-rabbit');
+
+    assert.equal(
+      repository.getNextStory(bookshelfId, 'story-when-grandma-was-little', grandma)?.id,
+      'story-peter-rabbit',
+      'Grandma skips Aunt Sarah’s intervening Story',
+    );
+    assert.equal(repository.getNextStory(bookshelfId, 'story-velveteen-rabbit', auntSarah), undefined);
+    assert.equal(
+      repository.getNextStory(bookshelfId, 'story-when-grandma-was-little', parent)?.id,
+      'story-velveteen-rabbit',
+    );
+  }
+
+  const localRecord = (id, readerId, createdAt) => ({
+    id,
+    readerId,
+    bookshelfId,
+    state: 'finished',
+    createdAt,
+    updatedAt: createdAt,
+    media: null,
+  });
+  const localRecordsRepository = createSnapshot([
+    localRecord('local-grandma-story', grandma.id, '2026-09-21T16:00:00Z'),
+    localRecord('local-aunt-sarah-story', auntSarah.id, '2026-09-16T16:00:00Z'),
+  ], false).repository;
+  assert.deepEqual(
+    localRecordsRepository.listStories(bookshelfId, grandma).map((story) => story.id),
+    ['story-when-grandma-was-little', 'local-grandma-story', 'story-peter-rabbit'],
+  );
+  assert.deepEqual(
+    localRecordsRepository.listStories(bookshelfId, auntSarah).map((story) => story.id),
+    ['story-velveteen-rabbit', 'local-aunt-sarah-story'],
+  );
+  assert.equal(localRecordsRepository.getStory('local-aunt-sarah-story', grandma), undefined);
+  assert.equal(localRecordsRepository.getStory('local-grandma-story', grandma).id, 'local-grandma-story');
+  assert.equal(
+    localRecordsRepository.getNextStory(bookshelfId, 'story-velveteen-rabbit', auntSarah)?.id,
+    'local-aunt-sarah-story',
+  );
+  assert.equal(
+    localRecordsRepository.getNextStory(bookshelfId, 'story-when-grandma-was-little', parent)?.id,
+    'story-velveteen-rabbit',
+  );
+
+  
+  // Unknown roles fail closed — never treat missing/mystery roles as Parent.
+  assert.equal(
+    fixtureStoryRepository.getStory('story-peter-rabbit', /** @type {any} */ ({ id: 'x', role: undefined })),
+    undefined,
+  );
+  assert.deepEqual(
+    fixtureStoryRepository.listStories(bookshelfId, /** @type {any} */ ({ id: 'x', role: 'mystery' })),
+    [],
+  );
+
+console.log('Reader Story visibility passed for fixture, local fixture, and local saved Stories.');
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}

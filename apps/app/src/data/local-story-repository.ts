@@ -4,6 +4,7 @@ import { people, readerRelationships } from '@/fixtures/family';
 import { sampleClipByKey } from '@/fixtures/sample-media';
 import {
   fixtureStoryRepository,
+  isStoryVisibleToViewer,
   PERSONAL_STORY_FALLBACK_TITLE,
   READER_FALLBACK_NAME,
   type LocalStoryRepository,
@@ -607,26 +608,27 @@ function localSummary(record: LocalStoryRecord): StorySummary {
 }
 
 /** Capture records so each published snapshot remains consistent. */
-function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
+export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
   const repository: LocalStoryRepository = {
     ...fixtureStoryRepository,
     deleteStory,
-    listStories(bookshelfId) {
+    listStories(bookshelfId, viewer) {
       return [
-        ...fixtureStoryRepository.listStories(bookshelfId),
+        ...fixtureStoryRepository.listStories(bookshelfId, viewer),
         ...records
-          .filter((s) => s.state === 'finished' && s.bookshelfId === bookshelfId)
+          .filter((s) => s.state === 'finished' && s.bookshelfId === bookshelfId && isStoryVisibleToViewer(s.readerId, viewer))
           .map(localSummary),
       ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
 
-    getStory(id) {
+    getStory(id, viewer) {
       const local = records.find((s) => s.id === id && s.state === 'finished');
-      return local ? localSummary(local) : fixtureStoryRepository.getStory(id);
+      if (local) return isStoryVisibleToViewer(local.readerId, viewer) ? localSummary(local) : undefined;
+      return fixtureStoryRepository.getStory(id, viewer);
     },
 
-    getNextStory(bookshelfId, id) {
-      const merged = repository.listStories(bookshelfId);
+    getNextStory(bookshelfId, id, viewer) {
+      const merged = repository.listStories(bookshelfId, viewer);
       const index = merged.findIndex((s) => s.id === id);
       return index < 0 ? undefined : merged[index + 1];
     },
@@ -668,7 +670,7 @@ function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalSt
 export const localStoryRepository: LocalStoryRepository = {
   ...fixtureStoryRepository,
   deleteStory,
-  listStories: (bookshelfId) => snapshot.repository.listStories(bookshelfId),
-  getStory: (id) => snapshot.repository.getStory(id),
-  getNextStory: (bookshelfId, id) => snapshot.repository.getNextStory(bookshelfId, id),
+  listStories: (bookshelfId, viewer) => snapshot.repository.listStories(bookshelfId, viewer),
+  getStory: (id, viewer) => snapshot.repository.getStory(id, viewer),
+  getNextStory: (bookshelfId, id, viewer) => snapshot.repository.getNextStory(bookshelfId, id, viewer),
 };

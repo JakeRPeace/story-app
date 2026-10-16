@@ -8,6 +8,7 @@
  * await reads; the local recording workflow keeps its narrower local contract.
  */
 import type { Story, StoryType } from '@/domain/types';
+import type { Role } from '@/auth/types';
 import * as fixtures from '@/fixtures/family';
 import { sampleMediaByStoryId } from '@/fixtures/sample-media';
 
@@ -49,14 +50,17 @@ export type StorySummary = {
 
 export type RepositoryResult<T> = T | Promise<T>;
 
+/** The current person's role for Story visibility on this Bookshelf. */
+export type StoryViewer = { id: string; role: Role };
+
 export interface StoryRepository {
   /** The Bookshelf the app opens to until Your Library exists. */
   getDefaultBookshelf(): RepositoryResult<BookshelfSummary | undefined>;
   getBookshelf(bookshelfId: string): RepositoryResult<BookshelfSummary | undefined>;
-  /** Visible Stories on the Bookshelf (see isStoryVisible), newest first. */
-  listStories(bookshelfId: string): RepositoryResult<StorySummary[]>;
-  /** A visible Story on any accessible Bookshelf; undefined otherwise (e.g. still uploading). */
-  getStory(storyId: string): RepositoryResult<StorySummary | undefined>;
+  /** Stories visible to this viewer on the Bookshelf, newest first. */
+  listStories(bookshelfId: string, viewer: StoryViewer): RepositoryResult<StorySummary[]>;
+  /** A Story visible to this viewer on an accessible Bookshelf; undefined otherwise. */
+  getStory(storyId: string, viewer: StoryViewer): RepositoryResult<StorySummary | undefined>;
   /** Delete a locally saved Story and its family content. Sample Stories are read-only. */
   deleteStory(storyId: string): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
@@ -69,6 +73,7 @@ export interface StoryRepository {
   getNextStory(
     bookshelfId: string,
     storyId: string,
+    viewer: StoryViewer,
   ): RepositoryResult<StorySummary | undefined>;
 }
 
@@ -76,10 +81,10 @@ export interface StoryRepository {
 export interface LocalStoryRepository extends StoryRepository {
   getDefaultBookshelf(): BookshelfSummary | undefined;
   getBookshelf(bookshelfId: string): BookshelfSummary | undefined;
-  listStories(bookshelfId: string): StorySummary[];
-  getStory(storyId: string): StorySummary | undefined;
+  listStories(bookshelfId: string, viewer: StoryViewer): StorySummary[];
+  getStory(storyId: string, viewer: StoryViewer): StorySummary | undefined;
   listStoryIds(): string[];
-  getNextStory(bookshelfId: string, storyId: string): StorySummary | undefined;
+  getNextStory(bookshelfId: string, storyId: string, viewer: StoryViewer): StorySummary | undefined;
 }
 
 export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
@@ -92,15 +97,27 @@ export function bookshelfName(childName?: string): string {
 }
 
 /**
- * The single visibility rule for Stories: only finalized ('submitted') Stories
- * that are available on one of the given Bookshelves can be listed or opened.
- * Uploading or failed Stories stay hidden, including by direct URL.
+ * Shared fixture/local visibility rule: Stories must be finalized ('submitted')
+ * and available on a listed Bookshelf; Readers can only see their own. Uploading
+ * or failed Stories stay hidden, including by direct URL.
  */
-export function isStoryVisible(story: Story, bookshelfIds: readonly string[]): boolean {
+export function isStoryVisible(
+  story: Story,
+  bookshelfIds: readonly string[],
+  viewer: StoryViewer,
+): boolean {
   return (
     story.submissionState === 'submitted' &&
-    story.bookshelfIds.some((bookshelfId) => bookshelfIds.includes(bookshelfId))
+    story.bookshelfIds.some((bookshelfId) => bookshelfIds.includes(bookshelfId)) &&
+    isStoryVisibleToViewer(story.readerId, viewer)
   );
+}
+
+/** Parents can browse the Bookshelf; Readers can only open their own Stories. Unknown roles fail closed. */
+export function isStoryVisibleToViewer(readerId: string, viewer: StoryViewer): boolean {
+  if (viewer.role === 'parent') return true;
+  if (viewer.role === 'reader') return readerId === viewer.id;
+  return false;
 }
 
 /** Bookshelves the current (fixture) person can access. Server-enforced once a backend exists. */
@@ -146,16 +163,16 @@ export const fixtureStoryRepository: LocalStoryRepository = {
     return { id: bookshelf.id, childName, name: bookshelfName(childName) };
   },
 
-  listStories(bookshelfId) {
+  listStories(bookshelfId, viewer) {
     return fixtures.stories
-      .filter((story) => isStoryVisible(story, [bookshelfId]))
+      .filter((story) => isStoryVisible(story, [bookshelfId], viewer))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .map(toSummary);
   },
 
-  getStory(storyId) {
+  getStory(storyId, viewer) {
     const story = fixtures.stories.find((s) => s.id === storyId);
-    return story && isStoryVisible(story, accessibleBookshelfIds()) ? toSummary(story) : undefined;
+    return story && isStoryVisible(story, accessibleBookshelfIds(), viewer) ? toSummary(story) : undefined;
   },
 
   async deleteStory() {
@@ -164,13 +181,14 @@ export const fixtureStoryRepository: LocalStoryRepository = {
 
   listStoryIds() {
     const bookshelfIds = accessibleBookshelfIds();
+    const staticViewer: StoryViewer = { id: 'static-export', role: 'parent' };
     return fixtures.stories
-      .filter((story) => isStoryVisible(story, bookshelfIds))
+      .filter((story) => isStoryVisible(story, bookshelfIds, staticViewer))
       .map((story) => story.id);
   },
 
-  getNextStory(bookshelfId, storyId) {
-    const stories = fixtureStoryRepository.listStories(bookshelfId);
+  getNextStory(bookshelfId, storyId, viewer) {
+    const stories = fixtureStoryRepository.listStories(bookshelfId, viewer);
     const index = stories.findIndex((story) => story.id === storyId);
     return index === -1 ? undefined : stories[index + 1];
   },

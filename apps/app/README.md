@@ -18,3 +18,10 @@ Routes are in `src/app/`.
 On web, Supabase auth uses the browser's `localStorage` through AsyncStorage.
 Page scripts running on the same origin can read that session, so browser
 storage does not provide the same protection as native SecureStore.
+
+## EAS build gate
+
+`eas.json` keeps app versioning local and auto-increments preview and
+production builds. Do not run a production build or `eas submit` until every
+item in the hosted-project gate checklist in [the Supabase guide](../../supabase/README.md)
+is MET. There is no store submission profile.

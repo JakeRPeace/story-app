@@ -58,13 +58,21 @@ Status: **In progress** on vivi/hosted-wiring.
 |---|---|---|---|
 | Hosted wiring | In progress | [PR #49](https://github.com/ali-peace/story-app/pull/49) (`vivi/hosted-wiring`) | Confirmed `com.alipeace.familystory` package ID, EAS development/preview/production build profiles, verified AsyncStorage-to-SecureStore migration cleanup, hosted RLS check script, and hosted auth/link wiring notes. |
 
+## Draft PR — Reader-scoped Stories and hosted nits (stacked on #49)
+
+Status: **In progress** on vivi/reader-filter.
+
+| Draft PR | Status | Branch | Notes |
+|---|---|---|---|
+| Reader-scoped Bookshelf Stories and hosted-readiness follow-ups | In progress | `vivi/reader-filter`, stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Applies Reader ownership filtering in fixture, local, and Supabase repository reads; remote signed-out screens fail closed; adds callback fallback and explicit grant/RLS guidance; enables preview/production auto-increment while preserving local app versioning; EAS release/store builds use the committed-config hosted gate. |
+
 The app package is `com.alipeace.familystory` only. An earlier PR briefly tried
-a peacefamily identifier; it was reverted and Jake locked
+a different identifier; it was reverted and Jake locked
 `com.alipeace.familystory`. The EAS-managed Android upload keystore for
 `com.alipeace.familystory` has key alias
 `588a91817b42d48b349d715de406750a`, SHA-256
 `69:7E:A9:B1:56:97:43:FF:25:84:12:22:08:B0:86:F7:4B:AD:C1:30:F6:AC:06:C3:00:3D:31:0D:F6:76:17:71`;
-assetlinks uses that package and fingerprint. The earlier peacefamily keystore
+assetlinks uses that package and fingerprint. The earlier keystore
 (from the reverted attempt, alias `6fa10726f1329cf1b0be653aa5480ff1`) is
 unused. No keystore files are committed.
 
@@ -83,10 +91,9 @@ Do not make production or store builds (`eas build --profile production` / `eas 
   `588a91817b42d48b349d715de406750a`, SHA-256 `69:7E:...:17:71`). If Play App Signing
   is used, add the Play app signing key SHA-256 to assetlinks later. No
   keystore files are committed.
-- The Apple `apple-app-site-association` file was narrowed to `/auth/callback`
-  only and deployed on 2026-10-15, then removed from the live site and deferred
-  until a real Apple Team ID exists. No placeholder is served. iOS Universal
-  Links device verification remains NOT MET until a real Team ID exists.
+- The AASA source is absent from `web/links/`, and the Pages deployment has no
+  AASA file. iOS Universal Links device verification remains NOT MET until a
+  real Apple Team ID exists. The stale edge response is documented below.
 - Hosted Storytime auth redirects are configured with these values; no keys or
   tokens are included here:
 
@@ -118,7 +125,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | Requirement | Status | Remaining work |
 |---|---|---|
 | SecureStore | **Implementation MET; device verification NOT MET** | Native chunked SecureStore is wired; adapter coverage exists. Check session persistence in a development build on a physical device. |
-| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. iOS Universal Links remain NOT MET until a real Apple Team ID exists; the AASA file is removed from the live site. |
+| Universal Links / App Links | **Android association deploy MET; iOS NOT MET** | story.peaces.lol serves Android assetlinks from `web/links/`. The source and Pages deployment have no AASA file; iOS verification remains NOT MET until a real Apple Team ID exists. |
 | AsyncStorage session migration (Freya finding 1) | **Implementation MET** | Migration rereads SecureStore before deleting AsyncStorage and keeps the old value if confirmation fails. Physical-device check remains. |
 | Release redirect allowlist (Freya finding 5) | **Implementation MET** | Hosted Storytime allows only `https://story.peaces.lol/auth/callback`; custom-scheme redirects are development-only and are not on the hosted project. |
 | Live RLS verification (local container) | **MET** | PR #47's Docker direct-container run confirmed all five public tables have relrowsecurity=t and relforcerowsecurity=t. |
@@ -126,7 +133,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | EXPO_PUBLIC_AUTH_LINK_HOST in EAS env | **MET** | Set to `story.peaces.lol` for preview and production EAS environments; `.env.example` only shows a placeholder. |
 | Web session storage | **NOT MET** | Review web session storage (localStorage exposure, XSS posture) before any hosted web build. |
 | Physical-device verification | **NOT MET** | Run the native auth, link, and persistence checks on physical iOS and Android devices. |
-| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID is required before iOS Universal Links can be verified; the AASA file is removed from the live site and no placeholder is served. This does not block this PR. |
+| Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID and an AASA source/deployment are required before iOS Universal Links can be verified. This does not block this PR. |
 | iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
 | Async screen wiring | **NOT MET** | Screens still use useLocalStories. Keep EXPO_PUBLIC_STORY_REPOSITORY local until screens await Supabase reads. |
 | Mux | **NOT MET** | Mux integration remains future work. |
@@ -141,7 +148,7 @@ work is deferred and is not a prerequisite for this PR.
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
-| Roadmap 1: Your Library → Bookshelf → Story navigation | Not started | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged) | PR #38 supplies stack headers for current fixture routes; add real Your Library and multi-Bookshelf routes, preserve the originating Bookshelf in Player navigation, and keep Reader visibility scoped. |
+| Roadmap 1: Your Library → Bookshelf → Story navigation | In progress | Partial groundwork: [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged); draft stacked on [PR #49](https://github.com/ali-peace/story-app/pull/49) | Reader Story visibility is now repository-scoped; add real Your Library and multi-Bookshelf routes and preserve the originating Bookshelf in Player navigation. |
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
@@ -200,3 +207,37 @@ If using the configured Entire integration, settings are in `.entire/settings.js
 - Link meaningful work to the Markdown document it changes and update the decision register when a durable decision changes.
 - Reserve release milestones for an actual target version/date. Use project milestones or issue groups for near-term work.
 - The browser prototype remains a UX reference; product implementation is in apps/app. Preserve dist/ and run its existing check from the correct repository-relative path.
+
+### Production build gate (tooling)
+
+This hosted-readiness gate is **EAS-only**. It allows development and preview
+profiles, and blocks other EAS profiles and store distributions until the gate
+is met. Both `apps/app/app.config.ts` (when `eas-cli` sets `EAS_BUILD_PROFILE`)
+and the EAS `eas-build-pre-install` hook run `scripts/production-build-gate.cjs`.
+The gate reads the production profile's `FAMILY_STORY_HOSTED_GATE` from
+committed `apps/app/eas.json`; a dashboard environment value cannot open it.
+Production currently pins the value to `closed`, so opening the gate requires a
+reviewed config change. Local release paths such as `expo run`, `expo prebuild`,
+and Xcode / Android Studio store archives are not blocked by this gate.
+
+### Signed-out Story visibility
+
+Bookshelf and Story screens stay fail-closed until identity **and** role are
+known: signed-out means no viewer for every provider, so Bookshelf is empty and
+Stories are not found. The demo Parent becomes a viewer only after explicit
+DevLogin. Preview and release local builds strip DevLogin and therefore show an
+empty Bookshelf until A-03; this is expected. Signed-in sessions without a
+recognized role and loading states also stay viewerless. Client filtering uses
+an explicit parent/reader allowlist so unknown roles cannot broaden visibility.
+The static `web/links/auth/callback` page is an install/open fallback only and
+does not close A-02 or A-03.
+
+### story.peaces.lol AASA (for Zidane/Freya)
+
+The AASA source in `web/links/` is absent, and the current Pages deployment has
+no AASA file. A stale edge/zone response may still serve an old Team ID
+placeholder body at the plain
+`/.well-known/apple-app-site-association` URL until Jake purges the peaces.lol
+zone or the cache expires. The `web/links/_headers` rule sets
+`Cache-Control: no-store, max-age=0` for that path. Do not redeploy Cloudflare
+for this stale response; Android is unaffected and iOS waits on a real Team ID.

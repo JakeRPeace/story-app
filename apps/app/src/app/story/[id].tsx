@@ -10,6 +10,8 @@ import { StoryNote } from '@/components/story-note';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, SpacingScale } from '@/constants/theme';
+import { useAuth } from '@/auth/auth-provider';
+import { resolveStoryViewer } from '@/auth/story-viewer';
 import { useLocalStories, storyRepository } from '@/data';
 
 /**
@@ -34,11 +36,15 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  */
 export default function StoryPlayerScreen() {
   const { repository, hydrated, loadError, retryLoad } = useLocalStories();
+  const { session, provider: authProvider, status: authStatus } = useAuth();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const story = id ? repository.getStory(id) : undefined;
+  const viewer = resolveStoryViewer(session);
+  const story = id && viewer ? repository.getStory(id, viewer) : undefined;
   const bookshelf = repository.getDefaultBookshelf();
   const nextStory =
-    story && bookshelf ? repository.getNextStory(bookshelf.id, story.id) : undefined;
+    story && bookshelf && viewer
+      ? repository.getNextStory(bookshelf.id, story.id, viewer)
+      : undefined;
 
 
   return (
@@ -52,7 +58,7 @@ export default function StoryPlayerScreen() {
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
-            {!story && !hydrated ? (
+            {!story && (!hydrated || (authProvider !== 'local' && authStatus === 'loading')) ? (
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
@@ -81,7 +87,11 @@ export default function StoryPlayerScreen() {
                   We couldn&apos;t find this Story.
                 </ThemedText>
                 <ThemedText themeColor="textSecondary">
-                  It may have been removed from this Bookshelf.
+                  {viewer
+                    ? 'It may have been removed from this Bookshelf.'
+                    : authStatus === 'signed-out'
+                      ? 'Sign in to see Stories on this Bookshelf.'
+                      : 'This Story is not available to this account.'}
                 </ThemedText>
               </View>
             )}

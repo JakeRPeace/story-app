@@ -99,6 +99,51 @@ try {
   assert.match(callbackSource, /router\.replace\('\/auth\/callback'\)/);
   assert.match(callbackSource, /window\.history\.replaceState/);
   assert.match(callbackSource, /setTimeout\(\(\) => \{[\s\S]*?clearBrowserCodeParam\(\);[\s\S]*?router\.replace\('\/'\);[\s\S]*?\}, 300\)/);
+
+  const fallbackSource = await readFile(new URL('../../../web/links/functions/auth/callback.ts', import.meta.url), 'utf8');
+  const fallbackModulePath = join(directory, 'callback-fallback.mjs');
+  await writeFile(fallbackModulePath, ts.transpileModule(fallbackSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+  const { onRequest: redirectToCallbackFallback } = await import(pathToFileURL(fallbackModulePath));
+  const fallbackResponse = await redirectToCallbackFallback({
+    request: new Request('https://story.example.test/auth/callback?code=fixture-code&state=fixture-state'),
+    next: () => {
+      throw new Error('the un-slashed callback must redirect without calling next');
+    },
+  });
+  assert.equal(fallbackResponse.status, 308, 'the callback fallback uses its permanent redirect');
+  const fallbackTarget = new URL(fallbackResponse.headers.get('location'));
+  assert.equal(fallbackTarget.pathname, '/auth/callback/');
+  assert.equal(fallbackTarget.search, '', 'the static callback fallback never receives the auth code query');
+
+  let nextCalled = false;
+  const staticFallbackResponse = new Response('static callback fallback', { status: 200 });
+  const trailingSlashResponse = await redirectToCallbackFallback({
+    request: new Request('https://story.example.test/auth/callback/'),
+    next: async () => {
+      nextCalled = true;
+      return staticFallbackResponse;
+    },
+  });
+  assert.equal(nextCalled, true, 'the trailing-slash callback serves the static fallback');
+  assert.equal(trailingSlashResponse, staticFallbackResponse);
+  assert.notEqual(trailingSlashResponse.status, 308);
+  assert.equal(trailingSlashResponse.headers.get('location'), null, 'the trailing-slash callback does not redirect');
+
+  nextCalled = false;
+  const queriedTrailingSlashResponse = await redirectToCallbackFallback({
+    request: new Request('https://story.example.test/auth/callback/?code=fixture-code&state=fixture-state'),
+    next: () => {
+      nextCalled = true;
+      throw new Error('the queried trailing-slash callback must redirect without calling next');
+    },
+  });
+  assert.equal(queriedTrailingSlashResponse.status, 308, 'the queried trailing-slash callback uses its permanent redirect');
+  const queriedTrailingSlashTarget = new URL(queriedTrailingSlashResponse.headers.get('location'));
+  assert.equal(queriedTrailingSlashTarget.pathname, '/auth/callback/');
+  assert.equal(queriedTrailingSlashTarget.search, '', 'the static callback fallback never receives the auth code query');
+  assert.equal(nextCalled, false, 'the queried trailing-slash callback does not serve the static fallback');
   console.log('Auth redirect helper passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

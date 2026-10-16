@@ -6,6 +6,7 @@ alter default privileges for role postgres in schema public
 alter default privileges for role postgres in schema public
   revoke all on functions from authenticated;
 
+-- Re-assert 0001's authenticated read grants after revoking future defaults.
 grant select on table public.bookshelves to authenticated;
 grant select on table public.bookshelf_members to authenticated;
 grant select on table public.stories to authenticated;

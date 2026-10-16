@@ -9,11 +9,15 @@
       "distribution": "internal"
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "autoIncrement": true
     },
     "production": {
-      "autoIncrement": false,
-      "distribution": "store"
+      "autoIncrement": true,
+      "distribution": "store",
+      "env": {
+        "FAMILY_STORY_HOSTED_GATE": "closed"
+      }
     }
   }
 }
