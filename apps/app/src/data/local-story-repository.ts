@@ -2,10 +2,10 @@ import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { people, readerRelationships } from '@/fixtures/family';
 import { sampleClipByKey } from '@/fixtures/sample-media';
+import { displayStoryTitle } from './story-summary';
 import {
   fixtureStoryRepository,
   isStoryVisibleToViewer,
-  PERSONAL_STORY_FALLBACK_TITLE,
   READER_FALLBACK_NAME,
   type LocalStoryRepository,
   type StorySummary,
@@ -694,7 +694,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
     ...(record.title ? { customTitle: record.title } : {}),
     titleEditable: true,
     type: 'personal',
-    title: record.title ?? PERSONAL_STORY_FALLBACK_TITLE,
+    title: displayStoryTitle(record.title),
     readerName: name || READER_FALLBACK_NAME,
     readerNameMissing: !name,
     readerImageUrl: reader?.profileImageUrl,

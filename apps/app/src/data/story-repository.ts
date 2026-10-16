@@ -11,6 +11,9 @@ import type { Story, StoryType } from '@/domain/types';
 import type { Role } from '@/auth/types';
 import * as fixtures from '@/fixtures/family';
 import { sampleMediaByStoryId } from '@/fixtures/sample-media';
+import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+
+export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
 /**
  * Where a Story plays from: a bundled sample asset (a require() module id) or
@@ -121,15 +124,6 @@ export function resolveRecordingBookshelf(
   return { kind: 'unavailable' };
 }
 
-export const PERSONAL_STORY_FALLBACK_TITLE = 'A Personal Story';
-/** Used when a Reader's name is missing, e.g. "Read by someone special". */
-export const READER_FALLBACK_NAME = 'someone special';
-
-/** "Bitsy's Bookshelf", or "Your Bookshelf" when the child's name is missing. */
-export function bookshelfName(childName?: string): string {
-  return childName ? `${childName}'s Bookshelf` : 'Your Bookshelf';
-}
-
 /**
  * Shared fixture/local visibility rule: Stories must be finalized ('submitted')
  * and available on a listed Bookshelf; Readers can only see their own. Uploading
@@ -173,10 +167,10 @@ function toSummary(story: Story): StorySummary {
   const readerDisplayName = reader?.displayName.trim();
   const book =
     story.type === 'book-reading' ? fixtures.books.find((b) => b.id === story.bookId) : undefined;
-  const title =
-    story.type === 'book-reading'
-      ? (story.title?.trim() || book?.title || 'Untitled Book')
-      : (story.title?.trim() || story.personalTitle || story.prompt || PERSONAL_STORY_FALLBACK_TITLE);
+  const fallbackTitle = story.type === 'book-reading'
+    ? book?.title
+    : story.personalTitle || story.prompt || PERSONAL_STORY_FALLBACK_TITLE;
+  const title = displayStoryTitle(story.title, fallbackTitle);
 
   return {
     id: story.id,

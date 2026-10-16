@@ -8,7 +8,7 @@ import ts from 'typescript';
 const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
 const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
-  for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -16,6 +16,7 @@ try {
     await writeFile(join(directory, `${name}.mjs`), outputText
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
+      .replaceAll("'./story-summary'", "'./story-summary.mjs'")
       .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
       .replaceAll("'./local-store'", "'./local-store.mjs'")
       .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")

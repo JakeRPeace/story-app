@@ -13,6 +13,10 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
   await writeFile(join(directory, 'sample-media.mjs'), 'export const sampleMediaByStoryId = {}, sampleClipByKey = {};');
+  const summarySource = await readFile(new URL('../src/data/story-summary.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'story-summary.mjs'), ts.transpileModule(summarySource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
 
   const viewerSource = await readFile(new URL('../src/auth/story-viewer.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'story-viewer.mjs'), ts.transpileModule(viewerSource, {
@@ -24,7 +28,8 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
     .replaceAll("'@/fixtures/family'", "'./family.mjs'")
-    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'"));
+    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'"));
 
   // The local repository's read path is exercised with an empty storage adapter;
   // its sample Stories still come from the real fixture repository above.
@@ -37,6 +42,7 @@ try {
     .replaceAll("'@/fixtures/family'", "'./family.mjs'")
     .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
     .replaceAll("'./story-repository'", "'./story-repository.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
     .replaceAll("'./local-store'", "'./local-store.mjs'")
     .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'"));

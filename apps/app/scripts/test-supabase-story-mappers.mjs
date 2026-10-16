@@ -87,8 +87,9 @@ export async function getSupabaseClient() { return activeClient; }
   assert.equal(personal.titleEditable, true);
   assert.equal(
     mapStoryRecord({ ...personalRecord, prompt: null }).title,
-    'A Personal Story',
+    'Untitled Story',
   );
+  assert.equal(mapStoryRecord({ ...personalRecord, title: ' \n\t ' }).title, 'Untitled Story');
   assert.equal(mapStoryLinkRecord({ stories: book }).id, 'story-book-a');
   assert.equal(mapStoryLinkRecord({ stories: [personal] }).id, 'story-personal-a');
   assert.equal(mapStoryLinkRecord({ stories: null }), undefined);

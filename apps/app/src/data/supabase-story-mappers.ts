@@ -1,5 +1,5 @@
 import type { BookshelfSummary, StorySummary } from './story-repository';
-import { bookshelfName, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
 export type SupabaseBookshelfRecord = {
   id: string;
@@ -37,10 +37,8 @@ export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSumma
 export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
   const storedTitle = nonBlank(row.title);
   const prompt = nonBlank(row.prompt);
-  const title =
-    row.story_type === 'book-reading'
-      ? (storedTitle ?? 'Untitled Book')
-      : (storedTitle ?? prompt ?? PERSONAL_STORY_FALLBACK_TITLE);
+  const fallbackTitle = row.story_type === 'personal' ? prompt ?? PERSONAL_STORY_FALLBACK_TITLE : undefined;
+  const title = displayStoryTitle(row.title, fallbackTitle);
 
   return {
     id: row.id,

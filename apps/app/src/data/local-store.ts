@@ -5,7 +5,7 @@
  * exclusion on a physical iPhone before using real family media.
  */
 import { File, Directory, Paths } from 'expo-file-system';
-import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
@@ -94,7 +94,7 @@ async function archiveManifest(file: File, backup = backupFile()): Promise<void>
     file.delete();
     return;
   }
-  try { json = backupWithoutNotes(json); }
+  try { json = backupWithoutStoryContent(json); }
   catch {
     const marker = parseFailedMarker();
     await writeVerified(parseFailedBackupFile(file, backup), marker, (stored) => { JSON.parse(stored); }, 'Backup marker verification failed');
@@ -530,7 +530,7 @@ export const localStore = {
         continue;
       }
       let next: string;
-      try { next = backupWithoutNotes(json); }
+      try { next = backupWithoutStoryContent(json); }
       catch {
         try {
           await this.disableSweep('unreadable-backup');

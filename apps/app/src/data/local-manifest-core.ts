@@ -183,25 +183,26 @@ export function validateStringListJson(json: string): void {
   if (!Array.isArray(values) || !values.every((value) => typeof value === 'string')) throw new Error('Invalid list');
 }
 
-function withoutRecordNote(record: unknown): unknown {
-  if (!record || typeof record !== 'object' || Array.isArray(record) || !Object.hasOwn(record, 'note')) return record;
-  const { note: _note, ...rest } = record as Record<string, unknown>;
+function withoutRecordStoryContent(record: unknown): unknown {
+  if (!record || typeof record !== 'object' || Array.isArray(record) ||
+    (!Object.hasOwn(record, 'note') && !Object.hasOwn(record, 'title'))) return record;
+  const { note: _note, title: _title, ...rest } = record as Record<string, unknown>;
   return rest;
 }
 
-/** Backups retain all Story metadata, including future records, but never notes. */
-export function backupWithoutNotes(json: string): string {
+/** Recovery backups retain record metadata, but never notes or Story titles. */
+export function backupWithoutStoryContent(json: string): string {
   const parsed = JSON.parse(json);
   const records: unknown[] = Array.isArray(parsed) ? parsed : parsed?.stories;
   if (!Array.isArray(records)) throw new Error('Invalid backup');
-  const next = records.map(withoutRecordNote);
+  const next = records.map(withoutRecordStoryContent);
   return next.every((record, index) => record === records[index]) ? json :
     JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next });
 }
 
-/** Notes do not belong to recovery copies. Live stages can require exact coverage. */
-export function backupCovers(json: string, other: string, preserveNotes = false): boolean {
-  const serialize = (record: unknown) => JSON.stringify(preserveNotes ? record : withoutRecordNote(record));
+/** Family Story content does not belong to recovery copies. Live stages can require exact coverage. */
+export function backupCovers(json: string, other: string, preserveStoryContent = false): boolean {
+  const serialize = (record: unknown) => JSON.stringify(preserveStoryContent ? record : withoutRecordStoryContent(record));
   const records = new Set(backupRecords(json).map(serialize));
   return backupRecords(other).every((record) => records.has(serialize(record)));
 }
@@ -642,7 +643,7 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
   for (const backup of backups) {
     let records: unknown[];
     try {
-      const parsed = JSON.parse(backupWithoutNotes(backup.json));
+      const parsed = JSON.parse(backupWithoutStoryContent(backup.json));
       records = (Array.isArray(parsed) ? parsed : parsed?.stories)?.map(sanitizeRecordNote);
       if (!Array.isArray(records)) throw new Error('Invalid backup');
       // A kill before manifest promotion can leave the restore journal only in

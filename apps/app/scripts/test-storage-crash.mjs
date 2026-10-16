@@ -7,7 +7,7 @@ import ts from 'typescript';
 // Each boot has a new module cache and JS realm. Only Disk.data survives a kill.
 // Host operations are poisoned after a kill: catches/finally cannot do more IO.
 const scripts = new Map();
-for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
   const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -19,11 +19,13 @@ const json = stories => JSON.stringify({ version: 2, stories });
 const key = 'familystory.localStories.v1';
 const now = Date.now();
 const privateNote = 'PRIVATE_CRASH_NOTE_f35a';
+const privateTitle = 'PRIVATE_CRASH_TITLE_f35a';
 const testParentViewer = { id: 'person-parent', role: 'parent' };
 const record = (id, platform, extra = {}) => ({
   id: `local-${id}`, readerId: `reader-${id}`, bookshelfId: 'bookshelf-test', state: 'finished',
   createdAt: new Date(now).toISOString(), updatedAt: new Date(now).toISOString(),
   media: platform === 'native' ? { kind: 'file', relativePath: `stories/local-${id}-take.mp4` } : { kind: 'sample', sampleKey: 'sample-recording' },
+  title: privateTitle,
   ...extra,
 });
 const normalize = value => realParse(JSON.stringify(value));
@@ -154,11 +156,13 @@ class Disk {
     for (const [path, text] of this.data) {
       if (path === this.manifest) continue;
       assert.ok(!text.includes(privateNote), `${label}: private note outside live manifest at ${path}`);
+      assert.ok(!text.includes(privateTitle), `${label}: private title outside live manifest at ${path}`);
       let parsed;
       try { parsed = realParse(text); } catch { continue; }
       const records = Array.isArray(parsed) ? parsed : parsed?.stories;
       if (Array.isArray(records)) for (const story of records) if (story && typeof story === 'object') {
         assert.equal(Object.hasOwn(story, 'note'), false, `${label}: note in ${path}`);
+        assert.equal(Object.hasOwn(story, 'title'), false, `${label}: Story title in recovery copy ${path}`);
       }
     }
   }

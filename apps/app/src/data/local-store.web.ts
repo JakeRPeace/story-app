@@ -1,4 +1,4 @@
-import { backupCovers, backupWithoutNotes, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
@@ -33,7 +33,7 @@ function quarantine(name: string, backup: string): void {
   if (manifestSource) {
     try {
       JSON.parse(contents);
-      contents = backupWithoutNotes(contents);
+      contents = backupWithoutStoryContent(contents);
     } catch {
       contents = parseFailedMarker();
       target = parseFailedBackupKey(backup.startsWith(`${key}.corrupt-`) ? backup : name);
@@ -213,7 +213,7 @@ export const localStore = {
         json = window.localStorage.getItem(name);
       } catch { continue; } // A failed read keeps the source bytes untouched.
       if (json === null || name.includes('.bad-')) continue;
-      try { next = backupWithoutNotes(json); }
+      try { next = backupWithoutStoryContent(json); }
       catch {
         try {
           await this.disableSweep('unreadable-backup');

@@ -12,10 +12,11 @@ const originalDev = globalThis.__DEV__;
 const consoles = new Map();
 const logs = [];
 const privateNote = 'PRIVATE_FAMILY_NOTE_7a93f2: Sweet dreams, my listener. ❤️';
+const privateTitle = 'PRIVATE_FAMILY_TITLE_7a93f2';
 const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
   // Use real repositories and both stores, with only platform hosts replaced.
-  for (const name of ['sweep-policy', 'draft-expiry-notice', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
+  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -23,6 +24,7 @@ try {
     await writeFile(join(directory, `${name}.mjs`), outputText
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
+      .replaceAll("'./story-summary'", "'./story-summary.mjs'")
       .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
       .replaceAll("'./story-repository'", "'./story-repository.mjs'")
       .replaceAll("'./local-store'", "'./local-store.mjs'")
@@ -186,6 +188,12 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
     console[name] = (...args) => logs.push(formatWithOptions({ depth: null }, ...args));
   }
   const { MANIFEST_VERSION, migrateManifest, loadManifest, persistManifest, validManifestRecord, sanitizeStoryNote, sanitizeStoryTitle } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { displayStoryTitle } = await import(pathToFileURL(join(directory, 'story-summary.mjs')));
+  assert.equal(displayStoryTitle(undefined), 'Untitled Story');
+  assert.equal(displayStoryTitle('  \n\t '), 'Untitled Story');
+  assert.equal(displayStoryTitle('  \n\t ', 'A prompt fallback'), 'Untitled Story');
+  assert.equal(displayStoryTitle(undefined, 'A prompt fallback'), 'A prompt fallback');
+  assert.equal(displayStoryTitle('  A Story  '), 'A Story');
   const { files, writeFaults, readFaults, deleteFaults } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const { fixtureStoryRepository } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
   const { stories: fixtureStories } = await import(pathToFileURL(join(directory, 'family.mjs')));
@@ -247,11 +255,15 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       for (const [name, text] of entries) {
         if (name === (platform === 'native' ? manifestPath : key)) continue;
         assert.equal(text.includes(privateNote), false, `${platform}: private note outside live manifest at ${name}`);
+        assert.equal(text.includes(privateTitle), false, `${platform}: private Story title outside live manifest at ${name}`);
         let parsed;
         try { parsed = JSON.parse(text); } catch { continue; }
         const records = Array.isArray(parsed) ? parsed : parsed?.stories;
         if (Array.isArray(records)) for (const record of records) {
-          if (record && typeof record === 'object') assert.equal(Object.hasOwn(record, 'note'), false, `${platform}: note in ${name}`);
+          if (record && typeof record === 'object') {
+            assert.equal(Object.hasOwn(record, 'note'), false, `${platform}: note in ${name}`);
+            assert.equal(Object.hasOwn(record, 'title'), false, `${platform}: Story title in recovery copy ${name}`);
+          }
         }
       }
     };
@@ -288,17 +300,20 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
     assert.equal(cold.useLocalStories().repository.listStories(base.bookshelfId, testParentViewer).find(story => story.id === draft.id).note, privateNote);
 
     // Old array/envelope backups, including resolved copies and future records,
-    // migrate once without touching the live note or unrelated metadata.
-    const saved = JSON.parse(persisted()).stories[0];
-    const other = { ...base, id: 'local-other-note', note: 'Keep this other note' };
-    const future = { ...unknown, note: privateNote };
+    // migrate once without touching live data or unrelated metadata.
+    const saved = { ...JSON.parse(persisted()).stories[0], title: privateTitle };
+    const other = { ...base, id: 'local-other-note', note: 'Keep this other note', title: privateTitle };
+    const future = { ...unknown, note: privateNote, title: privateTitle };
     put(backupPath, JSON.stringify({ version: 99, stories: [saved, other, future], metadata: { keep: true } }));
     await store.clearRecoveryFlags([backupName], false);
     const migrated = await launch();
     assert.equal(migrated.localStoryRepository.getStory(draft.id, testParentViewer).note, privateNote);
-    assert.deepEqual(JSON.parse(backupText()), {
-      version: 99, stories: [JSON.parse(JSON.stringify({ ...saved, note: undefined })), { ...base, id: other.id }, unknown], metadata: { keep: true },
-    });
+    const migratedBackup = JSON.parse(backupText());
+    assert.equal(migratedBackup.metadata.keep, true);
+    assert.deepEqual(migratedBackup.stories, [
+      JSON.parse(JSON.stringify({ ...saved, note: undefined, title: undefined })),
+      { ...base, id: other.id }, unknown,
+    ]);
     assertBackupsNoteFree();
     const afterMigration = allPersisted();
     fault(true, backupPath + '.tmp');
@@ -371,7 +386,7 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       if (expected === undefined) assert.equal(Object.hasOwn(persistedTitle, 'title'), false);
       else assert.equal(persistedTitle.title, expected);
       const summary = (await launch()).localStoryRepository.getStory(base.id, testParentViewer);
-      assert.equal(summary.title, expected ?? 'A Personal Story');
+      assert.equal(summary.title, expected ?? 'Untitled Story');
       assert.equal(summary.customTitle, expected);
     }
 
@@ -395,7 +410,7 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
     assert.equal(titledStory.title, 'A newer title');
     await titled.localStoryRepository.updateStoryTitle(base.id, undefined, { id: base.readerId, role: 'reader' });
     titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
-    assert.equal(titledStory.title, 'A Personal Story');
+    assert.equal(titledStory.title, 'Untitled Story');
     assert.equal(titledStory.customTitle, undefined);
 
     // Saving strips every C0/C1 control except newlines, as does read sanitizing.
@@ -422,12 +437,17 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
     // Restoring any old backup brings back Stories without notes, including
     // future records, while keeping the notes of current live Stories.
     reset([{ ...base, note: privateNote }]);
-    put(backupPath, JSON.stringify([{ ...other, note: privateNote }, { ...unknown, note: privateNote }]));
+    put(backupPath, JSON.stringify([{ ...other, note: privateNote, title: privateTitle }, { ...unknown, note: privateNote, title: privateTitle }]));
     const restoring = await launch();
     assertBackupsNoteFree();
     await restoring.restoreOlderStories(base.bookshelfId);
     assert.equal(restoring.localStoryRepository.getStory(base.id, testParentViewer).note, privateNote);
-    assert.equal(restoring.localStoryRepository.getStory(other.id, testParentViewer).note, undefined);
+    const restoredWithoutTitle = restoring.localStoryRepository.getStory(other.id, testParentViewer);
+    assert.equal(restoredWithoutTitle.note, undefined);
+    assert.equal(restoredWithoutTitle.title, 'Untitled Story');
+    assert.equal(restoredWithoutTitle.customTitle, undefined);
+    assert.equal(Object.hasOwn(JSON.parse(persisted()).stories.find(record => record.id === other.id), 'title'), false,
+      'restoring a title-free backup keeps the display fallback out of storage');
     assert.deepEqual(JSON.parse(persisted()).stories.find(record => record.id === unknown.id), unknown);
     assertBackupsNoteFree();
 
@@ -676,6 +696,11 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       byId(details, 'save-story-title').props.onPress();
       await settle();
       assert.equal(ui.repo.localStoryRepository.getStory(base.id, testParentViewer).title, 'Edited in Story details');
+      await ui.repo.localStoryRepository.updateStoryTitle(base.id, undefined, { id: base.readerId, role: 'reader' });
+      ui.hooks = [];
+      details = render(Details);
+      assert.equal(byId(details, 'story-title-edit-input').props.value, '', 'the title editor stays empty when no custom title is stored');
+      assert.ok(nodes(details).some(node => node.props?.children === 'Untitled Story'), 'Story details display the shared fallback');
       ui.hooks = [];
       assert.equal(nodes(render(() => StoryPlayer({ story }))).filter(node => node.props?.testID === 'story-note').length, 1);
       ui.hooks = ['ended'];
@@ -693,6 +718,7 @@ export { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, NeedsCheckError, PENDING
       const fallback = DraftReview({ source: 1, listenerName: '  ', title: '', onChangeTitle() {}, note: '', onChangeNote() {}, busy: true });
       assert.equal(byId(fallback, 'story-note-input').props.accessibilityLabel, 'Note to your listener');
       assert.equal(byId(fallback, 'story-note-input').props.editable, false);
+      assert.equal(byId(fallback, 'story-title-input').props.value, '', 'the review title input stays empty when there is no saved title');
     }
   }
   assert.ok(logs.length > 0, 'Development diagnostics must actually run');
