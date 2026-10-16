@@ -427,7 +427,7 @@ export function pruneTombstones(values: string[], clipPaths: string[], backups: 
  * included; successfully saving a newer take releases all superseded clips. Every
  * release uses a durable removal intent and tombstone-first deletion.
  */
-export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = [], restoreBackups?: string[]) {
+export async function persistManifest(store: ManifestStore, stories: unknown[], unknownRecords: unknown[] = [], restoreBackups?: string[], previousRecords?: unknown[]) {
   const next = [...stories, ...unknownRecords].map(sanitizeRecordNote);
   const previousJson = await store.readManifest();
   let previous: unknown[] = [];
@@ -450,17 +450,22 @@ export async function persistManifest(store: ManifestStore, stories: unknown[], 
   const ids = new Set(next.map((record) => recordInfo(record)?.id));
   const removed = previous.filter((record): record is ManifestRecord => validManifestRecord(record) && !ids.has(record.id));
   const referenced = fileReferences(next);
+  const knownPaths = new Map((previousRecords ?? previous).map((record) => [recordInfo(record)?.id, fileReferences([record])]));
+  // A second tab may have replaced a take since the caller read it. Release
+  // only paths shared by that snapshot and the freshly read stored record.
+  const releasablePaths = (record: ManifestRecord) => [...fileReferences([record])]
+    .filter((path) => knownPaths.get(record.id)?.has(path) && !referenced.has(path));
   // Commit clip releases with the new references, including successful saves and
   // switch-backs, so a kill cannot strand a superseded take as an orphan.
   const released = previous.filter((record): record is ManifestRecord => validManifestRecord(record) && ids.has(record.id))
-    .map((record) => ({ id: record.id, mediaOnly: true, paths: [...fileReferences([record])].filter((path) => !referenced.has(path)) }))
+    .map((record) => ({ id: record.id, mediaOnly: true, paths: releasablePaths(record) }))
     .filter((entry) => entry.paths.length > 0);
   const protection = removed.length || released.length ? await checkProtection(store) : null;
   if (removed.length && protection?.needsCheck) throw new NeedsCheckError();
   // Record only paths whose deletion was authorized at commit time. Existing
   // keep-files protection survives expiry; Repair must not protect a pending deletion.
   removals = [...removals,
-    ...removed.map((record) => ({ id: record.id, paths: [...fileReferences([record])].filter((path) => !protection?.paths.has(path)) })),
+    ...removed.map((record) => ({ id: record.id, paths: releasablePaths(record).filter((path) => !protection?.paths.has(path)) })),
     ...released.map((entry) => ({ ...entry, paths: entry.paths.filter((path) => !protection?.paths.has(path)) }))];
   pendingRestoreBackups = [...new Set([...pendingRestoreBackups, ...(restoreBackups ?? [])])];
   await store.writeManifest(JSON.stringify({ version: MANIFEST_VERSION, stories: next, ...(removals.length ? { pendingStoryRemovals: removals } : {}), ...(pendingRestoreBackups.length ? { pendingRestoreBackups } : {}) }));
