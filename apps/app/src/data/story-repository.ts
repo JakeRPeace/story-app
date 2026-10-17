@@ -24,6 +24,8 @@ export type StoryPlaybackSource = number | string | (number | string)[];
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
   id: string;
+  /** Hosted contextual role; local fixtures retain their existing viewer rule. */
+  viewerRole?: Role;
   /** Undefined when the child's name is missing. */
   childName?: string;
   /** e.g. "Bitsy's Bookshelf", or "Your Bookshelf" without a child name. */
@@ -57,6 +59,11 @@ export type StorySummary = {
   createdAt: string;
   /** Undefined when the Story has nothing playable; the Player shows its error state. */
   playbackSource?: StoryPlaybackSource;
+  /** Ephemeral hosted playback state; never persisted in the local manifest. */
+  playbackExpiresAt?: number;
+  refreshPlayback?: () => Promise<{ source: StoryPlaybackSource; expiresAt: number }>;
+  /** Some saved media could not be recovered, even after Repair completed. */
+  recoveryIncomplete?: boolean;
   /** Optional private message from the Reader to the listener. */
   note?: string;
 };

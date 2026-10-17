@@ -1,5 +1,5 @@
 import type { BookshelfSummary, StorySummary } from './story-repository';
-import { sanitizeStoryTitle } from './local-manifest-core';
+import { sanitizeStoryNote, sanitizeStoryTitle } from './local-manifest-core';
 import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
 export type SupabaseBookshelfRecord = {
@@ -16,6 +16,8 @@ export type SupabaseStoryRecord = {
   author: string | null;
   prompt: string | null;
   created_at: string;
+  note?: string | null;
+  media_paths?: string[] | null;
 };
 
 export type SupabaseStoryLinkRecord = {
@@ -54,6 +56,7 @@ export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
     readerName: READER_FALLBACK_NAME,
     readerNameMissing: true,
     createdAt: row.created_at,
+    ...(sanitizeStoryNote(row.note) ? { note: sanitizeStoryNote(row.note) } : {}),
   };
 }
 

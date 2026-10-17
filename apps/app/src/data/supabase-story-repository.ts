@@ -5,13 +5,38 @@ import {
   mapStoryLinkRecord,
   mapStoryRecord,
   type SupabaseStoryLinkRecord,
+  type SupabaseStoryRecord,
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
+import { assertHostedSampleModule } from './hosted-preview';
+import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload } from './story-media';
 
-const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at';
+const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, note, media_paths';
 const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
 
-export const supabaseStoryRepository: StoryRepository = {
+async function playableStory(row: SupabaseStoryRecord): Promise<StorySummary> {
+  const summary = mapStoryRecord(row);
+  if (!row.media_paths?.length) return summary;
+  const paths = row.media_paths;
+  // Every refresh signs under the current session/RLS, never a service role.
+  const refreshPlayback = async () => {
+    try {
+      const signedAt = Date.now();
+      const client = await getSupabaseClient();
+      const { data, error } = await client.storage.from(STORY_MEDIA_BUCKET)
+        .createSignedUrls(paths, STORY_MEDIA_URL_TTL_SECONDS);
+      if (error || !data || data.length !== paths.length || data.some((item) => item.error || !item.signedUrl)) throw new Error();
+      const sources = data.map((item) => item.signedUrl!);
+      return { source: sources.length === 1 ? sources[0] : sources, expiresAt: signedAt + STORY_MEDIA_URL_TTL_SECONDS * 1000 };
+    } catch {
+      throw new Error('Could not open this Story media');
+    }
+  };
+  const signed = await refreshPlayback();
+  return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
+}
+
+export const supabaseStoryRepository: StoryRepository & { publishStory(upload: StoryMediaUpload): Promise<string> } = {
   async getDefaultBookshelf(): Promise<BookshelfSummary | undefined> {
     const client = await getSupabaseClient();
     const { data, error } = await client
@@ -41,9 +66,9 @@ export const supabaseStoryRepository: StoryRepository = {
   async listBookshelves(viewer: StoryViewer): Promise<BookshelfSummary[]> {
     const client = await getSupabaseClient();
     const [shelvesResult, linksResult, membersResult] = await Promise.all([
-      client.from('bookshelves').select('id, child_name').order('created_at', { ascending: true }).order('id', { ascending: true }),
+      client.from('bookshelves').select('id, child_name, owner_id').order('created_at', { ascending: true }).order('id', { ascending: true }),
       client.from('story_bookshelves').select('bookshelf_id, stories(id, created_by)'),
-      client.from('bookshelf_members').select('bookshelf_id, role, status'),
+      client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
     if (shelvesResult.error || linksResult.error || membersResult.error) throw new Error('Could not load Your Library');
 
@@ -51,7 +76,7 @@ export const supabaseStoryRepository: StoryRepository = {
     for (const link of linksResult.data ?? []) {
       const storyValue = link.stories;
       const story = Array.isArray(storyValue) ? storyValue[0] : storyValue;
-      if (!story || (viewer.role === 'reader' && story.created_by !== viewer.id)) continue;
+      if (!story) continue; // Hosted RLS applies each Bookshelf's contextual role.
       storyCounts.set(link.bookshelf_id, (storyCounts.get(link.bookshelf_id) ?? 0) + 1);
     }
     const readerCounts = new Map<string, number>();
@@ -65,6 +90,8 @@ export const supabaseStoryRepository: StoryRepository = {
 
     return (shelvesResult.data ?? []).map((row) => ({
       ...mapBookshelfRecord(row),
+      viewerRole: row.owner_id === viewer.id ? 'parent'
+        : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role,
       storyCount: storyCounts.get(row.id) ?? 0,
       ...(viewer.role === 'parent' ? { readerCount: readerCounts.get(row.id) ?? 0 } : {}),
     }));
@@ -96,7 +123,9 @@ export const supabaseStoryRepository: StoryRepository = {
         .eq('story_id', storyId)
         .maybeSingle();
       if (error) throw new Error('Could not load this Story');
-      return data ? mapStoryLinkRecord(data as SupabaseStoryLinkRecord) : undefined;
+      const linked = data as SupabaseStoryLinkRecord | null;
+      const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
+      return row ? playableStory(row) : undefined;
     }
     const { data, error } = await client
       .from('stories')
@@ -105,7 +134,56 @@ export const supabaseStoryRepository: StoryRepository = {
       .maybeSingle();
 
     if (error) throw new Error('Could not load this Story');
-    return data ? mapStoryRecord(data) : undefined;
+    return data ? playableStory(data) : undefined;
+  },
+
+  async publishStory(upload): Promise<string> {
+    // Reject before auth, reservations, byte reads, or uploads; keep the DEV explanation.
+    assertHostedSampleModule(upload.mediaSource);
+    // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
+    try {
+      if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
+      const client = await getSupabaseClient();
+      const { data: authData, error: authError } = await client.auth.getUser();
+      if (authError || authData.user?.id !== upload.readerId) throw new Error();
+      const { data: storyId, error: beginError } = await client.rpc('begin_story_upload', {
+        target_bookshelf_id: upload.bookshelfId,
+        target_submission_id: upload.submissionId,
+      });
+      if (beginError || typeof storyId !== 'string') throw new Error();
+      const existing = await client.from('stories').select('id').eq('id', storyId).maybeSingle();
+      if (existing.error) throw new Error();
+      // A lost finalization response must not upload/overwrite a finished Story.
+      if (existing.data) return storyId;
+
+      const paths: string[] = [];
+      for (let index = 0; index < upload.fileCount; index++) {
+        const bytes = await upload.readFile(index);
+        if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
+        const path = storyMediaPath(upload.bookshelfId, storyId, index);
+        const bucket = client.storage.from(STORY_MEDIA_BUCKET);
+        const { error } = await bucket.upload(path, bytes, {
+          contentType: 'video/mp4', cacheControl: '0',
+        });
+        if (error) {
+          // A retry can reuse an existing object, but must never overwrite it.
+          // RLS also freezes the reservation if another caller publishes now.
+          const { data: uploaded, error: lookupError } = await bucket.exists(path);
+          if (lookupError || !uploaded) throw new Error();
+        }
+        paths.push(path);
+      }
+      const { data: published, error } = await client.rpc('publish_story_upload', {
+        target_upload_id: storyId,
+        target_media_paths: paths,
+        story_title: sanitizeStoryTitle(upload.title) ?? null,
+        story_note: null,
+      });
+      if (error || published !== storyId) throw new Error();
+      return storyId;
+    } catch {
+      throw new Error('Your Story is still here. Please try again.');
+    }
   },
 
   async updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void> {

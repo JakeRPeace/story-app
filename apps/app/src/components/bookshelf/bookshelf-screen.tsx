@@ -18,15 +18,15 @@ import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
-  finishDraft,
+  submitDraft,
   discardDraft,
   assignRecoveredRecordingReader,
-  keepRecoveredRecording,
+  submitRecoveredRecording,
   NeedsCheckError,
   PENDING_TAKE_CHECK_MESSAGE,
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
-  useLocalStories,
+  useAppStories,
 } from '@/data';
 import {
   dismissDraftReminder,
@@ -44,7 +44,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
-  const { repository: storyRepository, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useLocalStories();
+  const { repository: storyRepository, hydrated, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useAppStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
   const finishing = useRef(false);
@@ -54,8 +54,8 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const { session, provider: authProvider, status: authStatus } = useAuth();
-  const viewer = resolveStoryViewer(session);
-  const reader = session?.identity.role === 'reader' ? session.identity : undefined;
+  const viewer = resolveStoryViewer(session, bookshelfId);
+  const reader = viewer?.role === 'reader' ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
   const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
@@ -96,7 +96,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
     ? draftNotice(draft, noticeNow, {
       dismissedReminderIds: reminderDismissed ? [draft.id] : [],
       viewerIsOwner: !!reader && draft.readerId === reader.id,
-      isParent: session?.identity.role === 'parent',
+      isParent: viewer?.role === 'parent',
     })
     : null;
 
@@ -120,9 +120,9 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
           hapticLightImpact();
         }
       } else {
-        await finishDraft(draft.id);
+        const storyId = await submitDraft(draft.id, reader?.id);
         hapticSuccess();
-        if (bookshelf) router.replace({ pathname: '/story/[id]', params: { id: draft.id, bookshelfId: bookshelf.id } });
+        if (bookshelf) router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: bookshelf.id } });
       }
     } catch (error) {
       setError(!(error instanceof NeedsCheckError));
@@ -160,7 +160,8 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
           await discardDraft(id);
           hapticLightImpact();
         } else {
-          await keepRecoveredRecording(id, reader.id);
+          await submitRecoveredRecording(id, reader.id);
+          await retryLoad();
           hapticSuccess();
         }
       }
@@ -297,7 +298,15 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
               </View>
             )}
             {!!restoreMessage && <ThemedText>{restoreMessage}</ThemedText>}
-            {bookshelf ? (
+            {!hydrated || authStatus === 'loading' ? (
+              <ThemedText>Opening your Bookshelf…</ThemedText>
+            ) : !viewer ? (
+              <View testID="signed-out-bookshelf" style={styles.list}>
+                <ThemedText type="subtitle" accessibilityRole="header">Sign in to see this Bookshelf.</ThemedText>
+                <ThemedText themeColor="textSecondary">Your Stories will appear here after you sign in.</ThemedText>
+                <PlayerLinkButton href="/" label="Back to Your Library" />
+              </View>
+            ) : bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {reader && stories.length > 0 && (
@@ -408,20 +417,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                     )}
                   </View>
                 )}
-                {!viewer ? (
-                  authStatus === 'loading' ? (
-                    <ThemedText testID="bookshelf-auth-loading">Checking your sign-in…</ThemedText>
-                  ) : (
-                    <View testID="signed-out-bookshelf" style={styles.list}>
-                      <ThemedText type="subtitle" accessibilityRole="header">
-                        Sign in to see this Bookshelf.
-                      </ThemedText>
-                      <ThemedText themeColor="textSecondary">
-                        Your Stories will appear here after you sign in.
-                      </ThemedText>
-                    </View>
-                  )
-                ) : stories.length === 0 ? (
+                {stories.length === 0 ? (
                   <EmptyBookshelf
                     bookshelfName={bookshelf.name}
                     childName={bookshelf.childName}

@@ -441,11 +441,12 @@ export class Directory {
     await repo.retryLoad();
     assert.deepEqual(repo.getActiveDraft(draft.readerId, draft.bookshelfId).media, previousMedia);
   }
-  // Automatic maintenance retains ownership; deliberate removal releases both takes.
+  // Finished replacement expiry retains the earlier take; deliberate removal releases both takes.
   for (const reason of ['expired', 'duplicate', 'missing file', 'finished missing segment', 'persist removal', 'persist removal with stale journal', 'discard', 'delete']) {
     const previousPaths = ['stories/local-preserve-prior-a1.mp4', 'stories/local-preserve-prior-a2.mp4'];
-    const draft = { ...valid, id: 'local-preserve-prior', state: ['finished missing segment', 'delete'].includes(reason) ? 'finished' : 'draft',
+    const draft = { ...valid, id: 'local-preserve-prior', state: ['expired', 'finished missing segment', 'delete'].includes(reason) ? 'finished' : 'draft',
       createdAt: new Date(now - (reason === 'expired' ? 30 : 1) * 86400000).toISOString(),
+      ...(reason === 'expired' ? { replacementStartedAt: new Date(now - 30 * 86400000).toISOString() } : {}),
       updatedAt: new Date(now - 20 * 60 * 1000).toISOString(),
       media: reason === 'finished missing segment'
         ? { kind: 'segments', relativePaths: ['stories/local-preserve-prior-new.mp4', 'stories/local-preserve-prior-missing.mp4'] }
@@ -1421,9 +1422,12 @@ export class Directory {
     try {
       Date.now = () => now + 15 * 86400000;
       await next.cleanupExpiredDrafts();
-      assert.equal(JSON.parse(files.get(manifest)).stories.some(record => record.id === valid.id), true,
-        'automatic expiry keeps a replacement record that still owns an earlier take');
-      assert.equal(files.get(`document/${draft.media.relativePath}`), 'clip');
+      assert.equal(JSON.parse(files.get(manifest)).stories.some(record => record.id === valid.id), false,
+        'recovering a replacement does not exempt a never-finished draft from expiry');
+      for (const path of [draft.media.relativePath, recoveredPath]) {
+        assert.equal(files.has(`document/${path}`), false, 'draft expiry releases both takes');
+        assert.ok(store.tombstones().includes(path));
+      }
     } finally { Date.now = realNow; }
   }
   // A failure midway through a batch is resumed without duplicating its first draft.
@@ -2163,6 +2167,7 @@ export const useHeaderHeight = () => 64;
 export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useLocalStories = () => uiState.snapshot;
+export const useAppStories = useLocalStories;
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
 export const resolveStoryViewer = session => {
   if (session) {
@@ -2198,9 +2203,11 @@ export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlayback
 export const createDraft = (...args) => uiState.repo.createDraft(...args);
 export const saveDraftClip = (...args) => uiState.repo.saveDraftClip(...args);
 export const finishDraft = (...args) => uiState.repo.finishDraft(...args);
+export const submitDraft = async (...args) => { await uiState.repo.finishDraft(...args); return args[0]; };
 export const discardDraft = (...args) => uiState.repo.discardDraft(...args);
 export const assignRecoveredRecordingReader = (...args) => uiState.repo.assignRecoveredRecordingReader(...args);
 export const keepRecoveredRecording = (...args) => uiState.repo.keepRecoveredRecording(...args);
+export const submitRecoveredRecording = async (...args) => { await uiState.repo.keepRecoveredRecording(...args); return args[0]; };
 export { people, readerRelationships } from './family.mjs';
 export { READER_FALLBACK_NAME } from './fixtures.mjs';
 export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';

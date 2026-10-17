@@ -113,12 +113,13 @@ export function ReaderAvatar({
 
 export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshelfId: string }) {
   const date = useStoryDate(story.createdAt);
+  const recoveryNotice = story.recoveryIncomplete ? "Part of this Story couldn't be recovered." : undefined;
 
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={[story.title, `read by ${story.readerName}`, date]
+        accessibilityLabel={[story.title, `read by ${story.readerName}`, date, recoveryNotice]
           .filter(Boolean)
           .join(', ')}
         style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
@@ -137,6 +138,7 @@ export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshe
               <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>{`Read by ${story.readerName}`}</ThemedText>
             </View>
             <StoryDate isoDate={story.createdAt} type="small" />
+            {recoveryNotice && <ThemedText type="small" style={styles.recoveryNotice}>{recoveryNotice}</ThemedText>}
           </View>
         </ThemedView>
       </Pressable>
@@ -194,6 +196,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: Palette.muted,
     flexShrink: 1,
+  },
+  recoveryNotice: {
+    color: Palette.error,
   },
   title: {
     fontSize: 17,

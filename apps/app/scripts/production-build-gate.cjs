@@ -30,7 +30,11 @@ function assertProductionBuildAllowed(env = process.env, easConfig = readCommitt
       '(see docs/plan/progress.md).'
   );
 }
-module.exports = { assertProductionBuildAllowed };
+function isInternalPreview(env = process.env, easConfig = readCommittedEasConfig()) {
+  return env.EAS_BUILD_PROFILE === 'preview' &&
+    (env.EAS_BUILD_DISTRIBUTION || easConfig.build?.preview?.distribution) === 'internal';
+}
+module.exports = { assertProductionBuildAllowed, isInternalPreview };
 if (require.main === module) {
   try { assertProductionBuildAllowed(); } catch (e) { console.error(e.message); process.exit(1); }
 }

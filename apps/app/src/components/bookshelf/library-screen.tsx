@@ -8,7 +8,8 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
-import { useLocalStories } from '@/data';
+import { useAppStories } from '@/data';
+import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
 
 const DevLoginPanel = __DEV__
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -17,7 +18,7 @@ const DevLoginPanel = __DEV__
 
 /** Your Library is the signed-in person's role-scoped Bookshelf collection. */
 export function LibraryScreen() {
-  const { repository, loadError, retryLoad } = useLocalStories();
+  const { repository, loadError, retryLoad, hydrated } = useAppStories();
   const { session, provider, status } = useAuth();
   const viewer = resolveStoryViewer(session);
   const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
@@ -32,6 +33,7 @@ export function LibraryScreen() {
               <ThemedText type="title" accessibilityRole="header">Your Library</ThemedText>
               <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
             </View>
+            <PreviewAccountAccess />
             {loadError ? (
               <View style={styles.list}>
                 <ThemedText>We couldn&apos;t open Your Library.</ThemedText>
@@ -41,6 +43,8 @@ export function LibraryScreen() {
               <ThemedText testID="library-auth-state">
                 {status === 'loading' ? 'Checking your sign-in…' : 'Sign in to see Your Library.'}
               </ThemedText>
+            ) : !hydrated ? (
+              <ThemedText>Opening Your Library…</ThemedText>
             ) : bookshelves.length === 0 ? (
               <ThemedText>Your Bookshelves will appear here.</ThemedText>
             ) : (
@@ -49,12 +53,12 @@ export function LibraryScreen() {
                   <Link key={bookshelf.id} href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
                     <Pressable
                       accessibilityRole="link"
-                      accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${viewer.role === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
+                      accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${(bookshelf.viewerRole ?? viewer.role) === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
                       style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
                       <ThemedView type="backgroundElement" style={styles.card}>
                         <ThemedText type="subtitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
                         <ThemedText themeColor="textSecondary">
-                          {viewer.role === 'parent'
+                          {(bookshelf.viewerRole ?? viewer.role) === 'parent'
                             ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
                             : bookshelfCount(bookshelf.storyCount)}
                         </ThemedText>

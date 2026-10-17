@@ -13,7 +13,8 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
-import { STORY_TITLE_MAX_LENGTH, storyRepository, useLocalStories } from '@/data';
+import { STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
+import { fixtureStoryRepository } from '@/data/story-repository';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -28,7 +29,7 @@ const DETAILS_BASIS = 220;
 
 /** Pre-render each fixture Story for `web.output: "static"` exports. */
 export async function generateStaticParams(): Promise<Record<string, string>[]> {
-  return (await storyRepository.listStoryIds()).map((id) => ({ id }));
+  return fixtureStoryRepository.listStoryIds().map((id) => ({ id }));
 }
 
 /**
@@ -36,16 +37,17 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  * Up Next; old deep links without a shelf resolve only within accessible shelves.
  */
 export default function StoryPlayerScreen() {
-  const { repository, hydrated, loadError, retryLoad } = useLocalStories();
-  const { session, provider: authProvider, status: authStatus } = useAuth();
   const { id, bookshelfId: requestedBookshelfId } = useLocalSearchParams<{ id: string; bookshelfId?: string }>();
-  const viewer = resolveStoryViewer(session);
-  const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
-  const bookshelf = viewer && id
+  const { repository, hydrated, loadError, retryLoad } = useAppStories(id);
+  const { session, provider: authProvider, status: authStatus } = useAuth();
+  const libraryViewer = resolveStoryViewer(session);
+  const bookshelves = libraryViewer ? repository.listBookshelves(libraryViewer) : [];
+  const bookshelf = libraryViewer && id
     ? requestedBookshelfId
       ? bookshelves.find((item) => item.id === requestedBookshelfId)
-      : bookshelves.find((item) => repository.getStory(id, viewer, item.id))
+      : bookshelves.find((item) => repository.getStory(id, libraryViewer, item.id))
     : undefined;
+  const viewer = resolveStoryViewer(session, bookshelf?.id);
   const story = id && viewer && bookshelf ? repository.getStory(id, viewer, bookshelf.id) : undefined;
   const nextStory =
     story && bookshelf && viewer

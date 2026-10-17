@@ -13,12 +13,12 @@ import {
 import { useFonts } from 'expo-font';
 import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { useCallback, useEffect } from 'react';
+import { BackHandler, Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import { resolvePlayerBack, type PreviousRoute } from '@/components/player/player-back';
-import { useAuth , AuthProvider } from '@/auth/auth-provider';
+import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
+import { useAuth, AuthProvider } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { FontFamily, Palette } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
@@ -43,25 +43,55 @@ function HeaderBackButton({ label, onPress }: { label: string; onPress: () => vo
   );
 }
 
-function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute }: {
+function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, navigation }: {
   storyIdParam: unknown;
   bookshelfIdParam: unknown;
   getPreviousRoute: () => PreviousRoute;
+  navigation: {
+    isFocused(): boolean;
+    addListener(event: 'beforeRemove', listener: (event: {
+      data: { action: { type: string } };
+      preventDefault(): void;
+    }) => void): () => void;
+  };
 }) {
   const { repository } = useLocalStories();
   const { session } = useAuth();
   const viewer = resolveStoryViewer(session);
-  const onPress = () => {
-    const storyId = Array.isArray(storyIdParam) ? storyIdParam[0] : storyIdParam;
-    const action = resolvePlayerBack(getPreviousRoute(), bookshelfIdParam, () => {
-      if (!viewer || typeof storyId !== 'string') return undefined;
-      return repository.listBookshelves(viewer).find((item) => repository.getStory(storyId, viewer, item.id))?.id;
-    });
+  const storyId = Array.isArray(storyIdParam) ? storyIdParam.find((item) => typeof item === 'string') : storyIdParam;
+  const resolveBackAction = useCallback(() => resolvePlayerBack(getPreviousRoute(), bookshelfIdParam, () => {
+    if (!viewer || typeof storyId !== 'string') return undefined;
+    return repository.listBookshelves(viewer).find((item) => repository.getStory(storyId, viewer, item.id))?.id;
+  }), [bookshelfIdParam, getPreviousRoute, repository, storyId, viewer]);
+  const performBackAction = useCallback((action: PlayerBackAction) => {
     if (action.kind === 'back') router.back();
     else if (action.kind === 'replace') router.replace({ pathname: '/bookshelf/[id]', params: { id: action.bookshelfId } });
     else router.replace('/');
-  };
-  return <HeaderBackButton label="Bookshelf" onPress={onPress} />;
+  }, []);
+  const onPress = useCallback(() => performBackAction(resolveBackAction()), [performBackAction, resolveBackAction]);
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
+      if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(event.data.action.type)) return;
+      const action = resolveBackAction();
+      if (action.kind === 'back') return;
+      event.preventDefault();
+      performBackAction(action);
+    });
+    const hardwareBack = Platform.OS === 'android'
+      ? BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!navigation.isFocused()) return false;
+        onPress();
+        return true;
+      })
+      : undefined;
+    return () => {
+      unsubscribe();
+      hardwareBack?.remove();
+    };
+  }, [navigation, onPress, performBackAction, resolveBackAction]);
+
+  return <HeaderBackButton label={playerBackLabel(resolveBackAction())} onPress={onPress} />;
 }
 
 export default function RootLayout() {
@@ -139,6 +169,7 @@ export default function RootLayout() {
                 <PlayerHeaderBack
                   storyIdParam={(route.params as { id?: unknown } | undefined)?.id}
                   bookshelfIdParam={(route.params as { bookshelfId?: unknown } | undefined)?.bookshelfId}
+                  navigation={navigation}
                   getPreviousRoute={() => {
                     const state = navigation.getState();
                     const index = state.routes.findIndex((item: { key: string }) => item.key === route.key);

@@ -5,6 +5,7 @@ set -euo pipefail
 project_ref="${SUPABASE_PROJECT_REF:-}"
 access_token="${SUPABASE_ACCESS_TOKEN:-}"
 timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ -z "$project_ref" ]]; then
   echo 'Set SUPABASE_PROJECT_REF in the environment to the hosted project ref.' >&2
@@ -32,12 +33,18 @@ helpers_sql="SELECT n.nspname AS schema_name,
 FROM pg_proc AS p
 JOIN pg_namespace AS n ON n.oid = p.pronamespace
 WHERE n.nspname = 'private'
-  AND p.proname IN ('is_current_user_bookshelf_member', 'can_current_user_access_story')
+  AND p.proname IN ('is_current_user_bookshelf_member', 'can_current_user_access_story',
+    'is_current_user_bookshelf_reader', 'can_read_story_media', 'can_write_story_media',
+    'can_publish_story_upload', 'can_link_story_upload')
   AND p.prokind = 'f'
 ORDER BY p.proname;"
 
+bucket_sql="SELECT id, public, file_size_limit, allowed_mime_types
+FROM storage.buckets
+WHERE id = 'story-media';"
+
 grants_sql="WITH required_tables(table_name) AS (
-  VALUES ('bookshelf_members'), ('bookshelves'), ('recordings'), ('stories'), ('story_bookshelves')
+  VALUES ('bookshelf_members'), ('bookshelves'), ('recordings'), ('stories'), ('story_bookshelves'), ('story_uploads')
 ),
 table_privileges(privilege_name) AS (
   VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')
@@ -77,14 +84,23 @@ SELECT NOT EXISTS (
          AND NOT has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'media_paths', 'UPDATE')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
          AND NOT has_column_privilege('anon', 'public.stories', 'title', 'UPDATE')
          AS authenticated_can_update_only_story_title,
        (
-         SELECT count(*) = 5
+         SELECT count(*) = 6
          FROM required_tables AS t
          JOIN pg_class AS c ON c.relname = t.table_name AND c.relkind IN ('r', 'p')
          JOIN pg_namespace AS n ON n.oid = c.relnamespace AND n.nspname = 'public'
-       ) AS all_five_tables_exist;"
+       ) AS all_six_tables_exist;"
+
+# The exact same behavioural Storage suite runs locally. It uses reserved,
+# synthetic @example.com accounts and rolls back every fixture/grant/policy.
+storage_sql="BEGIN;
+$(cat "$script_dir/../supabase/tests/storage-rls.sql")
+ROLLBACK;
+SELECT true AS storage_checks_passed;"
 
 can_query=false
 if [[ -n "$access_token" && "$project_ref" =~ ^[a-z0-9]+$ ]] \
@@ -95,9 +111,10 @@ fi
 
 query_management_api() {
   local sql="$1"
+  local read_only="${2:-true}"
   local payload
 
-  payload="$(jq -cn --arg query "$sql" '{query: $query, read_only: true}' 2>/dev/null)" || return 1
+  payload="$(jq -cn --arg query "$sql" --argjson read_only "$read_only" '{query: $query, read_only: $read_only}' 2>/dev/null)" || return 1
   printf 'Authorization: Bearer %s\n' "$access_token" | curl --silent --show-error --fail --request POST \
     --url "https://api.supabase.com/v1/projects/${project_ref}/database/query" \
     --header @- \
@@ -143,9 +160,9 @@ if [[ "$can_query" == true ]]; then
       ] | join(" ")
     ' <<<"$normalized_rows" 2>/dev/null; then
       status="$(jq -r '
-        if type != "array" or length != 5 then false
+        if type != "array" or length != 6 then false
         else
-          (map(.table_name) | sort) == (["bookshelf_members", "bookshelves", "recordings", "stories", "story_bookshelves"] | sort)
+          (map(.table_name) | sort) == (["bookshelf_members", "bookshelves", "recordings", "stories", "story_bookshelves", "story_uploads"] | sort)
           and all(.[]; (.relrowsecurity == "true" or .relrowsecurity == "t")
             and (.relforcerowsecurity == "true" or .relforcerowsecurity == "t"))
         end
@@ -162,10 +179,11 @@ if [[ "$can_query" == true ]]; then
   if response="$(query_management_api "$helpers_sql")" && rows="$(query_rows "$response")"; then
     status="$(jq -r '
       def is_true: . == true or . == "true" or . == "t";
-      if type != "array" or length != 2 then false
+      if type != "array" or length != 7 then false
       else
         (map(.function_name // .proname) | sort)
-          == (["can_current_user_access_story", "is_current_user_bookshelf_member"] | sort)
+          == (["can_current_user_access_story", "is_current_user_bookshelf_member", "is_current_user_bookshelf_reader",
+            "can_read_story_media", "can_write_story_media", "can_publish_story_upload", "can_link_story_upload"] | sort)
         and all(.[];
           (.schema_name == "private" or .nspname == "private")
           and ((if has("prosecdef") then .prosecdef else .security_definer end) | is_true)
@@ -202,7 +220,7 @@ if [[ "$can_query" == true ]]; then
             ($check.no_anon_table_privileges | is_true),
             ($check.client_tables_have_policies | is_true),
             ($check.authenticated_can_update_only_story_title | is_true),
-            ($check.all_five_tables_exist | is_true)
+            ($check.all_six_tables_exist | is_true)
           ] | all
       end
     ' <<<"$rows" 2>/dev/null)" || status="false"
@@ -216,7 +234,50 @@ else
   printf 'rls-grants failed timestamp=%s\n' "$timestamp"
 fi
 
-if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true ]]; then
+bucket_ok=false
+if [[ "$can_query" == true ]]; then
+  response=""
+  rows=""
+  if response="$(query_management_api "$bucket_sql" true)" && rows="$(query_rows "$response")"; then
+    if jq -er --arg timestamp "$timestamp" '
+      if type == "array" and length == 1 and .[0].id == "story-media" then
+        .[0] | [
+          "rls-storage-bucket story-media",
+          ("public=" + (.public | tostring)),
+          ("file_size_limit=" + (.file_size_limit | tostring)),
+          ("allowed_mime_types=" + (.allowed_mime_types | tojson)),
+          ("timestamp=" + $timestamp)
+        ] | join(" ")
+      else error("story-media bucket unavailable")
+      end
+    ' <<<"$rows" 2>/dev/null; then
+      bucket_ok=true
+    fi
+  fi
+fi
+if [[ "$bucket_ok" != true ]]; then
+  printf 'rls-storage-bucket story-media failed timestamp=%s\n' "$timestamp"
+fi
+
+storage_ok=false
+if [[ "$can_query" == true ]]; then
+  response=""
+  rows=""
+  if response="$(query_management_api "$storage_sql" false)" && rows="$(query_rows "$response")"; then
+    status="$(jq -r '
+      type == "array" and length == 1 and
+      (.[0].storage_checks_passed == true or .[0].storage_checks_passed == "t" or .[0].storage_checks_passed == "true")
+    ' <<<"$rows" 2>/dev/null)" || status="false"
+    [[ "$status" == true ]] && storage_ok=true
+  fi
+fi
+if [[ "$storage_ok" == true ]]; then
+  printf 'rls-storage ok bucket=private member_read=allowed nonmember_read=denied nonowner_write=denied anon_read=denied retry=one-story timestamp=%s\n' "$timestamp"
+else
+  printf 'rls-storage failed timestamp=%s\n' "$timestamp"
+fi
+
+if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && "$storage_ok" == true ]]; then
   printf 'rls-check ok timestamp=%s\n' "$timestamp"
 else
   printf 'rls-check failed timestamp=%s\n' "$timestamp"

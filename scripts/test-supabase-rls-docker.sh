@@ -7,6 +7,7 @@ postgres_password='local-test-only-password'
 jwt_secret='family-story-test-only-jwt-secret-2026-10-15'
 postgres_image='public.ecr.aws/supabase/postgres:17.11.0.004'
 gotrue_image='public.ecr.aws/supabase/gotrue:v2.197.0'
+storage_image='supabase/storage-api:v1.74.0'
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 container_started=false
@@ -14,6 +15,11 @@ container_started=false
 if ! command -v docker >/dev/null 2>&1; then
   echo 'Docker is required for the direct-container Supabase RLS test.' >&2
   exit 127
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  echo 'Docker is installed but its daemon is unavailable for the Supabase RLS test.' >&2
+  exit 1
 fi
 
 if docker container inspect "$container_name" >/dev/null 2>&1; then
@@ -62,8 +68,20 @@ if [[ "$role_ready" != true ]]; then
   exit 1
 fi
 
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-  -c "ALTER USER supabase_auth_admin WITH PASSWORD '${postgres_password}'"
+# Image initialization may still restart PostgreSQL after creating the roles.
+set_role_password() {
+  local role_name="$1"
+  for attempt in $(seq 1 30); do
+    if docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+      -c "ALTER USER ${role_name} WITH PASSWORD '${postgres_password}'" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Could not configure ${role_name} within 30 attempts." >&2
+  return 1
+}
+set_role_password supabase_auth_admin
 
 # Wait until the host-published port accepts password auth. Ready checks above
 # only prove the in-container socket works; GoTrue dials 127.0.0.1 on the host.
@@ -89,6 +107,19 @@ docker run --rm \
   --env GOTRUE_SITE_URL=http://127.0.0.1:3000 \
   "$gotrue_image" gotrue migrate
 
+# Use the real pinned Storage schema rather than a hand-written objects mock.
+# This runs the migration entrypoint only; no Storage/Metro server is started.
+set_role_password supabase_storage_admin
+docker run --rm \
+  --add-host=host.docker.internal:host-gateway \
+  --env "DATABASE_URL=postgres://supabase_storage_admin:${postgres_password}@host.docker.internal:${postgres_port}/postgres?sslmode=disable" \
+  --env "AUTH_JWT_SECRET=${jwt_secret}" \
+  --env STORAGE_BACKEND=file \
+  --env STORAGE_FILE_BACKEND_PATH=/tmp/storage \
+  --env DB_SUPER_USER=supabase_storage_admin \
+  --entrypoint node \
+  "$storage_image" dist/scripts/migrate-call.js
+
 shopt -s nullglob
 migrations=("$repo_root"/supabase/migrations/*.sql)
 if [[ ${#migrations[@]} -eq 0 ]]; then
@@ -101,7 +132,8 @@ for migration in "${migrations[@]}"; do
 done
 
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
-docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/tests/rls.sql"
+docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/rls.sql
 
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"

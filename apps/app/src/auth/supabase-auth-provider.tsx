@@ -4,16 +4,27 @@ import { AppState, type AppStateStatus } from 'react-native';
 import type { Session as SupabaseSession, SupabaseClient } from '@supabase/supabase-js';
 
 import { AuthContext } from '@/auth/auth-context';
-import type { AuthContextValue, Session } from '@/auth/types';
+import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { getSupabaseClient } from '@/data/supabase-client';
 
-function appSession(session: SupabaseSession | null): Session | null {
+async function appSession(session: SupabaseSession | null, client: SupabaseClient): Promise<Session | null> {
   if (!session) return null;
+  const [members, shelves] = await Promise.all([
+    client.from('bookshelf_members').select('bookshelf_id, role').eq('user_id', session.user.id).eq('status', 'active'),
+    client.from('bookshelves').select('id').eq('owner_id', session.user.id),
+  ]);
+  if (members.error || shelves.error) throw new Error('Could not load account access');
+  const bookshelfRoles: Record<string, Role> = {};
+  for (const row of members.data ?? []) {
+    if (row.role === 'reader' || row.role === 'parent') bookshelfRoles[row.bookshelf_id] = row.role;
+  }
+  for (const row of shelves.data ?? []) bookshelfRoles[row.id] = 'parent';
   return {
     identity: {
       id: session.user.id,
       displayName: 'Signed-in account',
+      bookshelfRoles,
     },
   };
 }
@@ -26,6 +37,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     let mounted = true;
     let unsubscribeAuth: (() => void) | undefined;
     let authClient: SupabaseClient | undefined;
+    let sessionVersion = 0;
 
     const syncAutoRefresh = (nextState: AppStateStatus | null) => {
       if (!authClient) return;
@@ -40,9 +52,24 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
 
     const updateSession = (next: SupabaseSession | null) => {
       if (!mounted) return;
-      const nextSession = appSession(next);
-      setSession(nextSession);
-      setStatus(nextSession ? 'signed-in' : 'signed-out');
+      const version = ++sessionVersion;
+      setSession(null);
+      setStatus(next ? 'loading' : 'signed-out');
+      if (!next || !authClient) return;
+      // Supabase auth callbacks run under its session lock. Schedule database
+      // reads after that callback returns, then discard any stale completion.
+      setTimeout(() => {
+        if (!mounted || version !== sessionVersion || !authClient) return;
+        void appSession(next, authClient).then((resolved) => {
+          if (!mounted || version !== sessionVersion) return;
+          setSession(resolved);
+          setStatus(resolved ? 'signed-in' : 'signed-out');
+        }).catch(() => {
+          if (!mounted || version !== sessionVersion) return;
+          setSession(null);
+          setStatus('signed-out');
+        });
+      }, 0);
     };
 
     void (async () => {
@@ -86,6 +113,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
           email: email.trim(),
           options: {
             emailRedirectTo,
+            shouldCreateUser: false,
           },
         });
         if (error) throw new Error('The sign-in link could not be sent');

@@ -1,9 +1,8 @@
-import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, manifestRevision, ManifestConflictError, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
 
 const key = 'familystory.localStories.v1';
 const checkKey = `${key}.protection-needs-check`;
 const backupMigrationCheckKey = `${key}.backup-migration-needs-check`;
-let lastSeen: string | null | undefined;
 let manifestNeedsCheck = false;
 let backupMigrationNeedsCheck = false;
 const unreadableLists = new Set<string>();
@@ -48,7 +47,7 @@ function quarantine(name: string, backup: string): void {
   window.localStorage.removeItem(name);
 }
 
-function writeVerified(name: string, json: string, validate: (json: string) => void, message: string, temporary = `${name}.tmp`) {
+function writeVerified(name: string, json: string, validate: (json: string) => void, message: string, temporary = `${name}.tmp`, beforeCommit?: () => void) {
   validate(json);
   const previous = window.localStorage.getItem(name);
   if (window.localStorage.getItem(temporary) !== null) {
@@ -74,6 +73,7 @@ function writeVerified(name: string, json: string, validate: (json: string) => v
   // setItem replaces a single key atomically; the verified stage also survives
   // quota errors or an interrupted read-back of the committed value.
   try {
+    beforeCommit?.();
     window.localStorage.setItem(name, json);
     verify(name, json, validate, message);
   } catch (error) {
@@ -88,6 +88,33 @@ function writeVerified(name: string, json: string, validate: (json: string) => v
     throw error;
   }
   window.localStorage.removeItem(temporary);
+}
+
+async function writeManifestValue(json: string, expectedRevision?: number, repairOriginal?: string): Promise<void> {
+  if (typeof window === 'undefined') return;
+  const commit = () => {
+    const current = window.localStorage.getItem(key);
+    const revision = manifestRevision(current);
+    if ((expectedRevision !== undefined && revision !== expectedRevision) ||
+      (repairOriginal !== undefined && current !== repairOriginal)) throw new ManifestConflictError();
+    if (current !== null && current !== repairOriginal && inspectPendingStoryRemovals(current).unreadableCount > 0) throw new Error('Pending Story removals need Repair');
+    if (inspectPendingStoryRemovals(json).unreadableCount > 0) throw new Error('Invalid pending Story removals');
+    const committed = JSON.stringify({ ...JSON.parse(json), revision: revision + 1 });
+    try {
+      writeVerified(key, committed, validateManifestJson, 'Manifest verification failed', `${key}.tmp`, () => {
+        // Recheck after staging, immediately before replacing the live value.
+        if (window.localStorage.getItem(key) !== current) throw new ManifestConflictError();
+      });
+    } catch (error) {
+      if (error instanceof ManifestConflictError && window.localStorage.getItem(`${key}.tmp`) === committed) window.localStorage.removeItem(`${key}.tmp`);
+      throw error;
+    }
+    manifestNeedsCheck = false;
+  };
+  // Serialize the synchronous CAS/staging section across browser tabs. The
+  // revision check also detects writes made before acquiring the lock.
+  if (typeof navigator !== 'undefined' && navigator.locks) await navigator.locks.request(`${key}.write`, commit);
+  else commit();
 }
 
 const quarantinedKeys = (name: ProtectionList) => typeof window === 'undefined' ? [] :
@@ -121,9 +148,7 @@ function pendingProtectionLists(): ProtectionList[] {
 }
 
 export const localStore = {
-  get mergeBeforeWrite() {
-    return typeof window !== 'undefined' && window.localStorage.getItem(key) !== lastSeen;
-  },
+  mergeBeforeWrite: true,
   subscribe(listener: () => void) {
     if (typeof window === 'undefined') return;
     window.addEventListener('storage', (event) => {
@@ -150,7 +175,7 @@ export const localStore = {
   deletePendingTakeTemporary(_take: PendingTake): void {},
   sweepCameraCache(): number | undefined { return undefined; },
   async readManifest(): Promise<string | null> {
-    if (typeof window === 'undefined') return lastSeen = null;
+    if (typeof window === 'undefined') return null;
     let invalid: string | undefined;
     let unreadable = false;
     for (const name of [key, `${key}.tmp`]) {
@@ -171,7 +196,7 @@ export const localStore = {
             } else quarantine(`${key}.tmp`, valid ? `${key}.corrupt-${unique()}`
               : parseFailed ? `${key}.corrupt-${unique()}.json.bad-${unique()}` : `${key}.tmp.bad-${unique()}`);
           }
-        } catch { manifestNeedsCheck = true; return lastSeen = json; }
+        } catch { manifestNeedsCheck = true; return json; }
       }
       if (name !== key) {
         quarantine(key, `${key}.corrupt-${unique()}`);
@@ -181,18 +206,17 @@ export const localStore = {
         window.localStorage.removeItem(name);
       }
       manifestNeedsCheck = inspectPendingStoryRemovals(json).unreadableCount > 0;
-      return lastSeen = json;
+      return json;
     }
     manifestNeedsCheck = unreadable;
-    if (invalid !== undefined) return lastSeen = invalid;
+    if (invalid !== undefined) return invalid;
     if (unreadable) throw new Error('Manifest unreadable');
-    return lastSeen = null;
+    return null;
   },
   async quarantineManifest(json: string): Promise<void> {
     if (typeof window === 'undefined') return;
     manifestNeedsCheck = true;
     for (const name of [key, `${key}.tmp`]) quarantine(name, `${key}.corrupt-${unique()}`);
-    lastSeen = null;
     void json;
   },
   unresolvedBackupNames(includeResolved = false): string[] {
@@ -304,8 +328,7 @@ export const localStore = {
     const quarantine = `${key}.pending-story-removals.bad-${unique()}.json`;
     writeVerified(quarantine, rawValue, (stored) => { JSON.parse(stored); }, 'Removal quarantine verification failed');
     if (window.localStorage.getItem(key) !== originalManifest) throw new Error('Manifest changed during Repair');
-    writeVerified(key, nextManifest, validateManifestJson, 'Manifest verification failed');
-    lastSeen = nextManifest;
+    await writeManifestValue(nextManifest, manifestRevision(originalManifest), originalManifest);
     manifestNeedsCheck = false;
   },
   protectedClipPaths(): string[] {
@@ -376,15 +399,8 @@ export const localStore = {
     const manifest = json === null ? null : JSON.parse(json);
     return Array.isArray(manifest?.stories) && manifest.stories.some((record: unknown) => fileReferences([record]).has(path));
   },
-  async writeManifest(json: string): Promise<void> {
-    if (typeof window !== 'undefined') {
-      const current = window.localStorage.getItem(key);
-      if (current !== null && inspectPendingStoryRemovals(current).unreadableCount > 0) throw new Error('Pending Story removals need Repair');
-      if (inspectPendingStoryRemovals(json).unreadableCount > 0) throw new Error('Invalid pending Story removals');
-      writeVerified(key, json, validateManifestJson, 'Manifest verification failed');
-      lastSeen = json;
-      manifestNeedsCheck = false;
-    }
+  async writeManifest(json: string, expectedRevision?: number): Promise<void> {
+    await writeManifestValue(json, expectedRevision);
   },
   async moveClipIn(_sourceUri: string, _storyId: string): Promise<string> {
     throw new Error('Clips are not stored on web');

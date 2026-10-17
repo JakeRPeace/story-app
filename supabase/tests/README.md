@@ -2,8 +2,14 @@
 
 The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
-client write denial on all five public tables, private helper ownership, anon
-grant behavior, and the recordings table's lack of client access.
+denial of ungranted public-table writes, private helper ownership, anon grant
+behavior, and the recordings table's lack of client access. All six public
+tables must enable and force RLS. `storage-rls.sql`, included by `rls.sql` and
+the hosted helper, checks the private bucket, owning Reader writes, member
+reads, non-member/non-owner/anon denial, pending media, removed Readers, and
+idempotent publication. Temporary broad policies prove that this bucket's
+restrictive boundaries still deny access. All fixtures and temporary grants
+roll back.
 
 ## Existing local Supabase stack
 
@@ -35,12 +41,30 @@ local password, and applies GoTrue v2.197.0 auth migrations with a synthetic
 JWT secret plus `API_EXTERNAL_URL` / `GOTRUE_SITE_URL`. It publishes the
 database on host port 54322 and gives the GoTrue container a
 `host.docker.internal` host-gateway entry so it can reach that published port.
+It also runs the migration entrypoint from pinned `supabase/storage-api:v1.74.0`
+to install the actual Storage schema without starting the Storage API.
 It then applies repository migrations in filename order,
 `supabase/seed.sql`, and this directory's `rls.sql`, all with
 `ON_ERROR_STOP`. The script checks that every public table has RLS enabled and
 forced, then removes its container on exit. Set
 `SUPABASE_RLS_CONTAINER_NAME` to use another container name. It refuses to
 reuse a container name that already exists.
+
+## Hosted check
+
+The operator must explicitly supply `SUPABASE_PROJECT_REF` and privately provide
+`SUPABASE_ACCESS_TOKEN` to `scripts/test-supabase-rls-hosted.sh`. It checks public
+RLS/helper/grant metadata and runs `storage-rls.sql` in a rolled-back transaction.
+It never prints raw Management API responses. The exact migration-history
+repair, deployment, and verification steps are in
+[Hosted steps for Zidane](../README.md#hosted-steps-for-zidane).
+
+## Preview attempt on 2026-10-16
+
+Docker is installed but its daemon/socket is unavailable in this sandbox, so
+the direct-container suite could not execute. Local PostgreSQL socket creation
+is also denied. The new 0006 Storage/publishing policies still need live RLS
+verification; the recorded passing runs below predate them.
 
 ## Prior live result recorded 2026-10-15
 

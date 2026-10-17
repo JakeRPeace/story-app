@@ -1,29 +1,40 @@
-# Supabase scaffold
+# Supabase dev preview
 
-This is a synthetic, metadata-only hosted-readiness scaffold for Roadmap 4. No
-hosted Supabase project, Mux integration, or real-family-data path is approved or
-configured. The checked-in app defaults to local auth and the local
-StoryRepository.
+Roadmap 4's synthetic dev preview can upload a short recorded Story to private
+Storage, publish its metadata through the Supabase StoryRepository, and read it
+from another authorized preview session. Hosted Storytime is project
+`rpnvfmdaceodbcvysdra`. These changes have not been applied to that project.
+Real family media remains gated by Freya/A-08; production builds remain blocked.
 
 ## App configuration
 
 Copy `apps/app/.env.example` to `apps/app/.env.local` for local development.
 Environment files are ignored at the repository and app levels except for the
-checked-in `.env.example` template. Only `EXPO_PUBLIC_SUPABASE_URL` and
-`EXPO_PUBLIC_SUPABASE_ANON_KEY` may be available to the app; both are public
-client configuration, never secrets. The Supabase anon key is client-side only.
-`SUPABASE_SERVICE_ROLE_KEY` and all Mux credentials belong only in server
-function/EAS secret environments. Never add them to app `.env` files or EAS
-public environment variables.
+checked-in `.env.example` template. Map the dashboard's public `SUPABASE_URL`
+and `SUPABASE_PUBLISHABLE_KEY` to `EXPO_PUBLIC_SUPABASE_URL` and
+`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The URL reader strips trailing slashes
+and a copied `/rest/v1` suffix. `EXPO_PUBLIC_SUPABASE_ANON_KEY` is a compatibility
+fallback when the publishable key is absent. The template shows
+`https://rpnvfmdaceodbcvysdra.supabase.co` and a placeholder key.
+No service-role key or Mux credential belongs in app code, app env files, EAS
+client configuration, or the repository. Mux secrets are server environment
+values read only by the Edge Function through `Deno.env.get(...)`.
 
 Defaults are `EXPO_PUBLIC_AUTH_PROVIDER=local` and
 `EXPO_PUBLIC_STORY_REPOSITORY=local`. Supabase auth and repository selection
-remain `__DEV__`-only. The repository is opt-in with
-`EXPO_PUBLIC_STORY_REPOSITORY=supabase`; release builds keep the local
-repository. Existing screens still use the local-story hook and are not wired
-to await repository reads. Do not enable the Supabase repository flag until
-screen async wiring is complete. A cloud error must never silently fall back to
-local fixture data.
+are enabled only in `__DEV__` or when app config marks the committed internal
+EAS `preview` profile. That profile selects both Supabase providers and pins
+`EXPO_PUBLIC_AUTH_REDIRECT_URL=https://story.peaces.lol/auth/callback`.
+For a local development build, explicitly select both providers as `supabase`.
+Library, Bookshelf, recorder, and Player await remote reads via `useAppStories`;
+local drafts retain their recovery behavior. Sign-out clears the remote view,
+and cloud errors never fall back to fixtures. The Library provides magic-link
+sign-in for pre-provisioned accounts and sign-out. Account creation is deferred.
+Roles come from active Bookshelf membership and ownership, never user metadata.
+
+`EXPO_PUBLIC_MUX_UPLOAD=off` is the default, including in the preview profile.
+Production still pins `FAMILY_STORY_HOSTED_GATE=closed`; dashboard environment
+variables cannot override the committed production build gate.
 
 ## Magic-link redirect setup
 
@@ -35,11 +46,13 @@ handler.
 
 Native Supabase sessions use `expo-secure-store`; values larger than 2048 UTF-8
 bytes emit a value-free warning and are persisted in chunks. Web continues to
-use AsyncStorage (browser localStorage), which any script running on the page can read; treat web sessions as XSS-exposed. Remote auth remains `__DEV__`-gated, with local auth as the
-default.
+use AsyncStorage (browser localStorage), which any script running on the page
+can read; treat web sessions as XSS-exposed. Remote auth is dev/preview-only.
 
-In Supabase Dashboard → Authentication → URL Configuration, use these exact
-redirect entries. Add no wildcards:
+Hosted Storytime's existing allowlist is exactly
+`https://story.peaces.lol/auth/callback`. Keep that allowlist unchanged for this
+preview. For a separate local development project only, these exact callbacks
+can be configured, without wildcards:
 
 - `com.alipeace.familystory://auth/callback`
 - `http://localhost:8081/auth/callback` (development only)
@@ -94,17 +107,69 @@ lets a Reader see their own membership and Parent membership rows on an active
 Bookshelf; pending and removed Readers can see their own status row but cannot
 read that Bookshelf or its Stories. Parent reads of Reader membership rows are
 deferred, matching the current migration policy.
-The `recordings` table has no client grant or policy. No client write grants or
-policies exist;
-repository write calls fail with
-`Supabase writes unavailable: no write policies yet`.
+The `recordings` table still has no client grant or policy. Migration 0004
+allows only owning active Readers to update Story titles; 0005 adds the Book
+title fallback. Migration 0006 adds narrowly granted upload reservations and
+publication through caller/RLS-enforced `begin_story_upload` and
+`publish_story_upload` functions. Other writes remain unavailable. Reader
+profile names and book covers remain absent; remote attribution uses “someone
+special.” New preview recordings are Personal Stories, matching the current
+local draft metadata contract.
 
-The first schema has no Reader profile names, book-cover URLs, media playback
-URLs, or cloud listener-note column. Remote summaries therefore use the
-“someone special” Reader fallback, have no playback source, and omit notes.
-Playback and those fields require later schema and privacy decisions. A future
-private Storage bucket must have member-scoped policies; this migration creates
-no bucket. Video belongs in Mux, not Supabase Storage.
+Migration 0006 creates the private `story-media` bucket (`public=false`, MP4
+only, 50 MiB per object). Its id-only paths are
+`<bookshelf_id>/<server_story_id>/<ordered_index>.mp4`. An active owning Reader
+may insert/update/delete their objects; reads require active Bookshelf access
+and the existing Parent/own-Story visibility rule. Pending media is readable
+only by its owning Reader. Restrictive policies prevent unrelated broad Storage
+policies from opening this bucket, including for anon.
+
+One reservation per Reader/local submission keeps retries on the same server
+id and retains its single Mux upload binding. Reservations expire after 24 hours;
+expired reservations cannot accept media writes or publication. Stories contain
+1–20 ordered segments, checked by the client, publication RPC, and table constraint
+(legacy metadata-only Stories may have null `media_paths`).
+`private.cleanup_expired_story_uploads()` is a server-only SECURITY DEFINER
+function that deletes expired, unpublished reservations and preserves published
+and unexpired rows. Storage object/byte removal still needs a scheduled job using
+the Storage API; that job is later work, and this function removes metadata only.
+Publication checks every ordered object and atomically inserts the Story
+and Bookshelf link. Only after finalization succeeds does the client discard
+the local draft using its existing cleanup contract. A lost successful response
+is safe to retry without overwriting published media. Titles stay in the
+RLS-protected Story row; listener notes stay local. Object paths and vendor metadata contain
+ids only. Signed playback URLs are issued on Player open/refresh for 300 seconds
+and are never persisted. The Player re-signs expired URLs, automatically retries
+signing once on a playback error, and always re-signs on Try Again. Use short
+synthetic clips; resumable transfer, scheduled Storage object cleanup, and cloud
+Story deletion are deferred.
+
+Storage is a synthetic-preview bridge. The Mux client upload-session seam and
+`functions/mux-upload` stub are separate and off by default. With missing
+credentials or the server switch off, the handler returns 501. When configured,
+it also requires the project ref from `SUPABASE_URL` to be allowlisted
+(`rpnvfmdaceodbcvysdra` only); other projects receive 403. It validates the
+caller and owning Reader reservation under RLS, requests only
+`playback_policies: ["signed"]`, sets `new_asset_settings.test: true` and a
+3600-second upload timeout, and sends only the Story UUID in passthrough.
+Creation uses the deterministic `Idempotency-Key: story-upload-<reservation_id>`.
+The server conditionally stores the unique `mux_upload_id` on the reservation
+using `SUPABASE_SERVICE_ROLE_KEY`; clients cannot insert or update Mux ids.
+Retries and concurrent write conflicts fetch the stored upload from Mux rather
+than replacing it. Any returned asset id is saved as `mux_asset_id`; URLs and
+tokens are never persisted. There is no Mux Data SDK, webhook finalization, or
+playback-token issuer, so `MUX_SIGNING_*` variables are not read or required by
+this upload function. See the [Mux upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload).
+
+From the repository root, typecheck the Edge Function (including its handler)
+without starting it or reading runtime secrets:
+
+```sh
+deno check supabase/functions/mux-upload/index.ts
+```
+
+The mocked handler/client suite runs in `apps/app` with
+`node scripts/test-mux-upload.mjs` and is included in `npm run -s test:sweep`.
 
 `SECURITY DEFINER` helpers belong in the non-exposed `private` schema, use a
 fixed empty `search_path`, and must be owned by a role with `BYPASSRLS` (the
@@ -119,6 +184,116 @@ with policies before app use.
 The hosted project must use a US region. `config.toml` configures local CLI
 services only and does not select a hosted region. Confirm the region in the
 Supabase project settings before any hosted use.
+
+## Hosted steps for Zidane
+
+Operator handoff only: none of these hosted commands were run for this change.
+Use synthetic accounts and short invented/sample media, with no real faces,
+voices, child names, or family content. Keep production's gate closed.
+
+1. From the repository root, use an already authorized Supabase CLI session and
+   link the intended project explicitly:
+
+   ```sh
+   export SUPABASE_PROJECT_REF=rpnvfmdaceodbcvysdra
+   supabase link --project-ref "$SUPABASE_PROJECT_REF"
+   supabase migration list
+   ```
+
+2. Hosted 0004/0005 were applied under timestamp versions. Inspect the list and
+   confirm their schema matches `0004_reader_story_title_update.sql` and
+   `0005_story_book_title.sql`. Then reconcile history before pushing:
+
+   ```sh
+   supabase migration repair --status applied 0004 0005
+   supabase migration repair --status reverted <ts-for-0004> <ts-for-0005>
+   supabase migration list
+   supabase db push --dry-run
+   supabase db push
+   ```
+
+   Replace the timestamp placeholders with the two versions actually listed;
+   do not guess them or revert schema. Repair changes history records, not the
+   applied schema. The dry run should show only the new `0006` migration. Do
+   not use hosted `db reset` or include the local seed. See the
+   [CLI migration repair reference](https://supabase.com/docs/reference/cli/supabase-migration-repair).
+
+3. Deploy the default-off Edge Function, keeping JWT verification enabled:
+
+   ```sh
+   supabase functions deploy mux-upload --project-ref "$SUPABASE_PROJECT_REF"
+   ```
+
+4. Mux secret setup is an operator step, not required for Storage playback.
+   These are secret **names and placeholders only**, never values to commit,
+   print, or put in client env. Set them privately when authorized:
+
+   ```sh
+   supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... --project-ref rpnvfmdaceodbcvysdra
+   ```
+
+   Leave `MUX_UPLOAD_ENABLED` unset/off and `EXPO_PUBLIC_MUX_UPLOAD=off` for
+   this preview. The client requires its public switch and preview build gate;
+   the function independently requires its server switch, allowlisted project,
+   Mux API credentials, and server-only `SUPABASE_SERVICE_ROLE_KEY` for binding
+   uploads. Supabase supplies the service-role key in the Edge Function runtime;
+   never put it in client configuration. Missing configuration returns 501.
+   Signing credentials are deferred until playback-token issuance exists.
+   `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to
+   `https://story.peaces.lol`. Webhooks, finalization, and signed Mux playback
+   still need a later implementation before enabling a product Mux flow.
+
+5. Run the hosted RLS checks with `SUPABASE_ACCESS_TOKEN` already supplied
+   privately to the shell. The project ref is mandatory:
+
+   ```sh
+   SUPABASE_PROJECT_REF=rpnvfmdaceodbcvysdra ./scripts/test-supabase-rls-hosted.sh
+   ```
+
+   Require `rls-check ok` and `rls-storage ok`. The Storage suite inserts only
+   reserved synthetic `@example.com` fixtures, changes roles to exercise RLS,
+   and rolls back its fixtures, grants, and temporary broad policy. It checks
+   member reads, non-member/anon denial, non-owner write denial, owner writes,
+   removed-owner denial, and publication retries. Output contains ids/status
+   only; do not enable shell tracing or print API responses.
+
+6. Supply only public preview client configuration in ignored
+   `apps/app/.env.local` or the EAS preview environment:
+
+   ```dotenv
+   EXPO_PUBLIC_SUPABASE_URL=https://rpnvfmdaceodbcvysdra.supabase.co
+   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-public-publishable-key
+   EXPO_PUBLIC_AUTH_PROVIDER=supabase
+   EXPO_PUBLIC_STORY_REPOSITORY=supabase
+   EXPO_PUBLIC_AUTH_REDIRECT_URL=https://story.peaces.lol/auth/callback
+   EXPO_PUBLIC_AUTH_LINK_HOST=story.peaces.lol
+   EXPO_PUBLIC_MUX_UPLOAD=off
+   ```
+
+   The committed EAS preview profile sets the provider flags and exact HTTPS
+   redirect. The public URL/key must still be supplied by the operator. Hosted
+   UUID routes need the preview's single-page web output; when exporting a web
+   preview, set `EAS_BUILD_PROFILE=preview` and serve unknown routes with
+   `index.html`. The exact `/auth/callback` route must reach that app. Preserve
+   the existing hosted redirect allowlist; it has no custom-scheme callbacks.
+
+7. Provision invented Parent/Reader accounts and an active Reader membership
+   through authorized admin tooling. Examples are `parent@example.com`,
+   `reader@example.com`, and **Test Child A**. `seed.sql` is for local SQL
+   verification, not a hosted login bootstrap. The Library form sends links
+   only for existing accounts. `@example.com` addresses do not receive mail:
+   arrange test mail capture or a separately provisioned synthetic session
+   before the smoke check. Open a PKCE link in the browser/app that requested
+   it so its code verifier is available.
+
+8. With Mux still off, use the Reader's development build to add a short
+   synthetic recording (or **Use sample clip** in a development web build).
+   Confirm one hosted Story/link, its private Storage objects, and preservation
+   of the draft on an interrupted upload. Open the same Bookshelf from an
+   authorized Parent preview session and play the Story. Other Readers should
+   see only their own Stories; a non-member or signed-out session sees none.
+   Reopen the Player to renew its five-minute URLs. Record device/browser
+   evidence without names, emails, media URLs, tokens, or credentials.
 
 ## Synthetic RLS test
 
@@ -144,9 +319,10 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all five public tables, exact Parent and Reader row ids,
-non-member and inactive-member visibility, and insert/update/delete denial for
-the Reader and non-member on all five tables. It also checks private definer
+forced RLS on all six public tables, exact Parent and Reader row ids,
+non-member and inactive-member visibility, and denial of writes outside the
+Reader title/upload grants. The shared Storage suite exercises the new
+reservation/publication path and private object policies. It also checks private definer
 ownership and anon's lack of SELECT grants, then grants SELECT inside a rolled-
 back transaction to prove anon receives zero rows under RLS. The same
 temporary grant checks that authenticated users still see zero recordings. No
@@ -154,7 +330,9 @@ test grants or data changes survive the rollback.
 
 `scripts/test-supabase-rls-docker.sh` starts a disposable PostgreSQL container,
 runs the pinned GoTrue auth migrations, applies repository migrations and seed
-data, then runs the same RLS SQL with `ON_ERROR_STOP`. It checks enabled and
+data, then runs the same RLS SQL with `ON_ERROR_STOP`. The pinned
+`supabase/storage-api:v1.74.0` migration entrypoint supplies the real Storage
+schema; no Storage API server is started. It checks enabled and
 forced RLS on every public table and removes the container on exit. Set
 `SUPABASE_RLS_CONTAINER_NAME` to choose a different container name. This path
 does not require the Supabase CLI or a pre-started stack.
@@ -172,29 +350,36 @@ direct-container route supplied the live result. See
 Do not run `supabase db reset` against a hosted project. A static inspection is
 not a live database result.
 
+**2026-10-16 preview attempt:** the direct-container script could not run because
+Docker's daemon/socket is unavailable. A local PostgreSQL socket attempt was
+also denied by the sandbox. Migration 0006 and its behavioural Storage SQL
+therefore still require the operator's live local/hosted run; earlier passing
+results above cover the older metadata schema only.
+
 ## Freya privacy gates
 
 - **Synthetic data only:** invented names and `@example.com` addresses. No real
   faces, voices, photos, or family recordings. Strip EXIF/GPS from any synthetic
   image assets. Label fixtures and screenshots `TEST DATA ONLY`.
-- **Secrets:** only the Supabase URL and anon key may enter the app. The
+- **Secrets:** only the Supabase URL and publishable key (or legacy anon key) may enter the app. The
   service-role key and Mux API, webhook, and signing credentials stay in
-  server-side environment/EAS secrets. Never put them in the app or EAS public
+  server-side Edge Function environment. Never put them in the app or EAS public
   environment.
 - **Access and residency:** enable and force RLS on every table, deny access by
   default, and scope reads to the caller's `auth.uid()` and active Bookshelf
   membership. Keep buckets private. Use a US region for any hosted project.
   Confirm the hosted project's region is US before creating it.
-- **Mux (future; not implemented):** signed playback only; no public playback
-  IDs and no Mux Data SDK. Set a seven-day direct-upload timeout. Put IDs only
-  in Mux passthrough/metadata; never put names, titles, notes, URLs, or tokens
-  there. Upload, webhook, and playback-token functions remain deferred.
+- **Mux (default-off upload stub only):** signed playback only; no public playback
+  IDs and no Mux Data SDK. Use test assets and a 3600-second direct-upload
+  timeout. Put IDs only in Mux passthrough/metadata; never put names, titles,
+  notes, URLs, or tokens there. Upload-session creation is stubbed; webhook/finalization and
+  playback-token issuance remain deferred.
 - **Logs and notes:** log IDs only. Never log URLs, tokens, emails, titles, or
   notes. Listener notes stay out of logs and backup/export artifacts; this
-  scaffold does not add a cloud notes column.
+  preview stores notes only on the RLS-protected Story row.
 - **Default providers:** local auth and local StoryRepository remain the
-  defaults. Remote auth and repository selection are development-only and off
-  by default. Cloud errors must not silently fall back to local fixtures.
+  local defaults. The internal preview explicitly opts into remote Auth/Stories;
+  production cannot opt in. Cloud errors must not silently fall back to fixtures.
 
 Before real family data, defer until completion of Freya and counsel review:
 DPAs, COPPA/consent review, vendor deletion and backup windows in writing,

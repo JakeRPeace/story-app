@@ -1,6 +1,6 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import {
@@ -8,10 +8,13 @@ import {
   PlayerButtonRow,
   PlayerLinkButton,
 } from '@/components/player/player-buttons';
+import { SourceLoadingStatus } from '@/components/player/source-loading-status';
 import { consumeAutoplay, requestAutoplay } from '@/components/player/autoplay-intent';
 import { safePlaybackErrorMessage } from '@/components/player/safe-playback-error-message';
+import { createSignedPlaybackSession, type PlaybackRefreshReason } from '@/components/player/signed-playback';
 import { usePlayableSources } from '@/components/player/use-playable-sources';
 import { StoryNote } from '@/components/story-note';
+import { ThemedText } from '@/components/themed-text';
 import {
   hasMediaError,
   playMedia,
@@ -41,29 +44,56 @@ export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true }: 
   return (
     <View style={styles.content}>
       <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} />
+      {story.recoveryIncomplete && (
+        <ThemedText type="small" style={styles.recoveryNotice}>Part of this Story couldn&apos;t be recovered.</ThemedText>
+      )}
       {showNote && <StoryNote story={story} />}
     </View>
   );
 }
 
 function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string }) {
-  const playbackSources = story.playbackSource === undefined
+  const [phase, setPhase] = useState<Phase>('ready');
+  const { playbackSource: initialSource, playbackExpiresAt, refreshPlayback } = story;
+  const signingSession = useMemo(() => createSignedPlaybackSession({ playbackSource: initialSource, playbackExpiresAt, refreshPlayback }), [initialSource, playbackExpiresAt, refreshPlayback]);
+  const [signed, setSigned] = useState<{ session: typeof signingSession; source: StorySummary['playbackSource'] }>();
+  const [signing, setSigning] = useState(false);
+  const [signingFailed, setSigningFailed] = useState(false);
+  const errorRefreshAttempted = useRef(false);
+  const playbackSource = signed?.session === signingSession ? signed.source : initialSource;
+  const playbackSources = playbackSource === undefined
     ? []
-    : Array.isArray(story.playbackSource) ? story.playbackSource : [story.playbackSource];
-  const { sources: resolvedSources, failed: sourceResolutionFailed } = usePlayableSources(playbackSources);
+    : Array.isArray(playbackSource) ? playbackSource : [playbackSource];
+  const { sources: resolvedSources, failed: sourceResolutionFailed, pending: assetResolutionPending, retry: retrySources } = usePlayableSources(playbackSources);
   const sources = resolvedSources ?? [];
   const source = resolvedSources?.[0] ?? null;
-  const sourceResolutionPending = resolvedSources === undefined && !sourceResolutionFailed;
   const player = useVideoPlayer(source);
   const viewRef = useRef<VideoView>(null);
   const segmentIndexRef = useRef(0);
   const isFullscreen = useRef(false);
-  const [phase, setPhase] = useState<Phase>('ready');
+  const sourceResolutionPending = assetResolutionPending || signing ||
+    (!!refreshPlayback && phase !== 'playing' && signingSession.isExpired() && !signingFailed);
   // The element around the VideoView (a DOM node on web), for the media helpers.
   const [container, setContainer] = useState<View | null>(null);
   // Set when starting playback is refused. Never logged or shown: no source,
   // URL or raw error message leaves this component (Freya's privacy rule).
   const [playRefused, setPlayRefused] = useState(false);
+  const refreshSignedPlayback = useCallback(async (reason: PlaybackRefreshReason) => {
+    errorRefreshAttempted.current = true;
+    setSigning(true);
+    setSigningFailed(false);
+    try {
+      const source = await signingSession.resolve(reason);
+      segmentIndexRef.current = 0;
+      setSigned({ session: signingSession, source });
+      setPlayRefused(false);
+      setPhase((current) => reason === 'expired' && current === 'ended' ? current : 'ready');
+    } catch {
+      setSigningFailed(true);
+    } finally {
+      setSigning(false);
+    }
+  }, [signingSession]);
 
   // Read the current failure state on subscribe as well as on change, so an
   // error that happened before any listener attached (immediate 404/abort)
@@ -87,17 +117,37 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
   );
 
   const hasClip = playbackSources.length > 0;
-  const failed = sourceResolutionFailed || (!sourceResolutionPending && (!hasClip || loadFailed || playRefused));
+  const failed = signingFailed || sourceResolutionFailed || (!sourceResolutionPending && (!hasClip || loadFailed || playRefused));
   // Native controls exist only while no card covers the player, so keyboard and
   // screen-reader users can't reach hidden controls behind Play/Up Next/The End/error.
   const showControls = phase === 'playing' && !failed;
   const videoLabel = `${story.title}, read by ${story.readerName}`;
+
+  useEffect(() => {
+    // Refresh an idle Player at expiry; active playback refreshes on the next
+    // segment or a playback error, without interrupting a buffered segment.
+    if (!refreshPlayback || phase === 'playing' || signingFailed) return;
+    const expiresAt = signingSession.expiresAt();
+    if (expiresAt === undefined) return;
+    const timer = setTimeout(() => void refreshSignedPlayback('expired'), Math.max(0, expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [refreshPlayback, signingSession, signed, phase, signingFailed, refreshSignedPlayback]);
+
+  useEffect(() => {
+    if (!refreshPlayback || sourceResolutionPending || signingFailed || (!loadFailed && !playRefused) || errorRefreshAttempted.current) return;
+    errorRefreshAttempted.current = true;
+    void refreshSignedPlayback('error');
+  }, [refreshPlayback, sourceResolutionPending, signingFailed, loadFailed, playRefused, refreshSignedPlayback]);
 
   useEventListener(player, 'playingChange', ({ isPlaying }) => {
     if (isPlaying) setPhase('playing');
   });
   useEventListener(player, 'playToEnd', () => {
     if (segmentIndexRef.current + 1 < sources.length) {
+      if (refreshPlayback && signingSession.isExpired()) {
+        void refreshSignedPlayback('expired');
+        return;
+      }
       segmentIndexRef.current += 1;
       void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => setPlayRefused(true));
       return;
@@ -110,6 +160,15 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
   useEffect(() => {
     setMediaFocusable(container, showControls);
   }, [container, showControls]);
+
+  useEffect(() => {
+    if (signed?.session !== signingSession || source === null) return;
+    // Signing twice in one second can return the same URL. Reload even then,
+    // so Try Again can recover a failed player with an unchanged source string.
+    let active = true;
+    void player.replaceAsync(source).catch(() => { if (active) setPlayRefused(true); });
+    return () => { active = false; };
+  }, [signed, signingSession, player, source]);
 
   const handlePlaybackRejection = useCallback((error: unknown) => {
     const name = error && typeof error === 'object' && 'name' in error ? error.name : undefined;
@@ -138,11 +197,21 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
   // Classify rejections by name only; nothing is logged or rethrown.
   const play = () => {
     hapticLightImpact();
+    errorRefreshAttempted.current = false;
+    if (refreshPlayback && signingSession.isExpired()) {
+      void refreshSignedPlayback('expired');
+      return;
+    }
     setPhase('playing');
     playMedia(player, container).catch(handlePlaybackRejection);
   };
   const watchAgain = () => {
     hapticLightImpact();
+    errorRefreshAttempted.current = false;
+    if (refreshPlayback && signingSession.isExpired()) {
+      void refreshSignedPlayback('expired');
+      return;
+    }
     segmentIndexRef.current = 0;
     setPhase('playing');
     if (sources.length > 1) {
@@ -152,7 +221,20 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
     }
   };
   const tryAgain = () => {
-    if (!hasClip || sourceResolutionPending || source === null) return;
+    if (!hasClip) return;
+    errorRefreshAttempted.current = false;
+    if (refreshPlayback) {
+      void refreshSignedPlayback('retry');
+      return;
+    }
+    if (sourceResolutionFailed) {
+      segmentIndexRef.current = 0;
+      setPhase('ready');
+      setPlayRefused(false);
+      retrySources();
+      return;
+    }
+    if (sourceResolutionPending || source === null) return;
     segmentIndexRef.current = 0;
     setPhase('playing');
     setPlayRefused(false);
@@ -206,7 +288,9 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
             )}
           </View>
         </Overlay>
-      ) : sourceResolutionPending ? null : phase === 'ready' ? (
+      ) : sourceResolutionPending ? (
+        <SourceLoadingStatus label="Loading Story…" />
+      ) : phase === 'ready' ? (
         <Pressable
           style={({ pressed }) => [styles.playScrim, pressed && styles.pressed]}
           onPress={play}
@@ -291,6 +375,9 @@ function Overlay({ children }: { children: ReactNode }) {
 }
 
 const styles = StyleSheet.create({
+  recoveryNotice: {
+    color: Palette.error,
+  },
   content: {
     gap: SpacingScale.md,
   },

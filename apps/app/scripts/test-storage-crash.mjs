@@ -272,10 +272,12 @@ function scenarios(platform) {
         };
       }),
       {
-        name: 'automatic expiry retains the live previous take',
+        name: 'finished replacement expiry retains only the previous take',
+        discardedClips: ['stories/local-expiring-replacement-take.mp4'],
         seed: [[manifest, json([record('expiring-replacement', platform, {
           state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt,
           previousMedia: { kind: 'file', relativePath: 'stories/local-expiring-replacement-prior.mp4' },
+          previousState: 'finished', replacementStartedAt: oldTakeAt,
         }), one])],
         ['document/stories/local-expiring-replacement-take.mp4', 'expired-new-take'],
         ['document/stories/local-expiring-replacement-prior.mp4', 'intact-prior-take'],
@@ -288,7 +290,11 @@ function scenarios(platform) {
         final: async (world, disk) => {
           await final(world, disk, [one.id, 'local-expiring-replacement']);
           assert.equal(disk.data.get('document/stories/local-expiring-replacement-prior.mp4'), 'intact-prior-take');
-          assert.equal(disk.data.has('document/stories/local-expiring-replacement-take.mp4'), true);
+          assert.equal(disk.data.has('document/stories/local-expiring-replacement-take.mp4'), false);
+          const current = realParse(disk.data.get(manifest)).stories.find(story => story.id === 'local-expiring-replacement');
+          assert.equal(current.state, 'finished');
+          assert.deepEqual(current.media, { kind: 'file', relativePath: 'stories/local-expiring-replacement-prior.mp4' });
+          assert.equal(current.previousMedia, undefined);
           assert.equal(world.store.protectedClipPaths().includes('stories/local-expiring-replacement-prior.mp4'), false);
         },
       },
@@ -484,6 +490,158 @@ function scenarios(platform) {
     },
   ];
 }
+
+// Each boot has its own repository snapshot, while both tabs share localStorage.
+{
+  const edited = record('cross-tab-edited', 'web', { note: 'Original note' });
+  const untouched = record('cross-tab-untouched', 'web');
+  const removed = record('cross-tab-removed', 'web');
+  const added = record('cross-tab-added', 'web');
+  const unknown = { id: 'future-cross-tab', format: 4 };
+  const disk = new Disk('web', [[key, json([edited, untouched, removed])]]);
+  const firstTab = boot(disk), secondTab = boot(disk);
+  await firstTab.repo.hydrateLocalStories();
+  await secondTab.repo.hydrateLocalStories();
+  const concurrent = [
+    { ...edited, note: 'Note saved in the second tab' },
+    { ...untouched, title: 'Title saved in the second tab' },
+    added, unknown,
+  ];
+  // Write after mutate's initial refresh check, immediately before persist.
+  const protectedClipPaths = firstTab.store.protectedClipPaths;
+  let secondWrite;
+  firstTab.store.protectedClipPaths = function () {
+    this.protectedClipPaths = protectedClipPaths;
+    secondWrite = secondTab.store.writeManifest(json(concurrent));
+    return protectedClipPaths.call(this);
+  };
+  await firstTab.repo.updateStoryTitle(edited.id, 'Title saved in the first tab', { id: edited.readerId, role: 'reader' });
+  assert.ok(secondWrite, 'the second tab writes during the first tab mutation');
+  await secondWrite;
+  const saved = realParse(disk.data.get(key)).stories;
+  const updated = saved.find(story => story.id === edited.id);
+  assert.equal(updated.title, 'Title saved in the first tab');
+  assert.equal(updated.note, concurrent[0].note, 'a local edit preserves concurrent fields on the same Story');
+  for (const story of concurrent.slice(1)) assert.deepEqual(saved.find(current => current.id === story.id), story,
+    'unchanged Stories, new Stories and unknown records retain the second tab write');
+  assert.equal(saved.some(story => story.id === removed.id), false, 'a stale save cannot resurrect another tab deletion');
+}
+
+{
+  const shared = 'stories/local-cross-tab-release-shared.mp4';
+  const stale = 'stories/local-cross-tab-release-stale.mp4';
+  const concurrentPath = 'stories/local-cross-tab-release-concurrent.mp4';
+  const draft = record('cross-tab-release', 'web', {
+    state: 'draft', media: { kind: 'file', relativePath: 'stories/local-cross-tab-release-current.mp4' },
+    previousMedia: { kind: 'segments', relativePaths: [shared, stale] },
+  });
+  const disk = new Disk('web', [[key, json([draft])]]);
+  const firstTab = boot(disk), secondTab = boot(disk);
+  // Web normally has sample media; expose clips to observe release decisions.
+  const deleted = [];
+  const clips = new Set([...firstTab.core.fileReferences([draft]), concurrentPath]);
+  firstTab.store.listClipPaths = () => [...clips];
+  firstTab.store.resolveClipUri = path => clips.has(path) ? `blob:${path}` : undefined;
+  firstTab.store.deleteClip = path => { deleted.push(path); clips.delete(path); };
+  const fresh = { ...draft, media: { kind: 'segments', relativePaths: [draft.media.relativePath, concurrentPath] },
+    previousMedia: { kind: 'file', relativePath: shared } };
+  const readManifest = firstTab.store.readManifest;
+  firstTab.store.readManifest = async function () {
+    this.readManifest = readManifest;
+    await secondTab.store.writeManifest(json([fresh]));
+    return readManifest.call(this);
+  };
+  // The second tab changes the record just as persist reads its removal source.
+  await firstTab.core.persistManifest(firstTab.store, [{ ...draft, state: 'finished', previousMedia: undefined }], [], undefined, [draft]);
+  assert.deepEqual(deleted, [shared], 'only paths in both the caller snapshot and fresh record can be released');
+  assert.ok(firstTab.store.tombstones().includes(shared), 'the shared superseded path is tombstoned');
+  for (const path of [stale, concurrentPath, draft.media.relativePath, draft.id]) {
+    assert.equal(firstTab.store.tombstones().includes(path), false, 'concurrent, absent and retained media stay outside deletion history');
+  }
+}
+{
+  const original = record('cas-version', 'web');
+  const disk = new Disk('web', [[key, json([original])]]);
+  const firstTab = boot(disk), secondTab = boot(disk);
+  assert.equal(firstTab.core.manifestRevision(await firstTab.store.readManifest()), 0, 'legacy manifests start at revision zero');
+  await secondTab.store.writeManifest(json([{ ...original, note: 'Concurrent note' }]), 0);
+  assert.equal(realParse(disk.data.get(key)).revision, 1);
+  await assert.rejects(firstTab.store.writeManifest(json([original]), 0), /Story storage changed/);
+  assert.equal(realParse(disk.data.get(key)).stories[0].note, 'Concurrent note', 'a stale CAS never overwrites current data');
+  assert.equal(disk.data.has(`${key}.tmp`), false);
+
+  // Simulate another tab committing between stage verification and live CAS.
+  const op = disk.op.bind(disk);
+  let interleaved = false;
+  disk.op = (operation, path, run, extra) => {
+    const result = op(operation, path, run, extra);
+    if (!interleaved && operation === 'get' && path === `${key}.tmp` && disk.data.has(path)) {
+      interleaved = true;
+      disk.data.set(key, JSON.stringify({ version: 3, revision: 2, stories: [{ ...original, note: 'During staging' }] }));
+    }
+    return result;
+  };
+  await assert.rejects(firstTab.store.writeManifest(json([original]), 1), /Story storage changed/);
+  assert.equal(interleaved, true);
+  assert.equal(realParse(disk.data.get(key)).stories[0].note, 'During staging');
+  assert.equal(disk.data.has(`${key}.tmp`), false, 'a rejected CAS cannot leave a stale recovery stage');
+}
+
+{
+  const original = record('cas-media', 'web', { media: { kind: 'file', relativePath: 'stories/local-cas-media-old.mp4' } });
+  const concurrent = { ...original, media: { kind: 'file', relativePath: 'stories/local-cas-media-concurrent.mp4' }, note: 'Other tab note' };
+  const replacement = { ...original, media: { kind: 'file', relativePath: 'stories/local-cas-media-replacement.mp4' } };
+  const added = record('cas-added', 'web');
+  const disk = new Disk('web', [[key, json([original])]]);
+  const firstTab = boot(disk), secondTab = boot(disk);
+  const clips = new Set([original, concurrent, replacement].map(story => story.media.relativePath));
+  const deleted = [];
+  for (const tab of [firstTab, secondTab]) {
+    tab.store.listClipPaths = () => [...clips];
+    tab.store.resolveClipUri = path => clips.has(path) ? `blob:${path}` : undefined;
+    tab.store.deleteClip = path => { deleted.push(path); clips.delete(path); };
+  }
+  const write = firstTab.store.writeManifest;
+  let writes = 0;
+  firstTab.store.writeManifest = async function (value, expectedRevision) {
+    if (++writes === 1) await secondTab.core.persistManifest(secondTab.store, [concurrent, added], [], undefined, [original]);
+    return write.call(this, value, expectedRevision);
+  };
+  const committed = await firstTab.core.persistManifest(firstTab.store, [replacement], [], undefined, [original]);
+  assert.ok(writes >= 2, 'a CAS conflict retries against a freshly read manifest');
+  const saved = realParse(disk.data.get(key));
+  assert.equal(saved.stories.find(story => story.id === original.id).note, concurrent.note);
+  assert.equal(saved.stories.find(story => story.id === original.id).media.relativePath, replacement.media.relativePath);
+  assert.ok(committed.some(story => story.id === added.id), 'the caller receives the rebased records');
+  assert.deepEqual(deleted.sort(), [original.media.relativePath, concurrent.media.relativePath].sort(),
+    'both superseded takes are journaled and released instead of orphaned');
+  assert.deepEqual([...clips], [replacement.media.relativePath]);
+}
+
+for (const duringWrite of [false, true]) {
+  const old = new Date(now - 30 * 86400000).toISOString();
+  const expired = record('cas-cleanup', 'web', { state: 'draft', createdAt: old, updatedAt: old });
+  const current = { ...expired, updatedAt: new Date(now).toISOString(), note: 'Keep working in another tab' };
+  const added = record('cas-cleanup-added', 'web');
+  const unknown = { id: 'future-cleanup', format: 9 };
+  const disk = new Disk('web', [[key, json(duringWrite ? [expired] : [current, added, unknown])]]);
+  const firstTab = boot(disk), secondTab = boot(disk);
+  if (duringWrite) {
+    const write = firstTab.store.writeManifest;
+    firstTab.store.writeManifest = async function (value, revision) {
+      this.writeManifest = write;
+      await secondTab.store.writeManifest(json([current, added, unknown]));
+      return write.call(this, value, revision);
+    };
+  }
+  const removals = [];
+  const kept = await firstTab.core.cleanupManifest(firstTab.store, [expired], [], now, false, record => removals.push(record.id));
+  assert.ok(kept.some(story => story.id === current.id), 'cleanup re-evaluates expiry from current records');
+  assert.deepEqual(realParse(disk.data.get(key)).stories, [current, added, unknown], 'cleanup preserves fresh and unknown records');
+  assert.equal(firstTab.store.tombstones().includes(expired.id), false, 'a conflicted expiry must not tombstone a live draft');
+  assert.deepEqual(removals, []);
+}
+console.info('Web cross-tab tests passed: version CAS, staging conflicts, media replacement rebase, and fresh cleanup.');
 
 let crashCount = 0;
 for (const platform of ['native', 'web']) {

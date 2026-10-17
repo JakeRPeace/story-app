@@ -1,0 +1,192 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const directory = await mkdtemp(join(tmpdir(), 'hosted-stories-'));
+const originalFetch = globalThis.fetch;
+try {
+  for (const name of ['submit-story', 'remote-story-snapshot', 'hosted-preview', 'story-media', 'read-story-media', 'read-story-media.web']) {
+    const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
+    const { outputText } = ts.transpileModule(source, {
+      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+    });
+    await writeFile(join(directory, `${name}.mjs`), outputText
+      .replaceAll("'expo-constants'", "'./constants.mjs'")
+      .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
+      .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
+      .replaceAll("'./story-media'", "'./story-media.mjs'")
+      .replaceAll("'expo-asset'", "'./media-host.mjs'")
+      .replaceAll("'expo-file-system'", "'./media-host.mjs'")
+      .replaceAll('__DEV__', 'globalThis.testDevelopment')
+      .replaceAll('process.env.EXPO_PUBLIC_STORY_REPOSITORY', 'globalThis.testStoryProvider')
+      .replaceAll('process.env.EXPO_PUBLIC_AUTH_PROVIDER', 'globalThis.testAuthProvider'));
+  }
+  await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
+  await writeFile(join(directory, 'sample-media.mjs'), `
+export const sampleClipByKey = {
+  'sample-recording': 101, 'other-sample': 102, 'path-sample': 'file://camera/take.mp4',
+};
+`);
+  await writeFile(join(directory, 'media-host.mjs'), `
+export const io = [];
+export const Asset = { fromModule(source) {
+  io.push(['asset', source]);
+  return { uri: 'https://bundled.example/sample.mp4', localUri: 'file://bundled/sample.mp4',
+    async downloadAsync() { io.push(['download']); } };
+} };
+export class File {
+  constructor(uri) { io.push(['file', uri]); }
+  exists = true;
+  size = 1;
+  async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; }
+}
+`);
+  const { default: constants } = await import(pathToFileURL(join(directory, 'constants.mjs')));
+  let iteration = 0;
+  for (const [dev, preview, auth, stories, expected] of [
+    [false, false, 'supabase', 'supabase', false],
+    [true, false, 'supabase', 'supabase', true],
+    [false, true, 'supabase', 'supabase', true],
+    [false, 'true', 'supabase', 'supabase', false],
+    [true, false, 'local', 'supabase', false],
+    [true, false, 'supabase', 'local', false],
+  ]) {
+    globalThis.testDevelopment = dev;
+    globalThis.testStoryProvider = stories;
+    globalThis.testAuthProvider = auth;
+    constants.expoConfig.extra.familyStoryDevPreview = preview;
+    const module = await import(`${pathToFileURL(join(directory, 'hosted-preview.mjs'))}?case=${iteration++}`);
+    assert.equal(module.supabaseStoriesSelected, expected, 'hosted access requires a dev/preview build and both providers');
+  }
+
+  const { assertHostedSampleModule } = await import(pathToFileURL(join(directory, 'hosted-preview.mjs')));
+  const { io } = await import(pathToFileURL(join(directory, 'media-host.mjs')));
+  const rejectionMessage = 'Preview mode only uploads the sample clip; camera takes stay on this device.';
+  const invalidSources = ['file://camera/take.mp4', '/camera/take.mp4', 'take.mp4', '101', 102, NaN, null, undefined, { uri: 'file://camera/take.mp4' }];
+  globalThis.testDevelopment = true;
+  for (const source of invalidSources) {
+    assert.throws(() => assertHostedSampleModule(source), { message: rejectionMessage });
+  }
+  assertHostedSampleModule(101);
+  globalThis.testDevelopment = false;
+  assert.throws(() => assertHostedSampleModule('file://camera/take.mp4'), { message: 'Preview mode only uploads the sample clip.' },
+    'the allowlist also applies to non-DEV preview builds');
+  globalThis.testDevelopment = true;
+
+  globalThis.fetch = async (uri) => {
+    io.push(['fetch', uri]);
+    return { ok: true, async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; } };
+  };
+  for (const name of ['read-story-media', 'read-story-media.web']) {
+    const { storyMediaFiles } = await import(pathToFileURL(join(directory, `${name}.mjs`)));
+    for (const source of invalidSources) {
+      io.length = 0;
+      assert.throws(() => storyMediaFiles(source), { message: rejectionMessage });
+      assert.deepEqual(io, [], `${name} must reject paths before asset resolution, file access, or fetch`);
+    }
+    const files = storyMediaFiles(101);
+    assert.equal(files.length, 1);
+    assert.deepEqual([...new Uint8Array(await files[0]())], [1], `${name} accepts the bundled module`);
+    assert.deepEqual(io[0], ['asset', 101]);
+  }
+
+  const { submitStory } = await import(pathToFileURL(join(directory, 'submit-story.mjs')));
+  const draft = {
+    id: 'local-test-submission', readerId: 'test-reader', bookshelfId: 'test-shelf',
+    state: 'draft', title: 'Synthetic title', note: 'Synthetic note',
+    media: { kind: 'sample', sampleKey: 'sample-recording' },
+  };
+  const original = structuredClone(draft);
+  const events = [];
+  let received;
+  const dependencies = {
+    files(source) {
+      assert.equal(source, 101, 'readers receive only the allowlisted bundled module');
+      return [async () => new Uint8Array([1]).buffer];
+    },
+    async publish(upload) {
+      received = upload;
+      assert.equal(events.length, 0, 'local bytes must remain until finalization');
+      assert.equal(upload.mediaSource, 101);
+      assert.equal(upload.fileCount, 1);
+      assert.deepEqual([...new Uint8Array(await upload.readFile(0))], [1]);
+      events.push('finalized');
+      return 'hosted-test-story';
+    },
+    async discard(id) { events.push(['discard', id]); },
+  };
+  for (const media of [
+    { kind: 'file', relativePath: 'clips/camera-take.mp4' },
+    { kind: 'segments', relativePaths: ['clips/camera-take.mp4'] },
+    { kind: 'sample', sampleKey: 'unknown' },
+    { kind: 'sample', sampleKey: 'other-sample' },
+    { kind: 'sample', sampleKey: 'path-sample' },
+    { kind: 'sample', sampleKey: '__proto__' },
+    'file://camera/take.mp4', '/camera/take.mp4', null,
+  ]) {
+    const cameraDraft = { ...draft, media };
+    const savedDraft = structuredClone(cameraDraft);
+    await assert.rejects(submitStory(cameraDraft, undefined, {
+      files() { assert.fail('rejected media must never create a byte reader'); },
+      publish() { assert.fail('rejected media must never upload or publish'); },
+      discard() { assert.fail('rejected media must never discard the local draft'); },
+    }), { message: rejectionMessage });
+    assert.deepEqual(cameraDraft, savedDraft, 'rejection preserves the draft and its local note');
+  }
+  assert.equal(await submitStory(draft, undefined, dependencies), 'hosted-test-story');
+  assert.deepEqual(events, ['finalized', ['discard', draft.id]]);
+  assert.equal(received.submissionId, draft.id);
+  assert.equal(received.bookshelfId, draft.bookshelfId);
+  assert.equal(received.readerId, draft.readerId);
+  assert.equal(received.title, draft.title);
+  assert.equal(received.note, null, 'hosted submission must never forward the local note');
+  assert.deepEqual(draft, original, 'submission must not edit the recovery manifest');
+
+  events.length = 0;
+  await submitStory(draft, { title: undefined, note: undefined }, dependencies);
+  assert.equal(received.title, undefined, 'clearing optional text remains explicit');
+  assert.equal(received.note, null);
+
+  events.length = 0;
+  const options = { title: 'Synthetic edited title', note: 'Synthetic local-only edited note' };
+  await submitStory(draft, options, dependencies);
+  assert.equal(received.note, null, 'an edited note also stays local');
+  assert.equal(options.note, 'Synthetic local-only edited note');
+  assert.deepEqual(draft, original);
+
+  let discarded = false;
+  const offline = { ...dependencies, async publish() { throw new Error('Synthetic failure'); }, async discard() { discarded = true; } };
+  await assert.rejects(submitStory(draft, undefined, offline), /Synthetic failure/);
+  assert.equal(discarded, false, 'failed publication retains every local take');
+  assert.deepEqual(draft, original);
+
+  const { remoteStorySnapshot } = await import(pathToFileURL(join(directory, 'remote-story-snapshot.mjs')));
+  const writes = { async updateStoryTitle() {}, async deleteStory() {} };
+  const rows = [{ id: 'test-a' }, { id: 'test-b' }];
+  const snapshot = remoteStorySnapshot('test-reader', [{ id: 'test-shelf' }], new Map([['test-shelf', rows]]), writes);
+  const viewer = { id: 'test-reader', role: 'reader' };
+  assert.equal(snapshot.getStory('test-a', viewer, 'test-shelf'), rows[0]);
+  assert.equal(snapshot.getNextStory('test-shelf', 'test-a', viewer), rows[1]);
+  assert.equal(snapshot.getStory('test-a', viewer, 'other-shelf'), undefined);
+  assert.deepEqual(snapshot.listStories('test-shelf', { id: 'other-reader', role: 'parent' }), []);
+  assert.equal(snapshot.getStory('test-a', { id: 'other-reader', role: 'reader' }), undefined);
+  assert.deepEqual(snapshot.listBookshelves(), [], 'a missing viewer fails closed');
+  assert.equal(snapshot.getBookshelf('test-shelf'), undefined);
+  assert.deepEqual(snapshot.listStories('test-shelf'), []);
+  assert.equal(snapshot.getStory('test-a'), undefined);
+  assert.equal(snapshot.getNextStory('test-shelf', 'test-a'), undefined);
+  assert.deepEqual(remoteStorySnapshot('', [{ id: 'test-shelf' }], new Map([['test-shelf', rows]]), writes)
+    .listStories('test-shelf', { id: '', role: 'reader' }), [], 'an empty owner cannot authorize a viewer');
+  assert.deepEqual(remoteStorySnapshot('', [], new Map(), writes).listStories('test-shelf', viewer), [],
+    'a signed-out or failed remote fetch contains no local fixture fallback');
+  console.log('Hosted preview selection, sample-only readers/publication, local-only notes, snapshots, and safe submission passed.');
+} finally {
+  globalThis.fetch = originalFetch;
+  delete globalThis.testDevelopment;
+  delete globalThis.testStoryProvider;
+  delete globalThis.testAuthProvider;
+  await rm(directory, { recursive: true, force: true });
+}

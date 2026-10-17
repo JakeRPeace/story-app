@@ -3,9 +3,10 @@ import { useContext, useState, type PropsWithChildren } from 'react';
 import { AuthContext } from '@/auth/auth-context';
 import { SupabaseAuthProvider } from '@/auth/supabase-auth-provider';
 import type { AuthContextValue, Identity, Session } from '@/auth/types';
+import { isHostedPreviewEnabled } from '@/data/hosted-preview';
 
 const supabaseAuthSelected =
-  __DEV__ && process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'supabase';
+  isHostedPreviewEnabled() && process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'supabase';
 
 function LocalAuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
