@@ -203,38 +203,48 @@ provider cleanup succeeds. The expiry worker locks each reservation before
 queueing; publication locks the same row and checks its expiry again.
 
 `functions/story-cleanup` accepts `{ action: "delete", storyId }` with a user
-JWT and `{ action: "sweep" }` with either the `STORY_CLEANUP_CRON_SECRET`
-header (`x-story-cleanup-cron-secret`) or a service-role bearer. The scheduled
-sweep enqueues expirations, abandons exhausted rows, and claims up to 25 due
-rows using five-minute leases. Each tombstone stores `media_bookshelf_ids`, the
-distinct upload shelf ids from `story_uploads` and UUID shelf prefixes parsed
-from its `media_paths` snapshot. Cleanup also rereads the live upload shelf,
-then paginates Storage under every distinct
+JWT and `{ action: "sweep" }` only with the configured
+`STORY_CLEANUP_CRON_SECRET` in the `x-story-cleanup-cron-secret` header. The
+scheduled sweep enqueues expirations, abandons exhausted rows, and claims up to
+25 due rows using five-minute leases. Each tombstone stores
+`media_bookshelf_ids`, the distinct upload shelf ids from `story_uploads` and
+UUID shelf prefixes parsed from its `media_paths` snapshot. Cleanup also
+rereads the live upload shelf, then paginates Storage under every distinct
 `<media_bookshelf_id>/<story_id>/` prefix. It allows only snapshot and listed
 paths under those prefixes, then skips paths still referenced by another
 published Story. If paths or a reservation exist but no media shelf can be
 resolved, cleanup records `media_shelf_unresolved`. It does not mark bytes
 deleted until every expected media prefix has listed successfully.
 
-When a tombstone has Mux ids, cleanup requires `MUX_UPLOAD_ENABLED=true` and
-both Mux token names. It GETs the live and recorded uploads, cancels any that
-are still waiting, then deletes recorded and resolved asset ids before the
-passthrough search. The search catches legacy or incomplete rows whose assets
-were not recorded. When Mux is configured, this search also runs if no ids were
-recorded. It scans up to 10 pages per attempt, starting at nullable
-`story_deletions.mux_search_page` (null starts at page 1). A short or empty page
-completes the search; 404 uploads/assets count as success. If all 10 pages are
-full, cleanup stores the next page and fails the row as
-`mux_search_continuing` for a one-minute retry. These continuation retries do
-not consume the abandonment attempt count. `bytes_deleted` is set only after
-the search reaches its end. If no Mux ids exist and Mux is not configured, the
-handler skips Mux entirely so Storage-only previews can complete. If Mux ids
-exist without the required configuration, it fails as `mux_not_configured`
-before deleting Storage objects. Other transient failures retry with
-backoff; the tenth failed attempt sets `abandoned` while the Story remains
-hidden. The sweep response includes `deleted`, `pending`, `abandoned`, and
-`purged` counts. Each sweep purges `done` tombstones older than 30 days. Logs
-contain deletion ids and short status codes only.
+Story cleanup considers Mux configured when both `MUX_TOKEN_ID` and
+`MUX_TOKEN_SECRET` are present and non-empty; `MUX_UPLOAD_ENABLED` does not
+control cleanup. With tokens present, cleanup GETs the live and recorded
+uploads, cancels any that are still waiting, rereads each cancelled upload to
+catch assets created during cancellation, and deletes recorded and resolved
+asset ids before the passthrough search. The search catches legacy or
+incomplete rows whose assets were not recorded, and runs even when no ids were
+recorded.
+
+The passthrough search scans at most 10 pages per attempt. A positive
+`story_deletions.mux_search_page` resumes its first pass; a negative value
+resumes the verification pass from its absolute page number, and null starts at
+page 1. Once the first pass reaches a short or empty page, cleanup verifies from
+page 1 because deleting assets can shift page boundaries. If verification finds
+and deletes a matching asset, it restarts verification from page 1. Cleanup
+marks bytes deleted only after verification reaches the end without finding a
+new match. A saved next page fails the row as `mux_search_continuing` for a
+one-minute retry; these continuation retries do not consume the abandonment
+attempt count. Mux 404 uploads/assets count as success.
+
+If there are no Mux ids and no saved search progress, missing tokens cause
+cleanup to skip Mux so Storage-only previews can complete. If Mux ids exist
+without both tokens, cleanup still deletes owned Storage objects, then records
+`mux_not_configured` and retains the tombstone; it never marks the row
+`bytes_deleted` or `done`. Other transient failures retry with backoff; the
+tenth failed attempt sets `abandoned` while the Story remains hidden. The sweep
+response includes `deleted`, `pending`, `abandoned`, and `purged` counts. Each
+sweep purges `done` tombstones older than 30 days. Logs contain deletion ids and
+short status codes only.
 
 Operators can requeue a tombstone after fixing its underlying issue, including
 `media_shelf_unresolved` or `mux_not_configured`, by calling service-role-only
@@ -247,18 +257,18 @@ The function gateway has `verify_jwt = false` so cron-secret requests can reach
 the handler; the handler validates every delete JWT against Auth and rejects
 unauthorized sweeps itself. Runtime configuration uses these environment names
 only: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-`MUX_UPLOAD_ENABLED`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
-`STORY_CLEANUP_CRON_SECRET`. Supabase
+`MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and `STORY_CLEANUP_CRON_SECRET`. Supabase
 database access stays server-side; no vendor receives anything beyond stored
 Mux ids.
 
-Schedule `{ action: "sweep" }` every 15 minutes. One option is an operator
-configured `pg_cron` job using `pg_net` to POST to the Supabase
-`/functions/v1/story-cleanup` endpoint, sourcing the
-`STORY_CLEANUP_CRON_SECRET` from Supabase Vault for the
-`x-story-cleanup-cron-secret` header. An external scheduler can send the same
-request and header. Migration 0008 does not install or enable either extension
-and does not create a schedule automatically.
+Schedule `{ action: "sweep" }` every 15 minutes. A hosted `pg_cron` job using
+`pg_net` must send `STORY_CLEANUP_CRON_SECRET` from Supabase Vault in the
+`x-story-cleanup-cron-secret` header. The Edge Function also needs that name
+configured at runtime; missing runtime configuration returns 503, and a missing
+or incorrect header returns 401. Do not send a service-role bearer for sweeps.
+An external scheduler can send the same request and header. Migration 0008 does
+not install or enable either extension and does not create a schedule
+automatically.
 
 The handler tests use mocked Fetch responses and synthetic identifiers:
 
@@ -342,9 +352,10 @@ voices, child names, or family content. Keep production's gate closed.
    `SUPABASE_SERVICE_ROLE_KEY` to the Edge Function runtime for conditional
    upload binding; never put it in client configuration. Missing upload
    configuration returns 501.
-   A Storage-only preview needs no Mux credentials. Cleanup uses the Mux
-   credentials when `MUX_UPLOAD_ENABLED` is `true`, or fails closed with
-   `mux_not_configured` if a tombstone already contains Mux ids. Signing
+   A Storage-only preview needs no Mux credentials. Cleanup uses Mux whenever
+   both token names are set and non-empty, regardless of the upload switch. If
+   a tombstone contains Mux ids without both tokens, cleanup deletes its owned
+   Storage objects, records `mux_not_configured`, and retains the row. Signing
    credentials are deferred until playback-token issuance exists.
    `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to
    `https://story.peaces.lol`. Webhooks, finalization, and signed Mux playback
@@ -412,9 +423,32 @@ voices, child names, or family content. Keep production's gate closed.
    removed by the sweep after the undo window.
 
 10. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
-    `pg_net` and a Vault-sourced `STORY_CLEANUP_CRON_SECRET`, or use an external
-    scheduler with that header. Migration 0008 does not install extensions or
-    create a schedule. Check sweep counts and queue status with authorized
+    `pg_net`. The `net.http_post` request must include the Vault-sourced
+    `STORY_CLEANUP_CRON_SECRET` in `x-story-cleanup-cron-secret`. For example,
+    replace `<PROJECT_REF>` and use the same named secret configured on the Edge
+    Function:
+
+    ```sql
+    select cron.schedule(
+      'story-cleanup-sweep',
+      '*/15 * * * *',
+      $job$
+      select net.http_post(
+        url := 'https://<PROJECT_REF>.supabase.co/functions/v1/story-cleanup',
+        headers := jsonb_build_object(
+          'Content-Type', 'application/json',
+          'x-story-cleanup-cron-secret',
+          (select decrypted_secret from vault.decrypted_secrets
+           where name = 'STORY_CLEANUP_CRON_SECRET')
+        ),
+        body := '{"action":"sweep"}'::jsonb
+      );
+      $job$
+    );
+    ```
+
+    An external scheduler must send the same header. Migration 0008 does not
+    install extensions or create a schedule. Check sweep counts and queue status with authorized
     operator access. If an `abandoned` item is safe to retry after its cause is
     fixed, use the service-role-only requeue operation:
 
@@ -436,15 +470,19 @@ scheduler setup has been run for this worktree. Keep synthetic data only.
    `0008_story_cloud_delete.sql` and confirm the dry run contains only 0008.
    Do not create or edit 0007.
 2. Deploy `story-cleanup` with the repository's `verify_jwt = false` setting;
-   the handler validates user JWTs and sweep credentials itself.
-3. Ensure the Edge Function runtime has `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY`, `MUX_UPLOAD_ENABLED`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
+   the handler validates user JWTs for deletes and the cron header for sweeps.
+3. Ensure the `story-cleanup` runtime has `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
    `STORY_CLEANUP_CRON_SECRET` configured by name. Supabase supplies its
    standard project runtime values; configure the Mux and cron secret names
-   privately. Never copy secret values into this repository or the app.
-4. Schedule a sweep every 15 minutes with `pg_cron` and `pg_net`, using the
-   cron secret from Vault in `x-story-cleanup-cron-secret`, or configure an
-   external scheduler to POST `{ "action": "sweep" }` with that header.
+   privately. Never copy secret values into this repository or the app. If
+   `mux-upload` is deployed, its separate `MUX_UPLOAD_ENABLED` switch controls
+   creation of new uploads; cleanup uses the two token names alone.
+4. Schedule a sweep every 15 minutes with `pg_cron` and `pg_net`; make its
+   `net.http_post` send the Vault-sourced `STORY_CLEANUP_CRON_SECRET` in
+   `x-story-cleanup-cron-secret` as shown in step 10. An external scheduler
+   must POST `{ "action": "sweep" }` with the same header. Sweeps do not accept
+   service-role bearer authorization.
 5. Run `story-deletion.sql` against the synthetic local database and perform a
    hosted smoke check with synthetic data only. Verify the sweep's deletion,
    abandonment, and 30-day purge counts. Record ids and status codes;

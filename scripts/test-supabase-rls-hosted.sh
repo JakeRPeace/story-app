@@ -6,6 +6,7 @@ project_ref="${SUPABASE_PROJECT_REF:-}"
 access_token="${SUPABASE_ACCESS_TOKEN:-}"
 timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+tests_dir="$script_dir/../supabase/tests"
 
 if [[ -z "$project_ref" ]]; then
   echo 'Set SUPABASE_PROJECT_REF in the environment to the hosted project ref.' >&2
@@ -14,7 +15,8 @@ fi
 
 rls_sql="SELECT c.relname AS table_name,
        c.relrowsecurity,
-       c.relforcerowsecurity
+       c.relforcerowsecurity,
+       count(*) OVER () AS public_table_count
 FROM pg_class AS c
 JOIN pg_namespace AS n ON n.oid = c.relnamespace
 WHERE n.nspname = 'public'
@@ -44,7 +46,7 @@ FROM storage.buckets
 WHERE id = 'story-media';"
 
 grants_sql="WITH required_tables(table_name) AS (
-  VALUES ('bookshelf_members'), ('bookshelves'), ('recordings'), ('stories'), ('story_bookshelves'), ('story_uploads')
+  VALUES ('bookshelf_members'), ('bookshelves'), ('recordings'), ('stories'), ('story_bookshelves'), ('story_uploads'), ('story_deletions')
 ),
 table_privileges(privilege_name) AS (
   VALUES ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')
@@ -68,7 +70,7 @@ SELECT NOT EXISTS (
        NOT EXISTS (
          SELECT 1
          FROM required_tables AS t
-         WHERE t.table_name <> 'recordings' -- recordings is deny-all by design (no policies)
+         WHERE t.table_name NOT IN ('recordings', 'story_deletions') -- both tables are deny-all by design
            AND NOT EXISTS (
            SELECT 1
            FROM pg_policies AS p
@@ -88,19 +90,11 @@ SELECT NOT EXISTS (
          AND NOT has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
          AND NOT has_column_privilege('anon', 'public.stories', 'title', 'UPDATE')
          AS authenticated_can_update_only_story_title,
-       (
-         SELECT count(*) = 6
+       NOT EXISTS (
+         SELECT 1
          FROM required_tables AS t
-         JOIN pg_class AS c ON c.relname = t.table_name AND c.relkind IN ('r', 'p')
-         JOIN pg_namespace AS n ON n.oid = c.relnamespace AND n.nspname = 'public'
-       ) AS all_six_tables_exist;"
-
-# The exact same behavioural Storage suite runs locally. It uses reserved,
-# synthetic @example.com accounts and rolls back every fixture/grant/policy.
-storage_sql="BEGIN;
-$(cat "$script_dir/../supabase/tests/storage-rls.sql")
-ROLLBACK;
-SELECT true AS storage_checks_passed;"
+         WHERE to_regclass(format('%I.%I', 'public', t.table_name)) IS NULL
+       ) AS all_required_tables_exist;"
 
 can_query=false
 if [[ -n "$access_token" && "$project_ref" =~ ^[a-z0-9]+$ ]] \
@@ -135,6 +129,53 @@ query_rows() {
   ' <<<"$1" 2>/dev/null
 }
 
+# Expand psql's relative \ir directives for the Management API. This runs the
+# same rls.sql include of storage-rls.sql as the local suite; storage-rls.sql
+# chooses the correct ON CONFLICT target for either Storage objects index shape.
+# Drop ON_ERROR_STOP, which is a psql setting rather than SQL; the Management
+# API rejects a suite request when its SQL fails.
+inline_psql_includes() {
+  local source_path="$1"
+  local line include_path
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    case "$line" in
+      '\set ON_ERROR_STOP on')
+        continue
+        ;;
+      '\ir '*)
+        include_path="${line#* }"
+        inline_psql_includes "$(dirname -- "$source_path")/$include_path"
+        ;;
+      *)
+        printf '%s\n' "$line"
+        ;;
+    esac
+  done < "$source_path"
+}
+
+run_sql_suite() {
+  local source_path="$1"
+  local pass_column="$2"
+  local sql response rows status
+
+  sql="$(inline_psql_includes "$source_path")" || return 1
+  sql+=$'\nSELECT true AS '
+  sql+="$pass_column"
+  sql+=$';\n'
+  if ! response="$(query_management_api "$sql" false)" || ! rows="$(query_rows "$response")"; then
+    return 1
+  fi
+  status="$(jq -r --arg column "$pass_column" '
+    def is_true:
+      if type == "boolean" then .
+      elif type == "string" then ascii_downcase == "true" or ascii_downcase == "t"
+      else false
+      end;
+    type == "array" and length == 1 and (.[0][$column] | is_true)
+  ' <<<"$rows" 2>/dev/null)" || status="false"
+  [[ "$status" == true ]]
+}
+
 rls_ok=false
 if [[ "$can_query" == true ]]; then
   response=""
@@ -144,7 +185,8 @@ if [[ "$can_query" == true ]]; then
       . | map({
         table_name: (if has("table_name") then .table_name elif has("relname") then .relname else .name end),
         relrowsecurity: (if has("relrowsecurity") then .relrowsecurity else .rls_enabled end | tostring),
-        relforcerowsecurity: (if has("relforcerowsecurity") then .relforcerowsecurity else .rls_forced end | tostring)
+        relforcerowsecurity: (if has("relforcerowsecurity") then .relforcerowsecurity else .rls_forced end | tostring),
+        public_table_count: .public_table_count
       })
     ' <<<"$rows" 2>/dev/null)" || normalized_rows=""
 
@@ -160,10 +202,9 @@ if [[ "$can_query" == true ]]; then
       ] | join(" ")
     ' <<<"$normalized_rows" 2>/dev/null; then
       status="$(jq -r '
-        if type != "array" or length != 6 then false
+        if type != "array" or length == 0 or (.[0].public_table_count | tonumber) != length then false
         else
-          (map(.table_name) | sort) == (["bookshelf_members", "bookshelves", "recordings", "stories", "story_bookshelves", "story_uploads"] | sort)
-          and all(.[]; (.relrowsecurity == "true" or .relrowsecurity == "t")
+          all(.[]; (.relrowsecurity == "true" or .relrowsecurity == "t")
             and (.relforcerowsecurity == "true" or .relforcerowsecurity == "t"))
         end
       ' <<<"$normalized_rows" 2>/dev/null)" || status="false"
@@ -220,7 +261,7 @@ if [[ "$can_query" == true ]]; then
             ($check.no_anon_table_privileges | is_true),
             ($check.client_tables_have_policies | is_true),
             ($check.authenticated_can_update_only_story_title | is_true),
-            ($check.all_six_tables_exist | is_true)
+            ($check.all_required_tables_exist | is_true)
           ] | all
       end
     ' <<<"$rows" 2>/dev/null)" || status="false"
@@ -259,25 +300,40 @@ if [[ "$bucket_ok" != true ]]; then
   printf 'rls-storage-bucket story-media failed timestamp=%s\n' "$timestamp"
 fi
 
-storage_ok=false
-if [[ "$can_query" == true ]]; then
-  response=""
-  rows=""
-  if response="$(query_management_api "$storage_sql" false)" && rows="$(query_rows "$response")"; then
-    status="$(jq -r '
-      type == "array" and length == 1 and
-      (.[0].storage_checks_passed == true or .[0].storage_checks_passed == "t" or .[0].storage_checks_passed == "true")
-    ' <<<"$rows" 2>/dev/null)" || status="false"
-    [[ "$status" == true ]] && storage_ok=true
-  fi
+rls_suite_ok=false
+if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/rls.sql" rls_checks_passed; then
+  rls_suite_ok=true
+  echo 'rls.sql: PASS'
+  echo 'storage-rls.sql: PASS (incl. 21-segment rejection)'
+else
+  echo 'rls.sql: FAIL' >&2
+  echo 'storage-rls.sql: FAIL' >&2
 fi
-if [[ "$storage_ok" == true ]]; then
+
+story_deletion_ok=false
+if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-deletion.sql" story_deletion_checks_passed; then
+  story_deletion_ok=true
+  echo 'story-deletion.sql: PASS'
+else
+  echo 'story-deletion.sql: FAIL' >&2
+fi
+
+story_multishelf_ok=false
+if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-multishelf.sql" story_multishelf_checks_passed; then
+  story_multishelf_ok=true
+  echo 'story-multishelf.sql: PASS'
+else
+  echo 'story-multishelf.sql: FAIL' >&2
+fi
+
+if [[ "$rls_suite_ok" == true ]]; then
   printf 'rls-storage ok bucket=private member_read=allowed nonmember_read=denied nonowner_write=denied anon_read=denied retry=one-story timestamp=%s\n' "$timestamp"
 else
   printf 'rls-storage failed timestamp=%s\n' "$timestamp"
 fi
 
-if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && "$storage_ok" == true ]]; then
+if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && \
+  "$rls_suite_ok" == true && "$story_deletion_ok" == true && "$story_multishelf_ok" == true ]]; then
   printf 'rls-check ok timestamp=%s\n' "$timestamp"
 else
   printf 'rls-check failed timestamp=%s\n' "$timestamp"

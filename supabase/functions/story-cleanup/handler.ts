@@ -1,6 +1,6 @@
 type Environment = Partial<Record<
   'SUPABASE_URL' | 'SUPABASE_ANON_KEY' | 'SUPABASE_SERVICE_ROLE_KEY' |
-  'MUX_UPLOAD_ENABLED' | 'MUX_TOKEN_ID' | 'MUX_TOKEN_SECRET' | 'STORY_CLEANUP_CRON_SECRET', string
+  'MUX_TOKEN_ID' | 'MUX_TOKEN_SECRET' | 'STORY_CLEANUP_CRON_SECRET', string
 >>;
 
 type Deletion = {
@@ -229,7 +229,7 @@ export function createStoryCleanupHandler(
           // necessarily the shelf that owns the uploaded media.
           const liveUpload = await readLiveUpload(deletion.story_id);
           const muxSearchPage = deletion.mux_search_page ?? null;
-          if (muxSearchPage !== null && (!Number.isSafeInteger(muxSearchPage) || muxSearchPage < 1)) {
+          if (muxSearchPage !== null && (!Number.isSafeInteger(muxSearchPage) || muxSearchPage === 0)) {
             throw new CleanupFailure('database_invalid');
           }
           const hasMuxIds = [
@@ -238,11 +238,8 @@ export function createStoryCleanupHandler(
             liveUpload?.mux_asset_id,
             liveUpload?.mux_upload_id,
           ].some((id) => typeof id === 'string' && id.length > 0);
-          const muxConfigured = env.MUX_UPLOAD_ENABLED === 'true' &&
-            Boolean(env.MUX_TOKEN_ID && env.MUX_TOKEN_SECRET);
-          if (!muxConfigured && (hasMuxIds || muxSearchPage !== null)) {
-            throw new CleanupFailure('mux_not_configured');
-          }
+          const muxConfigured = typeof env.MUX_TOKEN_ID === 'string' && env.MUX_TOKEN_ID.length > 0 &&
+            typeof env.MUX_TOKEN_SECRET === 'string' && env.MUX_TOKEN_SECRET.length > 0;
           const snapshotPaths = Array.isArray(deletion.media_paths) ? deletion.media_paths : [];
           const mediaShelfIds = new Set<string>();
           if (Array.isArray(deletion.media_bookshelf_ids)) {
@@ -279,6 +276,12 @@ export function createStoryCleanupHandler(
           const shared = new Set(sharedResult as string[]);
           await deleteStoragePaths(candidatePaths.filter((path) => !shared.has(path)));
 
+          // Storage bytes are ours even when the Mux credentials needed to
+          // finish a known Mux deletion are unavailable.
+          if (!muxConfigured && (hasMuxIds || muxSearchPage !== null)) {
+            throw new CleanupFailure('mux_not_configured');
+          }
+
           if (muxConfigured) {
             const tokenId = env.MUX_TOKEN_ID!;
             const tokenSecret = env.MUX_TOKEN_SECRET!;
@@ -308,22 +311,36 @@ export function createStoryCleanupHandler(
             if (deletion.mux_upload_id) uploadIds.add(deletion.mux_upload_id);
             for (const uploadId of uploadIds) {
               const uploadUrl = 'https://api.mux.com/video/v1/uploads/' + encodeURIComponent(uploadId);
-              const uploadResponse = await muxRequest(uploadUrl, 'GET');
-              if (uploadResponse.status === 404) continue;
-              let uploadBody: unknown;
-              try { uploadBody = await uploadResponse.json(); }
-              catch { throw new CleanupFailure('mux_4xx'); }
-              const data = uploadBody && typeof uploadBody === 'object'
-                ? (uploadBody as { data?: unknown }).data : undefined;
-              if (!data || typeof data !== 'object') throw new CleanupFailure('mux_4xx');
-              const assetId = (data as { asset_id?: unknown }).asset_id;
-              const status = (data as { status?: unknown }).status;
-              if (assetId != null && (typeof assetId !== 'string' || assetId.length === 0)) {
-                throw new CleanupFailure('mux_4xx');
+              const readUpload = async (): Promise<{ assetId: string | null; status: string | null } | null> => {
+                const uploadResponse = await muxRequest(uploadUrl, 'GET');
+                if (uploadResponse.status === 404) return null;
+                let uploadBody: unknown;
+                try { uploadBody = await uploadResponse.json(); }
+                catch { throw new CleanupFailure('mux_4xx'); }
+                const data = uploadBody && typeof uploadBody === 'object'
+                  ? (uploadBody as { data?: unknown }).data : undefined;
+                if (!data || typeof data !== 'object') throw new CleanupFailure('mux_4xx');
+                const assetId = (data as { asset_id?: unknown }).asset_id;
+                const status = (data as { status?: unknown }).status;
+                if (assetId != null && (typeof assetId !== 'string' || assetId.length === 0)) {
+                  throw new CleanupFailure('mux_4xx');
+                }
+                if (status != null && typeof status !== 'string') throw new CleanupFailure('mux_4xx');
+                return {
+                  assetId: typeof assetId === 'string' ? assetId : null,
+                  status: typeof status === 'string' ? status : null,
+                };
+              };
+              const upload = await readUpload();
+              if (!upload) continue;
+              if (upload.assetId) resolvedAssetIds.add(upload.assetId);
+              if (upload.status === 'waiting') {
+                await muxRequest(uploadUrl + '/cancel', 'PUT');
+                // Asset creation can win the cancellation race. Re-read the
+                // upload and remove any asset that appeared during the PUT.
+                const cancelledUpload = await readUpload();
+                if (cancelledUpload?.assetId) resolvedAssetIds.add(cancelledUpload.assetId);
               }
-              if (status != null && typeof status !== 'string') throw new CleanupFailure('mux_4xx');
-              if (typeof assetId === 'string') resolvedAssetIds.add(assetId);
-              if (status === 'waiting') await muxRequest(uploadUrl + '/cancel', 'PUT');
             }
 
             // Passthrough is needed for legacy or incomplete rows whose Mux assets
@@ -332,49 +349,94 @@ export function createStoryCleanupHandler(
               await muxRequest('https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId), 'DELETE');
             }
 
-            const fallbackAssetIds = new Set<string>();
-            let searchComplete = false;
-            let page = muxSearchPage ?? 1;
-            for (let scanned = 0; scanned < MAX_MUX_ASSET_PAGES; scanned += 1) {
-              const assetsUrl = new URL('https://api.mux.com/video/v1/assets');
-              assetsUrl.search = new URLSearchParams({ limit: String(MUX_PAGE_SIZE), page: String(page) }).toString();
-              const assetsResponse = await muxRequest(assetsUrl.toString(), 'GET');
-              if (assetsResponse.status === 404) {
-                searchComplete = true;
-                break;
-              }
-              let assetsBody: unknown;
-              try { assetsBody = await assetsResponse.json(); }
-              catch { throw new CleanupFailure('mux_4xx'); }
-              if (!assetsBody || typeof assetsBody !== 'object' ||
-                !Array.isArray((assetsBody as { data?: unknown }).data)) throw new CleanupFailure('mux_4xx');
-              const data = (assetsBody as { data: unknown[] }).data;
-              for (const value of data) {
-                if (!value || typeof value !== 'object') throw new CleanupFailure('mux_4xx');
-                const asset = value as { id?: unknown; passthrough?: unknown };
-                if (asset.passthrough === deletion.story_id) {
-                  if (typeof asset.id !== 'string' || asset.id.length === 0) throw new CleanupFailure('mux_4xx');
-                  if (!resolvedAssetIds.has(asset.id)) fallbackAssetIds.add(asset.id);
+            const persistSearchPage = async (nextPage: number): Promise<never> => {
+              await rpc('set_story_deletion_mux_search_page', {
+                target_deletion_id: deletion.id,
+                target_page: nextPage,
+              });
+              logger('[story-cleanup] mux_search_continuing deletion=' + deletion.id +
+                ' story=' + deletion.story_id + ' page=' + nextPage);
+              throw new CleanupFailure('mux_search_continuing');
+            };
+
+            // Positive pages are the first pass; negative pages are a
+            // verification pass from page 1. Deleting matches can shift the
+            // newest-first page boundaries, so verification must restart
+            // whenever it finds and removes another match.
+            let verifying = muxSearchPage !== null && muxSearchPage < 0;
+            let page = muxSearchPage === null ? 1 : Math.abs(muxSearchPage);
+            let remainingPages = MAX_MUX_ASSET_PAGES;
+            let verificationComplete = false;
+            while (remainingPages > 0) {
+              let passComplete = false;
+              let foundInVerification = false;
+              const fallbackAssetIds = new Set<string>();
+              while (remainingPages > 0) {
+                const assetsUrl = new URL('https://api.mux.com/video/v1/assets');
+                assetsUrl.search = new URLSearchParams({
+                  limit: String(MUX_PAGE_SIZE),
+                  page: String(page),
+                }).toString();
+                const assetsResponse = await muxRequest(assetsUrl.toString(), 'GET');
+                remainingPages -= 1;
+                if (assetsResponse.status === 404) {
+                  passComplete = true;
+                  break;
+                }
+                let assetsBody: unknown;
+                try { assetsBody = await assetsResponse.json(); }
+                catch { throw new CleanupFailure('mux_4xx'); }
+                if (!assetsBody || typeof assetsBody !== 'object' ||
+                  !Array.isArray((assetsBody as { data?: unknown }).data)) throw new CleanupFailure('mux_4xx');
+                const data = (assetsBody as { data: unknown[] }).data;
+                for (const value of data) {
+                  if (!value || typeof value !== 'object') throw new CleanupFailure('mux_4xx');
+                  const asset = value as { id?: unknown; passthrough?: unknown };
+                  if (asset.passthrough === deletion.story_id) {
+                    if (typeof asset.id !== 'string' || asset.id.length === 0) throw new CleanupFailure('mux_4xx');
+                    if (!resolvedAssetIds.has(asset.id)) fallbackAssetIds.add(asset.id);
+                  }
+                }
+                page += 1;
+                if (verifying && fallbackAssetIds.size > 0) {
+                  foundInVerification = true;
+                  break;
+                }
+                if (data.length < MUX_PAGE_SIZE) {
+                  passComplete = true;
+                  break;
                 }
               }
-              page += 1;
-              if (data.length < MUX_PAGE_SIZE) {
-                searchComplete = true;
+
+              for (const assetId of fallbackAssetIds) {
+                await muxRequest('https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId), 'DELETE');
+              }
+
+              if (verifying && foundInVerification) {
+                // The removals may have shifted pages already checked in this
+                // pass. Restart verification from the top on the next attempt.
+                await persistSearchPage(-1);
+              }
+              if (!verifying && passComplete) {
+                verifying = true;
+                page = 1;
+                continue;
+              }
+              if (passComplete && verifying) {
+                verificationComplete = true;
                 break;
+              }
+              if (remainingPages === 0) {
+                const nextPage = verifying ? -page : page;
+                await persistSearchPage(nextPage);
               }
             }
 
-            for (const assetId of fallbackAssetIds) {
-              await muxRequest('https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId), 'DELETE');
-            }
-            if (!searchComplete) {
-              await rpc('set_story_deletion_mux_search_page', {
-                target_deletion_id: deletion.id,
-                target_page: page,
-              });
-              logger('[story-cleanup] mux_search_continuing deletion=' + deletion.id +
-                ' story=' + deletion.story_id + ' page=' + page);
-              throw new CleanupFailure('mux_search_continuing');
+            // Exhausting the per-attempt budget while switching from the first
+            // pass to verification still leaves verification at page 1.
+            if (!verificationComplete && remainingPages === 0) {
+              const nextPage = verifying ? -page : page;
+              await persistSearchPage(nextPage);
             }
           }
           await rpc('mark_story_deletion_bytes_deleted', { target_deletion_id: deletion.id });
@@ -427,12 +489,14 @@ export function createStoryCleanupHandler(
     }
 
     if (input.action === 'sweep' && Object.keys(input).length === 1) {
-      const bearer = authorization.startsWith('Bearer ') ? authorization.slice(7) : '';
+      const configuredCronSecret = env.STORY_CLEANUP_CRON_SECRET;
+      if (typeof configuredCronSecret !== 'string' || configuredCronSecret.length === 0) {
+        return reply(503, { error: 'Sweep is not configured' });
+      }
       const cronSecret = request.headers.get('x-story-cleanup-cron-secret') ?? '';
-      const cronAllowed = Boolean(env.STORY_CLEANUP_CRON_SECRET) &&
-        constantTimeEqual(cronSecret, env.STORY_CLEANUP_CRON_SECRET!);
-      const serviceAllowed = Boolean(serviceKey) && constantTimeEqual(bearer, serviceKey);
-      if (!cronAllowed && !serviceAllowed) return reply(401, { error: 'Sweep authorization required' });
+      if (!constantTimeEqual(cronSecret, configuredCronSecret)) {
+        return reply(401, { error: 'Sweep authorization required' });
+      }
       try {
         await rpc('enqueue_expired_story_uploads', {});
         let abandoned = await abandonExhausted();

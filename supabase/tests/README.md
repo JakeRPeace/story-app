@@ -66,9 +66,10 @@ reuse a container name that already exists.
 
 The operator must explicitly supply `SUPABASE_PROJECT_REF` and privately provide
 `SUPABASE_ACCESS_TOKEN` to `scripts/test-supabase-rls-hosted.sh`. It checks public
-RLS/helper/grant metadata and runs `storage-rls.sql` in a rolled-back transaction.
-It never prints raw Management API responses. The exact migration-history
-repair, deployment, and verification steps are in
+RLS/helper/grant metadata and runs `rls.sql` (including `storage-rls.sql` via
+`\ir`), `story-deletion.sql`, and `story-multishelf.sql` with synthetic fixtures
+that roll back. It never prints raw Management API responses. The exact
+migration-history repair, deployment, and verification steps are in
 [Hosted steps for Zidane](../README.md#hosted-steps-for-zidane).
 
 ## Preview attempt on 2026-10-16

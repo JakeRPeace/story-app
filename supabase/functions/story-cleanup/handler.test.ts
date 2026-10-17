@@ -22,7 +22,6 @@ const environment = {
   SUPABASE_URL: 'https://synthetic.supabase.co',
   SUPABASE_ANON_KEY: 'test-anon-key',
   SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
-  MUX_UPLOAD_ENABLED: 'true',
   MUX_TOKEN_ID: 'test-mux-id',
   MUX_TOKEN_SECRET: 'test-mux-secret',
   STORY_CLEANUP_CRON_SECRET: 'test-cron-secret',
@@ -68,6 +67,7 @@ function fixture(options: {
   mediaBookshelfIds?: string[] | null;
   snapshotMediaPaths?: string[];
   muxUploadBody?: unknown;
+  muxUploadBodies?: unknown[];
   muxUploadGetStatus?: number;
   muxAssets?: unknown[][];
   muxTotalPages?: number;
@@ -92,6 +92,7 @@ function fixture(options: {
     failedCodes: [] as string[],
     liveUploadGets: 0,
     muxSearchPage: options.muxSearchPage ?? null,
+    deletedMuxAssetIds: new Set<string>(),
   };
   const currentDeletion = () => ({
     ...deletion(deletionId, 'pending', {
@@ -155,7 +156,8 @@ function fixture(options: {
       if (url.pathname.startsWith('/video/v1/uploads/')) {
         if (method === 'GET') {
           state.liveUploadGets += 1;
-          return jsonResponse(options.muxUploadBody ?? { data: { asset_id: 'upload-asset-id', status: 'asset_created' } },
+          return jsonResponse(options.muxUploadBodies?.[state.liveUploadGets - 1] ?? options.muxUploadBody ??
+            { data: { asset_id: 'upload-asset-id', status: 'asset_created' } },
             options.muxUploadGetStatus ?? 200);
         }
         assertEquals(method, 'PUT');
@@ -168,10 +170,17 @@ function fixture(options: {
         if (options.muxAssetListStatus && options.muxAssetListStatus !== 200) {
           return new Response(null, { status: options.muxAssetListStatus });
         }
-        const rows = options.muxAssets?.[page - 1] ?? [];
-        return jsonResponse({ data: rows, pagination: { total_pages: options.muxTotalPages ?? options.muxAssets?.length ?? 1 } });
+        const assets = (options.muxAssets ?? []).flat().filter((asset) => {
+          if (!asset || typeof asset !== 'object') return true;
+          const id = (asset as { id?: unknown }).id;
+          return typeof id !== 'string' || !state.deletedMuxAssetIds.has(id);
+        });
+        const rows = assets.slice((page - 1) * 100, page * 100);
+        return jsonResponse({ data: rows, pagination: { total_pages: options.muxTotalPages ?? Math.ceil(assets.length / 100) } });
       }
       assertEquals(method, 'DELETE');
+      const assetId = decodeURIComponent(url.pathname.slice('/video/v1/assets/'.length));
+      state.deletedMuxAssetIds.add(assetId);
       return new Response(null, { status: options.muxDeleteStatus ?? 200 });
     }
     if (url.pathname.startsWith('/rest/v1/rpc/')) {
@@ -333,14 +342,42 @@ Deno.test('A waiting upload is cancelled and resolved assets are deleted before 
     'the waiting upload is cancelled and known assets are deleted before the first list request');
 });
 
-Deno.test('Storage-only preview completes when Mux is disabled and there are no Mux ids', async () => {
+Deno.test('An asset created during upload cancellation is reread and deleted', async () => {
+  const { state, fetcher } = fixture({
+    storagePages: [[]],
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: 'live-upload-id', mux_asset_id: null },
+    deletionMuxUploadId: null,
+    muxUploadBodies: [
+      { data: { asset_id: null, status: 'waiting' } },
+      { data: { asset_id: 'cancel-race-asset', status: 'asset_created' } },
+    ],
+    muxDeleteStatus: 404,
+    muxAssets: [[]],
+  });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
+  const uploadReads = state.calls.filter(({ url, method }) =>
+    url.pathname === '/video/v1/uploads/live-upload-id' && method === 'GET');
+  const cancel = state.calls.findIndex(({ url, method }) =>
+    url.pathname === '/video/v1/uploads/live-upload-id/cancel' && method === 'PUT');
+  const racedAssetDelete = state.calls.findIndex(({ url, method }) =>
+    url.pathname === '/video/v1/assets/cancel-race-asset' && method === 'DELETE');
+  const fallbackSearch = state.calls.findIndex(({ url }) => url.pathname === '/video/v1/assets');
+  assertEquals(uploadReads.length, 2);
+  assert(cancel >= 0 && racedAssetDelete > cancel && fallbackSearch > racedAssetDelete,
+    'cleanup rereads the upload after cancellation and removes the newly attached asset');
+});
+
+Deno.test('Storage-only preview completes with no Mux tokens or ids', async () => {
   const { state, fetcher } = fixture({
     storagePages: [[{ name: 'preview.mp4', id: 'synthetic-preview-object', metadata: { mimetype: 'video/mp4' } }]],
     liveUpload: null,
     deletionMuxAssetId: null,
     deletionMuxUploadId: null,
   });
-  const env = { ...environment, MUX_UPLOAD_ENABLED: 'false', MUX_TOKEN_ID: '', MUX_TOKEN_SECRET: '' };
+  const env = { ...environment, MUX_TOKEN_ID: '', MUX_TOKEN_SECRET: '' };
   const response = await deletionHandler(fetcher, () => {}, env)(request({ action: 'sweep' }, {
     'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
   }));
@@ -349,7 +386,7 @@ Deno.test('Storage-only preview completes when Mux is disabled and there are no 
   assertEquals(state.calls.some(({ url, method }) => url.pathname === '/storage/v1/object/story-media' && method === 'DELETE'), true);
 });
 
-Deno.test('Known Mux ids without Mux configuration fail before provider rows are deleted', async () => {
+Deno.test('Known Mux ids without tokens still delete Storage and fail without finishing', async () => {
   const { state, fetcher } = fixture({ storagePages: [[]] });
   const env = { ...environment, MUX_TOKEN_ID: '', MUX_TOKEN_SECRET: '' };
   const response = await deletionHandler(fetcher, () => {}, env)(request({ action: 'sweep' }, {
@@ -358,9 +395,75 @@ Deno.test('Known Mux ids without Mux configuration fail before provider rows are
   assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
   assertEquals(state.failedCodes, ['mux_not_configured']);
   assertEquals(state.calls.some(({ url }) => url.hostname === 'api.mux.com'), false);
-  assertEquals(state.calls.some(({ url }) => url.pathname.startsWith('/storage/v1/object/')), false);
+  const storageDelete = state.calls.findIndex(({ url, method }) =>
+    url.pathname === '/storage/v1/object/story-media' && method === 'DELETE');
+  const markFailed = state.calls.findIndex(({ url }) => url.pathname.endsWith('/mark_story_deletion_failed'));
+  assert(storageDelete >= 0 && markFailed > storageDelete, 'owned Storage bytes are removed before Mux configuration failure');
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
+  assertEquals(state.status, 'failed');
+});
+
+Deno.test('Tombstone Mux ids are purged with tokens when uploads are on, off, or unset', async () => {
+  const cases: Array<{ label: string; environment: Record<string, string> }> = [
+    { label: 'on', environment: { MUX_UPLOAD_ENABLED: 'on' } },
+    { label: 'off', environment: { MUX_UPLOAD_ENABLED: 'off' } },
+    { label: 'unset', environment: {} },
+  ];
+
+  for (const testCase of cases) {
+    const { state, fetcher } = fixture({
+      storagePages: [[]],
+      liveUpload: null,
+      deletionMuxAssetId: 'synthetic-tombstone-asset',
+      deletionMuxUploadId: 'synthetic-tombstone-upload',
+      muxUploadBody: { data: { asset_id: 'synthetic-upload-asset', status: 'asset_created' } },
+      muxAssets: [[]],
+    });
+    const env = { ...environment, ...testCase.environment };
+    const response = await deletionHandler(fetcher, () => {}, env)(request({ action: 'sweep' }, {
+      'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+    }));
+    assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 }, testCase.label);
+    const muxDeletes = state.calls.filter(({ url, method }) => url.hostname === 'api.mux.com' && method === 'DELETE')
+      .map(({ url }) => url.pathname).sort();
+    assertEquals(muxDeletes, [
+      '/video/v1/assets/synthetic-tombstone-asset',
+      '/video/v1/assets/synthetic-upload-asset',
+    ].sort(), testCase.label + ' removes both recorded and upload-resolved assets');
+  }
+});
+
+Deno.test('Tokens without Mux ids still run the fallback search', async () => {
+  const { state, fetcher } = fixture({
+    storagePages: [[]],
+    liveUpload: null,
+    deletionMuxAssetId: null,
+    deletionMuxUploadId: null,
+    muxAssets: [[]],
+  });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
+  assertEquals(state.calls.some(({ url, method }) => url.pathname === '/video/v1/assets' && method === 'GET'), true);
+});
+
+Deno.test('An unrecorded passthrough asset is deleted when tokens are present', async () => {
+  const { state, fetcher } = fixture({
+    storagePages: [[]],
+    liveUpload: null,
+    deletionMuxAssetId: null,
+    deletionMuxUploadId: null,
+    muxAssets: [[{ id: 'synthetic-never-recorded-asset', passthrough: storyId }]],
+  });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
+  assertEquals(state.calls.some(({ url, method }) =>
+    url.pathname === '/video/v1/assets/synthetic-never-recorded-asset' && method === 'DELETE'), true);
+  assertEquals(state.calls.some(({ url }) => url.pathname === '/video/v1/assets'), true);
 });
 
 Deno.test('Mux upload GET 404 and absent Storage objects are successful cleanup results', async () => {
@@ -459,29 +562,34 @@ Deno.test('An unresolved media shelf with snapshot paths fails closed', async ()
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
 });
 
-Deno.test('Mux passthrough cursor carries across attempts until a short page completes the search', async () => {
+Deno.test('Mux verification catches assets shifted by deletion and restarts after each verification delete', async () => {
   const log: string[] = [];
-  const fullPage = Array.from({ length: 100 }, (_, index) => ({
-    id: index === 0 ? 'synthetic-match-on-first-page' : 'synthetic-unrelated-asset-' + index,
-    passthrough: index === 0 ? storyId : 'another-synthetic-story',
+  const assets = Array.from({ length: 1001 }, (_, index) => ({
+    id: 'synthetic-asset-' + index,
+    passthrough: index === 0 || index === 1000 ? storyId : 'another-synthetic-story',
   }));
   const { state, fetcher } = fixture({
     storagePages: [[]],
-    muxAssets: [...Array.from({ length: 10 }, () => fullPage), []],
+    liveUpload: null,
+    deletionMuxAssetId: null,
+    deletionMuxUploadId: null,
+    snapshotMediaPaths: [],
+    mediaBookshelfIds: [],
+    muxAssets: [assets],
   });
   const handler = deletionHandler(fetcher, (message) => log.push(message));
+
   const firstResponse = await handler(request({ action: 'sweep' }, {
     'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
   }));
   assertEquals(await firstResponse.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
-  assertEquals(state.calls.filter(({ url }) => url.pathname === '/video/v1/assets').map(({ url }) => url.searchParams.get('page')),
+  const searchPages = () => state.calls.filter(({ url }) => url.pathname === '/video/v1/assets')
+    .map(({ url }) => url.searchParams.get('page'));
+  assertEquals(searchPages(),
     ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
   assertEquals(state.muxSearchPage, 11);
   assertEquals(state.calls.some(({ url, method }) =>
-    url.pathname === '/video/v1/assets/live-asset-id' && method === 'DELETE'), true,
-  'resolved upload asset ids are deleted before passthrough search');
-  assertEquals(state.calls.some(({ url, method }) =>
-    url.pathname === '/video/v1/assets/synthetic-match-on-first-page' && method === 'DELETE'), true);
+    url.pathname === '/video/v1/assets/synthetic-asset-0' && method === 'DELETE'), true);
   assertEquals(state.failedCodes, ['mux_search_continuing']);
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
@@ -491,10 +599,25 @@ Deno.test('Mux passthrough cursor carries across attempts until a short page com
   const secondResponse = await handler(request({ action: 'sweep' }, {
     'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
   }));
-  assertEquals(await secondResponse.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
-  const searchPages = state.calls.filter(({ url }) => url.pathname === '/video/v1/assets')
-    .map(({ url }) => url.searchParams.get('page'));
-  assertEquals(searchPages.slice(10), ['11']);
+  assertEquals(await secondResponse.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  assertEquals(searchPages().slice(10), ['11', '1', '2', '3', '4', '5', '6', '7', '8', '9']);
+  assertEquals(state.muxSearchPage, -10, 'the verification pass resumes from page 10');
+
+  const thirdResponse = await handler(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await thirdResponse.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  assertEquals(searchPages().slice(20), ['10']);
+  assertEquals(state.muxSearchPage, -1, 'finding an asset in verification restarts from page 1');
+  assertEquals(state.calls.some(({ url, method }) =>
+    url.pathname === '/video/v1/assets/synthetic-asset-1000' && method === 'DELETE'), true,
+  'the asset shifted to page 10 after the earlier delete is found and removed');
+
+  const fourthResponse = await handler(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await fourthResponse.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
+  assertEquals(searchPages().slice(21), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), true);
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), true);
 });
@@ -520,9 +643,21 @@ Deno.test('Sweep reports abandoned rows and retained-row purge count', async () 
   assertEquals(state.failedCodes, ['mux_5xx']);
 });
 
-Deno.test('Sweep rejects requests without the cron secret or service bearer', async () => {
+Deno.test('Sweep rejects a service-role bearer without the cron header', async () => {
   const { state, fetcher } = fixture();
-  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }));
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    authorization: 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY,
+  }));
   assertEquals(response.status, 401);
+  assertEquals(state.calls.length, 0);
+});
+
+Deno.test('Sweep fails closed when its cron secret is not configured', async () => {
+  const { state, fetcher } = fixture();
+  const env = { ...environment, STORY_CLEANUP_CRON_SECRET: '' };
+  const response = await deletionHandler(fetcher, () => {}, env)(request({ action: 'sweep' }, {
+    authorization: 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY,
+  }));
+  assertEquals(response.status, 503);
   assertEquals(state.calls.length, 0);
 });

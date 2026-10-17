@@ -17,7 +17,7 @@ create table public.story_deletions (
   media_bookshelf_ids uuid[] not null default '{}',
   mux_asset_id text,
   mux_upload_id text,
-  mux_search_page integer check (mux_search_page is null or mux_search_page > 0),
+  mux_search_page integer check (mux_search_page is null or mux_search_page <> 0),
   requested_at timestamptz not null default now(),
   claimed_at timestamptz,
   lease_until timestamptz,
@@ -30,7 +30,7 @@ comment on column public.story_deletions.bookshelf_id is
 comment on column public.story_deletions.media_bookshelf_ids is
   'Bookshelf prefixes where the Story media objects live (from story_uploads.bookshelf_id and snapshot paths); purge lists these';
 comment on column public.story_deletions.mux_search_page is
-  'Next Mux passthrough search page; null starts at page 1';
+  'Mux search page: positive for the initial pass, negative for verification; null starts at page 1';
 alter table public.story_deletions enable row level security;
 alter table public.story_deletions force row level security;
 revoke all on table public.story_deletions from public, anon, authenticated;
@@ -600,7 +600,7 @@ $$;
 create or replace function public.set_story_deletion_mux_search_page(target_deletion_id uuid, target_page integer)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
-  if target_page is null or target_page < 1 then
+  if target_page is null or target_page = 0 then
     raise exception 'Invalid Mux search page' using errcode = '22023';
   end if;
   update public.story_deletions
