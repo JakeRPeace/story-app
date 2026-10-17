@@ -24,7 +24,7 @@ const anonKey = 'synthetic-publishable-key';
 const muxTokenId = 'synthetic-mux-token-id';
 const muxTokenSecret = 'synthetic-mux-token-secret';
 const cronSecret = 'synthetic-cron-secret';
-const supabaseUrl = 'https://rpnvfmdaceodbcvysdra.supabase.co';
+const supabaseUrl = 'https://your-project-ref.supabase.co';
 
 type SharedEnvironment = {
   SUPABASE_URL: string;
@@ -160,7 +160,7 @@ async function runCase(flag: 'on' | 'off', inheritedPassthrough?: string): Promi
     throw new Error('Unexpected synthetic request ' + method + ' ' + url.pathname);
   };
 
-  const uploadHandler = createMuxUploadHandler(env, fetcher, () => {});
+  const uploadHandler = createMuxUploadHandler(env, fetcher, () => {}, ['your-project-ref']);
   const uploadResponse = await uploadHandler(new Request('https://edge.example.test/mux-upload', {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: 'Bearer synthetic-reader-jwt' },

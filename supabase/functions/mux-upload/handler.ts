@@ -24,6 +24,8 @@ export function createMuxUploadHandler(
   env: Environment,
   fetcher: typeof fetch = fetch,
   logger: (message: string) => void = (message) => console.error(message),
+  // Tests may pass a placeholder ref; index.ts never overrides the allowlist.
+  projectRefs: readonly string[] = allowedProjectRefs,
 ) {
   return async (request: Request): Promise<Response> => {
     const allowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
@@ -54,7 +56,7 @@ export function createMuxUploadHandler(
       const projectUrl = new URL(supabaseUrl);
       const projectRef = projectUrl.hostname.split('.')[0];
       if (projectUrl.protocol !== 'https:' || projectUrl.hostname !== `${projectRef}.supabase.co` ||
-        !allowedProjectRefs.includes(projectRef)) {
+        !projectRefs.includes(projectRef)) {
         return reply(403, { error: 'Mux upload is unavailable for this project' });
       }
     } catch {

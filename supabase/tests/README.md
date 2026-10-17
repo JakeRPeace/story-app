@@ -68,7 +68,9 @@ The operator must explicitly supply `SUPABASE_PROJECT_REF` and privately provide
 `SUPABASE_ACCESS_TOKEN` to `scripts/test-supabase-rls-hosted.sh`. It checks public
 RLS/helper/grant metadata and runs `rls.sql` (including `storage-rls.sql` via
 `\ir`), `story-deletion.sql`, and `story-multishelf.sql` with synthetic fixtures
-that roll back. It never prints raw Management API responses. The exact
+that roll back. Hosted has no `seed.sql` applied, so the script inlines
+`supabase/seed.sql` right after each suite's opening `BEGIN;`; the seed rows
+roll back with the suite and are never left on hosted. It never prints raw Management API responses. The exact
 migration-history repair, deployment, and verification steps are in
 [Hosted steps for Zidane](../README.md#hosted-steps-for-zidane).
 

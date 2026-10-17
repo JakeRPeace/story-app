@@ -153,12 +153,34 @@ inline_psql_includes() {
   done < "$source_path"
 }
 
+seed_path="$script_dir/../supabase/seed.sql"
+
+# Insert seed.sql after the first top-level "BEGIN;" line of a suite.
+inline_seed_after_begin() {
+  local suite_sql="$1"
+  [[ -r "$seed_path" ]] || { echo 'supabase/seed.sql is missing.' >&2; return 1; }
+  awk -v seed_path="$seed_path" '
+    !done && $0 ~ /^[[:space:]]*BEGIN;[[:space:]]*$/ {
+      print
+      while ((getline line < seed_path) > 0) print line
+      close(seed_path)
+      done = 1
+      next
+    }
+    { print }
+    END { if (!done) exit 3 }
+  ' <<<"$suite_sql" || { echo 'Suite has no opening BEGIN; for the seed.' >&2; return 1; }
+}
+
 run_sql_suite() {
   local source_path="$1"
   local pass_column="$2"
   local sql response rows status
 
   sql="$(inline_psql_includes "$source_path")" || return 1
+  # Hosted has no seed.sql applied: inline the synthetic seed right after the
+  # suite's opening BEGIN; so it rolls back with the suite's transaction.
+  sql="$(inline_seed_after_begin "$sql")" || return 1
   sql+=$'\nSELECT true AS '
   sql+="$pass_column"
   sql+=$';\n'
