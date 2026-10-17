@@ -5,10 +5,12 @@ import { sampleClipByKey } from '@/fixtures/sample-media';
 import { displayStoryTitle } from './story-summary';
 import {
   fixtureStoryRepository,
+  canEditStoryTitle,
   isStoryVisibleToViewer,
   READER_FALLBACK_NAME,
   type LocalStoryRepository,
   type StorySummary,
+  type StoryTitleTarget,
   type StoryViewer,
 } from './story-repository';
 import { localStore } from './local-store';
@@ -622,11 +624,13 @@ export function finishDraft(id: string, readerId?: string, options?: { note?: st
 }
 
 /** Only the owning Reader may change a saved Story title; Parents stay read-only. */
-export function updateStoryTitle(id: string, title: string | undefined, viewer: { id: string; role: string }): Promise<void> {
-  return mutate(async () => {
-    if (viewer.role !== 'reader') throw new Error('Only the owning Reader can edit this Story title');
-    const record = stories.find((item) => item.id === id && item.state === 'finished');
-    if (!record || record.readerId !== viewer.id) throw new Error('Story unavailable to this Reader');
+export async function updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void> {
+  if (!canEditStoryTitle(story, viewer)) throw new Error('Only the owning Reader can edit this Story title');
+  await mutate(async () => {
+    const record = stories.find((item) => item.id === story.id && item.state === 'finished');
+    if (!record || record.readerId !== story.readerId || !canEditStoryTitle(record, viewer)) {
+      throw new Error('Story unavailable to this Reader');
+    }
     const nextTitle = sanitizeStoryTitle(title);
     await persist(stories.map((item) => item === record
       ? { ...item, ...(nextTitle ? { title: nextTitle } : { title: undefined }), updatedAt: new Date().toISOString() }

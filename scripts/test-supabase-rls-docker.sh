@@ -140,6 +140,8 @@ docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STO
 echo 'story-deletion.sql: PASS'
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-multishelf.sql
 echo 'story-multishelf.sql: PASS'
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-title-owner.sql
+echo 'story-title-owner.sql: PASS'
 
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"

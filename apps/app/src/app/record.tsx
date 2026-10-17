@@ -2,7 +2,7 @@ import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmLeaveRecording, confirmRecordAgain } from '@/components/confirm';
@@ -13,6 +13,7 @@ import { CameraRecorder, type CameraRecorderHandle } from '@/components/record/c
 import { DraftReview } from '@/components/record/draft-review';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 import {
   createDraft,
   saveDraftClip,
@@ -29,6 +30,7 @@ import type { StoryType } from '@/domain/types';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
+  const insets = useSafeAreaInsets();
   const { repository, hydrated, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
   const { session } = useAuth();
   const viewer = resolveStoryViewer(session);
@@ -193,13 +195,17 @@ export default function RecordScreen() {
   ) : null;
 
   return (
-    <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
+    <SafeAreaView style={styles.screen} edges={['left', 'right']}>
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         keyboardVerticalOffset={headerHeight}>
         <ScrollView
-          contentContainerStyle={styles.content}
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: addSafeAreaInset(SpacingScale.gutter, insets.bottom) },
+          ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
           {!hydrated ? (
@@ -297,6 +303,7 @@ export default function RecordScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Palette.page },
+  scroll: { flex: 1 },
   content: { padding: SpacingScale.gutter, gap: SpacingScale.lg },
   messageCard: {
     gap: SpacingScale.md,

@@ -348,6 +348,14 @@ else
   echo 'story-multishelf.sql: FAIL' >&2
 fi
 
+story_title_owner_ok=false
+if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-title-owner.sql" story_title_owner_checks_passed; then
+  story_title_owner_ok=true
+  echo 'story-title-owner.sql: PASS'
+else
+  echo 'story-title-owner.sql: FAIL' >&2
+fi
+
 if [[ "$rls_suite_ok" == true ]]; then
   printf 'rls-storage ok bucket=private member_read=allowed nonmember_read=denied nonowner_write=denied anon_read=denied retry=one-story timestamp=%s\n' "$timestamp"
 else
@@ -355,7 +363,8 @@ else
 fi
 
 if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && \
-  "$rls_suite_ok" == true && "$story_deletion_ok" == true && "$story_multishelf_ok" == true ]]; then
+  "$rls_suite_ok" == true && "$story_deletion_ok" == true && "$story_multishelf_ok" == true && \
+  "$story_title_owner_ok" == true ]]; then
   printf 'rls-check ok timestamp=%s\n' "$timestamp"
 else
   printf 'rls-check failed timestamp=%s\n' "$timestamp"

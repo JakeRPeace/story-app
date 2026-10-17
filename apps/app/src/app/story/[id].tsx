@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
@@ -15,8 +15,9 @@ import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/con
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
-import type { StorySummary } from '@/data/story-repository';
+import { canEditStoryTitle, type StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -39,6 +40,7 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  * Up Next; old deep links without a shelf resolve only within accessible shelves.
  */
 export default function StoryPlayerScreen() {
+  const insets = useSafeAreaInsets();
   const { id, bookshelfId: requestedBookshelfId } = useLocalSearchParams<{ id: string; bookshelfId?: string }>();
   const { repository, hydrated, loadError, retryLoad, hosted } = useAppStories(id);
   const [removedStory, setRemovedStory] = useState<StorySummary | null>(null);
@@ -91,8 +93,13 @@ export default function StoryPlayerScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+          ]}>
           <View style={styles.content}>
             {removedStory ? (
               <View style={styles.meta}>
@@ -146,12 +153,12 @@ export default function StoryPlayerScreen() {
                   </View>
                   <StoryDate isoDate={story.createdAt} />
                   <StoryNote story={story} />
-                  {viewer?.role === 'reader' && viewer.id === story.readerId && story.titleEditable && (
+                  {viewer && story.titleEditable && canEditStoryTitle(story, viewer) && (
                     <StoryTitleEditor
                       key={`${story.id}:${story.customTitle ?? ''}`}
                       currentTitle={story.customTitle ?? ''}
                       onSave={async (title) => {
-                        await repository.updateStoryTitle(story.id, title || undefined, viewer);
+                        await repository.updateStoryTitle(story, title || undefined, viewer);
                       }}
                     />
                   )}
@@ -247,6 +254,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Palette.page,
+  },
+  scroll: {
+    flex: 1,
   },
   scrollContent: {
     alignItems: 'center',

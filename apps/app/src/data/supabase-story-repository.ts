@@ -1,4 +1,5 @@
-import type { StoryRepository, StorySummary, BookshelfSummary, StoryViewer } from '@/data/story-repository';
+import { canEditStoryTitle } from './story-title-permissions';
+import type { StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer } from '@/data/story-repository';
 import { getSupabaseClient } from '@/data/supabase-client';
 import {
   mapBookshelfRecord,
@@ -187,11 +188,11 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     }
   },
 
-  async updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void> {
-    if (viewer.role !== 'reader') throw new Error('Only a Reader can edit a Story title');
+  async updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void> {
+    if (!canEditStoryTitle(story, viewer)) throw new Error('Only the owning Reader can edit this Story title');
     const client = await getSupabaseClient();
     const { data, error } = await client.from('stories').update({ title: sanitizeStoryTitle(title) ?? null })
-      .eq('id', storyId)
+      .eq('id', story.id)
       .eq('created_by', viewer.id)
       .select('id')
       .maybeSingle();

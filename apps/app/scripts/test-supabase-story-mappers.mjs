@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'supabase-story-mappers-'));
 try {
-  for (const name of ['story-summary', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media', 'hosted-preview']) {
+  for (const name of ['story-summary', 'story-title-permissions', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media', 'hosted-preview']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -16,6 +16,7 @@ try {
       join(directory, `${name}.mjs`),
       outputText
         .replaceAll("'./story-summary'", "'./story-summary.mjs'")
+        .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
         .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
         .replaceAll("'expo-constants'", "'./constants.mjs'")
         .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
@@ -24,12 +25,15 @@ try {
   }
   await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
   await writeFile(join(directory, 'sample-media.mjs'), "export const sampleClipByKey = { 'sample-recording': 101 };");
+  await writeFile(join(directory, 'story-repository.mjs'), "export { canEditStoryTitle } from './story-title-permissions.mjs';");
   globalThis.__DEV__ = true;
   const repositorySource = await readFile(new URL('../src/data/supabase-story-repository.ts', import.meta.url), 'utf8');
   const repositoryText = ts.transpileModule(repositorySource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
+    .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
+    .replaceAll("'@/data/story-repository'", "'./story-repository.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
@@ -139,6 +143,7 @@ export async function getSupabaseClient() { return activeClient; }
   const { supabaseStoryRepository } = await import(pathToFileURL(join(directory, 'supabase-story-repository.mjs')));
   const { setClient } = await import(pathToFileURL(join(directory, 'supabase-client.mjs')));
   const reader = { id: 'reader-a', role: 'reader' };
+  const storyTarget = { id: 'story-a', readerId: reader.id };
   let request;
   const clientFor = ({ data = { id: 'story-a' }, error = null } = {}) => {
     request = { filters: [] };
@@ -151,20 +156,20 @@ export async function getSupabaseClient() { return activeClient; }
     return { from(table) { request.table = table; return query; } };
   };
   setClient(clientFor());
-  await supabaseStoryRepository.updateStoryTitle('story-a', `  ${'x'.repeat(61)}  `, reader);
+  await supabaseStoryRepository.updateStoryTitle(storyTarget, `  ${'x'.repeat(61)}  `, reader);
   assert.equal(request.table, 'stories');
   assert.equal(request.values.title, 'x'.repeat(60), 'Supabase Story title writes use the shared 60-character sanitizer');
   assert.deepEqual(request.filters, [['id', 'story-a'], ['created_by', 'reader-a']]);
   assert.equal(request.columns, 'id');
   setClient(clientFor());
-  await supabaseStoryRepository.updateStoryTitle('story-a', '  \t  ', reader);
+  await supabaseStoryRepository.updateStoryTitle(storyTarget, '  \t  ', reader);
   assert.equal(request.values.title, null, 'a blank sanitized title clears the custom title');
   setClient(clientFor({ data: null }));
-  await assert.rejects(supabaseStoryRepository.updateStoryTitle('missing-story', 'Title', reader), /Could not save this Story title/,
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle({ id: 'missing-story', readerId: reader.id }, 'Title', reader), /Could not save this Story title/,
     'an RLS-hidden or missing update target fails closed when zero rows update');
   setClient(clientFor({ data: null, error: new Error('synthetic Supabase failure') }));
-  await assert.rejects(supabaseStoryRepository.updateStoryTitle('story-a', 'Title', reader), /Could not save this Story title/);
-  await assert.rejects(supabaseStoryRepository.updateStoryTitle('story-a', 'Title', { id: 'parent-a', role: 'parent' }), /Only a Reader/);
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle(storyTarget, 'Title', reader), /Could not save this Story title/);
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle(storyTarget, 'Title', { id: 'parent-a', role: 'parent' }), /owning Reader/);
 
   const cloudBook = {
     id: 'story-cloud-book',

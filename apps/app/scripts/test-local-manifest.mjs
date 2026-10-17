@@ -32,6 +32,7 @@ try {
 export const useSyncExternalStore = (_, get) => get();
 export const sampleClipByKey = { 'sample-recording': 1 };
 export const PERSONAL_STORY_FALLBACK_TITLE = 'Story', READER_FALLBACK_NAME = 'Reader';
+export const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id);
 export const isStoryVisibleToViewer = (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id);
 export const fixtureStoryRepository = { listStories: () => [], getStory: () => undefined };
 `);
@@ -2164,6 +2165,8 @@ export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = value => [value, () => {}], useRef = value => ({ current: value });
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
 export const useHeaderHeight = () => 64;
+export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
+export const addSafeAreaInset = (padding, inset) => padding + Math.max(0, inset);
 export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useLocalStories = () => uiState.snapshot;
