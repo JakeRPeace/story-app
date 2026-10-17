@@ -103,7 +103,9 @@ export default function StoryPlayerScreen() {
                 </ThemedText>
                 <ThemedText>
                   {viewer?.role === 'parent'
-                    ? 'This Story can be restored to this Bookshelf for 30 days.'
+                    ? hostedDeletion
+                      ? 'Only you, the Parent, can restore this Story to this Bookshelf within 30 days.'
+                      : 'This Story was removed from this Bookshelf.'
                     : hostedDeletion
                       ? 'This Story is hidden and can be restored for 30 days.'
                       : 'This Story was deleted from this device.'}

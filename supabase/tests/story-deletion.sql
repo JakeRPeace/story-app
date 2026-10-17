@@ -32,6 +32,22 @@ VALUES
 ON CONFLICT (bookshelf_id, user_id) DO UPDATE SET role = excluded.role, status = excluded.status;
 
 DO $$
+BEGIN
+  IF has_function_privilege('anon', 'public.request_story_deletion(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.restore_story_deletion(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.unlink_story_from_bookshelf(uuid,uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.restore_story_bookshelf_link(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Anon must not execute the four user Story deletion RPCs';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'public.request_story_deletion(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.restore_story_deletion(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.unlink_story_from_bookshelf(uuid,uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.restore_story_bookshelf_link(uuid,uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Authenticated must execute the four user Story deletion RPCs';
+  END IF;
+END $$;
+
+DO $$
 DECLARE
   shared_path text := '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000020/0000.mp4';
   extra_path text := '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000020/0001.mp4';
@@ -116,43 +132,6 @@ BEGIN
   IF NOT denied THEN RAISE EXCEPTION 'Another family must not delete this Story'; END IF;
 END $$;
 RESET ROLE;
-SET LOCAL ROLE anon;
-SET LOCAL request.jwt.claims = '{"role":"anon"}';
-DO $$
-DECLARE denied boolean; message text;
-BEGIN
-  denied := false; message := null;
-  BEGIN PERFORM public.request_story_deletion('00000000-0000-4000-8000-000000000020');
-  EXCEPTION WHEN SQLSTATE '42501' THEN
-    GET STACKED DIAGNOSTICS message = MESSAGE_TEXT; denied := true;
-  END;
-  IF NOT denied OR message <> 'Story unavailable' THEN RAISE EXCEPTION 'Anon must receive Story unavailable on delete'; END IF;
-
-  denied := false; message := null;
-  BEGIN PERFORM public.restore_story_deletion('00000000-0000-4000-8000-000000000020');
-  EXCEPTION WHEN SQLSTATE '42501' THEN
-    GET STACKED DIAGNOSTICS message = MESSAGE_TEXT; denied := true;
-  END;
-  IF NOT denied OR message <> 'Story unavailable' THEN RAISE EXCEPTION 'Anon must receive Story unavailable on restore'; END IF;
-
-  denied := false; message := null;
-  BEGIN PERFORM public.unlink_story_from_bookshelf(
-    '00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000010');
-  EXCEPTION WHEN SQLSTATE '42501' THEN
-    GET STACKED DIAGNOSTICS message = MESSAGE_TEXT; denied := true;
-  END;
-  IF NOT denied OR message <> 'Story unavailable' THEN RAISE EXCEPTION 'Anon must receive Story unavailable on unlink'; END IF;
-
-  denied := false; message := null;
-  BEGIN PERFORM public.restore_story_bookshelf_link(
-    '00000000-0000-4000-8000-000000000020', '00000000-0000-4000-8000-000000000010');
-  EXCEPTION WHEN SQLSTATE '42501' THEN
-    GET STACKED DIAGNOSTICS message = MESSAGE_TEXT; denied := true;
-  END;
-  IF NOT denied OR message <> 'Story unavailable' THEN RAISE EXCEPTION 'Anon must receive Story unavailable on link restore'; END IF;
-END $$;
-RESET ROLE;
-
 -- The owning active Reader queues and restores an unclaimed Story deletion.
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
@@ -181,6 +160,11 @@ BEGIN
   IF NOT FOUND
      OR abs(extract(epoch FROM (next_attempt - (requested + interval '30 days')))) > 60 THEN
     RAISE EXCEPTION 'Story deletion must wait thirty days before cleanup';
+  END IF;
+  IF (SELECT media_bookshelf_ids FROM public.story_deletions
+      WHERE story_id = '00000000-0000-4000-8000-000000000020')
+      <> ARRAY['00000000-0000-4000-8000-000000000010']::uuid[] THEN
+    RAISE EXCEPTION 'Reader deletion must record the upload media shelf';
   END IF;
 END $$;
 RESET ROLE;
@@ -254,6 +238,16 @@ BEGIN
   IF (SELECT media_paths FROM public.story_deletions
       WHERE story_id = '10000000-0000-4000-8000-000000000032') <> '{}'::text[] THEN
     RAISE EXCEPTION 'Expiry snapshot must exclude media shared by another Story';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.story_deletions
+    WHERE story_id IN (
+      '10000000-0000-4000-8000-000000000031',
+      '10000000-0000-4000-8000-000000000032',
+      '10000000-0000-4000-8000-000000000033'
+    ) AND NOT ('00000000-0000-4000-8000-000000000010'::uuid = ANY(media_bookshelf_ids))
+  ) THEN
+    RAISE EXCEPTION 'Expiry enqueue must record the reservation media shelf';
   END IF;
   IF EXISTS (SELECT 1 FROM public.story_deletions WHERE story_id = '10000000-0000-4000-8000-000000000034') THEN
     RAISE EXCEPTION 'An unpublished, unexpired reservation must not be enqueued';

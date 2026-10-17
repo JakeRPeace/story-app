@@ -14,7 +14,9 @@ const deletionId = '20000000-0000-4000-8000-000000000030';
 const anotherDeletionId = '20000000-0000-4000-8000-000000000040';
 const readerId = '20000000-0000-4000-8000-000000000002';
 const bookshelfId = '20000000-0000-4000-8000-000000000010';
+const otherBookshelfId = '20000000-0000-4000-8000-000000000012';
 const prefix = bookshelfId + '/' + storyId + '/';
+const otherPrefix = otherBookshelfId + '/' + storyId + '/';
 const mediaPath = prefix + '0000.mp4';
 const environment = {
   SUPABASE_URL: 'https://synthetic.supabase.co',
@@ -37,11 +39,12 @@ function request(body: unknown, headers: Record<string, string> = {}): Request {
     body: JSON.stringify(body),
   });
 }
-function deletion(id = deletionId, status = 'pending') {
+function deletion(id = deletionId, status = 'pending', overrides: Record<string, unknown> = {}) {
   return {
     id,
     story_id: storyId,
     bookshelf_id: bookshelfId,
+    media_bookshelf_ids: [bookshelfId],
     status,
     media_paths: [mediaPath, prefix + 'snapshot-orphan.mp4', 'other-story-prefix/0000.mp4'],
     mux_asset_id: 'snapshot-stale-asset',
@@ -49,17 +52,24 @@ function deletion(id = deletionId, status = 'pending') {
     requested_at: requestedAt,
     claimed_at: null,
     lease_until: null,
+    ...overrides,
   };
 }
 function fixture(options: {
   storagePages?: unknown[][];
+  storageListFailurePrefix?: string;
   storageListStatus?: number;
   storageDeleteStatus?: number;
   sharedPaths?: string[];
-  liveUpload?: { mux_upload_id: string | null; mux_asset_id: string | null } | null;
+  liveUpload?: { bookshelf_id: string | null; mux_upload_id: string | null; mux_asset_id: string | null } | null;
+  liveBookshelfId?: string | null;
+  deletionBookshelfId?: string | null;
+  mediaBookshelfIds?: string[] | null;
+  snapshotMediaPaths?: string[];
   muxUploadBody?: unknown;
   muxUploadGetStatus?: number;
   muxAssets?: unknown[][];
+  muxTotalPages?: number;
   muxAssetListStatus?: number;
   muxDeleteStatus?: number;
   muxCancelStatus?: number;
@@ -79,7 +89,11 @@ function fixture(options: {
     liveUploadGets: 0,
   };
   const currentDeletion = () => ({
-    ...deletion(),
+    ...deletion(deletionId, 'pending', {
+      bookshelf_id: options.deletionBookshelfId === undefined ? bookshelfId : options.deletionBookshelfId,
+      media_bookshelf_ids: options.mediaBookshelfIds === undefined ? [bookshelfId] : options.mediaBookshelfIds,
+      media_paths: options.snapshotMediaPaths ?? [mediaPath, prefix + 'snapshot-orphan.mp4', 'other-story-prefix/0000.mp4'],
+    }),
     status: state.status,
     lease_until: options.activeLease ?? null,
   });
@@ -103,16 +117,21 @@ function fixture(options: {
     if (url.pathname === '/rest/v1/story_uploads') {
       assertEquals(headers.get('authorization'), 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY);
       return jsonResponse(options.liveUpload === undefined
-        ? [{ mux_upload_id: 'live-upload-id', mux_asset_id: 'live-asset-id' }]
+        ? [{ bookshelf_id: options.liveBookshelfId === undefined ? bookshelfId : options.liveBookshelfId,
+          mux_upload_id: 'live-upload-id', mux_asset_id: 'live-asset-id' }]
         : options.liveUpload ? [options.liveUpload] : []);
     }
     if (url.pathname === '/storage/v1/object/list/story-media') {
       assertEquals(method, 'POST');
       assertEquals(headers.get('authorization'), 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY);
       const inputBody = JSON.parse(body ?? '{}');
-      assertEquals(inputBody.prefix, prefix);
+      assertEquals(typeof inputBody.prefix, 'string');
+      assert(inputBody.prefix.endsWith('/' + storyId + '/'));
       assertEquals(inputBody.limit, 100);
       const offset = inputBody.offset ?? 0;
+      if (inputBody.prefix === options.storageListFailurePrefix) {
+        return new Response(null, { status: 503 });
+      }
       if (options.storageListStatus && options.storageListStatus !== 200) {
         return new Response(null, { status: options.storageListStatus });
       }
@@ -142,7 +161,7 @@ function fixture(options: {
           return new Response(null, { status: options.muxAssetListStatus });
         }
         const rows = options.muxAssets?.[page - 1] ?? [];
-        return jsonResponse({ data: rows, pagination: { total_pages: options.muxAssets?.length ?? 1 } });
+        return jsonResponse({ data: rows, pagination: { total_pages: options.muxTotalPages ?? options.muxAssets?.length ?? 1 } });
       }
       assertEquals(method, 'DELETE');
       return new Response(null, { status: options.muxDeleteStatus ?? 200 });
@@ -154,7 +173,7 @@ function fixture(options: {
         state.attempts += 1;
         return jsonResponse([]);
       }
-      if (name === 'claim_story_deletions') return jsonResponse(options.claimRows ?? [deletion()]);
+      if (name === 'claim_story_deletions') return jsonResponse(options.claimRows ?? [currentDeletion()]);
       if (name === 'abandon_exhausted_story_deletions') {
         const rows = state.abandonCalls++ === 0 ? options.abandonedIds ?? [] : [];
         return jsonResponse(rows);
@@ -254,11 +273,15 @@ Deno.test('Cleanup rereads the live upload, discovers passthrough assets on ever
   assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
   assertEquals(state.liveUploadGets, 1);
   const liveUploadRead = state.calls.find(({ url }) => url.pathname === '/rest/v1/story_uploads');
-  assertEquals(liveUploadRead?.url.searchParams.get('select'), 'mux_upload_id,mux_asset_id');
+  assertEquals(liveUploadRead?.url.searchParams.get('select'), 'bookshelf_id,mux_upload_id,mux_asset_id');
+  const recordedAssetDelete = state.calls.findIndex(({ url, method }) =>
+    url.pathname === '/video/v1/assets/snapshot-stale-asset' && method === 'DELETE');
+  const fallbackSearch = state.calls.findIndex(({ url }) => url.pathname === '/video/v1/assets');
+  assert(recordedAssetDelete >= 0 && recordedAssetDelete < fallbackSearch,
+    'the recorded asset id is deleted before the passthrough search');
   assertEquals(state.calls.some(({ url }) => url.pathname === '/video/v1/assets' && url.searchParams.get('page') === '1'), true);
   assertEquals(state.calls.some(({ url }) => url.pathname === '/video/v1/assets' && url.searchParams.get('page') === '2'), true);
-  assertEquals(state.calls.some(({ url }) => url.pathname === '/video/v1/assets/snapshot-stale-asset'), false,
-    'the snapshot asset id is ignored');
+  assertEquals(recordedAssetDelete >= 0, true, 'the recorded asset id is removed first');
   assertEquals(state.calls.some(({ url }) => url.pathname === '/video/v1/assets/snapshot-stale-upload'), false,
     'the snapshot upload id is ignored');
   assertEquals(state.calls.some(({ url }) => url.pathname === '/video/v1/assets/live-asset-id' && url.search === ''), true);
@@ -272,7 +295,7 @@ Deno.test('Cleanup rereads the live upload, discovers passthrough assets on ever
 Deno.test('A waiting upload is cancelled after asset lookup', async () => {
   const { state, fetcher } = fixture({
     storagePages: [[]],
-    liveUpload: { mux_upload_id: 'live-upload-id', mux_asset_id: null },
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: 'live-upload-id', mux_asset_id: null },
     muxUploadBody: { data: { status: 'waiting' } },
     muxAssets: [[]],
   });
@@ -291,7 +314,7 @@ Deno.test('Mux upload GET 404 and absent Storage objects are successful cleanup 
   const { state, fetcher } = fixture({
     storagePages: [[]],
     storageDeleteStatus: 404,
-    liveUpload: { mux_upload_id: 'live-upload-id', mux_asset_id: null },
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: 'live-upload-id', mux_asset_id: null },
     muxUploadGetStatus: 404,
     muxAssets: [[]],
   });
@@ -305,7 +328,7 @@ Deno.test('Mux upload GET 404 and absent Storage objects are successful cleanup 
 Deno.test('A provider failure releases the lease for retry and leaves Story metadata alone', async () => {
   const { state, fetcher } = fixture({
     storagePages: [[]],
-    liveUpload: { mux_upload_id: 'live-upload-id', mux_asset_id: null },
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: 'live-upload-id', mux_asset_id: null },
     muxUploadGetStatus: 503,
   });
   const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
@@ -316,6 +339,96 @@ Deno.test('A provider failure releases the lease for retry and leaves Story meta
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
   assertEquals(state.calls.some(({ url }) => url.pathname === '/rest/v1/rpc/finish_story_deletion'), false);
   assertEquals(state.storyRowsTouched, false);
+});
+
+Deno.test('Purge uses the live upload shelf when the deleted Bookshelf differs', async () => {
+  const { state, fetcher } = fixture({
+    deletionBookshelfId: otherBookshelfId,
+    mediaBookshelfIds: [bookshelfId],
+    snapshotMediaPaths: [mediaPath],
+    liveBookshelfId: bookshelfId,
+    storagePages: [[{ name: '0000.mp4', id: 'synthetic-storage-a', metadata: { mimetype: 'video/mp4' } }]],
+    muxAssets: [[]],
+  });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
+  const listCalls = state.calls.filter(({ url }) => url.pathname === '/storage/v1/object/list/story-media');
+  assertEquals(listCalls.length, 1);
+  assertEquals(JSON.parse(listCalls[0].body ?? '{}').prefix, prefix,
+    'storage listing uses upload shelf A rather than deleted-link shelf B');
+  const storageDelete = state.calls.find(({ url, method }) =>
+    url.pathname === '/storage/v1/object/story-media' && method === 'DELETE');
+  assert((JSON.parse(storageDelete?.body ?? '{}').prefixes as string[]).includes(mediaPath),
+    'the media object under A is deleted');
+  const listed = state.calls.findIndex(({ url }) => url.pathname === '/storage/v1/object/list/story-media');
+  const markedBytes = state.calls.findIndex(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted'));
+  const finished = state.calls.findIndex(({ url }) => url.pathname.endsWith('/finish_story_deletion'));
+  assert(listed >= 0 && markedBytes > listed && finished > markedBytes,
+    'the row becomes done only after the upload shelf listing succeeds');
+});
+
+Deno.test('A failure listing any expected media shelf leaves the row failed, not done', async () => {
+  const { state, fetcher } = fixture({
+    deletionBookshelfId: otherBookshelfId,
+    mediaBookshelfIds: [bookshelfId, otherBookshelfId],
+    snapshotMediaPaths: [mediaPath],
+    liveBookshelfId: bookshelfId,
+    storagePages: [[{ name: '0000.mp4', id: 'synthetic-storage-a', metadata: { mimetype: 'video/mp4' } }]],
+    storageListFailurePrefix: otherPrefix,
+  });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  const listCalls = state.calls.filter(({ url }) => url.pathname === '/storage/v1/object/list/story-media');
+  assertEquals(listCalls.map(({ body }) => JSON.parse(body ?? '{}').prefix), [prefix, otherPrefix]);
+  assertEquals(state.failedCodes, ['storage_5xx']);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
+  assertEquals(state.storyRowsTouched, false);
+});
+
+Deno.test('An unresolved media shelf with snapshot paths fails closed', async () => {
+  const { state, fetcher } = fixture({
+    deletionBookshelfId: otherBookshelfId,
+    mediaBookshelfIds: [],
+    snapshotMediaPaths: ['unresolved-shelf/' + storyId + '/0000.mp4'],
+    liveUpload: null,
+  });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  assertEquals(state.failedCodes, ['media_shelf_unresolved']);
+  assertEquals(state.calls.some(({ url }) => url.pathname === '/storage/v1/object/list/story-media'), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
+});
+
+Deno.test('Mux passthrough search bound fails the row after deleting resolved asset ids', async () => {
+  const log: string[] = [];
+  const fullPage = Array.from({ length: 100 }, (_, index) => ({
+    id: 'synthetic-unrelated-asset-' + index,
+    passthrough: 'another-synthetic-story',
+  }));
+  const { state, fetcher } = fixture({
+    storagePages: [[]],
+    muxAssets: Array.from({ length: 10 }, () => fullPage),
+    muxTotalPages: 11,
+  });
+  const response = await deletionHandler(fetcher, (message) => log.push(message))(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  assertEquals(state.calls.filter(({ url }) => url.pathname === '/video/v1/assets').length, 10);
+  assertEquals(state.calls.some(({ url, method }) =>
+    url.pathname === '/video/v1/assets/live-asset-id' && method === 'DELETE'), true,
+  'resolved upload asset ids are deleted before the bounded fallback search');
+  assertEquals(state.failedCodes, ['mux_search_bounded']);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
+  assertEquals(log.includes('[story-cleanup] mux_search_bounded deletion=' + deletionId + ' story=' + storyId), true);
 });
 
 Deno.test('Sweep reports abandoned rows and retained-row purge count', async () => {

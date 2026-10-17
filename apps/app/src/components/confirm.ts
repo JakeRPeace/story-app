@@ -66,7 +66,9 @@ export function confirmStartFresh(): Promise<boolean> {
 export function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {
   const heading = isParent ? 'Remove “' + title + '” from this Bookshelf?' : 'Delete “' + title + '”?';
   const detail = isParent
-    ? 'It stays on other Bookshelves and can be restored here for 30 days.'
+    ? canRestore
+      ? 'Only you, the Parent, can restore this Story to this Bookshelf within 30 days.'
+      : 'This Story will be removed from this Bookshelf.'
     : canRestore
       ? 'This Story will be hidden everywhere and can be restored for 30 days.'
       : 'This Story will be deleted from this device.';

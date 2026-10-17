@@ -349,5 +349,37 @@ BEGIN
 END $$;
 DO $$ BEGIN RAISE NOTICE 'multishelf case 4: PASS'; END $$;
 
+-- Case 5: Parent A unlinks first; Parent B removes the last link. The queue
+-- records B as the removed Bookshelf and A as the upload media shelf.
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+SELECT public.unlink_story_from_bookshelf(
+  '10000000-0000-4000-8000-000000000100', '00000000-0000-4000-8000-000000000010'
+);
+RESET ROLE;
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000004","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000004';
+SELECT public.unlink_story_from_bookshelf(
+  '10000000-0000-4000-8000-000000000100', '00000000-0000-4000-8000-000000000012'
+);
+RESET ROLE;
+SET LOCAL ROLE service_role;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.story_deletions
+    WHERE story_id = '10000000-0000-4000-8000-000000000100'
+      AND bookshelf_id = '00000000-0000-4000-8000-000000000012'
+      AND media_bookshelf_ids = ARRAY['00000000-0000-4000-8000-000000000010']::uuid[]
+      AND '00000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000100/0000.mp4'
+        = ANY(media_paths)
+  ) THEN
+    RAISE EXCEPTION 'Last-link tombstone must queue A media after B removes the final link';
+  END IF;
+END $$;
+DO $$ BEGIN RAISE NOTICE 'multishelf case 5: PASS'; END $$;
+
 RESET ROLE;
 ROLLBACK;

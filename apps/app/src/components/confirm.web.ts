@@ -28,7 +28,9 @@ export async function confirmStartFresh(): Promise<boolean> {
 
 export async function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {
   return window.confirm(isParent
-    ? 'Remove “' + title + '” from this Bookshelf?\nIt stays on other Bookshelves and can be restored here for 30 days.'
+    ? 'Remove “' + title + '” from this Bookshelf?\n' + (canRestore
+      ? 'Only you, the Parent, can restore this Story to this Bookshelf within 30 days.'
+      : 'This Story will be removed from this Bookshelf.')
     : 'Delete “' + title + '”?\n' + (canRestore
       ? 'This Story will be hidden everywhere and can be restored for 30 days.'
       : 'This Story will be deleted from this device.'));

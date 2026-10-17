@@ -206,24 +206,33 @@ queueing; publication locks the same row and checks its expiry again.
 JWT and `{ action: "sweep" }` with either the `STORY_CLEANUP_CRON_SECRET`
 header (`x-story-cleanup-cron-secret`) or a service-role bearer. The scheduled
 sweep enqueues expirations, abandons exhausted rows, and claims up to 25 due
-rows using five-minute leases. It combines the tombstone snapshot with a
-paginated Storage listing of the entire
-`<bookshelf_id>/<story_id>/` prefix, then skips paths still referenced by
-another published Story. It rereads live Mux ids from `story_uploads`, looks up
-the current upload, and paginates Mux assets by `limit` and `page`, deleting
-assets whose passthrough is the Story id. A waiting upload is cancelled after
-assets are removed. Missing provider objects/assets/uploads count as success.
-Transient failures retry with backoff; the tenth failed attempt sets
+rows using five-minute leases. Each tombstone stores `media_bookshelf_ids`, the
+distinct upload shelf ids from `story_uploads` and UUID shelf prefixes parsed
+from its `media_paths` snapshot. Cleanup also rereads the live upload shelf,
+then paginates Storage under every distinct
+`<media_bookshelf_id>/<story_id>/` prefix. It allows only snapshot and listed
+paths under those prefixes, then skips paths still referenced by another
+published Story. If paths or a reservation exist but no media shelf can be
+resolved, cleanup records `media_shelf_unresolved`. It does not mark bytes
+deleted until every expected media prefix has listed successfully.
+
+Cleanup rereads live Mux ids from `story_uploads` and looks up the current
+upload. It deletes recorded and resolved upload asset ids first, then searches
+passthrough assets for the Story id for at most 10 pages. If more pages remain,
+the row fails with `mux_search_bounded` even after resolved ids were deleted;
+the failure stays visible for operator requeue. A waiting upload is cancelled
+after assets are removed. Missing provider objects/assets/uploads count as
+success. Transient failures retry with backoff; the tenth failed attempt sets
 `abandoned` while the Story remains hidden. The sweep response includes
 `deleted`, `pending`, `abandoned`, and `purged` counts. Each sweep purges
 `done` tombstones older than 30 days. Logs contain deletion ids and short
 status codes only.
 
-Operators can requeue a tombstone after fixing its underlying issue by calling
-service-role-only `public.requeue_story_deletion(target_deletion_id)`. It
-resets status to pending, attempts to zero, clears `last_error`, and makes the
-row due now; it does not change the original request time or reopen the undo
-window.
+Operators can requeue a tombstone after fixing its underlying issue, including
+`media_shelf_unresolved` or `mux_search_bounded`, by calling service-role-only
+`public.requeue_story_deletion(target_deletion_id)`. It resets status to
+pending, attempts to zero, clears `last_error`, and makes the row due now; it
+does not change the original request time or reopen the undo window.
 
 The function gateway has `verify_jwt = false` so cron-secret requests can reach
 the handler; the handler validates every delete JWT against Auth and rejects
@@ -250,8 +259,8 @@ The handler tests use mocked Fetch responses and synthetic identifiers:
 
 The app's `npm run test:sweep` also runs the complete Supabase function Deno
 suite through `apps/app/scripts/test-deno-functions.mjs`. It finds Deno on
-`PATH` or under `~/.deno/bin/`; if neither is installed, that step prints a
-skip message and succeeds.
+`PATH` or under `~/.deno/bin/`; if neither is installed, local runs print a
+skip message and succeed, while `CI=true` fails with an error.
 
 `SECURITY DEFINER` helpers belong in the non-exposed `private` schema, use a
 fixed empty `search_path`, and must be owned by a role with `BYPASSRLS` (the

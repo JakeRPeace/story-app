@@ -7,18 +7,23 @@ type Deletion = {
   id: string;
   story_id: string;
   bookshelf_id: string | null;
+  media_bookshelf_ids: string[] | null;
   status: 'pending' | 'bytes_deleted' | 'done' | 'failed' | 'abandoned';
   media_paths: string[] | null;
+  mux_asset_id: string | null;
+  mux_upload_id: string | null;
   requested_at: string;
   claimed_at: string | null;
   lease_until: string | null;
 };
-type FailureCode = 'storage_5xx' | 'storage_4xx' | 'storage_network' | 'mux_5xx' |
-  'mux_4xx' | 'mux_network' | 'database_5xx' | 'database_network' | 'database_invalid';
+type FailureCode = 'storage_5xx' | 'storage_4xx' | 'storage_network' | 'media_shelf_unresolved' |
+  'mux_5xx' | 'mux_4xx' | 'mux_network' | 'mux_search_bounded' |
+  'database_5xx' | 'database_network' | 'database_invalid';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STORAGE_PAGE_SIZE = 100;
 const STORAGE_DELETE_BATCH_SIZE = 100;
 const MUX_PAGE_SIZE = 100;
+const MAX_MUX_ASSET_PAGES = 10;
 
 class CleanupFailure extends Error {
   constructor(readonly code: FailureCode) { super(code); }
@@ -100,7 +105,7 @@ export function createStoryCleanupHandler(
     const readDeletion = async (id: string): Promise<Deletion> => {
       const url = restUrl('story_deletions');
       url.search = new URLSearchParams({
-        select: 'id,story_id,bookshelf_id,status,media_paths,requested_at,claimed_at,lease_until',
+        select: 'id,story_id,bookshelf_id,media_bookshelf_ids,status,media_paths,mux_asset_id,mux_upload_id,requested_at,claimed_at,lease_until',
         id: 'eq.' + id,
       }).toString();
       let response: Response;
@@ -115,9 +120,15 @@ export function createStoryCleanupHandler(
       }
       return rows[0] as Deletion;
     };
-    const readLiveUpload = async (storyId: string): Promise<{ mux_upload_id: string | null; mux_asset_id: string | null } | null> => {
+    const readLiveUpload = async (storyId: string): Promise<{
+      bookshelf_id: string | null;
+      mux_upload_id: string | null;
+      mux_asset_id: string | null;
+    } | null> => {
       const url = restUrl('story_uploads');
-      url.search = new URLSearchParams({ select: 'mux_upload_id,mux_asset_id', id: 'eq.' + storyId, limit: '1' }).toString();
+      url.search = new URLSearchParams({
+        select: 'bookshelf_id,mux_upload_id,mux_asset_id', id: 'eq.' + storyId, limit: '1',
+      }).toString();
       let response: Response;
       try { response = await fetcher(url, { headers: serviceHeaders }); }
       catch { throw new CleanupFailure('database_network'); }
@@ -129,12 +140,18 @@ export function createStoryCleanupHandler(
       if (rows.length === 0) return null;
       const row = rows[0];
       if (!row || typeof row !== 'object') throw new CleanupFailure('database_invalid');
+      const bookshelfId = (row as { bookshelf_id?: unknown }).bookshelf_id;
       const uploadId = (row as { mux_upload_id?: unknown }).mux_upload_id;
       const assetId = (row as { mux_asset_id?: unknown }).mux_asset_id;
-      if (!(uploadId === null || typeof uploadId === 'string') || !(assetId === null || typeof assetId === 'string')) {
+      if (!(bookshelfId === null || typeof bookshelfId === 'string') ||
+        !(uploadId === null || typeof uploadId === 'string') || !(assetId === null || typeof assetId === 'string')) {
         throw new CleanupFailure('database_invalid');
       }
-      return { mux_upload_id: uploadId, mux_asset_id: assetId };
+      return {
+        bookshelf_id: typeof bookshelfId === 'string' && uuid.test(bookshelfId) ? bookshelfId : null,
+        mux_upload_id: uploadId,
+        mux_asset_id: assetId,
+      };
     };
     const markFailed = async (id: string, code: FailureCode): Promise<boolean> => {
       let abandoned = false;
@@ -153,9 +170,7 @@ export function createStoryCleanupHandler(
       return rows.length;
     };
 
-    const listStoragePaths = async (story: Deletion): Promise<string[]> => {
-      if (!story.bookshelf_id || !uuid.test(story.bookshelf_id)) return [];
-      const prefix = story.bookshelf_id + '/' + story.story_id + '/';
+    const listStoragePaths = async (prefix: string): Promise<string[]> => {
       const paths = new Set<string>();
       for (let offset = 0; ; offset += STORAGE_PAGE_SIZE) {
         let response: Response;
@@ -181,7 +196,8 @@ export function createStoryCleanupHandler(
             throw new CleanupFailure('storage_4xx');
           }
           if ((row as { id?: unknown }).id === null && (row as { metadata?: unknown }).metadata == null) continue;
-          paths.add(storagePath(prefix, (row as { name: string }).name));
+          const path = storagePath(prefix, (row as { name: string }).name);
+          if (path.startsWith(prefix)) paths.add(path);
         }
         if (rows.length < STORAGE_PAGE_SIZE) break;
       }
@@ -208,15 +224,35 @@ export function createStoryCleanupHandler(
       if (deletion.status === 'abandoned') return { completed: false, abandoned: true };
       try {
         if (deletion.status !== 'bytes_deleted') {
-          const listedPaths = await listStoragePaths(deletion);
-          const prefix = deletion.bookshelf_id && uuid.test(deletion.bookshelf_id)
-            ? deletion.bookshelf_id + '/' + deletion.story_id + '/'
-            : null;
-          const candidatePaths = [...new Set([
-            ...(Array.isArray(deletion.media_paths) ? deletion.media_paths : []),
-            ...listedPaths,
-          ].filter((path): path is string =>
-            typeof path === 'string' && path.length > 0 && prefix !== null && path.startsWith(prefix)))];
+          // The tombstone's bookshelf_id is the link that was removed, not
+          // necessarily the shelf that owns the uploaded media.
+          const liveUpload = await readLiveUpload(deletion.story_id);
+          const snapshotPaths = Array.isArray(deletion.media_paths) ? deletion.media_paths : [];
+          const mediaShelfIds = new Set<string>();
+          if (Array.isArray(deletion.media_bookshelf_ids)) {
+            for (const bookshelfId of deletion.media_bookshelf_ids) {
+              if (typeof bookshelfId === 'string' && uuid.test(bookshelfId)) mediaShelfIds.add(bookshelfId);
+            }
+          } else if (deletion.media_bookshelf_ids !== null && deletion.media_bookshelf_ids !== undefined) {
+            throw new CleanupFailure('database_invalid');
+          }
+          for (const path of snapshotPaths) {
+            if (typeof path !== 'string' || path.length === 0) continue;
+            const bookshelfId = path.split('/', 1)[0];
+            if (uuid.test(bookshelfId)) mediaShelfIds.add(bookshelfId);
+          }
+          if (liveUpload?.bookshelf_id) mediaShelfIds.add(liveUpload.bookshelf_id);
+          const hasSnapshotPaths = snapshotPaths.some((path) => typeof path === 'string' && path.length > 0);
+          if (mediaShelfIds.size === 0 && (hasSnapshotPaths || liveUpload !== null)) {
+            throw new CleanupFailure('media_shelf_unresolved');
+          }
+          const prefixes = [...mediaShelfIds].sort().map((bookshelfId) => bookshelfId + '/' + deletion.story_id + '/');
+          const listedPaths: string[] = [];
+          // A row is not complete unless every known media shelf listed
+          // successfully. Any provider failure exits before bytes_deleted.
+          for (const prefix of prefixes) listedPaths.push(...await listStoragePaths(prefix));
+          const candidatePaths = [...new Set([...snapshotPaths, ...listedPaths].filter((path): path is string =>
+            typeof path === 'string' && path.length > 0 && prefixes.some((prefix) => path.startsWith(prefix))))];
           const sharedResult = await rpc('shared_story_media_paths', {
             target_story_id: deletion.story_id,
             candidate_paths: candidatePaths,
@@ -227,8 +263,6 @@ export function createStoryCleanupHandler(
           const shared = new Set(sharedResult as string[]);
           await deleteStoragePaths(candidatePaths.filter((path) => !shared.has(path)));
 
-          // Snapshot ids can be stale after retries. Read the reservation now.
-          const liveUpload = await readLiveUpload(deletion.story_id);
           const tokenId = env.MUX_TOKEN_ID;
           const tokenSecret = env.MUX_TOKEN_SECRET;
           if (!tokenId || !tokenSecret) throw new CleanupFailure('mux_4xx');
@@ -271,15 +305,28 @@ export function createStoryCleanupHandler(
             }
           }
 
-          const assetIds = new Set<string>();
-          if (liveUpload && liveUpload.mux_asset_id) assetIds.add(liveUpload.mux_asset_id);
-          if (uploadAssetId) assetIds.add(uploadAssetId);
-          let page = 1;
-          while (true) {
+          // Delete recorded and live upload asset ids first. The passthrough
+          // scan below is a bounded fallback for older or unrecorded assets.
+          const resolvedAssetIds = new Set<string>();
+          if (typeof deletion.mux_asset_id === 'string' && deletion.mux_asset_id.length > 0) {
+            resolvedAssetIds.add(deletion.mux_asset_id);
+          }
+          if (liveUpload && liveUpload.mux_asset_id) resolvedAssetIds.add(liveUpload.mux_asset_id);
+          if (uploadAssetId) resolvedAssetIds.add(uploadAssetId);
+          for (const assetId of resolvedAssetIds) {
+            await muxRequest('https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId), 'DELETE');
+          }
+
+          const fallbackAssetIds = new Set<string>();
+          let searchComplete = false;
+          for (let page = 1; page <= MAX_MUX_ASSET_PAGES; page += 1) {
             const assetsUrl = new URL('https://api.mux.com/video/v1/assets');
             assetsUrl.search = new URLSearchParams({ limit: String(MUX_PAGE_SIZE), page: String(page) }).toString();
             const assetsResponse = await muxRequest(assetsUrl.toString(), 'GET');
-            if (assetsResponse.status === 404) break;
+            if (assetsResponse.status === 404) {
+              searchComplete = true;
+              break;
+            }
             let assetsBody: unknown;
             try { assetsBody = await assetsResponse.json(); }
             catch { throw new CleanupFailure('mux_4xx'); }
@@ -291,22 +338,27 @@ export function createStoryCleanupHandler(
               const asset = value as { id?: unknown; passthrough?: unknown };
               if (asset.passthrough === deletion.story_id) {
                 if (typeof asset.id !== 'string' || asset.id.length === 0) throw new CleanupFailure('mux_4xx');
-                assetIds.add(asset.id);
+                if (!resolvedAssetIds.has(asset.id)) fallbackAssetIds.add(asset.id);
               }
             }
             const pagination = (assetsBody as { pagination?: unknown }).pagination;
             const totalPages = pagination && typeof pagination === 'object'
               ? (pagination as { total_pages?: unknown }).total_pages : undefined;
-            if (typeof totalPages === 'number' && Number.isFinite(totalPages)) {
-              if (page >= totalPages) break;
-            } else if (data.length < MUX_PAGE_SIZE) {
+            const hasMore = typeof totalPages === 'number' && Number.isFinite(totalPages)
+              ? page < totalPages
+              : data.length >= MUX_PAGE_SIZE;
+            if (!hasMore) {
+              searchComplete = true;
               break;
             }
-            page += 1;
           }
 
-          for (const assetId of assetIds) {
+          for (const assetId of fallbackAssetIds) {
             await muxRequest('https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId), 'DELETE');
+          }
+          if (!searchComplete) {
+            logger('[story-cleanup] mux_search_bounded deletion=' + deletion.id + ' story=' + deletion.story_id);
+            throw new CleanupFailure('mux_search_bounded');
           }
           if (uploadUrl && uploadStatus === 'waiting') await muxRequest(uploadUrl + '/cancel', 'PUT');
           await rpc('mark_story_deletion_bytes_deleted', { target_deletion_id: deletion.id });

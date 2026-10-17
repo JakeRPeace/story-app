@@ -14,6 +14,10 @@ function works(command) {
 
 const deno = works('deno') ? 'deno' : works(localDeno) ? localDeno : undefined;
 if (!deno) {
+  if (process.env.CI === 'true') {
+    console.error('Deno is required in CI to run Supabase function tests');
+    process.exit(1);
+  }
   console.log('Deno not found; skipping Supabase function tests');
   process.exit(0);
 }

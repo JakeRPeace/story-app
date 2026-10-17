@@ -14,6 +14,7 @@ create table public.story_deletions (
   attempts integer not null default 0 check (attempts >= 0),
   last_error text check (last_error is null or (char_length(last_error) <= 200 and last_error ~ '^[a-z0-9_-]+$')),
   media_paths text[] not null default '{}',
+  media_bookshelf_ids uuid[] not null default '{}',
   mux_asset_id text,
   mux_upload_id text,
   requested_at timestamptz not null default now(),
@@ -169,6 +170,7 @@ declare
   linked_bookshelf_id uuid;
   upload_bookshelf_id uuid;
   unshared_paths text[];
+  media_bookshelf_ids uuid[];
   asset_id text;
   upload_id text;
   requested_time timestamptz := now();
@@ -220,11 +222,24 @@ begin
         and candidates.path = any(coalesce(other_story.media_paths, '{}'::text[]))
     )
   ) p;
+  select coalesce(array_agg(distinct shelves.bookshelf_id order by shelves.bookshelf_id), '{}'::uuid[])
+    into media_bookshelf_ids
+  from (
+    select upload_bookshelf_id as bookshelf_id
+    union all
+    select case
+      when split_part(paths.path, '/', 1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        then split_part(paths.path, '/', 1)::uuid
+      else null
+    end as bookshelf_id
+    from unnest(coalesce(unshared_paths, '{}'::text[])) as paths(path)
+  ) shelves
+  where shelves.bookshelf_id is not null;
   insert into public.story_deletions
-    (story_id, bookshelf_id, requested_by, reason, media_paths, mux_asset_id, mux_upload_id,
+    (story_id, bookshelf_id, requested_by, reason, media_paths, media_bookshelf_ids, mux_asset_id, mux_upload_id,
      requested_at, next_attempt_at)
   values
-    (target_story_id, linked_bookshelf_id, caller_id, 'story_deleted', unshared_paths, asset_id, upload_id,
+    (target_story_id, linked_bookshelf_id, caller_id, 'story_deleted', unshared_paths, media_bookshelf_ids, asset_id, upload_id,
      requested_time, requested_time + interval '30 days')
   on conflict (story_id) do nothing returning id into deletion_id;
   if deletion_id is null then
@@ -272,6 +287,7 @@ declare
   active_links bigint;
   source_bookshelf_id uuid;
   unshared_paths text[];
+  media_bookshelf_ids uuid[];
   asset_id text;
   upload_id text;
   deletion_id uuid;
@@ -326,11 +342,24 @@ begin
           and candidates.path = any(coalesce(other_story.media_paths, '{}'::text[]))
       )
     ) p;
+    select coalesce(array_agg(distinct shelves.bookshelf_id order by shelves.bookshelf_id), '{}'::uuid[])
+      into media_bookshelf_ids
+    from (
+      select source_bookshelf_id as bookshelf_id
+      union all
+      select case
+        when split_part(paths.path, '/', 1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          then split_part(paths.path, '/', 1)::uuid
+        else null
+      end as bookshelf_id
+      from unnest(coalesce(unshared_paths, '{}'::text[])) as paths(path)
+    ) shelves
+    where shelves.bookshelf_id is not null;
     insert into public.story_deletions
-      (story_id, bookshelf_id, requested_by, reason, media_paths, mux_asset_id, mux_upload_id,
+      (story_id, bookshelf_id, requested_by, reason, media_paths, media_bookshelf_ids, mux_asset_id, mux_upload_id,
        requested_at, next_attempt_at)
     values
-      (target_story_id, target_bookshelf_id, caller_id, 'last_link_removed', unshared_paths, asset_id, upload_id,
+      (target_story_id, target_bookshelf_id, caller_id, 'last_link_removed', unshared_paths, media_bookshelf_ids, asset_id, upload_id,
        removed_time, removed_time + interval '30 days')
     on conflict (story_id) do nothing returning id into deletion_id;
     if deletion_id is null then
@@ -400,6 +429,7 @@ declare
   queued bigint := 0;
   reservation public.story_uploads%rowtype;
   expired_paths text[];
+  media_bookshelf_ids uuid[];
   insertion_count bigint;
 begin
   for reservation in
@@ -421,11 +451,24 @@ begin
           select 1 from public.stories s
           where o.name = any(coalesce(s.media_paths, '{}'::text[]))
         );
+      select coalesce(array_agg(distinct shelves.bookshelf_id order by shelves.bookshelf_id), '{}'::uuid[])
+        into media_bookshelf_ids
+      from (
+        select reservation.bookshelf_id as bookshelf_id
+        union all
+        select case
+          when split_part(paths.path, '/', 1) ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            then split_part(paths.path, '/', 1)::uuid
+          else null
+        end as bookshelf_id
+        from unnest(coalesce(expired_paths, '{}'::text[])) as paths(path)
+      ) shelves
+      where shelves.bookshelf_id is not null;
       insert into public.story_deletions
-        (story_id, bookshelf_id, requested_by, reason, media_paths, mux_asset_id, mux_upload_id,
+        (story_id, bookshelf_id, requested_by, reason, media_paths, media_bookshelf_ids, mux_asset_id, mux_upload_id,
          requested_at, next_attempt_at)
       values
-        (reservation.id, reservation.bookshelf_id, null, 'reservation_expired', expired_paths,
+        (reservation.id, reservation.bookshelf_id, null, 'reservation_expired', expired_paths, media_bookshelf_ids,
          reservation.mux_asset_id, reservation.mux_upload_id, now(), now())
       on conflict (story_id) do nothing;
       get diagnostics insertion_count = row_count;
@@ -589,7 +632,7 @@ revoke all on function public.request_story_deletion(uuid), public.restore_story
   from public, anon;
 grant execute on function public.request_story_deletion(uuid), public.restore_story_deletion(uuid),
   public.unlink_story_from_bookshelf(uuid, uuid), public.restore_story_bookshelf_link(uuid, uuid)
-  to anon, authenticated;
+  to authenticated;
 revoke all on function public.shared_story_media_paths(uuid, text[]) from public, anon, authenticated;
 grant execute on function public.shared_story_media_paths(uuid, text[]) to service_role;
 
