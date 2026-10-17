@@ -13,7 +13,7 @@
 |---|---|
 | Set operating region, residency needs, video retention/backup, storage cost envelope, and scale; these constrain provider choice | Register A-08 |
 | A-05 retention default is approved but gated on A-08 and legal review (COPPA/GDPR, child-data ownership, backup retention) | Register A-05; PRD §16 item 8 |
-| Erasure deletes media everywhere: thumbnails, playback versions, CDN and offline copies; 30-day recovery window; formal erasure within 30 days; restores reapply later deletions | Register A-05 |
+| Erasure deletes media everywhere: thumbnails, playback versions, CDN and offline copies; 30-day recovery window (soft delete or last unlink, then purge of rows, Storage prefix, and Mux assets by passthrough; Jake, 2026-10-16); formal erasure within 30 days; restores reapply later deletions | Register A-05 |
 | A child has no account; the Parent's account/device is used for child viewing | Register, "Decisions already reflected in the product baseline"; PRD §4 "Child" |
 | Parent account deletion removes their Library, Bookshelves, and child data | Register A-05 |
 | Private media, no public permanent URLs; playback only after authorization | Platform rec, "A suitable initial architecture boundary" item 4 |
@@ -56,7 +56,7 @@ Mux Free has a 10 stored-asset cap and 100,000 delivery minutes per month; basic
 
 1. **Region:** US only for the invite-only US beta. Invited EU/UK families stay on US hosting with transfer terms (DPF or SCCs plus UK addendum), a GDPR-ready notice, and probably a DPIA. Add an EU region only if the EU becomes a target market.
 2. **Account holder and consent:** the Parent is the account holder and contact for the child's name, avatar, and Bookshelf. Treat COPPA as applying; get verifiable parental consent when the Parent creates the Bookshelf, before any Reader can add Stories.
-3. **Whose data:** a Reader's recording of a child is both the Reader's (face, voice) and the child's. Either the Reader (A-05 "Also delete my Stories" or support) or the Parent (delete the Story) can trigger full deletion without the other's consent. Rule: no face or voice recognition, ever, without a new decision.
+3. **Whose data:** a Reader's recording of a child is both the Reader's (face, voice) and the child's. The owning Reader can delete the Story in the app (or via A-05 "Also delete my Stories"): soft delete, 30-day restore, then a full purge of rows, Storage, and Mux assets. The Parent can remove it from their own Bookshelf at any time, which ends that child's access; once a Story has no Bookshelf links left it enters the same 30-day purge (Jake, 2026-10-16). Neither needs the other's consent, and neither can affect another family's Bookshelf. Rule: no face or voice recognition, ever, without a new decision.
 4. **Backups:** ageing out within 30 days is acceptable if erasure is live immediately, restores reapply the deletion log before going live, and backups are encrypted, access-restricted, and used only for disaster recovery.
 5. **Vendor deletion windows:** unknown until confirmed in writing. Mux's public DPA gives 30 days to confirm deletion of account data at termination and excludes archived backups; no per-asset backup window is stated. Mux Data keeps pseudonymized views up to 100 days. Supabase backup retention depends on plan and point-in-time recovery. Require ≤30 days (≤35 at most) from each vendor or record the gap.
 6. **DPAs:** sign one with every processor before real family data (see "Processors and terms"). US-only users need no transfer terms; EU/UK users need DPF/SCCs.

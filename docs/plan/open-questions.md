@@ -4,7 +4,7 @@ The roadmap resolves choices supported by the PRD, Jake's decisions, the A-06/A-
 
 ## For Jake
 
-No blocking items. Resolved 2026-10-15 (Jake, relayed by Zidane): Story title editing at any time by the owning Reader; email invites with 7-day expiry, in-app-only Parent notifications, and removed-Reader access are decided.
+No blocking items. Resolved 2026-10-16 (Jake, relayed by Zidane): only the owning Reader deletes a Story (soft delete, 30-day undo, full purge); a Parent removes it from their own Bookshelf only; a Story's last unlink starts the same purge. Resolved 2026-10-15 (Jake, relayed by Zidane): Story title editing at any time by the owning Reader; email invites with 7-day expiry, in-app-only Parent notifications, and removed-Reader access are decided.
 
 **Deferred with triggers (not blocking):**
 

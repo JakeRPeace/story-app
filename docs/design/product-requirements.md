@@ -570,8 +570,8 @@ One account can be both Parent and Reader. There is no permanent role selection.
 | View Readers | Yes | No |
 | Invite Readers | Yes | No |
 | Remove Reader access | Yes | No |
-| Remove a Story from this Bookshelf | Yes | No |
-| Delete a Story everywhere | Yes | No |
+| Remove a Story from this Bookshelf | Yes (own Bookshelf only) | No |
+| Delete a Story everywhere | No (Jake, 2026-10-16) | Own Stories only |
 | Add an existing Story to another Bookshelf | Yes | No |
 | Create child/Bookshelf | Yes | No |
 
@@ -609,14 +609,16 @@ One account can be both Parent and Reader. There is no permanent role selection.
 
 ### 10.6 Removal and deletion
 
-There are two distinct Parent-only actions:
+There are two distinct actions (Jake, 2026-10-16, relayed by Zidane):
 
-1. **Remove from Bookshelf:** removes the Story only from the current child's Bookshelf.
-2. **Delete Story:** removes live access to the Story everywhere it is available immediately. Under A-05, ordinary user deletion has a 30-day recovery window and formal erasure completes within 30 days; final erasure removes every copy. Confirmation and recovery follow P-05: confirm screen that names the Story, then 30-day Undo through Recently Deleted.
+1. **Remove from this Bookshelf (Parent):** unlinks the Story from the current child's Bookshelf only (one story_bookshelves row). It never affects other Bookshelves or other families. Jake prefers an undo here if cheap to build: after removal, show **Undo**, which restores the link (**Assumption (logged)**). Confirm copy (**Assumption (logged)**): **Remove this Story from Bitsy's Bookshelf?** / *It stays on any other Bookshelf it's on.* / **Cancel**, **Remove**.
+2. **Delete Story (owning Reader only):** a soft delete. The Story is hidden everywhere right away and listed in the Reader's Recently Deleted, where it can be restored within 30 days (P-05: confirm screen that names the Story first). After 30 days a server sweep purges database rows; every Storage object under the Story prefix, including orphaned unpublished segments and objects not listed in media_paths; and Mux assets found by passthrough (the Story ID), including assets never recorded in the database.
+
+When a Story's last Bookshelf link is removed, it enters the same 30-day purge. Removed Readers and other families can do neither.
 
 True deletion has broader consequences and must be hard to reach, clearly named, and require explicit confirmation. It should not be the prominent player action.
 
-Deleting a Bookshelf removes it and its Story access from that Parent's Library. Stories shared with other Bookshelves remain there. Confirmation copy:
+Deleting a Bookshelf removes it and its Story access from that Parent's Library. Stories shared with other Bookshelves remain there; a Story left with no Bookshelf links enters the 30-day purge (Jake, 2026-10-16). Confirmation copy:
 
 > **Delete Bitsy's Bookshelf?**  
 > This will remove the Bookshelf and its Stories from your Library.  
@@ -630,8 +632,8 @@ Destructive action: **Delete Bookshelf**.
 - A Story is either a **Book Reading** associated with one eligible public-domain Book or a **Personal Story** associated with an optional title and prompt.
 - The MVP must not offer, promote, or provide search results for copyrighted books. Any manually entered Book Reading must be limited to a book that is public domain in the product's supported territory.
 - After submission, the Reader can watch their own Story, see Bookshelves it was sent to, and record another Story.
-- A Reader cannot edit a submitted Story (except its Story title, which the owning Reader may edit at any time; Jake, 2026-10-15), change its Book or Personal Story details or recipient, remove it from a Bookshelf, delete it, or replace it.
-- If a Reader made a mistake, they record a new Story. The Parent can remove the incorrect Story from a Bookshelf.
+- A Reader cannot edit a submitted Story (except its Story title, which the owning Reader may edit at any time; Jake, 2026-10-15), change its Book or Personal Story details or recipient, remove it from a Bookshelf, or replace it. The owning Reader can delete their own Story (soft delete with 30-day undo, then full purge; Jake, 2026-10-16, relayed by Zidane); a removed Reader cannot.
+- If a Reader made a mistake, they can delete it and record a new Story. The Parent can remove the incorrect Story from their Bookshelf.
 - Multiple recordings of the same book are allowed and meaningful; the same book does not mean a duplicate Story.
 - Accidental duplicate submission caused by retries/network behavior must result in only one Story and one user-facing success outcome.
 - Ordinary Reader account deletion keeps previously submitted Stories on Bookshelves and attributed to the Reader name where available. A formal erasure request, including opting into “Also delete my Stories,” deletes that Reader's Stories under A-05.
@@ -736,7 +738,7 @@ These decisions are not blockers to the product model but should be resolved bef
 3. **Public-domain book source behavior:** Decided 2026-10-15 (P-02): Open Library, US only, with manual entry as the fallback; search and manual entry share the same US public-domain eligibility rule.
 4. **Manual-book visual fallback:** Assumption (logged): original watercolor tile with a large initial and “Book” badge; Personal Stories use a heart and “Personal Story” badge.
 5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only (decided by Jake, 2026-10-15), as described in §12.
-6. **Story deletion confirmation:** Decided 2026-10-15 (P-05): confirm screen that names the Story, then 30-day Undo through Recently Deleted. A-05 supplies the 30-day recovery and erasure timing.
+6. **Story deletion confirmation:** Decided 2026-10-15 (P-05): confirm screen that names the Story, then 30-day Undo through Recently Deleted. Decided 2026-10-16 (Jake): only the owning Reader deletes a Story (soft delete, 30-day restore, full purge); a Parent removes it from their own Bookshelf; a Story with no links left enters the same purge (§10.6).
 7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are **deferred (Jake, 2026-10-15)** until measured on a physical phone (Roadmap 8); keep them as working values until then; use a clear Reader-facing explanation.
 8. **Privacy and retention policy:** A-05 default approved 2026-10-14; A-08 US-only invite beta with A-05 retention approved 2026-10-15 (Jake), gated on Freya and counsel sign-off before real family media.
 9. **Accessibility and supported-device requirements:** Decided 2026-10-14 / 2026-10-15 (A-07): phones only (no iPad); iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1.
