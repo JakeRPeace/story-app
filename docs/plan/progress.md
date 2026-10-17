@@ -49,7 +49,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
-| A-05 cloud deletion, stacked on #54 | In progress | This worktree, stacked on #54 | Adds the tombstone queue, Reader-only request path, hidden-pending RLS, Storage/Mux cleanup Edge Function, retries, and synthetic SQL/Deno/app coverage. No hosted migration, deployment, secrets, or schedule have been applied. Zidane's hosted steps are in [supabase/README.md](../../supabase/README.md#a-05-cloud-deletion-handoff-for-zidane-stacked-on-54). |
+| A-05 cloud deletion, stacked on #54 | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (draft, `vivi/cloud-delete`, stacked on #54) | Adds the tombstone queue, Reader-only request path, hidden-pending RLS, Storage/Mux cleanup Edge Function, retries, and synthetic SQL/Deno/app coverage. No hosted migration, deployment, secrets, or schedule have been applied. Zidane's hosted steps are in [supabase/README.md](../../supabase/README.md#a-05-cloud-deletion-handoff-for-zidane-stacked-on-54). |
 
 ## Draft PR — Story title plan and PRD gap audit (garnet/story-title-plan)
 
