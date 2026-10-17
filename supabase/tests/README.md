@@ -15,7 +15,9 @@ eligibility, shared-path exclusion, leases, requeue, retention, and the
 bytes-deleted finish gate. `story-multishelf.sql` prints one PASS notice for
 each Parent unlink, cross-Bookshelf denial, last-link restore, and Reader
 global-delete case; it verifies that removing one link preserves the Story and
-media for the other Bookshelf.
+media for the other Bookshelf. `story-bookshelf-picker.sql` checks publishing
+one Story to three active Reader Bookshelves, retry idempotency, and rejection
+of non-member, pending, removed, and other-Reader targets.
 
 ## Existing local Supabase stack
 
@@ -29,7 +31,8 @@ supabase db reset
 ```
 
 This helper requires Docker, the Supabase CLI, and `psql`. It runs
-`supabase/tests/rls.sql`, `story-deletion.sql`, and `story-multishelf.sql`
+`supabase/tests/rls.sql`, `story-deletion.sql`, `story-multishelf.sql`, and
+`story-bookshelf-picker.sql`
 against `127.0.0.1:54322` by default; set
 `SUPABASE_TEST_DATABASE_URL` to select a different local test database. Do not
 run `supabase db reset` against a hosted project.
@@ -56,7 +59,8 @@ database on host port 54322 and gives the GoTrue container a
 It also runs the migration entrypoint from pinned `supabase/storage-api:v1.74.0`
 to install the actual Storage schema without starting the Storage API.
 It then applies repository migrations in filename order,
-`supabase/seed.sql`, and this directory's `rls.sql` and `story-deletion.sql`, all with
+`supabase/seed.sql`, and this directory's `rls.sql`, `story-deletion.sql`,
+`story-multishelf.sql`, and `story-bookshelf-picker.sql`, all with
 `ON_ERROR_STOP`. The script checks that every public table has RLS enabled and
 forced, then removes its container on exit. Set
 `SUPABASE_RLS_CONTAINER_NAME` to use another container name. It refuses to
@@ -67,7 +71,8 @@ reuse a container name that already exists.
 The operator must explicitly supply `SUPABASE_PROJECT_REF` and privately provide
 `SUPABASE_ACCESS_TOKEN` to `scripts/test-supabase-rls-hosted.sh`. It checks public
 RLS/helper/grant metadata and runs `rls.sql` (including `storage-rls.sql` via
-`\ir`), `story-deletion.sql`, and `story-multishelf.sql` with synthetic fixtures
+`\ir`), `story-deletion.sql`, `story-multishelf.sql`, and
+`story-bookshelf-picker.sql` with synthetic fixtures
 that roll back. Hosted has no `seed.sql` applied, so the script inlines
 `supabase/seed.sql` right after each suite's opening `BEGIN;`; the seed rows
 roll back with the suite and are never left on hosted. It never prints raw Management API responses. The exact

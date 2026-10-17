@@ -14,16 +14,19 @@ export const people: Person[] = [
 export const children: Child[] = [
   { id: 'child-bitsy', name: 'Bitsy' },
   { id: 'child-sample-b', name: 'Sample Child B' },
+  { id: 'child-wren', name: 'Wren' },
 ];
 
 export const bookshelves: Bookshelf[] = [
   { id: 'bookshelf-bitsy', childId: 'child-bitsy', ownerId: 'person-parent' },
   { id: 'bookshelf-sample-b', childId: 'child-sample-b', ownerId: 'person-parent' },
+  { id: 'bookshelf-wren', childId: 'child-wren', ownerId: 'person-parent' },
 ];
 
 export const readerRelationships: ReaderRelationship[] = [
   { personId: 'person-grandma', bookshelfId: 'bookshelf-bitsy', status: 'active' },
   { personId: 'person-grandma', bookshelfId: 'bookshelf-sample-b', status: 'active' },
+  { personId: 'person-grandma', bookshelfId: 'bookshelf-wren', status: 'active' },
   { personId: 'person-aunt-sarah', bookshelfId: 'bookshelf-bitsy', status: 'active' },
 ];
 

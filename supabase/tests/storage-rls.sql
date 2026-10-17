@@ -18,7 +18,7 @@ BEGIN
     RAISE EXCEPTION 'Expected all five restrictive Storage boundaries';
   END IF;
   IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname IN ('begin_story_upload', 'publish_story_upload') AND p.prosecdef) THEN
+    WHERE n.nspname = 'public' AND p.proname IN ('begin_story_upload', 'publish_story_upload', 'publish_story_upload_to_bookshelves') AND p.prosecdef) THEN
     RAISE EXCEPTION 'Publishing API must run as the caller with RLS';
   END IF;
   IF has_column_privilege('authenticated', 'public.story_uploads', 'id', 'INSERT') THEN

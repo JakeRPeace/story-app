@@ -7,6 +7,7 @@ export const STORY_MEDIA_MAX_SEGMENTS = 20;
 export interface StoryMediaUpload {
   submissionId: string;
   bookshelfId: string;
+  bookshelfIds: string[];
   readerId: string;
   title?: string;
   note: null;

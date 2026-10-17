@@ -18,7 +18,7 @@ export function useStoryRepository() {
 export { useAppStories } from './use-app-stories';
 
 /** Return the hosted id for navigation; local mode preserves existing behavior. */
-export async function submitDraft(id: string, readerId?: string, options?: { title?: string; note?: string }): Promise<string> {
+export async function submitDraft(id: string, readerId?: string, options?: { title?: string; note?: string; bookshelfIds?: readonly string[] }): Promise<string> {
   if (!supabaseStoriesSelected) {
     await finishDraft(id, readerId, options);
     return id;

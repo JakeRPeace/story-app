@@ -2187,6 +2187,20 @@ export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
   if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
   return { kind: 'unavailable' };
 };
+export const filterActiveReaderBookshelves = bookshelves => bookshelves.filter(shelf => shelf.viewerRole === 'reader');
+export const initialBookshelfSelection = (bookshelves, startedId) => bookshelves.length
+  ? [bookshelves.some(shelf => shelf.id === startedId) ? startedId : bookshelves[0].id] : [];
+export const shouldShowBookshelfPicker = bookshelves => bookshelves.length > 1;
+export const canPublishToBookshelves = (selected, startedId, shelves) => selected.includes(startedId)
+  && selected.length > 0 && selected.every(id => shelves.some(shelf => shelf.id === id));
+export const toggleBookshelfSelection = (selected, id, shelves, requiredId) => {
+  const allowed = new Set(shelves.map(shelf => shelf.id));
+  const result = [...new Set(selected)].filter(value => allowed.has(value));
+  if (requiredId && allowed.has(requiredId) && !result.includes(requiredId)) result.unshift(requiredId);
+  if (!allowed.has(id) || id === requiredId) return result;
+  if (result.includes(id)) return result.length <= 1 ? result : result.filter(value => value !== id);
+  return [...result, id];
+};
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const draftNotice = () => null;
 export const isDraftReminderDismissed = async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed';
@@ -2197,6 +2211,7 @@ export const Palette = {}, Radii = {}, SpacingScale = {}, FontFamily = { bodySem
 export const Pressable = 'Pressable', ScrollView = 'ScrollView', View = 'View', SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView';
 export const Keyboard = { dismiss() {} };
 export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton';
+export const BookshelfPicker = 'BookshelfPicker';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', StoryCard = 'StoryCard';
 export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder', DraftReview = 'DraftReview';
 export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlaybackSource(...args);
@@ -2239,7 +2254,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       ...repo.useLocalStories().repository,
       getDefaultBookshelf: () => ({ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }),
       getBookshelf: (id) => id === bookshelfId ? ({ id, name: 'Bookshelf', childName: 'Child' }) : undefined,
-      listBookshelves: () => [{ id: bookshelfId, name: 'Bookshelf', childName: 'Child' }],
+      listBookshelves: () => [{ id: bookshelfId, name: 'Bookshelf', childName: 'Child', viewerRole: 'reader' }],
     } };
   };
   for (const platform of ['native', 'web']) {
@@ -2351,8 +2366,8 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     uiState.bookshelfId = '';
     const recordRepository = uiState.snapshot.repository;
     recordRepository.listBookshelves = () => [
-      { id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy' },
-      { id: 'bookshelf-sample-b', name: "Sample Child B's Bookshelf", childName: 'Sample Child B' },
+      { id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy', viewerRole: 'reader' },
+      { id: 'bookshelf-sample-b', name: "Sample Child B's Bookshelf", childName: 'Sample Child B', viewerRole: 'reader' },
     ];
     uiState.os = 'ios';
     let picker = Record();
@@ -2365,7 +2380,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
     assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
     uiState.bookshelfId = '';
-    recordRepository.listBookshelves = () => [{ id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy' }];
+    recordRepository.listBookshelves = () => [{ id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy', viewerRole: 'reader' }];
     picker = Record();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
     assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);

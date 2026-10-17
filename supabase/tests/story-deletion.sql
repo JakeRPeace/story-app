@@ -19,10 +19,10 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.bookshelves (id, owner_id, child_name)
-VALUES ('00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000005', 'Test Other Family')
+VALUES ('00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-000000000005', 'Test Other Family')
 ON CONFLICT (id) DO NOTHING;
 INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status)
-VALUES ('00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000005', 'parent', 'active')
+VALUES ('00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-000000000005', 'parent', 'active')
 ON CONFLICT (bookshelf_id, user_id) DO NOTHING;
 
 INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status)

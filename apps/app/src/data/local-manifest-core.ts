@@ -10,6 +10,8 @@ export type ManifestRecord = {
   id: string;
   readerId: string;
   bookshelfId: string;
+  /** Final Story links; drafts continue to use bookshelfId as their recording origin. */
+  bookshelfIds?: string[];
   state: 'draft' | 'finished';
   recovered?: boolean;
   /** Some saved media was lost; keep the warning after the storage check is repaired. */
@@ -240,6 +242,7 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     /^local-[a-z0-9-]+$/.test(record.id) &&
     typeof record.readerId === 'string' &&
     typeof record.bookshelfId === 'string' &&
+    (record.bookshelfIds === undefined || (Array.isArray(record.bookshelfIds) && record.bookshelfIds.every((id) => typeof id === 'string'))) &&
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.recoveryIncomplete === undefined || typeof record.recoveryIncomplete === 'boolean') &&

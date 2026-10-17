@@ -200,7 +200,8 @@ export async function getSupabaseClient() { return activeClient; }
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
   const upload = {
-    submissionId: 'local-test-submission', bookshelfId: 'test-shelf', readerId: reader.id,
+    submissionId: 'local-test-submission', bookshelfId: 'test-shelf',
+    bookshelfIds: ['test-shelf', 'test-shelf-b', 'test-shelf-c'], readerId: reader.id,
     title: `  ${'x'.repeat(61)}  `, note: '  Synthetic\u0000 note  ', mediaSource: 101, fileCount: 2,
     async readFile(index) { return new Uint8Array([index + 1]).buffer; },
   };
@@ -251,7 +252,7 @@ export async function getSupabaseClient() { return activeClient; }
     async rpc(name, args) {
       uploadEvents.push([name, args]);
       if (name === 'begin_story_upload') return { data: hostedId, error: null };
-      assert.equal(name, 'publish_story_upload');
+      assert.equal(name, 'publish_story_upload_to_bookshelves');
       if (failFinalize) return { data: null, error: new Error('Synthetic finalization failure') };
       finalized = true;
       return { data: hostedId, error: null };
@@ -267,7 +268,7 @@ export async function getSupabaseClient() { return activeClient; }
     assert.equal(uploadedObjects.size, 0);
   }
   await assert.rejects(supabaseStoryRepository.publishStory(upload), /^Error: Your Story is still here\. Please try again\.$/);
-  assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload'), false,
+  assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload_to_bookshelves'), false,
     'partial media upload must never publish the Story');
   const firstPaths = uploadEvents.filter(([name]) => name === 'object').map(([, path]) => path);
   uploadEvents.length = 0;
@@ -280,7 +281,7 @@ export async function getSupabaseClient() { return activeClient; }
   uploadEvents.length = 0;
   failLookup = true;
   await assert.rejects(supabaseStoryRepository.publishStory(upload), /Your Story is still here/);
-  assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload'), false,
+  assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload_to_bookshelves'), false,
     'an upload error with an unverified existing object must not publish');
   failLookup = false;
   uploadEvents.length = 0;
@@ -295,6 +296,8 @@ export async function getSupabaseClient() { return activeClient; }
   assert.equal(publishArguments.story_title, 'x'.repeat(60));
   assert.equal(publishArguments.story_note, null, 'publication must ignore any supplied local note');
   assert.deepEqual(publishArguments.target_media_paths, firstPaths);
+  assert.deepEqual(publishArguments.target_bookshelf_ids, ['test-shelf', 'test-shelf-b', 'test-shelf-c'],
+    'the repository sends all three picked Bookshelf ids to the new RPC');
   uploadEvents.length = 0;
   assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
   assert.deepEqual(uploadEvents.map(([name]) => name), ['begin_story_upload'],
@@ -326,7 +329,7 @@ export async function getSupabaseClient() { return activeClient; }
   }
   uploadEvents.length = 0;
   assert.equal(await supabaseStoryRepository.publishStory({ ...upload, fileCount: 20 }), hostedId);
-  assert.equal(uploadEvents.find(([name]) => name === 'publish_story_upload')[1].target_media_paths.length, 20,
+  assert.equal(uploadEvents.find(([name]) => name === 'publish_story_upload_to_bookshelves')[1].target_media_paths.length, 20,
     'the client accepts the twenty-segment boundary');
 
   let signingError = false;

@@ -11,6 +11,14 @@ import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { CameraRecorder, type CameraRecorderHandle } from '@/components/record/camera-recorder';
 import { DraftReview } from '@/components/record/draft-review';
+import { BookshelfPicker } from '@/components/record/bookshelf-picker';
+import {
+  canPublishToBookshelves,
+  filterActiveReaderBookshelves,
+  initialBookshelfSelection,
+  shouldShowBookshelfPicker,
+  toggleBookshelfSelection,
+} from '@/components/record/bookshelf-picker-state';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
 import {
@@ -36,10 +44,12 @@ export default function RecordScreen() {
   const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
   const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
   const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
-  const bookshelfOptions = viewer?.role === 'reader' ? repository.listBookshelves(viewer)
-    .filter((shelf) => !shelf.viewerRole || shelf.viewerRole === 'reader') : [];
+  const bookshelfOptions = viewer?.role === 'reader'
+    ? filterActiveReaderBookshelves(repository.listBookshelves(viewer))
+    : [];
   const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
   const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();
+  const [bookshelfSelection, setBookshelfSelection] = useState<{ draftId: string; bookshelfIds: string[] }>();
   const selectedBookshelf = requestedId
     ? initialChoice.kind === 'selected' ? initialChoice.bookshelf : undefined
     : pickedBookshelfId
@@ -48,6 +58,16 @@ export default function RecordScreen() {
   const shouldPickBookshelf = !requestedId && !selectedBookshelf && initialChoice.kind === 'pick';
   const unavailableBookshelf = !!requestedId && initialChoice.kind === 'unavailable';
   const draft = reader && selectedBookshelf ? getActiveDraft(reader.id, selectedBookshelf.id) : undefined;
+  const selectedBookshelfIds = draft
+    ? bookshelfSelection?.draftId === draft.id
+      ? bookshelfSelection.bookshelfIds
+      : initialBookshelfSelection(bookshelfOptions, draft.bookshelfId)
+    : [];
+  const canPublishSelectedBookshelves = !!draft && canPublishToBookshelves(
+    selectedBookshelfIds,
+    draft.bookshelfId,
+    bookshelfOptions,
+  );
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const headerHeight = useHeaderHeight();
   const navigation = useNavigation();
@@ -119,6 +139,23 @@ export default function RecordScreen() {
         onChangeNote={(value) => setDraftNote({ draftId: draft.id, value })}
         busy={busy}
       />
+      {shouldShowBookshelfPicker(bookshelfOptions) && (
+        <BookshelfPicker
+          bookshelves={bookshelfOptions}
+          selectedBookshelfIds={selectedBookshelfIds}
+          startedBookshelfId={draft.bookshelfId}
+          disabled={busy}
+          onToggle={(bookshelfId) => setBookshelfSelection({
+            draftId: draft.id,
+            bookshelfIds: toggleBookshelfSelection(
+              selectedBookshelfIds,
+              bookshelfId,
+              bookshelfOptions,
+              draft.bookshelfId,
+            ),
+          })}
+        />
+      )}
       <ThemedText type={interruptedReview ? 'subtitle' : 'default'}>
         {interruptedReview
           ? 'Your Story is still here.'
@@ -130,10 +167,14 @@ export default function RecordScreen() {
         label="Finish"
         testID="finish-story"
         variant="onMediaPrimary"
-        disabled={busy}
+        disabled={busy || !canPublishSelectedBookshelves}
         onPress={() => void act(async () => {
           Keyboard.dismiss();
-          const storyId = await submitDraft(draft.id, reader?.id, { note: note.trim() || undefined, title: title.trim() || undefined });
+          const storyId = await submitDraft(draft.id, reader?.id, {
+            note: note.trim() || undefined,
+            title: title.trim() || undefined,
+            bookshelfIds: selectedBookshelfIds,
+          });
           setDraftNote(undefined);
           setDraftTitle(undefined);
           hapticSuccess();

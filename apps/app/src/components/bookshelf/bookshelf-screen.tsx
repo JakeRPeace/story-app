@@ -18,7 +18,6 @@ import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
-  submitDraft,
   discardDraft,
   assignRecoveredRecordingReader,
   submitRecoveredRecording,
@@ -108,21 +107,15 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
     }, []),
   );
 
-  async function handleDraft(discard: boolean) {
-    if (!draft || finishing.current || (discard && needsCheck)) return;
+  async function handleDiscardDraft() {
+    if (!draft || finishing.current || needsCheck) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
     try {
-      if (discard) {
-        if (await confirmDiscard()) {
-          await discardDraft(draft.id);
-          hapticLightImpact();
-        }
-      } else {
-        const storyId = await submitDraft(draft.id, reader?.id);
-        hapticSuccess();
-        if (bookshelf) router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: bookshelf.id } });
+      if (await confirmDiscard()) {
+        await discardDraft(draft.id);
+        hapticLightImpact();
       }
     } catch (error) {
       setError(!(error instanceof NeedsCheckError));
@@ -372,7 +365,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="draft-reminder-finish"
                           variant="onMediaPrimary"
                           disabled={busy}
-                          onPress={() => draft.media ? void handleDraft(false) : router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
                         />
                         <PlayerButton
                           label="Review"
@@ -386,7 +379,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="draft-reminder-discard"
                           variant="destructive"
                           disabled={busy || needsCheck}
-                          onPress={() => void handleDraft(true)}
+                          onPress={() => void handleDiscardDraft()}
                         />
                         <PlayerButton
                           label="Dismiss"
@@ -404,14 +397,14 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="draft-finish"
                           variant="onMediaPrimary"
                           disabled={busy}
-                          onPress={() => void handleDraft(false)}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
                         />
                         <PlayerButton
                           label="Discard"
                           testID="draft-discard"
                           variant="destructive"
                           disabled={busy || needsCheck}
-                          onPress={() => void handleDraft(true)}
+                          onPress={() => void handleDiscardDraft()}
                         />
                       </>
                     )}

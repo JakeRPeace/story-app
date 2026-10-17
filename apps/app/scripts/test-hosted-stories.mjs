@@ -140,6 +140,7 @@ export class File {
   assert.deepEqual(events, ['finalized', ['discard', draft.id]]);
   assert.equal(received.submissionId, draft.id);
   assert.equal(received.bookshelfId, draft.bookshelfId);
+  assert.deepEqual(received.bookshelfIds, [draft.bookshelfId], 'the original Bookshelf stays selected by default');
   assert.equal(received.readerId, draft.readerId);
   assert.equal(received.title, draft.title);
   assert.equal(received.note, null, 'hosted submission must never forward the local note');

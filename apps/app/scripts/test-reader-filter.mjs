@@ -165,11 +165,13 @@ export class NeedsCheckError extends Error {}
   assert.deepEqual(grandmaBookshelves.map(({ id, storyCount }) => [id, storyCount]), [
     ['bookshelf-bitsy', 2],
     ['bookshelf-sample-b', 1],
+    ['bookshelf-wren', 0],
   ]);
   assert.deepEqual(auntBookshelves.map(({ id, storyCount }) => [id, storyCount]), [['bookshelf-bitsy', 1]]);
   assert.deepEqual(parentBookshelves.map(({ id, storyCount, readerCount }) => [id, storyCount, readerCount]), [
     ['bookshelf-bitsy', 3, 2],
     ['bookshelf-sample-b', 1, 1],
+    ['bookshelf-wren', 0, 1],
   ]);
   assert.deepEqual(resolveRecordingBookshelf(grandmaBookshelves), {
     kind: 'pick', bookshelves: grandmaBookshelves,

@@ -144,6 +144,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
     try {
       if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
+      const bookshelfIds = [...new Set(upload.bookshelfIds ?? [upload.bookshelfId])];
+      if (!bookshelfIds.length || !bookshelfIds.includes(upload.bookshelfId)) throw new Error();
       const client = await getSupabaseClient();
       const { data: authData, error: authError } = await client.auth.getUser();
       if (authError || authData.user?.id !== upload.readerId) throw new Error();
@@ -174,9 +176,10 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         }
         paths.push(path);
       }
-      const { data: published, error } = await client.rpc('publish_story_upload', {
+      const { data: published, error } = await client.rpc('publish_story_upload_to_bookshelves', {
         target_upload_id: storyId,
         target_media_paths: paths,
+        target_bookshelf_ids: bookshelfIds,
         story_title: sanitizeStoryTitle(upload.title) ?? null,
         story_note: null,
       });
