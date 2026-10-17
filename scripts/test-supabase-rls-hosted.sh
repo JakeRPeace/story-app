@@ -87,9 +87,23 @@ SELECT NOT EXISTS (
          AND NOT has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE')
          AND NOT has_column_privilege('authenticated', 'public.stories', 'media_paths', 'UPDATE')
-         AND NOT has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
          AND NOT has_column_privilege('anon', 'public.stories', 'title', 'UPDATE')
          AS authenticated_can_update_only_story_title,
+       NOT has_table_privilege('authenticated', 'public.stories', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'id', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'created_by', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'story_type', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'title', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.stories', 'media_paths', 'INSERT')
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_policies AS p
+           WHERE p.schemaname = 'public' AND p.tablename = 'stories'
+             AND p.cmd IN ('INSERT', 'ALL')
+         ) AS authenticated_cannot_insert_stories,
+       NOT EXISTS (
+         SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+       ) AS stories_note_column_absent,
        NOT has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
          AND NOT has_column_privilege('authenticated', 'public.story_bookshelves', 'story_id', 'INSERT')
          AND NOT has_column_privilege('authenticated', 'public.story_bookshelves', 'bookshelf_id', 'INSERT')
@@ -292,6 +306,8 @@ if [[ "$can_query" == true ]]; then
             ($check.no_anon_table_privileges | is_true),
             ($check.client_tables_have_policies | is_true),
             ($check.authenticated_can_update_only_story_title | is_true),
+            ($check.authenticated_cannot_insert_stories | is_true),
+            ($check.stories_note_column_absent | is_true),
             ($check.authenticated_cannot_insert_story_links | is_true),
             ($check.all_required_tables_exist | is_true)
           ] | all
@@ -302,7 +318,7 @@ if [[ "$can_query" == true ]]; then
 fi
 
 if [[ "$grants_ok" == true ]]; then
-  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true authenticated_story_update=title-only story_link_insert=publish-rpc-only timestamp=%s\n' "$timestamp"
+  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true authenticated_story_update=title-only story_insert=publish-rpc-only story_note_column=absent story_link_insert=publish-rpc-only timestamp=%s\n' "$timestamp"
 else
   printf 'rls-grants failed timestamp=%s\n' "$timestamp"
 fi

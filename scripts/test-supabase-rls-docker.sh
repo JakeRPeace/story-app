@@ -131,6 +131,12 @@ for migration in "${migrations[@]}"; do
   docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$migration"
 done
 
+echo 'Reapplying 0010_story_insert_lockdown.sql to verify idempotency'
+docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < "$repo_root/supabase/migrations/0010_story_insert_lockdown.sql"
+docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < "$repo_root/supabase/tests/migration-0010-idempotent.sql"
+
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
 docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
 # rls.sql includes storage-rls.sql inside its BEGIN/ROLLBACK transaction.

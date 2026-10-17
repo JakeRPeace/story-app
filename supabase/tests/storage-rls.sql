@@ -220,19 +220,15 @@ BEGIN
   END IF;
   PERFORM set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
-  BEGIN
-    INSERT INTO public.stories (id, created_by, story_type, note, media_paths)
-      VALUES (upload_id, auth.uid(), 'personal', 'Synthetic local-only note', ARRAY[object_path]);
-    RAISE EXCEPTION 'Direct preview inserts must reject notes';
-  EXCEPTION WHEN insufficient_privilege THEN NULL;
-  END;
+  -- Direct Story inserts are covered by the picker suite; publication stays
+  -- behind the SECURITY DEFINER RPC and accepts the legacy note argument.
   result := public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic local-only note');
-  IF (SELECT note FROM public.stories WHERE id = upload_id) IS NOT NULL THEN
-    RAISE EXCEPTION 'Preview publication must discard the note argument';
-  END IF;
   PERFORM public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic retry note');
-  IF (SELECT note FROM public.stories WHERE id = upload_id) IS NOT NULL THEN
-    RAISE EXCEPTION 'Preview publication retries must keep notes null';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+  ) THEN
+    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
   END IF;
   IF result <> upload_id OR (SELECT count(*) FROM public.stories WHERE id = upload_id) <> 1
     OR (SELECT count(*) FROM public.story_bookshelves WHERE story_id = upload_id) <> 1 THEN

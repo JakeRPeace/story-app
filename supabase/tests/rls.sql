@@ -107,6 +107,26 @@ BEGIN
     RAISE EXCEPTION 'Authenticated clients must not insert Story links directly';
   END IF;
 
+  IF has_table_privilege('authenticated', 'public.stories', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'created_by', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'story_type', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'title', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'INSERT')
+     OR EXISTS (
+       SELECT 1 FROM pg_policies p
+       WHERE p.schemaname = 'public' AND p.tablename = 'stories'
+         AND p.cmd IN ('INSERT', 'ALL')
+     ) THEN
+    RAISE EXCEPTION 'Authenticated clients must publish Stories through the publish RPCs';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+  ) THEN
+    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
+  END IF;
+
   IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN
     RAISE EXCEPTION 'Expected authenticated to have no recordings SELECT grant';
   END IF;
@@ -120,7 +140,6 @@ BEGIN
      OR has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'UPDATE')
-     OR has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE') THEN
     RAISE EXCEPTION 'Authenticated must not update other Story columns';
   END IF;

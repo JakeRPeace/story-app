@@ -25,7 +25,7 @@ export async function submitDraft(id: string, readerId?: string, options?: { tit
     return { storyId: id, linkedBookshelfIds };
   }
   const draft = getDraftForUpload(id);
-  if (readerId && readerId !== draft.readerId) throw new Error('Only the owning Reader can add this Story');
+  if (readerId && readerId !== draft.readerId) throw new Error('Only the Reader who recorded this Story can add it');
   return submitStory(draft, options, {
     files: storyMediaFiles,
     publish: (upload) => supabaseStoryRepository.publishStory(upload),

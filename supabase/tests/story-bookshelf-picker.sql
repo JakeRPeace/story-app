@@ -70,6 +70,72 @@ BEGIN
   END IF;
 END $$;
 
+DO $$
+BEGIN
+  IF has_table_privilege('authenticated', 'public.stories', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'created_by', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'story_type', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'title', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'INSERT') THEN
+    RAISE EXCEPTION 'Authenticated clients must not have Story INSERT privileges';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+  ) THEN
+    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+DO $$
+DECLARE denied boolean := false;
+BEGIN
+  BEGIN
+    INSERT INTO public.stories (id, created_by, story_type, media_paths)
+      VALUES (
+        '10000000-0000-4000-8000-000000000203', auth.uid(), 'personal',
+        ARRAY['00000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000203/0000.mp4']
+      );
+  EXCEPTION WHEN insufficient_privilege THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'The owning Reader must not insert a Story directly'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.stories WHERE id = '10000000-0000-4000-8000-000000000203') THEN
+    RAISE EXCEPTION 'A denied Reader insert must leave no Story row';
+  END IF;
+END $$;
+DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker direct insert: owning Reader denied'; END $$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+DO $$
+DECLARE denied boolean := false;
+BEGIN
+  BEGIN
+    INSERT INTO public.stories (id, created_by, story_type, media_paths)
+      VALUES (
+        '10000000-0000-4000-8000-000000000203', auth.uid(), 'personal',
+        ARRAY['00000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000203/0000.mp4']
+      );
+  EXCEPTION WHEN insufficient_privilege THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'A Parent must not insert a Story directly'; END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.stories WHERE id = '10000000-0000-4000-8000-000000000203') THEN
+    RAISE EXCEPTION 'A denied Parent insert must leave no Story row';
+  END IF;
+END $$;
+DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker direct insert: Parent denied'; END $$;
+
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
@@ -258,6 +324,33 @@ DO $$ BEGIN
   END IF;
 END $$;
 DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker case 8: invalid fresh target leaves no Story or links'; END $$;
+
+-- The legacy single-Bookshelf RPC keeps creating the Story through its
+-- SECURITY DEFINER publication path; its note argument remains compatibility-only.
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+DO $$
+DECLARE result uuid;
+BEGIN
+  result := public.publish_story_upload(
+    '10000000-0000-4000-8000-000000000204',
+    ARRAY['00000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000204/0000.mp4'],
+    'Synthetic legacy RPC Story', 'Synthetic local-only note'
+  );
+  IF result <> '10000000-0000-4000-8000-000000000204' THEN
+    RAISE EXCEPTION 'The legacy publish RPC must return the created Story id';
+  END IF;
+END $$;
+RESET ROLE;
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.stories WHERE id = '10000000-0000-4000-8000-000000000204') <> 1
+     OR (SELECT count(*) FROM public.story_bookshelves WHERE story_id = '10000000-0000-4000-8000-000000000204' AND removed_at IS NULL) <> 1 THEN
+    RAISE EXCEPTION 'The legacy publish RPC must create one Story and its reserved Bookshelf link';
+  END IF;
+END $$;
+DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker legacy RPC: publish_story_upload creates a Story'; END $$;
+
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
@@ -444,7 +537,7 @@ BEGIN
     RAISE EXCEPTION 'Reader restore must keep all three active Bookshelf links visible';
   END IF;
 END $$;
-DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker case 9: Parent link restore and Reader deletion restore preserve links'; END $$;
+DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker case 14: Parent link restore and Reader deletion restore preserve links'; END $$;
 
 RESET ROLE;
 DO $$

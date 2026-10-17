@@ -589,7 +589,7 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
     (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
     throw new Error('Only the assigned Reader can add this recording');
   }
-  if (readerId && readerId !== draft.readerId) throw new Error('Only the owning Reader can add this Story');
+  if (readerId && readerId !== draft.readerId) throw new Error('Only the Reader who recorded this Story can add it');
   const bookshelfIds = [...new Set(options?.bookshelfIds ?? [draft.bookshelfId])];
   const primaryId = options?.primaryBookshelfId ?? draft.bookshelfId;
   if (!bookshelfIds.length || !bookshelfIds.includes(primaryId)) {
@@ -641,7 +641,7 @@ export function finishDraft(id: string, readerId?: string, options?: { note?: st
   return mutate(async () => {
     const existing = stories.find((story) => story.id === id);
     if (existing?.state === 'finished') {
-      if (readerId && readerId !== existing.readerId) throw new Error('Only the owning Reader can add this Story');
+      if (readerId && readerId !== existing.readerId) throw new Error('Only the Reader who recorded this Story can add it');
       const previousIds = [...new Set(existing.bookshelfIds ?? [existing.bookshelfId])];
       const requestedIds = [...new Set(options?.bookshelfIds ?? previousIds)];
       const requestedPrimaryId = options?.primaryBookshelfId ?? existing.bookshelfId;
@@ -659,7 +659,7 @@ export function saveDraftTitle(id: string, readerId: string, title: string): Pro
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
-    if (draft.readerId !== readerId) throw new Error('Only the owning Reader can change this Story title');
+    if (draft.readerId !== readerId) throw new Error('Only the Reader who recorded this Story can change its title.');
     const nextTitle = sanitizeStoryTitle(title);
     if (draft.title === nextTitle) return;
     await persist(stories.map((item) => item === draft
@@ -677,7 +677,7 @@ export function saveDraftBookshelfSelection(
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
-    if (draft.readerId !== readerId) throw new Error('Only the owning Reader can change this Story');
+    if (draft.readerId !== readerId) throw new Error('Only the Reader who recorded this Story can change it');
     const selectedBookshelfIds = [...new Set(bookshelfIds.filter((bookshelfId) => typeof bookshelfId === 'string'))];
     if (JSON.stringify(draft.selectedBookshelfIds ?? []) === JSON.stringify(selectedBookshelfIds)) return;
     await persist(stories.map((item) => item === draft
@@ -691,7 +691,7 @@ export function saveDraftReservedBookshelf(id: string, readerId: string, bookshe
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
-    if (draft.readerId !== readerId) throw new Error('Only the owning Reader can add this Story');
+    if (draft.readerId !== readerId) throw new Error('Only the Reader who recorded this Story can add it');
     if (!bookshelfId) throw new Error('A primary Bookshelf is required');
     if (draft.reservedBookshelfId && draft.reservedBookshelfId !== bookshelfId) {
       throw new Error('This Story already has a reserved Bookshelf');
