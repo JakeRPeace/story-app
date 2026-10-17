@@ -67,7 +67,7 @@ Source: Jake, 2026-10-15 (relayed by Zidane). Full copy in [PRD §9.14](../desig
 
 These are working assumptions, not new Jake decisions. Each has a dated row in the team assumptions log (outside the repo) and can be revised there.
 
-- **Assumption (logged): Parent removal undo.** Jake prefers an undo if cheap (2026-10-16). Implement as an **Undo** action shown right after removal that restores the same story_bookshelves row; if it was the Story's last link, Undo also cancels the pending purge. No separate Recently Removed list.
+- **Assumption (logged): Parent removal undo.** Jake prefers an undo if cheap (2026-10-16). Implement as an **Undo** action shown right after removal that restores the same story_bookshelves row; if it was the Story's last link, Undo also cancels the pending purge. No separate Recently Removed list. Once that Undo is gone, a Story whose last link was removed is kept only until the scheduled purge; the owning Reader is not offered a restore for it.
 - **Assumption (logged): Parent action copy.** The Parent action reads **Remove from this Bookshelf**, never “Delete”; confirm “Remove this Story from [child]'s Bookshelf?” with “It stays on any other Bookshelf it's on.” and actions **Cancel** / **Remove**.
 - **Assumption (logged): Restore.** Only the owning Reader can restore a deleted Story from Recently Deleted; restore brings back its Bookshelf links, title, and note.
 

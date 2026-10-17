@@ -616,7 +616,7 @@ There are two distinct actions (Jake, 2026-10-16, relayed by Zidane):
 
 When a Story's last Bookshelf link is removed, it enters the same 30-day purge. Removed Readers and other families can do neither.
 
-True deletion has broader consequences and must be hard to reach, clearly named, and require explicit confirmation. It should not be the prominent player action.
+Delete Story (the Reader's soft delete, purged after 30 days) has broader consequences and must be hard to reach, clearly named, and require explicit confirmation. It should not be the prominent player action.
 
 Deleting a Bookshelf removes it and its Story access from that Parent's Library. Stories shared with other Bookshelves remain there; a Story left with no Bookshelf links enters the 30-day purge (Jake, 2026-10-16). Confirmation copy:
 
