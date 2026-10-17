@@ -33,7 +33,7 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 - **Access:** Postgres tables for people, Bookshelves, memberships, Stories, and Story-to-Bookshelf links; row-level security mirrors PRD §10.2, and the API layer re-checks membership before issuing anything.
 - **Upload:** the API creates an upload session keyed by the client's idempotency key and returns a Mux direct-upload URL (resumable). A Mux webhook finalizes the Story once; duplicate keys return the existing Story (Platform rec item 6).
 - **Playback:** the API issues short-lived signed playback tokens only after a membership check; HLS works on iOS, Android, and web (A-02).
-- **Deletion:** one server-side deletion job removes the Mux asset (renditions and thumbnails), database rows, and records a tombstone so restores reapply it (A-05).
+- **Deletion:** the owning Reader's delete soft-deletes the Story (hidden immediately, restorable for 30 days); a Parent's removal unlinks one Bookshelf. When the 30 days end, or a Story has had no links for 30 days, a server sweep removes database rows, every Storage object under the Story prefix (including orphaned segments), and Mux assets found by passthrough, and records a tombstone so restores reapply it (A-05; Jake, 2026-10-16).
 - **Notifications:** API layer sends one Parent in-app notification after finalization, deduplicated by Story ID. In-app-only delivery is decided (Jake, 2026-10-15); Story tap-through is **Assumption (logged)**; no push or email channel is planned for MVP.
 
 ## Alternatives
@@ -56,7 +56,7 @@ Mux Free allows up to 10 stored assets and 100,000 delivery minutes per month; b
 ## Open questions
 
 1. Get Mux's media storage region, and each Mux subprocessor's region, in writing (see the storage note above).
-2. Can the video service's backups and deleted-asset retention meet A-05's 30-day erasure? Needs vendor confirmation.
+2. Can the video service's backups and deleted-asset retention meet the A-05 timeline (purge begins at day 30)? Needs vendor confirmation.
 3. Web auth will use the same Supabase account on mobile and web, with a magic-link callback to the requesting client and short-lived Mux playback tokens after membership checks. Wrong-client links are rejected, a different signed-in account must be confirmed before replacement, only allow-listed callback URLs are accepted, and unsafe return routes fall back to Your Library (**Assumption (logged)**; validate redirects before beta, see Register A-03).
 4. Maximum Story length and size (A-06) set the cost envelope.
 5. **P-06 decided (Jake, 2026-10-15, relayed by Zidane):** Jake and Ali own operations; EAS for builds/releases; Supabase built-in backups; family email inbox for privacy requests.

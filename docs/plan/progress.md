@@ -238,7 +238,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Build account/profile setup, child and Bookshelf creation, and multi-Bookshelf Library behavior on the cloud repository. Draft #51's multi-Bookshelf Library is fixture/local only. |
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry decided (Jake, 2026-10-15); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |
 | Roadmap 11: Book and prompt selection | Not started | — (no PR yet) | Open Library, US only, manual entry fallback (P-02). Search and manual entry share the same US public-domain eligibility rule. |
-| Roadmap 12: Story sharing, deletion, and notifications | In progress | A-05 cloud deletion, stacked on #54 | Implements cloud tombstones and deletion/expiry processing. Preserve one Story across Bookshelves; P-05 confirm-then-Recently-Deleted Undo and the in-app-only Parent notification remain future work. |
+| Roadmap 12: Story sharing, deletion, and notifications | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (A-05 cloud deletion, stacked on #54) | Preserve one Story across Bookshelves. PR #55 implements the cloud part of Jake's 2026-10-16 policy: cloud tombstones, owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge, and expiry processing. The P-05 confirm-then-Recently-Deleted Undo UI and the in-app-only Parent notification (decided by Jake, 2026-10-15) remain future work. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
 | Roadmap 14: Optional Story title | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds an optional title beside the post-recording note, owner-only Reader editing, and an additive local-manifest migration that continues to load older manifests. Garnet confirmed a 60-character cap after trim (2026-10-16). Native and web recovery backups strip titles; a title-free restore keeps storage absent and displays the Book title/prompt, then “Untitled Story.” Parent and non-owner views cannot edit. |
 | Roadmap 15: Guided recording flow (PRD §§9.12–9.13) | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds the setup tips, three-second countdown, recording indicator/timer, pause/resume, camera switch, finish and leave/discard confirmations, and safe segment-based capture. Existing draft recovery and tombstone checks remain in the sweep; physical-device validation is still needed. |
@@ -339,8 +339,9 @@ local file URI; web is unchanged. A `__DEV__`-only log
 `[story-player] playback error story=<id> message=<redacted message>` (ids
 only, URIs stripped) confirms on device if anything still fails.
 
-- Roadmap 12 follow-up: local `deleteStory` is Reader-only; durable local undo
-  remains a follow-up because local deletion removes its media immediately.
+- Roadmap 12 follow-up: local `deleteStory` is Reader-only (per Jake, 2026-10-16,
+  only the owning Reader deletes; a Parent only removes from their own Bookshelf).
+  Durable local undo remains a follow-up because local deletion removes its media immediately.
 - Record opened from Your Library now labels its back button "Your Library".
 - Web export now includes `+not-found.html` (new `+not-found` route).
 - Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.
