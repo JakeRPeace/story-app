@@ -751,18 +751,23 @@ PRD §§9.12–9.13 specify a setup/tips screen, a three-second countdown, Pause
 
 ### Context
 
-PRD §9.11: after choosing the Book or Personal Story, a Reader with access to more than one Bookshelf picks the recipient; with exactly one, the step is skipped. Master always uses the default fixture Bookshelf.
+Decided by Jake, 2026-10-17, relayed by Zidane: the record flow decides which Bookshelf or Bookshelves a Story goes to, using a multi-select picker at review time, including when recording started from a specific Bookshelf. PRD §9.11 and §9.14. PR #51 (draft) currently implements a single-choice picker on the general entry point only and must be updated.
 
 ### Acceptance criteria
 
-- The picker lists only Bookshelves where the Reader is an active Reader, with each child's name.
-- With one eligible Bookshelf, the step is skipped and that Bookshelf is shown on review (“For [child]”).
-- Starting from a Bookshelf uses that Bookshelf without showing the picker; the picker appears only from a general entry point (PRD §9.11).
-- The chosen Bookshelf survives relaunch, recovery, and upload; Story copy (“Add to [child]'s Bookshelf”) uses it.
+- The review screen shows a multi-select picker with heading “Which Bookshelves should this Story go to?” and hint “Choose at least one Bookshelf.”
+- It lists only Bookshelves where the Reader is an active Reader, with each child's name.
+- Starting from a Bookshelf preselects it; a general entry point preselects nothing (**Assumption (logged)**).
+- At least one Bookshelf is required; the add action is disabled until one is picked. With exactly one eligible Bookshelf, it is shown as the fixed recipient (**Assumption (logged)**).
+- Picks are saved with the draft (manifest field, backward-compatible migration) and restored on relaunch and recovery, including recovery from the backup.
+- At recovery or publish, picks for Bookshelves the Reader can no longer record to are dropped; if none remain, the Reader must pick again (**Assumption (logged)**).
+- Publishing links the Story to every picked Bookshelf in one idempotent step (one Story, no duplicate media). Nothing is linked before publish. The only other path that creates links is restore from Recently Deleted, which re-adds the Story's previous links (Freya's #59 flag).
+- Add-action copy: “Add to [child]'s Bookshelf” for one pick, “Add to [N] Bookshelves” for several (**Assumption (logged)**).
 
 ### Behavior spec
 
-- **Permissions:** never list a Bookshelf the Reader cannot record to; a removed Reader's Bookshelf disappears.
+- **Permissions:** never list a Bookshelf the Reader cannot record to; a removed Reader's Bookshelf disappears, including from saved picks.
+- **Recovery:** picks are draft data; they survive relaunch, pending-take recovery, and backup recovery. They are IDs only and carry no family content.
 - **Privacy:** Bookshelf IDs only in logs.
 
 ## 17. Reader-scoped Story visibility
