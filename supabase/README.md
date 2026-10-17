@@ -157,6 +157,11 @@ caller and owning Reader reservation under RLS, requests only
 Creation uses the deterministic `Idempotency-Key: story-upload-<reservation_id>`.
 The server conditionally stores the unique `mux_upload_id` on the reservation
 using `SUPABASE_SERVICE_ROLE_KEY`; clients cannot insert or update Mux ids.
+`SUPABASE_SERVICE_ROLE_KEY` is an Edge Function secret set with
+`supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key`. It is
+never shipped to the client. The Mux function uses it only to check that a
+reservation is still active and unpublished, and to conditionally save
+server-owned Mux ids.
 Retries and concurrent write conflicts fetch the stored upload from Mux rather
 than replacing it. Any returned asset id is saved as `mux_asset_id`; URLs and
 tokens are never persisted. There is no Mux Data SDK, webhook finalization, or

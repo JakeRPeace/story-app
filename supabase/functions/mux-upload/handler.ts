@@ -11,6 +11,12 @@ type Reservation = {
   mux_upload_id: string | null;
   mux_asset_id: string | null;
 };
+type ServerReservation = {
+  id: string;
+  reader_id: string;
+  bookshelf_id: string;
+  expires_at: string;
+};
 type MuxUpload = { id: string; url?: string; asset_id?: string | null };
 
 /** Server stub: never log requests, upstream responses, URLs, or credentials. */
@@ -86,6 +92,38 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
       let reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
       if (!reservation) return reply(403, { error: 'Upload unavailable' });
 
+      const serviceHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
+      const serverReservationUrl = new URL(`${supabaseUrl}/rest/v1/story_uploads`);
+      serverReservationUrl.search = new URLSearchParams({
+        select: 'id,reader_id,bookshelf_id,expires_at',
+        id: `eq.${body.storyId}`, bookshelf_id: `eq.${body.bookshelfId}`, reader_id: `eq.${user.id}`,
+      }).toString();
+      const publishedStoryUrl = new URL(`${supabaseUrl}/rest/v1/stories`);
+      publishedStoryUrl.search = new URLSearchParams({ select: 'id', id: `eq.${body.storyId}`, limit: '1' }).toString();
+      const checkReservationAvailability = async (): Promise<Response | null> => {
+        const [reservationResponse, publishedResponse] = await Promise.all([
+          fetcher(serverReservationUrl, { headers: serviceHeaders }),
+          fetcher(publishedStoryUrl, { headers: serviceHeaders }),
+        ]);
+        if (!reservationResponse.ok || !publishedResponse.ok) throw new Error('Upload reservation is unavailable');
+        const rows: ServerReservation[] = await reservationResponse.json();
+        const publishedRows = await publishedResponse.json();
+        if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.id !== body.storyId ||
+          rows[0]?.reader_id !== user.id || rows[0]?.bookshelf_id !== body.bookshelfId ||
+          typeof rows[0]?.expires_at !== 'string' || !Array.isArray(publishedRows)) {
+          return reply(409, { error: 'Upload reservation is unavailable' });
+        }
+        if (publishedRows.some((story) => story?.id === body.storyId)) {
+          return reply(409, { error: 'Story has already been published' });
+        }
+        const expiresAt = Date.parse(rows[0].expires_at);
+        if (!Number.isFinite(expiresAt)) throw new Error('Upload reservation is unavailable');
+        if (expiresAt <= Date.now()) return reply(410, { error: 'Upload reservation has expired' });
+        return null;
+      };
+      const unavailable = await checkReservationAvailability();
+      if (unavailable) return unavailable;
+
       const muxUpload = async (uploadId?: string): Promise<MuxUpload> => {
         const response = await fetcher(`https://api.mux.com/video/v1/uploads${uploadId ? `/${encodeURIComponent(uploadId)}` : ''}`, {
           method: uploadId ? 'GET' : 'POST',
@@ -108,7 +146,7 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
         return upload;
       };
       const writeHeaders = {
-        apikey: serviceKey, Authorization: `Bearer ${serviceKey}`,
+        ...serviceHeaders,
         'Content-Type': 'application/json', Prefer: 'return=representation',
       };
       let upload: MuxUpload;
@@ -119,6 +157,8 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
         // Only the server can bind it, and the conditional write cannot replace
         // another request's binding. No upload URLs or credentials are stored.
         upload = await muxUpload();
+        const unavailableBeforeBinding = await checkReservationAvailability();
+        if (unavailableBeforeBinding) return unavailableBeforeBinding;
         const claimUrl = new URL(reservationUrl);
         claimUrl.searchParams.set('mux_upload_id', 'is.null');
         const saved = await fetcher(claimUrl, {
@@ -139,6 +179,8 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
         }
       }
       if (upload.asset_id && upload.asset_id !== reservation.mux_asset_id) {
+        const unavailableBeforeBinding = await checkReservationAvailability();
+        if (unavailableBeforeBinding) return unavailableBeforeBinding;
         const assetUrl = new URL(reservationUrl);
         assetUrl.searchParams.set('mux_upload_id', `eq.${upload.id}`);
         const saved = await readReservation(await fetcher(assetUrl, {

@@ -255,7 +255,7 @@ export async function getSupabaseClient() { return activeClient; }
     await assert.rejects(supabaseStoryRepository.publishStory({
       ...upload, mediaSource,
       readFile() { assert.fail('disallowed media must be rejected before bytes are read'); },
-    }), { message: 'Preview mode only uploads the sample clip; camera takes stay on this device.' });
+    }), { message: 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.' });
     assert.equal(clientCalls, 0, 'disallowed media must be rejected before authorization/reservations');
     assert.deepEqual(uploadEvents, [], 'disallowed media must never upload or publish');
     assert.equal(uploadedObjects.size, 0);

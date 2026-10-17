@@ -64,7 +64,7 @@ export class File {
 
   const { assertHostedSampleModule } = await import(pathToFileURL(join(directory, 'hosted-preview.mjs')));
   const { io } = await import(pathToFileURL(join(directory, 'media-host.mjs')));
-  const rejectionMessage = 'Preview mode only uploads the sample clip; camera takes stay on this device.';
+  const rejectionMessage = 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.';
   const invalidSources = ['file://camera/take.mp4', '/camera/take.mp4', 'take.mp4', '101', 102, NaN, null, undefined, { uri: 'file://camera/take.mp4' }];
   globalThis.testDevelopment = true;
   for (const source of invalidSources) {
@@ -72,7 +72,7 @@ export class File {
   }
   assertHostedSampleModule(101);
   globalThis.testDevelopment = false;
-  assert.throws(() => assertHostedSampleModule('file://camera/take.mp4'), { message: 'Preview mode only uploads the sample clip.' },
+  assert.throws(() => assertHostedSampleModule('file://camera/take.mp4'), { message: 'Hosted preview accepts only the bundled sample clip for uploads.' },
     'the allowlist also applies to non-DEV preview builds');
   globalThis.testDevelopment = true;
 

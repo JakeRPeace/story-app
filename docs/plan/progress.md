@@ -120,6 +120,7 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
 - **A-05 production gate before any real family data:** cloud deletion and reservation-expiry cleanup are implemented locally by the in-progress A-05 work, but migration 0008 still needs hosted application after 0007, function deployment, scheduling, and verification. Legal/A-08 review and backup/restore tombstone handling remain required. Synthetic data only.
 - Story notes are local-only in hosted preview: `stories.note` is always written as null; notes stay on the device (tested).
 - Hosted preview uploads only the bundled sample module; camera takes stay local (tested). Segments bounded to 1–20; reservations expire after 24h; one Mux upload per reservation.
+- Should-fixes: Storage asserts RLS is enabled and rejects a 21st segment path; Mux checks reservation expiry/publication; preview copy explains the bundled-sample-only flow.
 - Untraced (Eiko): web hydration warning and a 404 after reload on hosted preview; not yet root-caused.
 
 ## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)

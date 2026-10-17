@@ -234,7 +234,7 @@ END $$;
 
 -- Retries reuse the same reservation, expiry, and bound upload session.
 DO $$
-DECLARE upload_id uuid; paths text[]; size integer;
+DECLARE upload_id uuid; paths text[]; size integer; denied boolean;
 BEGIN
   upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-owner');
   IF upload_id <> '10000000-0000-4000-8000-000000000020'
@@ -245,7 +245,16 @@ BEGIN
   upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-segment-cap');
   SELECT array_agg('10000000-0000-4000-8000-000000000010/' || upload_id || '/' || lpad(i::text, 4, '0') || '.mp4' ORDER BY i)
     INTO paths FROM generate_series(0, 20) i;
-  INSERT INTO storage.objects (bucket_id, name) SELECT 'story-media', unnest(paths);
+  INSERT INTO storage.objects (bucket_id, name) SELECT 'story-media', unnest(paths[1:20]);
+  IF private.can_write_story_media(paths[21]) OR private.can_read_story_media(paths[21]) THEN
+    RAISE EXCEPTION 'The 21st media segment path must not be readable or writable';
+  END IF;
+  denied := false;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', paths[21]);
+  EXCEPTION WHEN insufficient_privilege THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'The 21st media segment path must be rejected'; END IF;
   FOREACH size IN ARRAY ARRAY[0, 21] LOOP
     BEGIN
       PERFORM public.publish_story_upload(upload_id, paths[1:size]);
