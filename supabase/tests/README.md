@@ -17,7 +17,10 @@ each Parent unlink, cross-Bookshelf denial, last-link restore, and Reader
 global-delete case; it verifies that removing one link preserves the Story and
 media for the other Bookshelf. `story-bookshelf-picker.sql` checks publishing
 one Story to three active Reader Bookshelves, retry idempotency, and rejection
-of non-member, pending, removed, and other-Reader targets.
+of non-member, pending, removed, and other-Reader targets, plus links to a
+Story with a pending deletion. `story-title-owner.sql` checks that only the
+owning Reader can change a Story title; Parent and other-Reader updates affect
+zero rows, and no other Story column is updatable.
 
 ## Existing local Supabase stack
 
