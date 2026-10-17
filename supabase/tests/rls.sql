@@ -67,7 +67,6 @@ BEGIN
              'can_read_story_media',
              'can_write_story_media',
              'can_publish_story_upload',
-             'can_link_story_upload',
              'lock_story_upload_reservation',
              'cleanup_expired_story_uploads',
              'enqueue_expired_story_uploads',
@@ -81,8 +80,8 @@ BEGIN
   WHERE n.nspname = 'private'
     AND f.prosecdef;
 
-  IF definer_count <> 11
-     OR expected_definer_count <> 11
+  IF definer_count <> 10
+     OR expected_definer_count <> 10
      OR bypass_owner_count <> definer_count THEN
     RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
   END IF;
@@ -95,6 +94,17 @@ BEGIN
      OR has_table_privilege('anon', 'public.story_uploads', 'SELECT')
      OR has_table_privilege('anon', 'public.story_deletions', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'story_id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'bookshelf_id', 'INSERT')
+     OR EXISTS (
+       SELECT 1 FROM pg_policies p
+       WHERE p.schemaname = 'public' AND p.tablename = 'story_bookshelves'
+         AND p.cmd = 'INSERT' AND (p.roles::text[] @> ARRAY['authenticated'] OR p.roles::text[] @> ARRAY['public'])
+     ) THEN
+    RAISE EXCEPTION 'Authenticated clients must not insert Story links directly';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN

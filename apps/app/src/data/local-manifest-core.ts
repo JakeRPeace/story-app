@@ -12,6 +12,10 @@ export type ManifestRecord = {
   bookshelfId: string;
   /** Final Story links; drafts continue to use bookshelfId as their recording origin. */
   bookshelfIds?: string[];
+  /** Reader's current review selection; older manifests default to bookshelfId. */
+  selectedBookshelfIds?: string[];
+  /** Primary Bookshelf pinned when hosted publication is first attempted. */
+  reservedBookshelfId?: string;
   state: 'draft' | 'finished';
   recovered?: boolean;
   /** Some saved media was lost; keep the warning after the storage check is repaired. */
@@ -66,13 +70,28 @@ export function normalizeStoryTitleInput(value: string): string {
 }
 
 function sanitizeRecordNote(value: unknown): unknown {
-  if (!validManifestRecord(value)) return value;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
+  if (!validManifestRecord({ ...record, selectedBookshelfIds: undefined, reservedBookshelfId: undefined })) return value;
   const sanitizedNote = sanitizeStoryNote(record.note);
   const sanitizedTitle = sanitizeStoryTitle(record.title);
-  if (sanitizedNote === record.note && sanitizedTitle === record.title) return value;
-  const { note: _note, title: _title, ...rest } = record;
-  return { ...rest, ...(sanitizedNote ? { note: sanitizedNote } : {}), ...(sanitizedTitle ? { title: sanitizedTitle } : {}) };
+  const sanitizedBookshelfIds = Array.isArray(record.selectedBookshelfIds)
+    ? [...new Set(record.selectedBookshelfIds.filter((id): id is string => typeof id === 'string'))]
+    : undefined;
+  const sanitizedReservedBookshelfId = typeof record.reservedBookshelfId === 'string' && record.reservedBookshelfId
+    ? record.reservedBookshelfId
+    : undefined;
+  if (sanitizedNote === record.note && sanitizedTitle === record.title
+    && JSON.stringify(sanitizedBookshelfIds) === JSON.stringify(record.selectedBookshelfIds)
+    && sanitizedReservedBookshelfId === record.reservedBookshelfId) return value;
+  const { note: _note, title: _title, selectedBookshelfIds: _selected, reservedBookshelfId: _reserved, ...rest } = record;
+  return {
+    ...rest,
+    ...(sanitizedNote ? { note: sanitizedNote } : {}),
+    ...(sanitizedTitle ? { title: sanitizedTitle } : {}),
+    ...(sanitizedBookshelfIds ? { selectedBookshelfIds: sanitizedBookshelfIds } : {}),
+    ...(sanitizedReservedBookshelfId ? { reservedBookshelfId: sanitizedReservedBookshelfId } : {}),
+  };
 }
 
 export type StoryRemoval = {
@@ -243,6 +262,8 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     typeof record.readerId === 'string' &&
     typeof record.bookshelfId === 'string' &&
     (record.bookshelfIds === undefined || (Array.isArray(record.bookshelfIds) && record.bookshelfIds.every((id) => typeof id === 'string'))) &&
+    (record.selectedBookshelfIds === undefined || (Array.isArray(record.selectedBookshelfIds) && record.selectedBookshelfIds.every((id) => typeof id === 'string'))) &&
+    (record.reservedBookshelfId === undefined || typeof record.reservedBookshelfId === 'string') &&
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.recoveryIncomplete === undefined || typeof record.recoveryIncomplete === 'boolean') &&

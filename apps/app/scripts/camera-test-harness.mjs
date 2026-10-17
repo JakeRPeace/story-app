@@ -40,6 +40,11 @@ function hooksRuntime() {
       if (!sameDeps(hook.deps, deps)) { hook.value = callback; hook.deps = deps; }
       return hook.value;
     },
+    useMemo(factory, deps) {
+      const hook = current.slot(() => ({}));
+      if (!sameDeps(hook.deps, deps)) { hook.value = factory(); hook.deps = deps; }
+      return hook.value;
+    },
     useEffect(effect, deps) {
       const hook = current.slot(() => ({}));
       if (!sameDeps(hook.deps, deps)) {
@@ -161,7 +166,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
   };
   const data = { ...world.core, ...world.repo, useLocalStories: () => ({ ...world.repo.useLocalStories(), repository: { listBookshelves: () => readerShelves } }) };
   data.useAppStories = data.useLocalStories;
-  data.submitDraft = async (...args) => { await world.repo.finishDraft(...args); return args[0]; };
+  data.submitDraft = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await world.repo.finishDraft(...args) });
   let holdSave;
   data.retryPendingTake = async (...args) => { if (holdSave) await holdSave.promise; return world.repo.retryPendingTake(...args); };
   const hosts = {

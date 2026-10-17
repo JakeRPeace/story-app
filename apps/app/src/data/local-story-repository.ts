@@ -5,11 +5,13 @@ import { sampleClipByKey } from '@/fixtures/sample-media';
 import { displayStoryTitle } from './story-summary';
 import {
   fixtureStoryRepository,
+  canEditStoryDetails,
   canEditStoryTitle,
   isStoryVisibleToViewer,
   READER_FALLBACK_NAME,
   type LocalStoryRepository,
   type StorySummary,
+  type StoryDetailsTarget,
   type StoryTitleTarget,
   type StoryViewer,
 } from './story-repository';
@@ -582,7 +584,7 @@ export function assignRecoveredRecordingReader(id: string, readerId: string): Pr
   });
 }
 
-async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void> {
+async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<string[]> {
   if ((draft.recovered || draft.readerId === 'unknown-reader') &&
     (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
     throw new Error('Only the assigned Reader can add this recording');
@@ -626,15 +628,16 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
       .catch(() => log('saved media cleanup deferred', draft.id));
   }
   log('finished', draft.id);
+  return bookshelfIds;
 }
 
 /** Only the assigned Reader may add a recovered recording to the Bookshelf. */
 export function keepRecoveredRecording(id: string, readerId: string): Promise<void> {
-  return mutate(() => finishRecording(recoveredRecordingById(id), readerId));
+  return mutate(async () => { await finishRecording(recoveredRecordingById(id), readerId); });
 }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void> {
+export function finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<string[]> {
   return mutate(async () => {
     const existing = stories.find((story) => story.id === id);
     if (existing?.state === 'finished') {
@@ -644,16 +647,65 @@ export function finishDraft(id: string, readerId?: string, options?: { note?: st
       const requestedPrimaryId = options?.primaryBookshelfId ?? existing.bookshelfId;
       if (requestedPrimaryId === existing.bookshelfId
         && requestedIds.length === previousIds.length
-        && requestedIds.every((bookshelfId) => previousIds.includes(bookshelfId))) return;
+        && requestedIds.every((bookshelfId) => previousIds.includes(bookshelfId))) return previousIds;
       throw new Error('This Story was already added to different Bookshelves');
     }
-    await finishRecording(draftById(id), readerId, options);
+    return finishRecording(draftById(id), readerId, options);
   });
 }
 
-/** Only the owning Reader may change a saved Story title; Parents stay read-only. */
+/** Keep a Reader's optional title on the durable draft while they are reviewing it. */
+export function saveDraftTitle(id: string, readerId: string, title: string): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const draft = draftById(id);
+    if (draft.readerId !== readerId) throw new Error('Only the owning Reader can change this Story title');
+    const nextTitle = sanitizeStoryTitle(title);
+    if (draft.title === nextTitle) return;
+    await persist(stories.map((item) => item === draft
+      ? { ...item, ...(nextTitle ? { title: nextTitle } : { title: undefined }), updatedAt: new Date().toISOString() }
+      : item));
+  });
+}
+
+/** Persist the Reader's review selection so it returns with the durable draft. */
+export function saveDraftBookshelfSelection(
+  id: string,
+  readerId: string,
+  bookshelfIds: readonly string[],
+): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const draft = draftById(id);
+    if (draft.readerId !== readerId) throw new Error('Only the owning Reader can change this Story');
+    const selectedBookshelfIds = [...new Set(bookshelfIds.filter((bookshelfId) => typeof bookshelfId === 'string'))];
+    if (JSON.stringify(draft.selectedBookshelfIds ?? []) === JSON.stringify(selectedBookshelfIds)) return;
+    await persist(stories.map((item) => item === draft
+      ? { ...item, selectedBookshelfIds, updatedAt: new Date().toISOString() }
+      : item));
+  });
+}
+
+/** Pin the first hosted publication Bookshelf before contacting Supabase. */
+export function saveDraftReservedBookshelf(id: string, readerId: string, bookshelfId: string): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const draft = draftById(id);
+    if (draft.readerId !== readerId) throw new Error('Only the owning Reader can add this Story');
+    if (!bookshelfId) throw new Error('A primary Bookshelf is required');
+    if (draft.reservedBookshelfId && draft.reservedBookshelfId !== bookshelfId) {
+      throw new Error('This Story already has a reserved Bookshelf');
+    }
+    if (draft.reservedBookshelfId === bookshelfId) return;
+    await persist(stories.map((item) => item === draft
+      ? { ...item, reservedBookshelfId: bookshelfId, updatedAt: new Date().toISOString() }
+      : item));
+  });
+}
+
+/** Only the Reader who recorded a saved Story may change its title; Parents stay read-only. */
 export async function updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void> {
-  if (!canEditStoryTitle(story, viewer)) throw new Error('Only the owning Reader can edit this Story title');
+  if (!canEditStoryTitle(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its title.');
   await mutate(async () => {
     const record = stories.find((item) => item.id === story.id && item.state === 'finished');
     if (!record || record.readerId !== story.readerId || !canEditStoryTitle(record, viewer)) {
@@ -662,6 +714,21 @@ export async function updateStoryTitle(story: StoryTitleTarget, title: string | 
     const nextTitle = sanitizeStoryTitle(title);
     await persist(stories.map((item) => item === record
       ? { ...item, ...(nextTitle ? { title: nextTitle } : { title: undefined }), updatedAt: new Date().toISOString() }
+      : item));
+  });
+}
+
+/** Only the Reader who recorded a saved Story may change its local note; Parents stay read-only. */
+export async function updateStoryNote(story: StoryDetailsTarget, note: string, viewer: StoryViewer): Promise<void> {
+  if (!canEditStoryDetails(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its note.');
+  await mutate(async () => {
+    const record = stories.find((item) => item.id === story.id && item.state === 'finished');
+    if (!record || record.readerId !== story.readerId || !canEditStoryDetails(record, viewer)) {
+      throw new Error('Story unavailable to this Reader');
+    }
+    const nextNote = sanitizeStoryNote(note);
+    await persist(stories.map((item) => item === record
+      ? { ...item, ...(nextNote ? { note: nextNote } : { note: undefined }), updatedAt: new Date().toISOString() }
       : item));
   });
 }
@@ -744,6 +811,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
     readerId: record.readerId,
     ...(record.title ? { customTitle: record.title } : {}),
     titleEditable: true,
+    noteEditable: true,
     type: 'personal',
     title: displayStoryTitle(record.title),
     readerName: name || READER_FALLBACK_NAME,
@@ -763,6 +831,7 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
     deleteStory,
     restoreStory,
     updateStoryTitle,
+    updateStoryNote,
     listBookshelves(viewer) {
       return fixtureStoryRepository.listBookshelves(viewer).map((bookshelf) => ({
         ...bookshelf,
@@ -836,6 +905,7 @@ export const localStoryRepository: LocalStoryRepository = {
   deleteStory,
   restoreStory,
   updateStoryTitle,
+  updateStoryNote,
   getBookshelf: (bookshelfId, viewer) => snapshot.repository.getBookshelf(bookshelfId, viewer),
   listBookshelves: (viewer) => snapshot.repository.listBookshelves(viewer),
   listStories: (bookshelfId, viewer) => snapshot.repository.listStories(bookshelfId, viewer),

@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -15,8 +15,8 @@ import { BookshelfPicker } from '@/components/record/bookshelf-picker';
 import {
   canPublishToBookshelves,
   filterActiveReaderBookshelves,
-  initialBookshelfSelection,
   primaryBookshelfId,
+  restoreBookshelfSelection,
   shouldShowBookshelfPicker,
   toggleBookshelfSelection,
 } from '@/components/record/bookshelf-picker-state';
@@ -26,6 +26,8 @@ import { addSafeAreaInset } from '@/lib/safe-area-content';
 import {
   createDraft,
   saveDraftClip,
+  saveDraftTitle,
+  saveDraftBookshelfSelection,
   submitDraft,
   discardDraft,
   getDraftPlaybackSource,
@@ -42,14 +44,14 @@ export default function RecordScreen() {
   const insets = useSafeAreaInsets();
   const { repository, hydrated, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
   const { session } = useAuth();
-  const viewer = resolveStoryViewer(session);
+  const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const reader = viewer?.role === 'reader' ? session?.identity : undefined;
   const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
   const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
   const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
-  const bookshelfOptions = viewer?.role === 'reader'
+  const bookshelfOptions = useMemo(() => viewer?.role === 'reader'
     ? filterActiveReaderBookshelves(repository.listBookshelves(viewer))
-    : [];
+    : [], [repository, viewer]);
   const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
   const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();
   const [bookshelfSelection, setBookshelfSelection] = useState<{ draftId: string; bookshelfIds: string[] }>();
@@ -61,17 +63,26 @@ export default function RecordScreen() {
   const shouldPickBookshelf = !requestedId && !selectedBookshelf && initialChoice.kind === 'pick';
   const unavailableBookshelf = !!requestedId && initialChoice.kind === 'unavailable';
   const draft = reader && selectedBookshelf ? getActiveDraft(reader.id, selectedBookshelf.id) : undefined;
-  const selectedBookshelfIds = draft
+  const persistedBookshelfIds = draft
     ? bookshelfSelection?.draftId === draft.id
       ? bookshelfSelection.bookshelfIds
-      : initialBookshelfSelection(bookshelfOptions, draft.bookshelfId)
-    : [];
+      : draft.selectedBookshelfIds
+    : undefined;
+  const selectedBookshelfIds = useMemo(() => draft
+    ? restoreBookshelfSelection(
+      persistedBookshelfIds,
+      bookshelfOptions,
+      draft.bookshelfId,
+      draft.reservedBookshelfId,
+    )
+    : [], [draft, persistedBookshelfIds, bookshelfOptions]);
   const canPublishSelectedBookshelves = !!draft && canPublishToBookshelves(
     selectedBookshelfIds,
     bookshelfOptions,
+    draft.reservedBookshelfId,
   );
   const primarySelectedBookshelfId = draft
-    ? primaryBookshelfId(selectedBookshelfIds, draft.bookshelfId, bookshelfOptions)
+    ? primaryBookshelfId(selectedBookshelfIds, draft.bookshelfId, bookshelfOptions, draft.reservedBookshelfId)
     : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const headerHeight = useHeaderHeight();
@@ -92,6 +103,20 @@ export default function RecordScreen() {
   const allowRemovalRef = useRef(false);
   const promptOpenRef = useRef(false);
   const storyType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
+
+  useEffect(() => {
+    if (!reader || !draft || persistedBookshelfIds === undefined) return;
+    if (JSON.stringify(persistedBookshelfIds) === JSON.stringify(selectedBookshelfIds)) return;
+    void saveDraftBookshelfSelection(draft.id, reader.id, selectedBookshelfIds).then(() => {
+      if (!mountedRef.current) return;
+      setBookshelfSelection((current) => current?.draftId === draft.id
+        && JSON.stringify(current.bookshelfIds) === JSON.stringify(persistedBookshelfIds)
+        ? undefined
+        : current);
+    }).catch(() => {
+      if (mountedRef.current) setError(true);
+    });
+  }, [draft, reader, persistedBookshelfIds, selectedBookshelfIds, bookshelfSelection]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -139,7 +164,15 @@ export default function RecordScreen() {
         source={getDraftPlaybackSource(draft.id)}
         listenerName={selectedBookshelf?.childName}
         title={title}
-        onChangeTitle={(value) => setDraftTitle({ draftId: draft.id, value })}
+        onChangeTitle={(value) => {
+          setDraftTitle({ draftId: draft.id, value });
+          setError(false);
+          if (reader) {
+            void saveDraftTitle(draft.id, reader.id, value).catch(() => {
+              if (mountedRef.current) setError(true);
+            });
+          }
+        }}
         note={note}
         onChangeNote={(value) => setDraftNote({ draftId: draft.id, value })}
         busy={busy}
@@ -148,15 +181,24 @@ export default function RecordScreen() {
         <BookshelfPicker
           bookshelves={bookshelfOptions}
           selectedBookshelfIds={selectedBookshelfIds}
+          reservedBookshelfId={draft.reservedBookshelfId}
           disabled={busy}
-          onToggle={(bookshelfId) => setBookshelfSelection({
-            draftId: draft.id,
-            bookshelfIds: toggleBookshelfSelection(
+          onToggle={(bookshelfId) => {
+            const next = toggleBookshelfSelection(
               selectedBookshelfIds,
               bookshelfId,
               bookshelfOptions,
-            ),
-          })}
+              draft.reservedBookshelfId,
+            );
+            const optimistic = { draftId: draft.id, bookshelfIds: next };
+            setBookshelfSelection(optimistic);
+            void saveDraftBookshelfSelection(draft.id, draft.readerId, next).then(() => {
+              if (!mountedRef.current) return;
+              setBookshelfSelection((current) => current === optimistic ? undefined : current);
+            }).catch(() => {
+              if (mountedRef.current) setError(true);
+            });
+          }}
         />
       )}
       <ThemedText type={interruptedReview ? 'subtitle' : 'default'}>
@@ -173,7 +215,7 @@ export default function RecordScreen() {
         disabled={busy || !canPublishSelectedBookshelves || !primarySelectedBookshelfId}
         onPress={() => void act(async () => {
           Keyboard.dismiss();
-          const storyId = await submitDraft(draft.id, reader?.id, {
+          const published = await submitDraft(draft.id, reader?.id, {
             note: note.trim() || undefined,
             title: title.trim() || undefined,
             bookshelfIds: selectedBookshelfIds,
@@ -182,7 +224,15 @@ export default function RecordScreen() {
           setDraftNote(undefined);
           setDraftTitle(undefined);
           hapticSuccess();
-          router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: primarySelectedBookshelfId } });
+          const destinationBookshelfId = primarySelectedBookshelfId &&
+            published.linkedBookshelfIds.includes(primarySelectedBookshelfId)
+            ? primarySelectedBookshelfId
+            : published.linkedBookshelfIds[0];
+          if (destinationBookshelfId) {
+            router.replace({ pathname: '/story/[id]', params: { id: published.storyId, bookshelfId: destinationBookshelfId } });
+          } else {
+            router.replace('/');
+          }
         })}
       />
       <PlayerButton

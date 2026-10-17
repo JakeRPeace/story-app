@@ -3,7 +3,7 @@ import { useCallback, useMemo, useReducer, useState } from 'react';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { supabaseStoriesSelected } from './hosted-preview';
-import { useLocalStories } from './local-story-repository';
+import { updateStoryNote, useLocalStories } from './local-story-repository';
 import { remoteStorySnapshot } from './remote-story-snapshot';
 import { supabaseStoryRepository } from './supabase-story-repository';
 import type { BookshelfSummary, StorySummary } from './story-repository';
@@ -52,6 +52,7 @@ export function useAppStories(storyId?: string) {
   const current = remote?.key === key ? remote : undefined;
   const repository = useMemo(() => remoteStorySnapshot(viewerId ?? '', current?.shelves ?? [], current?.stories ?? new Map(), {
     updateStoryTitle: async (...args) => { await supabaseStoryRepository.updateStoryTitle(...args); reload(); },
+    updateStoryNote,
     deleteStory: async (storyId, currentViewer, bookshelfId) => {
       await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId);
       reload();

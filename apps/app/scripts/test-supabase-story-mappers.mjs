@@ -169,7 +169,7 @@ export async function getSupabaseClient() { return activeClient; }
     'an RLS-hidden or missing update target fails closed when zero rows update');
   setClient(clientFor({ data: null, error: new Error('synthetic Supabase failure') }));
   await assert.rejects(supabaseStoryRepository.updateStoryTitle(storyTarget, 'Title', reader), /Could not save this Story title/);
-  await assert.rejects(supabaseStoryRepository.updateStoryTitle(storyTarget, 'Title', { id: 'parent-a', role: 'parent' }), /owning Reader/);
+  await assert.rejects(supabaseStoryRepository.updateStoryTitle(storyTarget, 'Title', { id: 'parent-a', role: 'parent' }), /Only the Reader who recorded this Story can change its title\./);
 
   const cloudBook = {
     id: 'story-cloud-book',
@@ -180,6 +180,7 @@ export async function getSupabaseClient() { return activeClient; }
     author: 'Test Author',
     prompt: null,
     created_at: '2026-10-15T12:00:00.000Z',
+    note: 'Synthetic private hosted Story note',
   };
   let readRequest;
   setClient({
@@ -199,18 +200,21 @@ export async function getSupabaseClient() { return activeClient; }
   });
   const cloudStories = await supabaseStoryRepository.listStories('shelf-a', { id: 'parent-a', role: 'parent' });
   assert.match(readRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
+  assert.doesNotMatch(readRequest.columns, /\bnote\b/, 'hosted Story reads never select a note column');
   assert.deepEqual(readRequest.filters, [['bookshelf_id', 'shelf-a'], ['removed_at', null]],
     'hosted Story listings exclude soft-removed Bookshelf links');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
+  assert.equal(cloudStories[0].note, undefined, 'hosted mapping ignores any note-like response field');
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
   const upload = {
     submissionId: 'local-test-submission-started-on-test-shelf-a', bookshelfId: 'test-shelf-b',
     bookshelfIds: ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'], readerId: reader.id,
-    title: `  ${'x'.repeat(61)}  `, note: '  Synthetic\u0000 note  ', mediaSource: 101, fileCount: 2,
+    title: `  ${'x'.repeat(61)}  `, note: 'Synthetic private local Story note', mediaSource: 101, fileCount: 2,
     async readFile(index) { return new Uint8Array([index + 1]).buffer; },
   };
   const hostedId = 'test-hosted-story';
+  const linkedBookshelfIds = ['test-shelf-b', 'test-shelf-d'];
   const uploadEvents = [];
   const publishArgumentsSeen = [];
   const uploadedObjects = new Map();
@@ -262,7 +266,7 @@ export async function getSupabaseClient() { return activeClient; }
       publishArgumentsSeen.push(args);
       if (failFinalize) return { data: null, error: new Error('Synthetic finalization failure') };
       finalized = true;
-      return { data: hostedId, error: null };
+      return { data: linkedBookshelfIds, error: null };
     },
   });
   for (const mediaSource of ['file://camera/take.mp4', '/camera/take.mp4', 'clips/take.mp4', '101', 102, null, undefined]) {
@@ -286,6 +290,22 @@ export async function getSupabaseClient() { return activeClient; }
   assert.deepEqual(uploadWrites, firstPaths, 'a partial retry uploads only the missing segment');
 
   uploadEvents.length = 0;
+  const reorderedReservationRetry = {
+    ...upload,
+    bookshelfId: 'test-shelf-c',
+    bookshelfIds: ['test-shelf-c', 'test-shelf-b', 'test-shelf-d'],
+    reservedBookshelfId: 'test-shelf-b',
+  };
+  await assert.rejects(supabaseStoryRepository.publishStory(reorderedReservationRetry), /Your Story is still here/);
+  const retryBegin = uploadEvents.find(([name]) => name === 'begin_story_upload')[1];
+  assert.equal(retryBegin.target_bookshelf_id, 'test-shelf-b',
+    'a retry keeps the persisted reservation even when selected order changes');
+  assert.ok(uploadEvents.filter(([name]) => name === 'exists').every(([, path]) => path.startsWith('test-shelf-b/')),
+    'a retry checks objects under the reserved Bookshelf');
+  assert.deepEqual(publishArgumentsSeen.at(-1).target_bookshelf_ids,
+    ['test-shelf-c', 'test-shelf-b', 'test-shelf-d'], 'the retry keeps the Reader selection order');
+
+  uploadEvents.length = 0;
   failLookup = true;
   await assert.rejects(supabaseStoryRepository.publishStory(upload), /Your Story is still here/);
   assert.equal(uploadEvents.some(([name]) => name === 'publish_story_upload_to_bookshelves'), false,
@@ -293,7 +313,9 @@ export async function getSupabaseClient() { return activeClient; }
   failLookup = false;
   uploadEvents.length = 0;
   failFinalize = false;
-  assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
+  const published = await supabaseStoryRepository.publishStory(upload);
+  assert.deepEqual(published, { storyId: hostedId, linkedBookshelfIds },
+    'the provider returns only the active Bookshelf ids from the publish RPC');
   assert.deepEqual(uploadEvents.filter(([name]) => name === 'object').map(([, path]) => path), firstPaths,
     'retry reuses the same ordered id-only paths');
   assert.deepEqual(uploadEvents.filter(([name]) => name === 'exists').map(([, path]) => path), firstPaths,
@@ -307,26 +329,28 @@ export async function getSupabaseClient() { return activeClient; }
     'media paths use the primary Bookshelf reservation');
   assert.equal(publishArguments.story_title, 'x'.repeat(60));
   assert.equal(publishArguments.story_note, null, 'publication must ignore any supplied local note');
+  assert.equal(JSON.stringify(publishArguments).includes(upload.note), false, 'the Supabase publication payload never contains local note text');
   assert.deepEqual(publishArguments.target_media_paths, firstPaths);
   assert.deepEqual(publishArguments.target_bookshelf_ids, ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
     'the repository sends all three picked Bookshelf ids to the new RPC');
-  assert.deepEqual(publishArgumentsSeen.slice(-2).map(args => args.target_bookshelf_ids), [
+  assert.deepEqual(publishArgumentsSeen.slice(-3).map(args => args.target_bookshelf_ids), [
     ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
+    ['test-shelf-c', 'test-shelf-b', 'test-shelf-d'],
     ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
-  ], 'a finalization retry sends the same three selected Bookshelf ids');
+  ], 'finalization retries send the current selected Bookshelf ids in their selected order');
   uploadEvents.length = 0;
-  assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
-  assert.deepEqual(uploadEvents.map(([name]) => name), ['begin_story_upload'],
-    'retry after a lost successful finalization response must not overwrite published media');
+  assert.deepEqual(await supabaseStoryRepository.publishStory(upload), { storyId: hostedId, linkedBookshelfIds });
+  assert.deepEqual(uploadEvents.map(([name]) => name), ['begin_story_upload', 'publish_story_upload_to_bookshelves'],
+    'retry after a lost successful finalization response asks for active links without overwriting media');
 
   // Another caller can publish after the initial Story lookup returns empty.
   // The retry still completes without changing any of that Story's bytes.
   finalized = false;
   publishAfterCheck = true;
   uploadEvents.length = 0;
-  assert.equal(await supabaseStoryRepository.publishStory({
+  assert.deepEqual(await supabaseStoryRepository.publishStory({
     ...upload, async readFile() { return new Uint8Array([99]).buffer; },
-  }), hostedId);
+  }), { storyId: hostedId, linkedBookshelfIds });
   assert.equal(uploadEvents.some(([name]) => name === 'object'), true, 'exercise the stale unpublished lookup');
   assert.deepEqual(uploadWrites, firstPaths, 'a concurrent publication blocks every later media write');
   assert.deepEqual([...uploadedObjects.values()], [[1], [2]], 'published bytes remain unchanged');
@@ -344,7 +368,7 @@ export async function getSupabaseClient() { return activeClient; }
     assert.equal(uploadEvents.some(([name]) => name === 'object'), false, 'bad sizes never reach Storage');
   }
   uploadEvents.length = 0;
-  assert.equal(await supabaseStoryRepository.publishStory({ ...upload, fileCount: 20 }), hostedId);
+  assert.deepEqual(await supabaseStoryRepository.publishStory({ ...upload, fileCount: 20 }), { storyId: hostedId, linkedBookshelfIds });
   assert.equal(uploadEvents.find(([name]) => name === 'publish_story_upload_to_bookshelves')[1].target_media_paths.length, 20,
     'the client accepts the twenty-segment boundary');
 

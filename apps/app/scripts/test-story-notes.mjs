@@ -88,7 +88,7 @@ export class Directory {
 `);
   // Small host stubs let us exercise the real review, route and player JSX without a server.
   await writeFile(join(directory, 'ui-host.mjs'), `
-export const ui = { repo: null, os: 'ios', hooks: [], cursor: 0, sources: [], dismisses: 0, storyId: '', bookshelfId: undefined, playableSourceResult: null };
+export const ui = { repo: null, os: 'ios', hooks: [], cursor: 0, sources: [], dismisses: 0, storyId: '', bookshelfId: undefined, playableSourceResult: null, session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = initial => {
@@ -113,7 +113,7 @@ export const Keyboard = { dismiss() { ui.dismisses++; } };
 export const useHeaderHeight = () => 92;
 export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
 export const addSafeAreaInset = (padding, inset) => padding + Math.max(0, inset);
-export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } });
+export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: ui.session });
 export const resolveStoryViewer = session => {
   if (session) {
     const role = session.identity.role;
@@ -139,31 +139,44 @@ export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
 export const filterActiveReaderBookshelves = bookshelves => bookshelves.filter(shelf => shelf.viewerRole === 'reader');
 export const initialBookshelfSelection = (bookshelves, startedId) => bookshelves.length
   ? [bookshelves.some(shelf => shelf.id === startedId) ? startedId : bookshelves[0].id] : [];
+export const restoreBookshelfSelection = (persisted, bookshelves, startedId, reservedId) => {
+  const allowed = new Set(bookshelves.map(shelf => shelf.id));
+  const selected = [...new Set((persisted ?? []).filter(id => allowed.has(id)))];
+  if (reservedId && allowed.has(reservedId) && !selected.includes(reservedId)) selected.unshift(reservedId);
+  if (!selected.length) selected.push(...initialBookshelfSelection(bookshelves, startedId));
+  return selected;
+};
 export const shouldShowBookshelfPicker = bookshelves => bookshelves.length > 1;
-export const canPublishToBookshelves = (selected, shelves) => selected.length > 0
-  && selected.every(id => shelves.some(shelf => shelf.id === id));
-export const primaryBookshelfId = (selected, startedId, shelves) => selected.includes(startedId)
-  && shelves.some(shelf => shelf.id === startedId)
-  ? startedId : shelves.find(shelf => selected.includes(shelf.id))?.id;
-export const toggleBookshelfSelection = (selected, id, shelves) => {
+export const canPublishToBookshelves = (selected, shelves, reservedId) => selected.length > 0
+  && selected.every(id => shelves.some(shelf => shelf.id === id)) && (!reservedId || selected.includes(reservedId));
+export const primaryBookshelfId = (selected, startedId, shelves, reservedId) => reservedId
+  ? selected.includes(reservedId) && shelves.some(shelf => shelf.id === reservedId) ? reservedId : undefined
+  : selected.includes(startedId) && shelves.some(shelf => shelf.id === startedId)
+    ? startedId : shelves.find(shelf => selected.includes(shelf.id))?.id;
+export const toggleBookshelfSelection = (selected, id, shelves, reservedId) => {
   const allowed = new Set(shelves.map(shelf => shelf.id));
   const result = [...new Set(selected)].filter(value => allowed.has(value));
+  if (reservedId && allowed.has(reservedId) && !result.includes(reservedId)) result.unshift(reservedId);
   if (!allowed.has(id)) return result;
+  if (id === reservedId) return result;
   if (result.includes(id)) return result.length <= 1 ? result : result.filter(value => value !== id);
   return [...result, id];
 };
 export const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id);
+export const canEditStoryDetails = canEditStoryTitle;
 export const confirmDiscard = async () => true, confirmLeaveRecording = async () => true, confirmRecordAgain = async () => true;
 export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};
 export const createDraft = (...args) => ui.repo.createDraft(...args);
 export const saveDraftClip = (...args) => ui.repo.saveDraftClip(...args);
+export const saveDraftTitle = (...args) => ui.repo.saveDraftTitle(...args);
+export const saveDraftBookshelfSelection = (...args) => ui.repo.saveDraftBookshelfSelection(...args);
 export const finishDraft = (...args) => ui.repo.finishDraft(...args);
-export const submitDraft = async (...args) => { await ui.repo.finishDraft(...args); return args[0]; };
+export const submitDraft = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await ui.repo.finishDraft(...args) });
 export const discardDraft = (...args) => ui.repo.discardDraft(...args);
 export const assignRecoveredRecordingReader = (...args) => ui.repo.assignRecoveredRecordingReader(...args);
 export const keepRecoveredRecording = (...args) => ui.repo.keepRecoveredRecording(...args);
-export const submitRecoveredRecording = async (...args) => { await ui.repo.keepRecoveredRecording(...args); return args[0]; };
+export const submitRecoveredRecording = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await ui.repo.finishDraft(...args) });
 export const getDraftPlaybackSource = (...args) => ui.repo.getDraftPlaybackSource(...args);
 export const hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
 export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};
@@ -445,11 +458,11 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     assert.equal(titledStory.customTitle, 'A story to remember');
     await assert.rejects(
       titled.localStoryRepository.updateStoryTitle(titledStory, 'Parent edit', testParentViewer),
-      /Only the owning Reader/,
+      /Only the Reader who recorded this Story can change its title\./,
     );
     await assert.rejects(
       titled.localStoryRepository.updateStoryTitle(titledStory, 'Other Reader edit', { id: 'person-grandma', role: 'reader' }),
-      /Only the owning Reader/,
+      /Only the Reader who recorded this Story can change its title\./,
     );
     await titled.localStoryRepository.updateStoryTitle(titledStory, 'A newer title', { id: base.readerId, role: 'reader' });
     titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
@@ -677,6 +690,20 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     }
 
     // Real review JSX uses the sample source, live counter, labels and header-aware avoidance.
+    reset([{ ...base, state: 'draft' }]);
+    ui.repo = await launch();
+    ui.os = platform === 'native' ? 'ios' : 'web'; ui.hooks = []; ui.sources = [];
+    let returnedRecord = render(Record);
+    byId(returnedRecord, 'story-title-input').props.onChangeText('A title that stays with the draft');
+    await settle();
+    assert.equal(JSON.parse(persisted()).stories[0].title, 'A title that stays with the draft',
+      'typing the title persists it on the active draft');
+    ui.hooks = []; // Leave Record, as when returning to a Bookshelf.
+    ui.repo = await launch();
+    returnedRecord = render(Record);
+    assert.equal(byId(returnedRecord, 'story-title-input').props.value, 'A title that stays with the draft',
+      're-entering Record restores the title from the local draft');
+
     for (const os of platform === 'native' ? ['ios', 'android'] : ['web']) {
       reset([{ ...base, state: 'draft' }]);
       ui.repo = await launch();
@@ -762,17 +789,77 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       assert.equal(ui.repo.localStoryRepository.getStory(base.id, testParentViewer).title, 'Edited in Story details');
       await assert.rejects(
         ui.repo.localStoryRepository.updateStoryTitle(story, 'Parent edit attempt', testParentViewer),
-        /owning Reader/,
+        /Only the Reader who recorded this Story can change its title\./,
       );
       await assert.rejects(
         ui.repo.localStoryRepository.updateStoryTitle(story, 'Other Reader edit attempt', { id: 'other-reader', role: 'reader' }),
-        /owning Reader/,
+        /Only the Reader who recorded this Story can change its title\./,
       );
       await ui.repo.localStoryRepository.updateStoryTitle(story, undefined, { id: base.readerId, role: 'reader' });
       ui.hooks = [];
       details = render(Details);
       assert.equal(byId(details, 'story-title-edit-input').props.value, '', 'the title editor stays empty when no custom title is stored');
       assert.ok(nodes(details).some(node => node.props?.children === 'Untitled Story'), 'Story details display the shared fallback');
+      const noteInput = byId(details, 'story-note-edit-input');
+      assert.equal(noteInput.props.accessibilityLabel, 'Note to your listener (optional)');
+      assert.equal(noteInput.props.placeholder, 'Add a note for this Story');
+      assert.equal(noteInput.props.maxLength, 280);
+      assert.equal(noteInput.props.value, privateNote);
+      byId(details, 'story-note-edit-input').props.onChangeText('A locally saved note');
+      details = render(Details);
+      assert.equal(byId(details, 'story-note-edit-counter').props.children, '20/280');
+      byId(details, 'save-story-note').props.onPress();
+      await settle();
+      details = render(Details);
+      assert.ok(nodes(details).some(node => node.props?.children === 'Note saved'));
+      assert.equal(ui.repo.localStoryRepository.getStory(base.id, testParentViewer).note, 'A locally saved note');
+      assert.equal(JSON.parse(persisted()).stories[0].note, 'A locally saved note');
+      const noteRelaunch = await launch();
+      assert.equal(noteRelaunch.localStoryRepository.getStory(base.id, testParentViewer).note, 'A locally saved note',
+        'the edited note survives rehydration from the same local store');
+      await assert.rejects(
+        ui.repo.localStoryRepository.updateStoryNote(story, 'Parent edit attempt', testParentViewer),
+        /Only the Reader who recorded this Story can change its note\./,
+      );
+      await assert.rejects(
+        ui.repo.localStoryRepository.updateStoryNote(story, 'Other Reader edit attempt', { id: 'other-reader', role: 'reader' }),
+        /Only the Reader who recorded this Story can change its note\./,
+      );
+      ui.session = { identity: { role: 'parent', id: 'person-parent' } };
+      ui.hooks = [];
+      details = render(Details);
+      assert.equal(byId(details, 'story-note-edit-input'), undefined, 'Parents see the Story note without an edit control');
+      assert.ok(byId(details, 'story-note'), 'Parents still see the read-only Story note');
+      ui.session = { identity: { role: 'reader', id: 'other-reader' } };
+      ui.hooks = [];
+      const originalRepo = ui.repo;
+      const originalUseLocalStories = originalRepo.useLocalStories;
+      ui.repo = {
+        ...originalRepo,
+        useLocalStories: () => {
+          const current = originalUseLocalStories();
+          const source = current.repository;
+          return {
+            ...current,
+            repository: {
+              ...source,
+              listBookshelves: () => source.listBookshelves(testParentViewer).map(shelf => ({ ...shelf, viewerRole: 'reader' })),
+              getStory: (id, _viewer, bookshelfId) => source.getStory(id, testParentViewer, bookshelfId),
+              getNextStory: (bookshelfId, id) => source.getNextStory(bookshelfId, id, testParentViewer),
+            },
+          };
+        },
+      };
+      details = render(Details);
+      assert.equal(byId(details, 'story-note-edit-input'), undefined, 'other Readers never receive the note edit control');
+      assert.ok(byId(details, 'story-note'), 'other Readers can see the available Story note without editing it');
+      ui.repo = originalRepo;
+      await ui.repo.localStoryRepository.updateStoryNote(story, ' \n\t ', { id: base.readerId, role: 'reader' });
+      assert.equal(ui.repo.localStoryRepository.getStory(base.id, testParentViewer).note, undefined,
+        'a blank edit clears the local Story note');
+      assert.equal(Object.hasOwn(JSON.parse(persisted()).stories[0], 'note'), false,
+        'a cleared note is omitted from the local manifest');
+      ui.session = { identity: { role: 'reader', id: base.readerId } };
       ui.hooks = [];
       assert.equal(nodes(render(() => StoryPlayer({ story }))).filter(node => node.props?.testID === 'story-note').length, 1);
       ui.hooks = ['ended'];
@@ -824,4 +911,4 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
   if (originalDev === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = originalDev;
   await rm(directory, { recursive: true, force: true });
 }
-console.info('Story note/title migration, owner-only title editing, backup exclusion and review UI tests passed (native + web)');
+console.info('Story note/title migration, owner-only detail editing, backup exclusion and review UI tests passed (native + web)');

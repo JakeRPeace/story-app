@@ -17,9 +17,24 @@ BEGIN
         'story media delete boundary', 'story media anon boundary') AND permissive = 'RESTRICTIVE') <> 5 THEN
     RAISE EXCEPTION 'Expected all five restrictive Storage boundaries';
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname IN ('begin_story_upload', 'publish_story_upload', 'publish_story_upload_to_bookshelves') AND p.prosecdef) THEN
-    RAISE EXCEPTION 'Publishing API must run as the caller with RLS';
+  IF (SELECT p.prosecdef FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = 'begin_story_upload') IS DISTINCT FROM false
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'publish_story_upload'
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'publish_story_upload_to_bookshelves'
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
+     ) THEN
+    RAISE EXCEPTION 'Reservation creation must use caller RLS and both publish RPCs must be SECURITY DEFINER with an empty search_path';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'story_id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'bookshelf_id', 'INSERT') THEN
+    RAISE EXCEPTION 'Story link inserts must be available only through the publish RPCs';
   END IF;
   IF has_column_privilege('authenticated', 'public.story_uploads', 'id', 'INSERT') THEN
     RAISE EXCEPTION 'Clients must not choose reservation ids or claim an existing Story';

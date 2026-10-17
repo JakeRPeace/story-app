@@ -8,6 +8,8 @@ export interface StoryMediaUpload {
   submissionId: string;
   bookshelfId: string;
   bookshelfIds: string[];
+  /** Existing reservations stay on their original primary Bookshelf across retries. */
+  reservedBookshelfId?: string;
   readerId: string;
   title?: string;
   note: null;
@@ -15,6 +17,12 @@ export interface StoryMediaUpload {
   fileCount: number;
   readFile(index: number): Promise<ArrayBuffer>;
 }
+
+/** The Story id and only the Bookshelves that have an active link after publish. */
+export type StoryPublishResult = {
+  storyId: string;
+  linkedBookshelfIds: string[];
+};
 
 export function storyMediaPath(bookshelfId: string, storyId: string, index: number): string {
   return `${bookshelfId}/${storyId}/${String(index).padStart(4, '0')}.mp4`;

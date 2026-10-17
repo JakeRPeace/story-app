@@ -10,9 +10,9 @@ import {
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedSampleModule } from './hosted-preview';
-import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload } from './story-media';
+import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 
-const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, note, media_paths';
+const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
 
 async function playableStory(row: SupabaseStoryRecord): Promise<StorySummary> {
   const summary = mapStoryRecord(row);
@@ -36,7 +36,7 @@ async function playableStory(row: SupabaseStoryRecord): Promise<StorySummary> {
   return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
 }
 
-export const supabaseStoryRepository: StoryRepository & { publishStory(upload: StoryMediaUpload): Promise<string> } = {
+export const supabaseStoryRepository: StoryRepository & { publishStory(upload: StoryMediaUpload): Promise<StoryPublishResult> } = {
   async getDefaultBookshelf(): Promise<BookshelfSummary | undefined> {
     const client = await getSupabaseClient();
     const { data, error } = await client
@@ -139,32 +139,54 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     return data ? playableStory(data) : undefined;
   },
 
-  async publishStory(upload): Promise<string> {
+  async publishStory(upload): Promise<StoryPublishResult> {
     // Reject before auth, reservations, byte reads, or uploads; keep the DEV explanation.
     assertHostedSampleModule(upload.mediaSource);
     // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
     try {
       if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
       const bookshelfIds = [...new Set(upload.bookshelfIds ?? [upload.bookshelfId])];
-      if (!bookshelfIds.length || !bookshelfIds.includes(upload.bookshelfId)) throw new Error();
+      const reservationBookshelfId = upload.reservedBookshelfId ?? upload.bookshelfId;
+      if (!bookshelfIds.length || !bookshelfIds.includes(reservationBookshelfId)) throw new Error();
       const client = await getSupabaseClient();
       const { data: authData, error: authError } = await client.auth.getUser();
       if (authError || authData.user?.id !== upload.readerId) throw new Error();
       const { data: storyId, error: beginError } = await client.rpc('begin_story_upload', {
-        target_bookshelf_id: upload.bookshelfId,
+        target_bookshelf_id: reservationBookshelfId,
         target_submission_id: upload.submissionId,
       });
       if (beginError || typeof storyId !== 'string') throw new Error();
+
+      const finalize = async (paths: string[]): Promise<StoryPublishResult> => {
+        const { data: linkedBookshelfIds, error } = await client.rpc('publish_story_upload_to_bookshelves', {
+          target_upload_id: storyId,
+          target_media_paths: paths,
+          target_bookshelf_ids: bookshelfIds,
+          story_title: sanitizeStoryTitle(upload.title) ?? null,
+          story_note: null,
+        });
+        if (error || !Array.isArray(linkedBookshelfIds) || linkedBookshelfIds.some((id: unknown) =>
+          typeof id !== 'string' || !bookshelfIds.includes(id)) || new Set(linkedBookshelfIds).size !== linkedBookshelfIds.length) {
+          throw new Error();
+        }
+        return { storyId, linkedBookshelfIds: linkedBookshelfIds as string[] };
+      };
+
       const existing = await client.from('stories').select('id').eq('id', storyId).maybeSingle();
       if (existing.error) throw new Error();
-      // A lost finalization response must not upload/overwrite a finished Story.
-      if (existing.data) return storyId;
+      // A lost finalization response retries the locked RPC to get the active
+      // links for these requested shelves; it never uploads over a finished Story.
+      if (existing.data) {
+        const paths = Array.from({ length: upload.fileCount }, (_, index) =>
+          storyMediaPath(reservationBookshelfId, storyId, index));
+        return await finalize(paths);
+      }
 
       const paths: string[] = [];
       for (let index = 0; index < upload.fileCount; index++) {
         const bytes = await upload.readFile(index);
         if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
-        const path = storyMediaPath(upload.bookshelfId, storyId, index);
+        const path = storyMediaPath(reservationBookshelfId, storyId, index);
         const bucket = client.storage.from(STORY_MEDIA_BUCKET);
         const { error } = await bucket.upload(path, bytes, {
           contentType: 'video/mp4', cacheControl: '0',
@@ -177,22 +199,14 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         }
         paths.push(path);
       }
-      const { data: published, error } = await client.rpc('publish_story_upload_to_bookshelves', {
-        target_upload_id: storyId,
-        target_media_paths: paths,
-        target_bookshelf_ids: bookshelfIds,
-        story_title: sanitizeStoryTitle(upload.title) ?? null,
-        story_note: null,
-      });
-      if (error || published !== storyId) throw new Error();
-      return storyId;
+      return await finalize(paths);
     } catch {
       throw new Error('Your Story is still here. Please try again.');
     }
   },
 
   async updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void> {
-    if (!canEditStoryTitle(story, viewer)) throw new Error('Only the owning Reader can edit this Story title');
+    if (!canEditStoryTitle(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its title.');
     const client = await getSupabaseClient();
     const { data, error } = await client.from('stories').update({ title: sanitizeStoryTitle(title) ?? null })
       .eq('id', story.id)

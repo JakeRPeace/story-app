@@ -5,7 +5,7 @@ export function remoteStorySnapshot(
   ownerId: string,
   shelves: BookshelfSummary[],
   stories: ReadonlyMap<string, StorySummary[]>,
-  writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'deleteStory' | 'restoreStory'>,
+  writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'updateStoryNote' | 'deleteStory' | 'restoreStory'>,
 ): LocalStoryRepository {
   const allowed = (viewer?: StoryViewer) => !!ownerId && viewer?.id === ownerId;
   const bookshelfAllowed = (bookshelfId: string, viewer?: StoryViewer) => !!viewer && allowed(viewer) &&
@@ -15,6 +15,7 @@ export function remoteStorySnapshot(
     ));
   const repository: LocalStoryRepository = {
     updateStoryTitle: writes.updateStoryTitle,
+    updateStoryNote: writes.updateStoryNote,
     deleteStory: async (storyId, viewer, bookshelfId) => {
       if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
       if (!allowed(viewer)) throw new Error('Story unavailable');

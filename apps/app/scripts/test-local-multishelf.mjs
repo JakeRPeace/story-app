@@ -28,8 +28,10 @@ assert.equal(world.repo.getActiveDraft(readerId, sourceBookshelfId)?.id, draft.i
 
 const pickedBookshelfIds = [...targetBookshelfIds, 'bookshelf-wren'];
 const pickedOptions = { bookshelfIds: pickedBookshelfIds, primaryBookshelfId: sourceBookshelfId };
-await world.repo.finishDraft(draft.id, readerId, pickedOptions);
-await world.repo.finishDraft(draft.id, readerId, pickedOptions);
+const publishedBookshelfIds = await world.repo.finishDraft(draft.id, readerId, pickedOptions);
+const retriedBookshelfIds = await world.repo.finishDraft(draft.id, readerId, pickedOptions);
+assert.deepEqual(Array.from(publishedBookshelfIds), targetBookshelfIds, 'local publication returns only the selected linked Bookshelves');
+assert.deepEqual(Array.from(retriedBookshelfIds), targetBookshelfIds, 'local retries return the same linked Bookshelves');
 
 const reader = { id: readerId, role: 'reader' };
 for (const bookshelfId of targetBookshelfIds) {
@@ -46,8 +48,8 @@ const secondDraft = await world.repo.createDraft(readerId, sourceBookshelfId);
 await world.repo.saveDraftClip(secondDraft.id, { sampleKey: 'sample-recording' }, 12000);
 const selectionWithoutStart = ['bookshelf-sample-b', 'bookshelf-wren'];
 const withoutStartOptions = { bookshelfIds: selectionWithoutStart, primaryBookshelfId: 'bookshelf-sample-b' };
-await world.repo.finishDraft(secondDraft.id, readerId, withoutStartOptions);
-await world.repo.finishDraft(secondDraft.id, readerId, withoutStartOptions);
+assert.deepEqual(Array.from(await world.repo.finishDraft(secondDraft.id, readerId, withoutStartOptions)), selectionWithoutStart);
+assert.deepEqual(Array.from(await world.repo.finishDraft(secondDraft.id, readerId, withoutStartOptions)), selectionWithoutStart);
 const withoutStart = realParse(await world.store.readManifest()).stories.find(story => story.id === secondDraft.id);
 assert.equal(withoutStart.bookshelfId, 'bookshelf-sample-b', 'a Story can reserve on the primary when the starting Bookshelf is omitted');
 assert.deepEqual(withoutStart.bookshelfIds, selectionWithoutStart, 'the local Story keeps exactly the selected Bookshelves');

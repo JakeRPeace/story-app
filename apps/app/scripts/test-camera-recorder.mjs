@@ -192,6 +192,11 @@ picker.props.onToggle(secondShelf.id);
 await settle();
 picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
 assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [secondShelf.id], 'the last selected Bookshelf stays checked');
+assert.deepEqual(
+  JSON.parse(await multiShelfReview.world.store.readManifest()).stories.find(story => story.id === prior.id).selectedBookshelfIds,
+  [secondShelf.id],
+  'each picker toggle is persisted on the local draft',
+);
 await multiShelfReview.press('finish-story', true);
 const publishedWithoutStart = JSON.parse(await multiShelfReview.world.store.readManifest()).stories
   .find(story => story.id === prior.id);

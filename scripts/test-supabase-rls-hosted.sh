@@ -37,7 +37,7 @@ JOIN pg_namespace AS n ON n.oid = p.pronamespace
 WHERE n.nspname = 'private'
   AND p.proname IN ('is_current_user_bookshelf_member', 'can_current_user_access_story',
     'is_current_user_bookshelf_reader', 'can_read_story_media', 'can_write_story_media',
-    'can_publish_story_upload', 'can_link_story_upload')
+    'can_publish_story_upload')
   AND p.prokind = 'f'
 ORDER BY p.proname;"
 
@@ -90,6 +90,15 @@ SELECT NOT EXISTS (
          AND NOT has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
          AND NOT has_column_privilege('anon', 'public.stories', 'title', 'UPDATE')
          AS authenticated_can_update_only_story_title,
+       NOT has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.story_bookshelves', 'story_id', 'INSERT')
+         AND NOT has_column_privilege('authenticated', 'public.story_bookshelves', 'bookshelf_id', 'INSERT')
+         AND NOT EXISTS (
+           SELECT 1 FROM pg_policies AS p
+           WHERE p.schemaname = 'public' AND p.tablename = 'story_bookshelves'
+             AND p.cmd = 'INSERT'
+             AND (p.roles::text[] @> ARRAY['authenticated'] OR p.roles::text[] @> ARRAY['public'])
+         ) AS authenticated_cannot_insert_story_links,
        NOT EXISTS (
          SELECT 1
          FROM required_tables AS t
@@ -242,11 +251,11 @@ if [[ "$can_query" == true ]]; then
   if response="$(query_management_api "$helpers_sql")" && rows="$(query_rows "$response")"; then
     status="$(jq -r '
       def is_true: . == true or . == "true" or . == "t";
-      if type != "array" or length != 7 then false
+      if type != "array" or length != 6 then false
       else
         (map(.function_name // .proname) | sort)
           == (["can_current_user_access_story", "is_current_user_bookshelf_member", "is_current_user_bookshelf_reader",
-            "can_read_story_media", "can_write_story_media", "can_publish_story_upload", "can_link_story_upload"] | sort)
+            "can_read_story_media", "can_write_story_media", "can_publish_story_upload"] | sort)
         and all(.[];
           (.schema_name == "private" or .nspname == "private")
           and ((if has("prosecdef") then .prosecdef else .security_definer end) | is_true)
@@ -283,6 +292,7 @@ if [[ "$can_query" == true ]]; then
             ($check.no_anon_table_privileges | is_true),
             ($check.client_tables_have_policies | is_true),
             ($check.authenticated_can_update_only_story_title | is_true),
+            ($check.authenticated_cannot_insert_story_links | is_true),
             ($check.all_required_tables_exist | is_true)
           ] | all
       end
@@ -292,7 +302,7 @@ if [[ "$can_query" == true ]]; then
 fi
 
 if [[ "$grants_ok" == true ]]; then
-  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true authenticated_story_update=title-only timestamp=%s\n' "$timestamp"
+  printf 'rls-grants ok anon_role_table_grants=none anon_table_privileges=none client_tables_have_policies=true authenticated_story_update=title-only story_link_insert=publish-rpc-only timestamp=%s\n' "$timestamp"
 else
   printf 'rls-grants failed timestamp=%s\n' "$timestamp"
 fi

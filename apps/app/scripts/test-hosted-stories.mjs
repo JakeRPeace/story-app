@@ -101,6 +101,7 @@ export class File {
   };
   const original = structuredClone(draft);
   const events = [];
+  const reservationAttempts = [];
   let received;
   const dependencies = {
     files(source) {
@@ -114,9 +115,10 @@ export class File {
       assert.equal(upload.fileCount, 1);
       assert.deepEqual([...new Uint8Array(await upload.readFile(0))], [1]);
       events.push('finalized');
-      return 'hosted-test-story';
+      return { storyId: 'hosted-test-story', linkedBookshelfIds: upload.bookshelfIds.slice(0, 2) };
     },
     async discard(id) { events.push(['discard', id]); },
+    async reserveDraftBookshelf(...args) { reservationAttempts.push(args); },
   };
   for (const media of [
     { kind: 'file', relativePath: 'clips/camera-take.mp4' },
@@ -136,26 +138,48 @@ export class File {
     }), { message: rejectionMessage });
     assert.deepEqual(cameraDraft, savedDraft, 'rejection preserves the draft and its local note');
   }
-  assert.equal(await submitStory(draft, undefined, dependencies), 'hosted-test-story');
+  assert.deepEqual(await submitStory(draft, undefined, dependencies), {
+    storyId: 'hosted-test-story', linkedBookshelfIds: [draft.bookshelfId],
+  });
   assert.deepEqual(events, ['finalized', ['discard', draft.id]]);
   assert.equal(received.submissionId, draft.id);
   assert.equal(received.bookshelfId, draft.bookshelfId);
+  assert.equal(received.reservedBookshelfId, draft.bookshelfId);
   assert.deepEqual(received.bookshelfIds, [draft.bookshelfId], 'the original Bookshelf stays selected by default');
   assert.equal(received.readerId, draft.readerId);
   assert.equal(received.title, draft.title);
   assert.equal(received.note, null, 'hosted submission must never forward the local note');
   assert.deepEqual(draft, original, 'submission must not edit the recovery manifest');
+  assert.deepEqual(reservationAttempts.at(-1), [draft.id, draft.readerId, draft.bookshelfId],
+    'the primary Bookshelf is persisted before publication starts');
 
   events.length = 0;
   const selectedWithoutStart = ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'];
-  await submitStory(draft, {
+  const selectedPublish = await submitStory(draft, {
     bookshelfIds: selectedWithoutStart,
     primaryBookshelfId: 'test-shelf-b',
   }, dependencies);
   assert.equal(received.bookshelfId, 'test-shelf-b', 'submission reserves on the selected primary Bookshelf');
+  assert.equal(received.reservedBookshelfId, 'test-shelf-b');
   assert.deepEqual(received.bookshelfIds, selectedWithoutStart,
     'submission can publish to three selected Bookshelves without the starting Bookshelf');
+  assert.deepEqual(selectedPublish.linkedBookshelfIds, selectedWithoutStart.slice(0, 2),
+    'submission carries through only the Bookshelves returned as actively linked');
   assert.deepEqual(events, ['finalized', ['discard', draft.id]]);
+
+  events.length = 0;
+  const pinnedDraft = {
+    ...draft,
+    reservedBookshelfId: 'test-shelf-b',
+    selectedBookshelfIds: ['test-shelf-c', 'test-shelf-b'],
+  };
+  await submitStory(pinnedDraft, {
+    bookshelfIds: ['test-shelf-c', 'test-shelf-b'],
+    primaryBookshelfId: 'test-shelf-c',
+  }, dependencies);
+  assert.equal(received.bookshelfId, 'test-shelf-b', 'a saved reservation overrides changed selection order');
+  assert.deepEqual(received.bookshelfIds, ['test-shelf-c', 'test-shelf-b']);
+  assert.deepEqual(reservationAttempts.at(-1), [draft.id, draft.readerId, 'test-shelf-b']);
 
   events.length = 0;
   await submitStory(draft, { title: undefined, note: undefined }, dependencies);
@@ -178,12 +202,21 @@ export class File {
   const { remoteStorySnapshot } = await import(pathToFileURL(join(directory, 'remote-story-snapshot.mjs')));
   const deleted = [];
   const restored = [];
-  const writes = { async updateStoryTitle() {}, async deleteStory(...args) { deleted.push(args); }, async restoreStory(...args) { restored.push(args); } };
+  const noteEdits = [];
+  const writes = {
+    async updateStoryTitle() {},
+    async updateStoryNote(...args) { noteEdits.push(args); },
+    async deleteStory(...args) { deleted.push(args); },
+    async restoreStory(...args) { restored.push(args); },
+  };
   const rows = [{ id: 'test-a' }, { id: 'test-b' }];
   const snapshot = remoteStorySnapshot('test-reader', [{ id: 'test-shelf', viewerRole: 'reader' }], new Map([['test-shelf', rows]]), writes);
   const viewer = { id: 'test-reader', role: 'reader' };
   assert.equal(snapshot.getStory('test-a', viewer, 'test-shelf'), rows[0]);
   assert.equal(snapshot.getNextStory('test-shelf', 'test-a', viewer), rows[1]);
+  await snapshot.updateStoryNote({ id: 'test-a', readerId: viewer.id }, 'Synthetic local note', viewer);
+  assert.deepEqual(noteEdits.at(-1), [{ id: 'test-a', readerId: viewer.id }, 'Synthetic local note', viewer],
+    'hosted snapshots route note writes to the supplied device repository');
   assert.equal(snapshot.getStory('test-a', viewer, 'other-shelf'), undefined);
   assert.deepEqual(snapshot.listStories('test-shelf', { id: 'other-reader', role: 'parent' }), []);
   assert.equal(snapshot.getStory('test-a', { id: 'other-reader', role: 'reader' }), undefined);

@@ -28,6 +28,10 @@ try {
   assert.deepEqual(state.filterActiveReaderBookshelves(shelves).map(shelf => shelf.id), ['shelf-a', 'shelf-b'],
     'only Bookshelves marked as active Reader memberships are shown');
   const eligibleBookshelves = state.filterActiveReaderBookshelves(shelves);
+  assert.deepEqual(state.restoreBookshelfSelection(['shelf-b', 'shelf-old'], eligibleBookshelves, 'shelf-a'), ['shelf-b'],
+    'restored selection drops Bookshelves that are no longer active Reader memberships');
+  assert.deepEqual(state.restoreBookshelfSelection(['shelf-old'], eligibleBookshelves, 'shelf-a'), ['shelf-a'],
+    'restored selection falls back to the starting Bookshelf when no saved id remains eligible');
 
   const memberships = [
     { personId: 'reader-a', bookshelfId: 'shelf-a', status: 'active', role: 'reader' },
@@ -40,6 +44,8 @@ try {
   assert.equal(state.isActiveReaderMember('reader-a', 'shelf-b', memberships), false, 'pending membership is excluded');
   assert.equal(state.isActiveReaderMember('reader-a', 'shelf-c', memberships), false, 'removed membership is excluded');
   assert.equal(state.isActiveReaderMember('reader-a', 'shelf-d', memberships), false, 'Parent-only membership is excluded');
+  assert.equal(state.isActiveReaderMember('reader-a', 'shelf-a', memberships.map(item => ({ ...item, role: undefined }))), false,
+    'a missing membership role fails closed');
   assert.equal(state.isActiveReaderMember('reader-a', 'shelf-a', memberships.filter(item => item.personId !== 'reader-a')), false,
     'another Reader membership cannot grant access');
 
@@ -51,6 +57,10 @@ try {
     'the starting Bookshelf can be unchecked when another remains selected');
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-parent', eligibleBookshelves), ['shelf-a'],
     'a Bookshelf outside the Reader membership list cannot be selected');
+  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-a', eligibleBookshelves, 'shelf-a'), ['shelf-a', 'shelf-b'],
+    'the reserved primary Bookshelf cannot be unchecked');
+  assert.deepEqual(state.toggleBookshelfSelection(['shelf-b'], 'shelf-a', eligibleBookshelves, 'shelf-a'), ['shelf-a', 'shelf-b'],
+    'a reserved primary is restored into the selection before processing toggles');
   assert.equal(state.canPublishToBookshelves(['shelf-a', 'shelf-b'], eligibleBookshelves), true);
   assert.equal(state.canPublishToBookshelves(['shelf-b'], eligibleBookshelves), true,
     'publication can omit the starting Bookshelf');
@@ -59,6 +69,8 @@ try {
   const displayOrderedShelves = [{ id: 'shelf-a' }, { id: 'shelf-b' }, { id: 'shelf-c' }];
   assert.equal(state.primaryBookshelfId(['shelf-c', 'shelf-a'], 'shelf-a', displayOrderedShelves), 'shelf-a',
     'the starting Bookshelf is primary when it is selected');
+  assert.equal(state.primaryBookshelfId(['shelf-c', 'shelf-a'], 'shelf-a', displayOrderedShelves, 'shelf-c'), 'shelf-c',
+    'the reserved Bookshelf remains primary after selection order changes');
   assert.equal(state.primaryBookshelfId(['shelf-c', 'shelf-b'], 'shelf-a', displayOrderedShelves), 'shelf-b',
     'otherwise the first selected Bookshelf in display order is primary');
   assert.equal(state.primaryBookshelfId([], 'shelf-a', displayOrderedShelves), undefined);
@@ -79,7 +91,7 @@ try {
   const runtime = createContext({});
   const exports = {};
   componentScript.runInContext(runtime)((name) => {
-    if (name === 'react-native') return { Pressable: 'Pressable', StyleSheet: { create: styles => styles }, View: 'View' };
+    if (name === 'react-native') return { TouchableOpacity: 'TouchableOpacity', StyleSheet: { create: styles => styles }, View: 'View' };
     if (name === '@/constants/theme') return theme;
     if (name === '@/components/themed-text') return { ThemedText: 'ThemedText' };
     if (name === 'react/jsx-runtime') return {
@@ -110,7 +122,7 @@ try {
   assert.equal(sibling.props.accessibilityRole, 'checkbox');
   assert.equal(sibling.props.accessibilityState.checked, true);
   assert.equal(sibling.props.accessibilityState.disabled, false);
-  const rowStyles = sibling.props.style({ pressed: false });
+  const rowStyles = sibling.props.style;
   assert.ok(rowStyles.some(style => style?.minHeight === 44), 'every checkbox row has at least a 44pt target');
   sibling.props.onPress();
   assert.deepEqual(toggled, ['shelf-b'], 'pressing a checkbox reports its Bookshelf id');
@@ -122,8 +134,29 @@ try {
   });
   const lastChecked = nodes(lastTree).find(node => node.props?.testID === 'bookshelf-checkbox-shelf-a');
   assert.equal(lastChecked.props.accessibilityState.disabled, true);
-  assert.equal(lastChecked.props.accessibilityHint, 'Choose at least one Bookshelf.');
-  assert.equal(lastChecked.props.disabled, true, 'the last checked box cannot be unchecked');
+  assert.equal(lastChecked.props['aria-disabled'], true);
+  assert.equal(lastChecked.props.accessibilityHint, 'At least one Bookshelf must stay selected.');
+  assert.equal(lastChecked.props.disabled, undefined, 'the last checked box stays focusable');
+  const lockedBeforePress = [...toggled];
+  lastChecked.props.onPress();
+  assert.deepEqual(toggled, lockedBeforePress, 'pressing the locked box does not toggle it');
+
+  const reservedTree = exports.BookshelfPicker({
+    bookshelves: shelves.slice(0, 2),
+    selectedBookshelfIds: ['shelf-a', 'shelf-b'],
+    reservedBookshelfId: 'shelf-b',
+    onToggle: id => toggled.push(id),
+  });
+  const reservedNodes = nodes(reservedTree);
+  const reserved = reservedNodes.find(node => node.props?.testID === 'bookshelf-checkbox-shelf-b');
+  assert.equal(reserved.props.accessibilityState.checked, true);
+  assert.equal(reserved.props.accessibilityState.disabled, true);
+  assert.equal(reserved.props['aria-disabled'], true);
+  assert.equal(reserved.props.accessibilityHint, 'This Bookshelf stays selected for this Story.');
+  const beforeReservedPress = [...toggled];
+  reserved.props.onPress();
+  assert.deepEqual(toggled, beforeReservedPress, 'pressing the reserved Bookshelf does not toggle it');
+  assert.ok(reservedNodes.some(node => node.type === 'ThemedText' && node.props.children === 'This Bookshelf stays selected for this Story.'));
 
   console.log('Bookshelf picker state and accessible component tests passed.');
 } finally {

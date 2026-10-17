@@ -14,6 +14,7 @@ export interface RecordingRepository {
   keepRecoveredRecording(id: string, readerId: string): Promise<void>;
   createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord>;
   saveDraftClip(id: string, clip: { sourceUri: string } | { sampleKey: string }, durationMs: number): Promise<void>;
+  saveDraftTitle(id: string, readerId: string, title: string): Promise<void>;
   finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void>;
   getDraftPlaybackSource(id: string): StorySummary['playbackSource'];
   discardDraft(id: string): Promise<void>;
