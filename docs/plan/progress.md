@@ -115,6 +115,7 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
 - Story notes are local-only in hosted preview: `stories.note` is always written as null; notes stay on the device (tested).
 - Hosted preview uploads only the bundled sample module; camera takes stay local (tested). Segments bounded to 1–20; reservations expire after 24h; one Mux upload per reservation.
 - Untraced (Eiko): web hydration warning and a 404 after reload on hosted preview; not yet root-caused.
+- Hosted run (Zidane, at b4777c2): surfaced three issues, fixed in one follow-up head: (1) Mux test mode was ignored because `test: true` sat in `new_asset_settings`; it is now top-level next to `timeout` (tested). (2) `storage-rls.sql` upserts failed on hosted with 42P10 (hosted `storage.objects` only has a partial unique index `(bucket_id, name COLLATE "C") WHERE archived_at IS NULL`); the test now picks the ON CONFLICT target at runtime, passing on local Docker and the hosted shape. (3) Retrying `mux-upload` after the asset exists returned 502 (Mux returns no upload URL); it now returns 200 `{ uploadId, assetId }` with no URL, and the client treats that as already uploaded (tested). A-05 and remaining should-fixes stay for the next PR.
 
 ## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
 

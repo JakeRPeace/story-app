@@ -153,8 +153,14 @@ END $$;
 -- Pending media is writable for retries; publication freezes the reservation.
 DO $$
 DECLARE upload_id uuid; again_id uuid; object_path text; result uuid;
-  changed integer; denied boolean; statement text;
+  changed integer; denied boolean; statement text; conflict_target text; has_archived_at boolean;
 BEGIN
+  SELECT EXISTS (SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'storage' AND table_name = 'objects' AND column_name = 'archived_at')
+    INTO has_archived_at;
+  conflict_target := CASE WHEN has_archived_at
+    THEN 'ON CONFLICT (bucket_id, name COLLATE "C") WHERE archived_at IS NULL'
+    ELSE 'ON CONFLICT (bucket_id, name)' END;
   upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-retry');
   again_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-retry');
   IF upload_id <> again_id THEN RAISE EXCEPTION 'Retry created another reservation'; END IF;
@@ -173,8 +179,8 @@ BEGIN
   GET DIAGNOSTICS changed = ROW_COUNT;
   IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not delete pending media'; END IF;
   INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', object_path);
-  INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('story-media', object_path, '{"test":true}')
-    ON CONFLICT (bucket_id, name) DO UPDATE SET metadata = EXCLUDED.metadata;
+  statement := format('INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ($1, $2, $3) %s DO UPDATE SET metadata = EXCLUDED.metadata', conflict_target);
+  EXECUTE statement USING 'story-media', object_path, '{"test":true}'::jsonb;
   GET DIAGNOSTICS changed = ROW_COUNT;
   IF changed <> 1 THEN RAISE EXCEPTION 'Owning Reader could not retry pending media'; END IF;
 
@@ -221,7 +227,7 @@ BEGIN
   IF changed <> 0 THEN RAISE EXCEPTION 'Owning Reader deleted published media'; END IF;
   FOR statement IN SELECT unnest(ARRAY[
     format('INSERT INTO storage.objects (bucket_id, name) VALUES (''story-media'', %L)', replace(object_path, '0000.mp4', '0001.mp4')),
-    format('INSERT INTO storage.objects (bucket_id, name, metadata) VALUES (''story-media'', %L, ''{"overwritten":true}'') ON CONFLICT (bucket_id, name) DO UPDATE SET metadata = EXCLUDED.metadata', object_path)
+    format('INSERT INTO storage.objects (bucket_id, name, metadata) VALUES (''story-media'', %L, ''{"overwritten":true}'') %s DO UPDATE SET metadata = EXCLUDED.metadata', object_path, conflict_target)
   ]) LOOP
     denied := false;
     BEGIN EXECUTE statement; EXCEPTION WHEN insufficient_privilege THEN denied := true; END;

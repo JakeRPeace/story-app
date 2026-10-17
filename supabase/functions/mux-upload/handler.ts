@@ -94,9 +94,9 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
             ...(!uploadId ? { 'Idempotency-Key': `story-upload-${body.storyId}` } : {}),
           },
           ...(!uploadId ? { body: JSON.stringify({
-            timeout: 3600,
+            timeout: 3600, test: true,
             cors_origin: allowedOrigin,
-            new_asset_settings: { test: true, playback_policies: ['signed'], video_quality: 'basic', passthrough: body.storyId },
+            new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough: body.storyId },
           }) } : {}),
         });
         if (!response.ok) throw new Error('Mux upload is unavailable');
@@ -147,13 +147,18 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
         if (saved?.mux_upload_id !== upload.id || saved.mux_asset_id !== upload.asset_id) {
           return reply(502, { error: 'Mux upload is unavailable' });
         }
+        reservation = saved;
       }
-      if (typeof upload.url !== 'string' || new URL(upload.url).protocol !== 'https:') {
-        return reply(502, { error: 'Mux upload is unavailable' });
+      if (typeof upload.url === 'string') {
+        if (new URL(upload.url).protocol !== 'https:') return reply(502, { error: 'Mux upload is unavailable' });
+        // This is an expiring upload URL, never a public playback URL. Signing
+        // keys are deliberately not returned; playback-token issuance is deferred.
+        return reply(201, { uploadId: upload.id, url: upload.url });
       }
-      // This is an expiring upload URL, never a public playback URL. Signing
-      // keys are deliberately not returned; playback-token issuance is deferred.
-      return reply(201, { uploadId: upload.id, url: upload.url });
+      if (upload.url != null) return reply(502, { error: 'Mux upload is unavailable' });
+      const assetId = upload.asset_id ?? reservation.mux_asset_id;
+      if (!assetId) return reply(502, { error: 'Mux upload is unavailable' });
+      return reply(200, { uploadId: upload.id, assetId });
     } catch {
       return reply(502, { error: 'Mux upload is unavailable' });
     }
