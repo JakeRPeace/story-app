@@ -33,7 +33,7 @@ The platform recommendation does not name a backend vendor; it asks for a replac
 - **Access:** Postgres tables for people, Bookshelves, memberships, Stories, and Story-to-Bookshelf links; row-level security mirrors PRD §10.2, and the API layer re-checks membership before issuing anything.
 - **Upload:** the API creates an upload session keyed by the client's idempotency key and returns a Mux direct-upload URL (resumable). A Mux webhook finalizes the Story once; duplicate keys return the existing Story (Platform rec item 6).
 - **Playback:** the API issues short-lived signed playback tokens only after a membership check; HLS works on iOS, Android, and web (A-02).
-- **Deletion:** one server-side deletion job removes the Mux asset (renditions and thumbnails), database rows, and records a tombstone so restores reapply it (A-05).
+- **Deletion:** the owning Reader's delete soft-deletes the Story (hidden immediately, restorable for 30 days); a Parent's removal unlinks one Bookshelf. When the 30 days end, or a Story has had no links for 30 days, a server sweep removes database rows, every Storage object under the Story prefix (including orphaned segments), and Mux assets found by passthrough, and records a tombstone so restores reapply it (A-05; Jake, 2026-10-16).
 - **Notifications:** API layer sends one Parent in-app notification after finalization, deduplicated by Story ID. In-app-only delivery is decided (Jake, 2026-10-15); Story tap-through is **Assumption (logged)**; no push or email channel is planned for MVP.
 
 ## Alternatives
