@@ -10,7 +10,7 @@ import { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
 import type { StorySummary } from '@/data/story-repository';
 import { usePlayableSources } from '@/components/player/use-playable-sources';
 
-/** A paused preview and an optional family note, held in memory until Finish. */
+/** A paused preview with a saved draft title and an optional family note kept in memory until Finish. */
 export function DraftReview({ source, listenerName, title, onChangeTitle, note, onChangeNote, busy }: {
   source: StorySummary['playbackSource'];
   listenerName?: string;

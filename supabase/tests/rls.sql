@@ -67,7 +67,6 @@ BEGIN
              'can_read_story_media',
              'can_write_story_media',
              'can_publish_story_upload',
-             'can_link_story_upload',
              'lock_story_upload_reservation',
              'cleanup_expired_story_uploads',
              'enqueue_expired_story_uploads',
@@ -81,8 +80,8 @@ BEGIN
   WHERE n.nspname = 'private'
     AND f.prosecdef;
 
-  IF definer_count <> 11
-     OR expected_definer_count <> 11
+  IF definer_count <> 10
+     OR expected_definer_count <> 10
      OR bypass_owner_count <> definer_count THEN
     RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
   END IF;
@@ -95,6 +94,37 @@ BEGIN
      OR has_table_privilege('anon', 'public.story_uploads', 'SELECT')
      OR has_table_privilege('anon', 'public.story_deletions', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'story_id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'bookshelf_id', 'INSERT')
+     OR EXISTS (
+       SELECT 1 FROM pg_policies p
+       WHERE p.schemaname = 'public' AND p.tablename = 'story_bookshelves'
+         AND p.cmd = 'INSERT' AND (p.roles::text[] @> ARRAY['authenticated'] OR p.roles::text[] @> ARRAY['public'])
+     ) THEN
+    RAISE EXCEPTION 'Authenticated clients must not insert Story links directly';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.stories', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'created_by', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'story_type', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'title', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'INSERT')
+     OR EXISTS (
+       SELECT 1 FROM pg_policies p
+       WHERE p.schemaname = 'public' AND p.tablename = 'stories'
+         AND p.cmd IN ('INSERT', 'ALL')
+     ) THEN
+    RAISE EXCEPTION 'Authenticated clients must publish Stories through the publish RPCs';
+  END IF;
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+  ) THEN
+    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN
@@ -110,7 +140,6 @@ BEGIN
      OR has_column_privilege('authenticated', 'public.stories', 'prompt', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'book_title', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'UPDATE')
-     OR has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'created_at', 'UPDATE') THEN
     RAISE EXCEPTION 'Authenticated must not update other Story columns';
   END IF;
@@ -184,10 +213,10 @@ SET LOCAL request.jwt.claim.role = 'authenticated';
 
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM public.bookshelves) <> 2 THEN
+  IF (SELECT count(*) FROM public.bookshelves) <> 4 THEN
     RAISE EXCEPTION 'Parent Bookshelf visibility mismatch';
   END IF;
-  IF (SELECT count(*) FROM public.bookshelf_members) <> 1 THEN
+  IF (SELECT count(*) FROM public.bookshelf_members) <> 4 THEN
     RAISE EXCEPTION 'Parent membership visibility mismatch';
   END IF;
   IF (SELECT count(*) FROM public.stories) <> 2 THEN
@@ -198,9 +227,11 @@ BEGIN
   END IF;
   IF (SELECT array_agg(id ORDER BY id) FROM public.bookshelves) <> ARRAY[
        '00000000-0000-4000-8000-000000000010'::uuid,
-       '00000000-0000-4000-8000-000000000011'::uuid
+       '00000000-0000-4000-8000-000000000011'::uuid,
+       '00000000-0000-4000-8000-000000000013'::uuid,
+       '00000000-0000-4000-8000-000000000014'::uuid
      ] THEN
-    RAISE EXCEPTION 'Parent must see exactly Bookshelves ...010 and ...011';
+    RAISE EXCEPTION 'Parent must see exactly Bookshelves ...010, ...011, ...013, and ...014';
   END IF;
   IF (SELECT array_agg(id ORDER BY id) FROM public.stories) <> ARRAY[
        '00000000-0000-4000-8000-000000000020'::uuid,
@@ -216,10 +247,10 @@ SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM public.bookshelves) <> 1 THEN
-    RAISE EXCEPTION 'Reader must see only their active Bookshelf';
+  IF (SELECT count(*) FROM public.bookshelves) <> 3 THEN
+    RAISE EXCEPTION 'Reader must see only their three active Bookshelves';
   END IF;
-  IF (SELECT count(*) FROM public.bookshelf_members) <> 2 THEN
+  IF (SELECT count(*) FROM public.bookshelf_members) <> 6 THEN
     RAISE EXCEPTION 'Reader membership visibility mismatch';
   END IF;
   IF (SELECT count(*) FROM public.stories) <> 1 THEN
@@ -229,16 +260,22 @@ BEGIN
     RAISE EXCEPTION 'Reader must not see the Parent-only Story link';
   END IF;
   IF (SELECT array_agg(id ORDER BY id) FROM public.bookshelves) <> ARRAY[
-       '00000000-0000-4000-8000-000000000010'::uuid
+       '00000000-0000-4000-8000-000000000010'::uuid,
+       '00000000-0000-4000-8000-000000000011'::uuid,
+       '00000000-0000-4000-8000-000000000013'::uuid
      ] THEN
-    RAISE EXCEPTION 'Reader must see Bookshelf ...010 and never ...011';
+    RAISE EXCEPTION 'Reader must see Bookshelves ...010, ...011, ...013 and never ...014';
   END IF;
   IF (SELECT array_agg(bookshelf_id::text || '/' || user_id::text ORDER BY bookshelf_id, user_id)
       FROM public.bookshelf_members) <> ARRAY[
        '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000001',
-       '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000002'
+       '00000000-0000-4000-8000-000000000010/00000000-0000-4000-8000-000000000002',
+       '00000000-0000-4000-8000-000000000011/00000000-0000-4000-8000-000000000001',
+       '00000000-0000-4000-8000-000000000011/00000000-0000-4000-8000-000000000002',
+       '00000000-0000-4000-8000-000000000013/00000000-0000-4000-8000-000000000001',
+       '00000000-0000-4000-8000-000000000013/00000000-0000-4000-8000-000000000002'
      ]::text[] THEN
-    RAISE EXCEPTION 'Reader must see exactly their own and Parent membership rows on Bookshelf ...010';
+    RAISE EXCEPTION 'Reader must see their own and Parent membership rows on their three active Bookshelves';
   END IF;
   IF (SELECT array_agg(id ORDER BY id) FROM public.stories) <> ARRAY[
        '00000000-0000-4000-8000-000000000020'::uuid
@@ -410,13 +447,13 @@ BEGIN
         ('insert bookshelves', format('INSERT INTO public.bookshelves (owner_id, child_name) VALUES (%L::uuid, %L)', actor_id, 'Unauthorized')),
         ('update bookshelves', 'UPDATE public.bookshelves SET child_name = ''Unauthorized'' WHERE id = ''00000000-0000-4000-8000-000000000010'''),
         ('delete bookshelves', 'DELETE FROM public.bookshelves WHERE id = ''00000000-0000-4000-8000-000000000010'''),
-        ('insert bookshelf_members', format('INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status) VALUES (%L::uuid, %L::uuid, ''reader'', ''active'')', '00000000-0000-4000-8000-000000000011', actor_id)),
+        ('insert bookshelf_members', format('INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status) VALUES (%L::uuid, %L::uuid, ''reader'', ''active'')', '00000000-0000-4000-8000-000000000014', actor_id)),
         ('update bookshelf_members', format('UPDATE public.bookshelf_members SET status = ''removed'' WHERE bookshelf_id = ''00000000-0000-4000-8000-000000000010'' AND user_id = %L::uuid', actor_id)),
         ('delete bookshelf_members', format('DELETE FROM public.bookshelf_members WHERE bookshelf_id = ''00000000-0000-4000-8000-000000000010'' AND user_id = %L::uuid', actor_id)),
         ('insert stories', format('INSERT INTO public.stories (created_by, story_type, title) VALUES (%L::uuid, ''personal'', ''Unauthorized'')', actor_id)),
         ('update Story metadata', 'UPDATE public.stories SET author = ''Unauthorized'' WHERE id = ''00000000-0000-4000-8000-000000000020'''),
         ('delete stories', 'DELETE FROM public.stories WHERE id = ''00000000-0000-4000-8000-000000000020'''),
-        ('insert story_bookshelves', 'INSERT INTO public.story_bookshelves (story_id, bookshelf_id) VALUES (''00000000-0000-4000-8000-000000000020'', ''00000000-0000-4000-8000-000000000011'')'),
+        ('insert story_bookshelves', 'INSERT INTO public.story_bookshelves (story_id, bookshelf_id) VALUES (''00000000-0000-4000-8000-000000000020'', ''00000000-0000-4000-8000-000000000014'')'),
         ('update story_bookshelves', 'UPDATE public.story_bookshelves SET created_at = now() WHERE story_id = ''00000000-0000-4000-8000-000000000020'' AND bookshelf_id = ''00000000-0000-4000-8000-000000000010'''),
         ('delete story_bookshelves', 'DELETE FROM public.story_bookshelves WHERE story_id = ''00000000-0000-4000-8000-000000000020'' AND bookshelf_id = ''00000000-0000-4000-8000-000000000010'''),
         ('insert recordings', 'INSERT INTO public.recordings (story_id, mux_upload_id) VALUES (''00000000-0000-4000-8000-000000000021'', ''unauthorized'')'),

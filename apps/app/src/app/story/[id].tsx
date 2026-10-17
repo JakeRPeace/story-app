@@ -1,7 +1,7 @@
 import { useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
@@ -14,9 +14,10 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
-import { STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
-import type { StorySummary } from '@/data/story-repository';
+import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
+import { canEditStoryDetails, canEditStoryTitle, type StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -39,6 +40,7 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  * Up Next; old deep links without a shelf resolve only within accessible shelves.
  */
 export default function StoryPlayerScreen() {
+  const insets = useSafeAreaInsets();
   const { id, bookshelfId: requestedBookshelfId } = useLocalSearchParams<{ id: string; bookshelfId?: string }>();
   const { repository, hydrated, loadError, retryLoad, hosted } = useAppStories(id);
   const [removedStory, setRemovedStory] = useState<StorySummary | null>(null);
@@ -91,8 +93,13 @@ export default function StoryPlayerScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+          ]}>
           <View style={styles.content}>
             {removedStory ? (
               <View style={styles.meta}>
@@ -146,12 +153,22 @@ export default function StoryPlayerScreen() {
                   </View>
                   <StoryDate isoDate={story.createdAt} />
                   <StoryNote story={story} />
-                  {viewer?.role === 'reader' && viewer.id === story.readerId && story.titleEditable && (
+                  {viewer && story.titleEditable && canEditStoryTitle(story, viewer) && (
                     <StoryTitleEditor
                       key={`${story.id}:${story.customTitle ?? ''}`}
                       currentTitle={story.customTitle ?? ''}
                       onSave={async (title) => {
-                        await repository.updateStoryTitle(story.id, title || undefined, viewer);
+                        await repository.updateStoryTitle(story, title || undefined, viewer);
+                      }}
+                    />
+                  )}
+                  {/* Hosted Stories have no device note cache; only manifest-backed local summaries expose this editor. */}
+                  {viewer && story.noteEditable && canEditStoryDetails(story, viewer) && (
+                    <StoryNoteEditor
+                      key={story.id}
+                      currentNote={story.note ?? ''}
+                      onSave={async (note) => {
+                        await repository.updateStoryNote(story, note, viewer);
                       }}
                     />
                   )}
@@ -243,10 +260,67 @@ function StoryTitleEditor({ currentTitle, onSave }: {
   );
 }
 
+function StoryNoteEditor({ currentNote, onSave }: {
+  currentNote: string;
+  onSave(note: string): Promise<void>;
+}) {
+  const [value, setValue] = useState(currentNote);
+  const [busy, setBusy] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState(false);
+  const noteLength = Array.from(value).length;
+
+  return (
+    <View style={styles.noteEditor}>
+      <ThemedText type="smallBold">Note to your listener (optional)</ThemedText>
+      <TextInput
+        testID="story-note-edit-input"
+        accessibilityLabel="Note to your listener (optional)"
+        placeholder="Add a note for this Story"
+        value={value}
+        onChangeText={(next) => {
+          setValue(Array.from(next).slice(0, STORY_NOTE_MAX_LENGTH).join(''));
+          setSaved(false);
+        }}
+        editable={!busy}
+        maxLength={STORY_NOTE_MAX_LENGTH}
+        multiline
+        textAlignVertical="top"
+        style={styles.noteInput}
+      />
+      <ThemedText
+        testID="story-note-edit-counter"
+        type="small"
+        themeColor="textSecondary"
+        style={styles.titleCounter}
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={`${noteLength} of ${STORY_NOTE_MAX_LENGTH} characters used`}>
+        {`${noteLength}/${STORY_NOTE_MAX_LENGTH}`}
+      </ThemedText>
+      <PlayerButton
+        label={busy ? 'Saving…' : 'Save note'}
+        testID="save-story-note"
+        disabled={busy}
+        onPress={() => {
+          setBusy(true);
+          setSaved(false);
+          setError(false);
+          void onSave(value).then(() => setSaved(true)).catch(() => setError(true)).finally(() => setBusy(false));
+        }}
+      />
+      {saved && <ThemedText accessibilityLiveRegion="polite">Note saved</ThemedText>}
+      {error && <ThemedText>We couldn&apos;t save this note. Try again.</ThemedText>}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Palette.page,
+  },
+  scroll: {
+    flex: 1,
   },
   scrollContent: {
     alignItems: 'center',
@@ -301,6 +375,26 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     color: Palette.ink,
     fontFamily: FontFamily.body,
+  },
+  noteEditor: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+  },
+  noteInput: {
+    minHeight: 112,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.md,
+    color: Palette.ink,
+    fontFamily: FontFamily.body,
+    fontSize: 16,
+    lineHeight: 24,
+    textAlignVertical: 'top',
   },
   titleCounter: {
     alignSelf: 'flex-end',

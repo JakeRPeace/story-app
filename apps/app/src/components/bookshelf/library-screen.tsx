@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
@@ -10,6 +10,7 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { useAppStories } from '@/data';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const DevLoginPanel = __DEV__
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -18,6 +19,7 @@ const DevLoginPanel = __DEV__
 
 /** Your Library is the signed-in person's role-scoped Bookshelf collection. */
 export function LibraryScreen() {
+  const insets = useSafeAreaInsets();
   const { repository, loadError, retryLoad, hydrated } = useAppStories();
   const { session, provider, status } = useAuth();
   const viewer = resolveStoryViewer(session);
@@ -25,8 +27,16 @@ export function LibraryScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen}>
-        <ScrollView contentContainerStyle={styles.scrollContent}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            {
+              paddingTop: addSafeAreaInset(SpacingScale.xxl, insets.top),
+              paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom),
+            },
+          ]}>
           <View style={styles.content}>
             {DevLoginPanel && provider === 'local' && <DevLoginPanel />}
             <View style={styles.heading}>
@@ -93,6 +103,7 @@ function readerCount(value = 0): string {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Palette.page },
+  scroll: { flex: 1 },
   scrollContent: { alignItems: 'center', paddingHorizontal: SpacingScale.gutter, paddingVertical: SpacingScale.xxl },
   content: { width: '100%', maxWidth: 620, gap: SpacingScale.xl },
   heading: { gap: SpacingScale.xs },

@@ -131,6 +131,12 @@ for migration in "${migrations[@]}"; do
   docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$migration"
 done
 
+echo 'Reapplying 0010_story_insert_lockdown.sql to verify idempotency'
+docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < "$repo_root/supabase/migrations/0010_story_insert_lockdown.sql"
+docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  < "$repo_root/supabase/tests/migration-0010-idempotent.sql"
+
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
 docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
 # rls.sql includes storage-rls.sql inside its BEGIN/ROLLBACK transaction.
@@ -140,6 +146,10 @@ docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STO
 echo 'story-deletion.sql: PASS'
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-multishelf.sql
 echo 'story-multishelf.sql: PASS'
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-bookshelf-picker.sql
+echo 'story-bookshelf-picker.sql: PASS'
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-title-owner.sql
+echo 'story-title-owner.sql: PASS'
 
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"

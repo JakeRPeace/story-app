@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as ReactNative from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmDismissPendingCheck, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
@@ -18,7 +18,6 @@ import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import {
-  submitDraft,
   discardDraft,
   assignRecoveredRecordingReader,
   submitRecoveredRecording,
@@ -33,6 +32,7 @@ import {
   draftNotice,
   isDraftReminderDismissed,
 } from '@/data/draft-expiry-notice';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
@@ -44,6 +44,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
+  const insets = useSafeAreaInsets();
   const { repository: storyRepository, hydrated, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useAppStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
@@ -108,21 +109,15 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
     }, []),
   );
 
-  async function handleDraft(discard: boolean) {
-    if (!draft || finishing.current || (discard && needsCheck)) return;
+  async function handleDiscardDraft() {
+    if (!draft || finishing.current || needsCheck) return;
     finishing.current = true;
     setBusy(true);
     setError(false);
     try {
-      if (discard) {
-        if (await confirmDiscard()) {
-          await discardDraft(draft.id);
-          hapticLightImpact();
-        }
-      } else {
-        const storyId = await submitDraft(draft.id, reader?.id);
-        hapticSuccess();
-        if (bookshelf) router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: bookshelf.id } });
+      if (await confirmDiscard()) {
+        await discardDraft(draft.id);
+        hapticLightImpact();
       }
     } catch (error) {
       setError(!(error instanceof NeedsCheckError));
@@ -213,9 +208,13 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+          ]}
           refreshControl={
             <ReactNative.RefreshControl refreshing={refreshing} onRefresh={() => void refreshBookshelf()} />
           }>
@@ -372,7 +371,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="draft-reminder-finish"
                           variant="onMediaPrimary"
                           disabled={busy}
-                          onPress={() => draft.media ? void handleDraft(false) : router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
                         />
                         <PlayerButton
                           label="Review"
@@ -386,7 +385,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="draft-reminder-discard"
                           variant="destructive"
                           disabled={busy || needsCheck}
-                          onPress={() => void handleDraft(true)}
+                          onPress={() => void handleDiscardDraft()}
                         />
                         <PlayerButton
                           label="Dismiss"
@@ -404,14 +403,14 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="draft-finish"
                           variant="onMediaPrimary"
                           disabled={busy}
-                          onPress={() => void handleDraft(false)}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
                         />
                         <PlayerButton
                           label="Discard"
                           testID="draft-discard"
                           variant="destructive"
                           disabled={busy || needsCheck}
-                          onPress={() => void handleDraft(true)}
+                          onPress={() => void handleDiscardDraft()}
                         />
                       </>
                     )}
@@ -458,6 +457,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Palette.page,
+  },
+  scroll: {
+    flex: 1,
   },
   scrollContent: {
     alignItems: 'center',

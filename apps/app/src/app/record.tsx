@@ -1,8 +1,8 @@
 import { router, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmLeaveRecording, confirmRecordAgain } from '@/components/confirm';
@@ -11,11 +11,23 @@ import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { CameraRecorder, type CameraRecorderHandle } from '@/components/record/camera-recorder';
 import { DraftReview } from '@/components/record/draft-review';
+import { BookshelfPicker } from '@/components/record/bookshelf-picker';
+import {
+  canPublishToBookshelves,
+  filterActiveReaderBookshelves,
+  primaryBookshelfId,
+  restoreBookshelfSelection,
+  shouldShowBookshelfPicker,
+  toggleBookshelfSelection,
+} from '@/components/record/bookshelf-picker-state';
 import { ThemedText } from '@/components/themed-text';
 import { Palette, SpacingScale } from '@/constants/theme';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 import {
   createDraft,
   saveDraftClip,
+  saveDraftTitle,
+  saveDraftBookshelfSelection,
   submitDraft,
   discardDraft,
   getDraftPlaybackSource,
@@ -29,17 +41,20 @@ import type { StoryType } from '@/domain/types';
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
+  const insets = useSafeAreaInsets();
   const { repository, hydrated, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
   const { session } = useAuth();
-  const viewer = resolveStoryViewer(session);
+  const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const reader = viewer?.role === 'reader' ? session?.identity : undefined;
   const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
   const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
   const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
-  const bookshelfOptions = viewer?.role === 'reader' ? repository.listBookshelves(viewer)
-    .filter((shelf) => !shelf.viewerRole || shelf.viewerRole === 'reader') : [];
+  const bookshelfOptions = useMemo(() => viewer?.role === 'reader'
+    ? filterActiveReaderBookshelves(repository.listBookshelves(viewer))
+    : [], [repository, viewer]);
   const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
   const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();
+  const [bookshelfSelection, setBookshelfSelection] = useState<{ draftId: string; bookshelfIds: string[] }>();
   const selectedBookshelf = requestedId
     ? initialChoice.kind === 'selected' ? initialChoice.bookshelf : undefined
     : pickedBookshelfId
@@ -48,6 +63,27 @@ export default function RecordScreen() {
   const shouldPickBookshelf = !requestedId && !selectedBookshelf && initialChoice.kind === 'pick';
   const unavailableBookshelf = !!requestedId && initialChoice.kind === 'unavailable';
   const draft = reader && selectedBookshelf ? getActiveDraft(reader.id, selectedBookshelf.id) : undefined;
+  const persistedBookshelfIds = draft
+    ? bookshelfSelection?.draftId === draft.id
+      ? bookshelfSelection.bookshelfIds
+      : draft.selectedBookshelfIds
+    : undefined;
+  const selectedBookshelfIds = useMemo(() => draft
+    ? restoreBookshelfSelection(
+      persistedBookshelfIds,
+      bookshelfOptions,
+      draft.bookshelfId,
+      draft.reservedBookshelfId,
+    )
+    : [], [draft, persistedBookshelfIds, bookshelfOptions]);
+  const canPublishSelectedBookshelves = !!draft && canPublishToBookshelves(
+    selectedBookshelfIds,
+    bookshelfOptions,
+    draft.reservedBookshelfId,
+  );
+  const primarySelectedBookshelfId = draft
+    ? primaryBookshelfId(selectedBookshelfIds, draft.bookshelfId, bookshelfOptions, draft.reservedBookshelfId)
+    : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const headerHeight = useHeaderHeight();
   const navigation = useNavigation();
@@ -67,6 +103,20 @@ export default function RecordScreen() {
   const allowRemovalRef = useRef(false);
   const promptOpenRef = useRef(false);
   const storyType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
+
+  useEffect(() => {
+    if (!reader || !draft || persistedBookshelfIds === undefined) return;
+    if (JSON.stringify(persistedBookshelfIds) === JSON.stringify(selectedBookshelfIds)) return;
+    void saveDraftBookshelfSelection(draft.id, reader.id, selectedBookshelfIds).then(() => {
+      if (!mountedRef.current) return;
+      setBookshelfSelection((current) => current?.draftId === draft.id
+        && JSON.stringify(current.bookshelfIds) === JSON.stringify(persistedBookshelfIds)
+        ? undefined
+        : current);
+    }).catch(() => {
+      if (mountedRef.current) setError(true);
+    });
+  }, [draft, reader, persistedBookshelfIds, selectedBookshelfIds, bookshelfSelection]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -114,11 +164,43 @@ export default function RecordScreen() {
         source={getDraftPlaybackSource(draft.id)}
         listenerName={selectedBookshelf?.childName}
         title={title}
-        onChangeTitle={(value) => setDraftTitle({ draftId: draft.id, value })}
+        onChangeTitle={(value) => {
+          setDraftTitle({ draftId: draft.id, value });
+          setError(false);
+          if (reader) {
+            void saveDraftTitle(draft.id, reader.id, value).catch(() => {
+              if (mountedRef.current) setError(true);
+            });
+          }
+        }}
         note={note}
         onChangeNote={(value) => setDraftNote({ draftId: draft.id, value })}
         busy={busy}
       />
+      {shouldShowBookshelfPicker(bookshelfOptions) && (
+        <BookshelfPicker
+          bookshelves={bookshelfOptions}
+          selectedBookshelfIds={selectedBookshelfIds}
+          reservedBookshelfId={draft.reservedBookshelfId}
+          disabled={busy}
+          onToggle={(bookshelfId) => {
+            const next = toggleBookshelfSelection(
+              selectedBookshelfIds,
+              bookshelfId,
+              bookshelfOptions,
+              draft.reservedBookshelfId,
+            );
+            const optimistic = { draftId: draft.id, bookshelfIds: next };
+            setBookshelfSelection(optimistic);
+            void saveDraftBookshelfSelection(draft.id, draft.readerId, next).then(() => {
+              if (!mountedRef.current) return;
+              setBookshelfSelection((current) => current === optimistic ? undefined : current);
+            }).catch(() => {
+              if (mountedRef.current) setError(true);
+            });
+          }}
+        />
+      )}
       <ThemedText type={interruptedReview ? 'subtitle' : 'default'}>
         {interruptedReview
           ? 'Your Story is still here.'
@@ -130,14 +212,27 @@ export default function RecordScreen() {
         label="Finish"
         testID="finish-story"
         variant="onMediaPrimary"
-        disabled={busy}
+        disabled={busy || !canPublishSelectedBookshelves || !primarySelectedBookshelfId}
         onPress={() => void act(async () => {
           Keyboard.dismiss();
-          const storyId = await submitDraft(draft.id, reader?.id, { note: note.trim() || undefined, title: title.trim() || undefined });
+          const published = await submitDraft(draft.id, reader?.id, {
+            note: note.trim() || undefined,
+            title: title.trim() || undefined,
+            bookshelfIds: selectedBookshelfIds,
+            primaryBookshelfId: primarySelectedBookshelfId,
+          });
           setDraftNote(undefined);
           setDraftTitle(undefined);
           hapticSuccess();
-          router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: selectedBookshelf?.id } });
+          const destinationBookshelfId = primarySelectedBookshelfId &&
+            published.linkedBookshelfIds.includes(primarySelectedBookshelfId)
+            ? primarySelectedBookshelfId
+            : published.linkedBookshelfIds[0];
+          if (destinationBookshelfId) {
+            router.replace({ pathname: '/story/[id]', params: { id: published.storyId, bookshelfId: destinationBookshelfId } });
+          } else {
+            router.replace('/');
+          }
         })}
       />
       <PlayerButton
@@ -193,13 +288,17 @@ export default function RecordScreen() {
   ) : null;
 
   return (
-    <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
+    <SafeAreaView style={styles.screen} edges={['left', 'right']}>
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
         keyboardVerticalOffset={headerHeight}>
         <ScrollView
-          contentContainerStyle={styles.content}
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.content,
+            { paddingBottom: addSafeAreaInset(SpacingScale.gutter, insets.bottom) },
+          ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
           {!hydrated ? (
@@ -297,6 +396,7 @@ export default function RecordScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: Palette.page },
+  scroll: { flex: 1 },
   content: { padding: SpacingScale.gutter, gap: SpacingScale.lg },
   messageCard: {
     gap: SpacingScale.md,

@@ -8,7 +8,8 @@ import { Disk, boot, json, normalize, record } from './storage-test-harness.mjs'
 // promises and timers, and the same real repository/disk used by the kill sweep.
 const scripts = new Map();
 for (const path of ['components/record/camera-recorder.tsx', 'components/record/recording-budget.ts',
-  'components/record/recording-controls.ts', 'components/confirm.ts', 'app/record.tsx']) {
+  'components/record/recording-controls.ts', 'components/record/bookshelf-picker-state.ts',
+  'components/confirm.ts', 'app/record.tsx']) {
   const source = await readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
   scripts.set(path, new Script(`(function(require, exports) { ${ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
@@ -37,6 +38,11 @@ function hooksRuntime() {
     useCallback(callback, deps) {
       const hook = current.slot(() => ({}));
       if (!sameDeps(hook.deps, deps)) { hook.value = callback; hook.deps = deps; }
+      return hook.value;
+    },
+    useMemo(factory, deps) {
+      const hook = current.slot(() => ({}));
+      if (!sameDeps(hook.deps, deps)) { hook.value = factory(); hook.deps = deps; }
       return hook.value;
     },
     useEffect(effect, deps) {
@@ -108,16 +114,20 @@ function fakeClock() {
 
 const manifest = 'document/stories/manifest.json';
 const readerId = 'reader-camera', bookshelfId = 'bookshelf-test';
-const shelf = { id: bookshelfId, name: 'Test Bookshelf', childName: 'Test Child A' };
+const shelf = { id: bookshelfId, name: 'Test Bookshelf', childName: 'Test Child A', viewerRole: 'reader' };
 const priorPath = 'stories/local-camera-prior.mp4';
 const prior = record('camera', 'native', {
   readerId, state: 'draft', durationMs: 7000, media: { kind: 'file', relativePath: priorPath },
 });
 
 async function setup({ reuse = false, priorRecord = prior, nativePause = false, freeBytes = 950_000_000, route = false, params = { bookshelfId }, shelves = [shelf] } = {}) {
+  const readerShelves = shelves.map(item => ({ ...item, viewerRole: item.viewerRole ?? 'reader' }));
   const disk = new Disk('native', [[manifest, json(reuse ? [priorRecord] : [])],
     ...(reuse ? mediaPaths(priorRecord.media).map(path => [`document/${path}`, 'synthetic-prior-take']) : [])]);
   const world = boot(disk);
+  for (const item of readerShelves) if (!world.fixtureRelationships.some(relationship => relationship.personId === readerId && relationship.bookshelfId === item.id)) {
+    world.fixtureRelationships.push({ personId: readerId, bookshelfId: item.id, status: 'active' });
+  }
   await world.repo.hydrateLocalStories();
   const { react, Renderer } = hooksRuntime();
   const clock = fakeClock();
@@ -154,16 +164,16 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     StyleSheet: { create: value => value }, Platform: { OS: 'ios' }, Keyboard: { dismiss() {} },
     View: 'View', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
   };
-  const data = { ...world.core, ...world.repo, useLocalStories: () => ({ ...world.repo.useLocalStories(), repository: { listBookshelves: () => shelves } }) };
+  const data = { ...world.core, ...world.repo, useLocalStories: () => ({ ...world.repo.useLocalStories(), repository: { listBookshelves: () => readerShelves } }) };
   data.useAppStories = data.useLocalStories;
-  data.submitDraft = async (...args) => { await world.repo.finishDraft(...args); return args[0]; };
+  data.submitDraft = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await world.repo.finishDraft(...args) });
   let holdSave;
   data.retryPendingTake = async (...args) => { if (holdSave) await holdSave.promise; return world.repo.retryPendingTake(...args); };
   const hosts = {
     react,
     'react/jsx-runtime': { jsx: (type, props, key) => ({ type, props, key }), jsxs: (type, props, key) => ({ type, props, key }), Fragment: 'Fragment' },
     'react-native': native,
-    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView' },
+    'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
     'expo-camera': { CameraView: 'CameraView' },
     'expo-file-system': {
       File: class { constructor(uri) { this.uri = uri; } get size() {
@@ -192,9 +202,11 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     },
     '@/data': data,
     '@/lib/haptics': { hapticSuccess() {}, hapticLightImpact() {} },
+    '@/lib/safe-area-content': { addSafeAreaInset: (padding, inset) => padding + Math.max(0, inset) },
     '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {} },
     '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton' },
     '@/components/record/draft-review': { DraftReview: 'DraftReview' },
+    '@/components/record/bookshelf-picker': { BookshelfPicker: 'BookshelfPicker' },
     '@/components/themed-text': { ThemedText: 'ThemedText' },
     './permission-gate': { PermissionGate: 'PermissionGate' },
   };
@@ -211,6 +223,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
   hosts['./recording-budget'] = load('components/record/recording-budget.ts');
   hosts['./recording-controls'] = load('components/record/recording-controls.ts');
   hosts['@/components/confirm'] = load('components/confirm.ts');
+  hosts['@/components/record/bookshelf-picker-state'] = load('components/record/bookshelf-picker-state.ts');
   const { CameraRecorder } = load('components/record/camera-recorder.tsx');
   hosts['@/components/record/camera-recorder'] = { CameraRecorder: 'CameraRecorder' };
   let cameraKey;

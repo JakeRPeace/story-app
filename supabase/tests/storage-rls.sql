@@ -17,9 +17,24 @@ BEGIN
         'story media delete boundary', 'story media anon boundary') AND permissive = 'RESTRICTIVE') <> 5 THEN
     RAISE EXCEPTION 'Expected all five restrictive Storage boundaries';
   END IF;
-  IF EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-    WHERE n.nspname = 'public' AND p.proname IN ('begin_story_upload', 'publish_story_upload') AND p.prosecdef) THEN
-    RAISE EXCEPTION 'Publishing API must run as the caller with RLS';
+  IF (SELECT p.prosecdef FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+      WHERE n.nspname = 'public' AND p.proname = 'begin_story_upload') IS DISTINCT FROM false
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'publish_story_upload'
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'public' AND p.proname = 'publish_story_upload_to_bookshelves'
+         AND p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
+     ) THEN
+    RAISE EXCEPTION 'Reservation creation must use caller RLS and both publish RPCs must be SECURITY DEFINER with an empty search_path';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'story_id', 'INSERT')
+     OR has_column_privilege('authenticated', 'public.story_bookshelves', 'bookshelf_id', 'INSERT') THEN
+    RAISE EXCEPTION 'Story link inserts must be available only through the publish RPCs';
   END IF;
   IF has_column_privilege('authenticated', 'public.story_uploads', 'id', 'INSERT') THEN
     RAISE EXCEPTION 'Clients must not choose reservation ids or claim an existing Story';
@@ -205,19 +220,15 @@ BEGIN
   END IF;
   PERFORM set_config('request.jwt.claims', '{"sub":"10000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
-  BEGIN
-    INSERT INTO public.stories (id, created_by, story_type, note, media_paths)
-      VALUES (upload_id, auth.uid(), 'personal', 'Synthetic local-only note', ARRAY[object_path]);
-    RAISE EXCEPTION 'Direct preview inserts must reject notes';
-  EXCEPTION WHEN insufficient_privilege THEN NULL;
-  END;
+  -- Direct Story inserts are covered by the picker suite; publication stays
+  -- behind the SECURITY DEFINER RPC and accepts the legacy note argument.
   result := public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic local-only note');
-  IF (SELECT note FROM public.stories WHERE id = upload_id) IS NOT NULL THEN
-    RAISE EXCEPTION 'Preview publication must discard the note argument';
-  END IF;
   PERFORM public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic retry note');
-  IF (SELECT note FROM public.stories WHERE id = upload_id) IS NOT NULL THEN
-    RAISE EXCEPTION 'Preview publication retries must keep notes null';
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+  ) THEN
+    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
   END IF;
   IF result <> upload_id OR (SELECT count(*) FROM public.stories WHERE id = upload_id) <> 1
     OR (SELECT count(*) FROM public.story_bookshelves WHERE story_id = upload_id) <> 1 THEN

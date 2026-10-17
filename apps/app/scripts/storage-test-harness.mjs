@@ -285,6 +285,7 @@ function storage(disk) {
 
 function boot(disk) {
   const logs = [];
+  const fixtureRelationships = [];
   const context = createContext({
     __DEV__: true,
     console: { info: (...args) => logs.push(args.join(' ')) },
@@ -296,9 +297,9 @@ function boot(disk) {
     'expo-file-system': filesystem(disk),
     react: { useSyncExternalStore: (_, get) => get() },
     '@react-native-async-storage/async-storage': { default: storage(disk) },
-    '@/fixtures/family': { people: [], readerRelationships: [] },
+    '@/fixtures/family': { people: [], readerRelationships: fixtureRelationships },
     '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
+    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, canEditStoryTitle: (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id), isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
   };
   const require = name => {
     if (hosts[name]) return hosts[name];
@@ -311,7 +312,7 @@ function boot(disk) {
     scripts.get(name).runInContext(context)(require, exports);
     return exports;
   };
-  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs };
+  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs, fixtureRelationships };
 }
 
 

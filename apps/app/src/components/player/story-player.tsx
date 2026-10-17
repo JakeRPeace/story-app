@@ -369,7 +369,7 @@ function BackToBookshelf({ bookshelfId }: { bookshelfId?: string }) {
 function Overlay({ children }: { children: ReactNode }) {
   return (
     <View style={styles.scrim}>
-      <ScrollView contentContainerStyle={styles.overlayContent}>{children}</ScrollView>
+      <ScrollView style={styles.overlayScroll} contentContainerStyle={styles.overlayContent}>{children}</ScrollView>
     </View>
   );
 }
@@ -435,6 +435,9 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     backgroundColor: Palette.paper,
+  },
+  overlayScroll: {
+    flex: 1,
   },
   overlayContent: {
     flexGrow: 1,

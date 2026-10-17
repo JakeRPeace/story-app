@@ -12,6 +12,10 @@ import type { Role } from '@/auth/types';
 import * as fixtures from '@/fixtures/family';
 import { sampleMediaByStoryId } from '@/fixtures/sample-media';
 import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+import { type StoryDetailsTarget, type StoryTitleTarget } from './story-title-permissions';
+
+export { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions';
+export type { StoryDetailsTarget, StoryTitleTarget } from './story-title-permissions';
 
 export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
@@ -45,6 +49,8 @@ export type StorySummary = {
   customTitle?: string;
   /** True only when the current repository can persist Reader-owned edits. */
   titleEditable?: boolean;
+  /** True only for a manifest-backed Story note that can be saved on this device. */
+  noteEditable?: boolean;
   type: StoryType;
   /** Book title, Personal Story title, prompt, or a fallback. */
   title: string;
@@ -83,8 +89,8 @@ export interface StoryRepository {
   listStories(bookshelfId: string, viewer: StoryViewer): RepositoryResult<StorySummary[]>;
   /** A Story visible to this viewer on an accessible Bookshelf; undefined otherwise. */
   getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): RepositoryResult<StorySummary | undefined>;
-  /** An owning Reader may set or clear a Story's optional title. */
-  updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void>;
+  /** The Reader who recorded a Story may set or clear its optional title. */
+  updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void>;
   /** Readers delete the whole Story; Parents unlink it from the current Bookshelf. */
   deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): Promise<void>;
   /** Restore a deleted Story as its Reader or restore its Bookshelf link as its Parent. */
@@ -110,6 +116,8 @@ export interface LocalStoryRepository extends StoryRepository {
   listStories(bookshelfId: string, viewer: StoryViewer): StorySummary[];
   listBookshelves(viewer: StoryViewer): BookshelfSummary[];
   getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): StorySummary | undefined;
+  /** Save or clear an optional note on a locally stored Story. */
+  updateStoryNote(story: StoryDetailsTarget, note: string, viewer: StoryViewer): Promise<void>;
   listStoryIds(): string[];
   getNextStory(bookshelfId: string, storyId: string, viewer: StoryViewer): StorySummary | undefined;
 }
@@ -244,6 +252,10 @@ export const fixtureStoryRepository: LocalStoryRepository = {
   },
 
   async updateStoryTitle() {
+    throw new Error('Sample Stories cannot be edited');
+  },
+
+  async updateStoryNote() {
     throw new Error('Sample Stories cannot be edited');
   },
 
