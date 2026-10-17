@@ -40,7 +40,7 @@ $$;
 
 create or replace function private.can_write_story_media(object_name text)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select object_name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9]{4}\.mp4$'
+  select object_name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/00[0-1][0-9]\.mp4$'
     and exists (
       select 1 from public.story_uploads u
       where u.bookshelf_id::text = split_part(object_name, '/', 1)
@@ -54,7 +54,7 @@ $$;
 
 create or replace function private.can_read_story_media(object_name text)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select object_name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/[0-9]{4}\.mp4$'
+  select object_name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}/00[0-1][0-9]\.mp4$'
     and exists (
       select 1 from public.story_uploads u
       where u.bookshelf_id::text = split_part(object_name, '/', 1)

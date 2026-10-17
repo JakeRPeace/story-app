@@ -17,7 +17,7 @@ type ServerReservation = {
   bookshelf_id: string;
   expires_at: string;
 };
-type MuxUpload = { id: string; url?: string; asset_id?: string | null };
+type MuxUpload = { id: string; url?: string; asset_id?: string | null; status?: string };
 
 /** Server stub: never log requests, upstream responses, URLs, or credentials. */
 export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch = fetch) {
@@ -124,15 +124,16 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
       const unavailable = await checkReservationAvailability();
       if (unavailable) return unavailable;
 
-      const muxUpload = async (uploadId?: string): Promise<MuxUpload> => {
+      const muxUpload = async (uploadId?: string, idempotencyKey = `story-upload-${body.storyId}`): Promise<MuxUpload> => {
         const response = await fetcher(`https://api.mux.com/video/v1/uploads${uploadId ? `/${encodeURIComponent(uploadId)}` : ''}`, {
           method: uploadId ? 'GET' : 'POST',
           headers: {
             'Content-Type': 'application/json', Authorization: `Basic ${btoa(`${tokenId}:${tokenSecret}`)}`,
-            ...(!uploadId ? { 'Idempotency-Key': `story-upload-${body.storyId}` } : {}),
+            ...(!uploadId ? { 'Idempotency-Key': idempotencyKey } : {}),
           },
           ...(!uploadId ? { body: JSON.stringify({
-            timeout: 3600, test: true,
+            timeout: 3600,
+            test: true, // TODO: remove before launch; Mux test assets are watermarked, capped at 10s, and deleted after 24h.
             cors_origin: allowedOrigin,
             new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough: body.storyId },
           }) } : {}),
@@ -151,7 +152,35 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
       };
       let upload: MuxUpload;
       if (reservation.mux_upload_id) {
-        upload = await muxUpload(reservation.mux_upload_id);
+        const oldUploadId = reservation.mux_upload_id;
+        upload = await muxUpload(oldUploadId);
+        if (['timed_out', 'errored', 'cancelled'].includes(upload.status ?? '')) {
+          // Reuse an idempotency key for concurrent retries of this stale binding,
+          // while keeping it distinct from the original upload's create request.
+          const replacement = await muxUpload(undefined, `story-upload-${body.storyId}-retry-${oldUploadId}`);
+          const unavailableBeforeRebinding = await checkReservationAvailability();
+          if (unavailableBeforeRebinding) return unavailableBeforeRebinding;
+          const rebindUrl = new URL(reservationUrl);
+          rebindUrl.searchParams.set('mux_upload_id', `eq.${oldUploadId}`);
+          const saved = await fetcher(rebindUrl, {
+            method: 'PATCH', headers: writeHeaders,
+            body: JSON.stringify({ mux_upload_id: replacement.id, mux_asset_id: replacement.asset_id ?? null }),
+          });
+          if (!saved.ok && saved.status !== 409) return reply(502, { error: 'Mux upload is unavailable' });
+          const rebound = saved.ok ? await readReservation(saved) : null;
+          if (rebound?.mux_upload_id === replacement.id) {
+            reservation = rebound;
+            upload = replacement;
+          } else {
+            // Another request may have rebound the same stale id first. Return
+            // that canonical upload instead of replacing its winner.
+            reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
+            if (!reservation?.mux_upload_id || reservation.mux_upload_id === oldUploadId) {
+              return reply(502, { error: 'Mux upload is unavailable' });
+            }
+            upload = await muxUpload(reservation.mux_upload_id);
+          }
+        }
       } else {
         // Mux deduplicates concurrent/lost requests using the reservation id.
         // Only the server can bind it, and the conditional write cannot replace

@@ -20,6 +20,7 @@ export const muxUploader: DirectMediaUploader = {
       const { data, error } = await client.functions.invoke('mux-upload', { body: input });
       if (error || typeof data?.uploadId !== 'string') throw new Error();
       if (typeof data.url === 'string') {
+        if (new URL(data.url).protocol !== 'https:') throw new Error();
         return { uploadId: data.uploadId, url: data.url, alreadyUploaded: false };
       }
       if (data.url == null && typeof data.assetId === 'string' && data.assetId.length > 0) {
