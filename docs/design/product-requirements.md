@@ -164,7 +164,7 @@ Your Library is the cross-child starting point. A Bookshelf is always a child-sp
 2. Reader chooses **Record a Story**.
 3. Reader chooses **Read a Book** or **Tell a Story**.
 4. For a Book Reading, Reader chooses or searches the public-domain book collection; if it is not found, they may enter an eligible public-domain book manually. For a Personal Story, Reader selects an optional prompt or records freely.
-5. If the Reader began from Your Library, they choose a recipient Bookshelf after choosing the Story details; if they have access to only one Bookshelf, recipient selection is skipped.
+5. Reader goes straight to recording setup; recipient Bookshelves are chosen at review (§9.11, §9.14; Jake, 2026-10-17).
 6. Reader sees a brief recording setup/tips screen and starts recording.
 7. A three-second countdown begins.
 8. Reader records, may pause, stop, or switch camera, then confirms they are finished.
@@ -366,15 +366,22 @@ The Reader can record freely or select an optional, low-pressure prompt. Example
 
 The Reader may give the Story an optional title. The primary action is **Continue**.
 
-### 9.11 Choose recipient Bookshelf
+### 9.11 Choose recipient Bookshelves
 
-**Purpose:** Identify who the Story is for after its Book or Personal Story details are selected.
+**Purpose:** Let the Reader decide which Bookshelf or Bookshelves the Story goes to (decided by Jake, 2026-10-17, relayed by Zidane).
 
-This screen appears only when the Reader has more than one eligible Bookshelf and starts from a general entry point. It asks:
+The record flow decides the recipients. A multi-select Bookshelf picker appears on the review screen (§9.14), including when recording started from a specific Bookshelf. There is no recipient step before recording.
 
-> **Who is this Story for?**
+> **Which Bookshelves should this Story go to?**  
+> *Choose at least one Bookshelf.*
 
-When only one Bookshelf is available, skip this screen and use that Bookshelf automatically.
+- The picker lists every Bookshelf the person may record to (§10.2): those where they are an active Reader and, for a Parent, their own children's Bookshelves. Each shows the child's name.
+- When recording started from a Bookshelf, that Bookshelf is preselected (**Assumption (logged)**). From a general entry point nothing is preselected.
+- At least one Bookshelf is required; the add action stays disabled until one is chosen.
+- With exactly one eligible Bookshelf, the picker still appears with that Bookshelf preselected (**Assumption (logged)**).
+- Picks are saved with the draft and restored on relaunch and recovery.
+- Linking happens only at publish: the Story is linked to every picked Bookshelf when it is added, never before. The one exception is restore from Recently Deleted, which re-adds the Story's previous links (Freya's #59 flag).
+- One Story is linked to every picked Bookshelf; media is never duplicated (§10.5).
 
 ### 9.12 Recording setup and first-time tips
 
@@ -452,7 +459,7 @@ Heading:
 
 > **Your Story is ready!**
 
-Show a preview and the selected Story details plus recipient, e.g., **The Tale of Peter Rabbit** / *For Bitsy*, or **A story about when I was little** / *For Bitsy*.
+Show a preview and the selected Story details plus recipients, e.g., **The Tale of Peter Rabbit** / *For Bitsy*, or **A story about when I was little** / *For Bitsy and Jack*. The multi-select Bookshelf picker from §9.11 appears here. With one Bookshelf picked, the add action reads **Add to Bitsy's Bookshelf**; with several, **Add to [N] Bookshelves** (**Assumption (logged)**).
 
 **Optional note to the listener (PR #39):** On the review screen, the Reader may add an optional short note addressed to the child/listener (for example “Note to Bitsy”). Cap at 280 characters; an empty note is omitted. Anyone who can watch the Story on that Bookshelf can see the note. When present, show it on Story details and in the Player as a note from the Reader (for example “A note from Grandma”). Deleting the Story removes the note. Notes are family content: do not log note text.
 
@@ -471,7 +478,7 @@ Actions:
 
 - **Watch**
 - **Record Again**
-- **Add to Bitsy's Bookshelf**
+- **Add to Bitsy's Bookshelf** (one pick) or **Add to [N] Bookshelves** (several)
 
 Choosing Record Again asks:
 
@@ -500,6 +507,8 @@ If the upload fails:
 > **Your Story is safe. ❤️**  
 > We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.
 
+With several picks: *We couldn't finish adding it to your Bookshelves. We'll need to try again.* (**Assumption (logged)**). A retry links all picks together or none.
+
 Primary action: **Try Again**.
 
 Retry must resume or retry the existing submission; it must never send the Reader back to the camera or require re-recording. The product should preserve recordings through upload failures and, where possible, interruption/backgrounding.
@@ -508,6 +517,8 @@ On success:
 
 > **Your Story is on Bitsy's Bookshelf! ❤️**  
 > Bitsy can watch it whenever she wants.
+
+With several picks: **Your Story is on [N] Bookshelves! ❤️** / *Bitsy and Jack can watch it whenever they want.* (list up to three child names, then “and [N] more”; **Assumption (logged)**).
 
 Primary action: **Done**. A secondary **Watch Story** action may be present, but Done remains primary.
 
@@ -661,7 +672,7 @@ This section describes information the product needs to represent; it does not p
 
 ### MVP notification requirements
 
-- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. **Decided (Jake, 2026-10-15, relayed by Zidane):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
+- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. With several picks (P-09), send one notification per distinct owning Parent per submission, naming each of their children's Bookshelves, deduplicated on (submission ID, Parent) (**Assumption (logged)**). **Decided (Jake, 2026-10-15, relayed by Zidane):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
 - The notification should name the Reader, child, and Book or Personal Story title when known. Example:
 
 > **Grandma just added a new Story to Bitsy's Bookshelf!**  
@@ -747,7 +758,7 @@ These decisions are not blockers to the product model but should be resolved bef
 
 ## 17. Concise End-to-End Happy Path
 
-Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, chooses Bitsy's Bookshelf, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, and taps **Add to Bitsy's Bookshelf**. The app reassures her while adding the Story, then confirms: **Your Story is on Bitsy's Bookshelf! ❤️** Grandma taps **Done**. Ali receives a notification, opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
+Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, sees Bitsy's Bookshelf already picked under **Which Bookshelves should this Story go to?**, and taps **Add to Bitsy's Bookshelf**. The app reassures her while adding the Story, then confirms: **Your Story is on Bitsy's Bookshelf! ❤️** Grandma taps **Done**. Ali receives a notification, opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
 
 ---
 
