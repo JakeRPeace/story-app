@@ -9,9 +9,13 @@ the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
 restrictive boundaries still deny access. All fixtures and temporary grants
-roll back. `story-deletion.sql` separately checks Reader-only requests,
-immediate Story/Storage hiding, queue grants, idempotent expiry enqueueing,
-shared-path exclusion, and the bytes-deleted finish gate.
+roll back. `story-deletion.sql` separately checks Reader-only soft-delete and
+restore, role denials, the publish/expiry race, queue grants, due-time
+eligibility, shared-path exclusion, leases, requeue, retention, and the
+bytes-deleted finish gate. `story-multishelf.sql` prints one PASS notice for
+each Parent unlink, cross-Bookshelf denial, last-link restore, and Reader
+global-delete case; it verifies that removing one link preserves the Story and
+media for the other Bookshelf.
 
 ## Existing local Supabase stack
 
@@ -25,9 +29,15 @@ supabase db reset
 ```
 
 This helper requires Docker, the Supabase CLI, and `psql`. It runs
-`supabase/tests/rls.sql` against `127.0.0.1:54322` by default; set
+`supabase/tests/rls.sql`, `story-deletion.sql`, and `story-multishelf.sql`
+against `127.0.0.1:54322` by default; set
 `SUPABASE_TEST_DATABASE_URL` to select a different local test database. Do not
 run `supabase db reset` against a hosted project.
+
+The cloud-deletion worktree adds publish/expiry, soft-delete/restore, lease,
+requeue, and multi-Bookshelf cases to these SQL files. They still require a
+local PostgreSQL/Supabase test database; the Docker-backed SQL suite was not
+run for this pass.
 
 ## Direct disposable PostgreSQL container
 

@@ -38,22 +38,40 @@ export const storyMediaPath = () => '';
   const parent = { id: '20000000-0000-4000-8000-000000000001', role: 'parent' };
   const storyId = '20000000-0000-4000-8000-000000000020';
   const calls = [];
-  globalThis.testClient = { functions: { async invoke(name, options) {
-    calls.push({ name, options });
-    return globalThis.testResult;
-  } } };
+  const rpcCalls = [];
+  globalThis.testClient = {
+    functions: { async invoke(name, options) {
+      calls.push({ name, options });
+      return globalThis.testResult;
+    } },
+    async rpc(name, options) {
+      rpcCalls.push({ name, options });
+      return globalThis.testRpcResult;
+    },
+  };
 
-  globalThis.testResult = { data: { status: 'deleted' }, error: null };
+  globalThis.testResult = { data: { status: 'scheduled', purgeAfter: '2026-11-01T12:00:00.000Z' }, error: null };
   await supabaseStoryRepository.deleteStory(storyId, reader);
   assert.deepEqual(calls[0], { name: 'story-cleanup', options: { body: { action: 'delete', storyId } } });
-  globalThis.testResult = { data: { status: 'pending' }, error: null };
+  globalThis.testResult = { data: { status: 'in_progress', purgeAfter: '2026-11-01T12:00:00.000Z' }, error: null };
   await supabaseStoryRepository.deleteStory(storyId, reader);
   assert.equal(calls.length, 2, 'pending tombstones count as successful requests');
 
-  await assert.rejects(supabaseStoryRepository.deleteStory(storyId, parent), {
-    message: 'Only a Reader can delete a Story',
+  await assert.rejects(supabaseStoryRepository.deleteStory(storyId), {
+    message: 'Story unavailable',
   });
-  assert.equal(calls.length, 2, 'Parent requests are rejected before invoking the Edge Function');
+  globalThis.testRpcResult = { data: null, error: null };
+  const bookshelfId = '20000000-0000-4000-8000-000000000010';
+  await supabaseStoryRepository.deleteStory(storyId, parent, bookshelfId);
+  assert.deepEqual(rpcCalls.at(-1), { name: 'unlink_story_from_bookshelf', options: {
+    target_story_id: storyId, target_bookshelf_id: bookshelfId,
+  } });
+  await supabaseStoryRepository.restoreStory(storyId, reader, bookshelfId);
+  assert.deepEqual(rpcCalls.at(-1), { name: 'restore_story_deletion', options: { target_story_id: storyId } });
+  await supabaseStoryRepository.restoreStory(storyId, parent, bookshelfId);
+  assert.deepEqual(rpcCalls.at(-1), { name: 'restore_story_bookshelf_link', options: {
+    target_story_id: storyId, target_bookshelf_id: bookshelfId,
+  } });
   globalThis.testResult = { data: null, error: new Error('Synthetic provider detail') };
   await assert.rejects(supabaseStoryRepository.deleteStory(storyId, reader), {
     message: 'Could not delete this Story. Please try again.',
@@ -66,5 +84,6 @@ export const storyMediaPath = () => '';
 } finally {
   delete globalThis.testClient;
   delete globalThis.testResult;
+  delete globalThis.testRpcResult;
   await rm(directory, { recursive: true, force: true });
 }

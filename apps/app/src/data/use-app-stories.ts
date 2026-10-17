@@ -52,14 +52,22 @@ export function useAppStories(storyId?: string) {
   const current = remote?.key === key ? remote : undefined;
   const repository = useMemo(() => remoteStorySnapshot(viewerId ?? '', current?.shelves ?? [], current?.stories ?? new Map(), {
     updateStoryTitle: async (...args) => { await supabaseStoryRepository.updateStoryTitle(...args); reload(); },
-    deleteStory: supabaseStoryRepository.deleteStory,
+    deleteStory: async (storyId, currentViewer, bookshelfId) => {
+      await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId);
+      reload();
+    },
+    restoreStory: async (storyId, currentViewer, bookshelfId) => {
+      await supabaseStoryRepository.restoreStory(storyId, currentViewer, bookshelfId);
+      reload();
+    },
   }), [viewerId, current, reload]);
 
   return supabaseStoriesSelected ? {
     ...local,
     repository,
+    hosted: true,
     hydrated: local.hydrated && (!viewerId || !!current),
     loadError: local.loadError || current?.error === true,
     retryLoad: async () => { await local.retryLoad(); reload(); },
-  } : local;
+  } : { ...local, hosted: false };
 }

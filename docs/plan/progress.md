@@ -49,7 +49,7 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
-| A-05 cloud deletion, stacked on #54 | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (draft, `vivi/cloud-delete`, stacked on #54) | Adds the tombstone queue, Reader-only request path, hidden-pending RLS, Storage/Mux cleanup Edge Function, retries, and synthetic SQL/Deno/app coverage. No hosted migration, deployment, secrets, or schedule have been applied. Zidane's hosted steps are in [supabase/README.md](../../supabase/README.md#a-05-cloud-deletion-handoff-for-zidane-stacked-on-54). |
+| A-05 cloud deletion, stacked on #54 | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (draft, `vivi/cloud-delete`, stacked on #54) | Migration 0008 adds a due-at-30-days tombstone, Reader global delete/undo, Parent per-Bookshelf unlink/restore, publish/expiry locking, leased cleanup, live Storage/Mux discovery, abandoned/requeue handling, and 30-day done-row retention. The hosted app has an inline Restore action; a Recently Deleted list and durable local undo remain follow-ups. SQL/Deno/app checks are added. No hosted migration, deployment, secrets, or schedule have been applied. Zidane's hosted steps are in [supabase/README.md](../../supabase/README.md#a-05-cloud-deletion-handoff-for-zidane-stacked-on-54). |
 
 ## Draft PR — Story title plan and PRD gap audit (garnet/story-title-plan)
 
@@ -258,7 +258,7 @@ work is deferred and is not a prerequisite for this PR.
 | P-01 invitation flow | Not started | — | Email and seven-day expiry decided (Jake, 2026-10-15); resend/cancel token behavior and invited-account matching are Assumption (logged). |
 | P-02 public-domain book search | Not started | — | Open Library, US only, manual entry fallback (decided). Implement with the shared eligibility rule. |
 | P-03 Parent notification delivery | Not started | — | In-app-only delivery decided (Jake, 2026-10-15); Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
-| P-05 global Story deletion controls | Not started | — | Confirm screen that names the Story, then 30-day Undo through Recently Deleted (decided); A-05 timing still applies. |
+| P-05 global Story deletion controls | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |
 | P-06 production operations | Not started | — | Jake and Ali own operations; EAS; Supabase built-in backups; family email inbox for privacy requests (decided). Runbooks still required. |
 | Supabase Free backup/restore fit | Blocked | — | P-06 selects Supabase built-in backups; confirm Free-plan restore/tombstone behavior meets A-05/A-08 before real family data. |
 
@@ -339,8 +339,8 @@ local file URI; web is unchanged. A `__DEV__`-only log
 `[story-player] playback error story=<id> message=<redacted message>` (ids
 only, URIs stripped) confirms on device if anything still fails.
 
-- Roadmap 12 follow-up: local `deleteStory` has no role check yet; add a
-  Parent/Reader-owner check when the delete control is built.
+- Roadmap 12 follow-up: local `deleteStory` is Reader-only; durable local undo
+  remains a follow-up because local deletion removes its media immediately.
 - Record opened from Your Library now labels its back button "Your Library".
 - Web export now includes `+not-found.html` (new `+not-found` route).
 - Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.

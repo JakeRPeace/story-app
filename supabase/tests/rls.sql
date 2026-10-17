@@ -68,6 +68,7 @@ BEGIN
              'can_write_story_media',
              'can_publish_story_upload',
              'can_link_story_upload',
+             'lock_story_upload_reservation',
              'cleanup_expired_story_uploads',
              'enqueue_expired_story_uploads',
              'finish_story_deletion'
@@ -80,8 +81,8 @@ BEGIN
   WHERE n.nspname = 'private'
     AND f.prosecdef;
 
-  IF definer_count <> 10
-     OR expected_definer_count <> 10
+  IF definer_count <> 11
+     OR expected_definer_count <> 11
      OR bypass_owner_count <> definer_count THEN
     RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
   END IF;

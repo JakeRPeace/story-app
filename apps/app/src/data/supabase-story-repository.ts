@@ -66,7 +66,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     const client = await getSupabaseClient();
     const [shelvesResult, linksResult, membersResult] = await Promise.all([
       client.from('bookshelves').select('id, child_name, owner_id').order('created_at', { ascending: true }).order('id', { ascending: true }),
-      client.from('story_bookshelves').select('bookshelf_id, stories(id, created_by)'),
+      client.from('story_bookshelves').select('bookshelf_id, stories(id, created_by)').is('removed_at', null),
       client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
     if (shelvesResult.error || linksResult.error || membersResult.error) throw new Error('Could not load Your Library');
@@ -102,7 +102,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     const { data, error } = await client
       .from('story_bookshelves')
       .select(`stories(${STORY_COLUMNS})`)
-      .eq('bookshelf_id', bookshelfId);
+      .eq('bookshelf_id', bookshelfId)
+      .is('removed_at', null);
 
     if (error) throw new Error('Could not load Stories for this Bookshelf');
 
@@ -120,6 +121,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         .select(`stories(${STORY_COLUMNS})`)
         .eq('bookshelf_id', bookshelfId)
         .eq('story_id', storyId)
+        .is('removed_at', null)
         .maybeSingle();
       if (error) throw new Error('Could not load this Story');
       const linked = data as SupabaseStoryLinkRecord | null;
@@ -196,16 +198,44 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (error || !data) throw new Error('Could not save this Story title');
   },
 
-  async deleteStory(storyId: string, viewer?: StoryViewer): Promise<void> {
-    if (viewer && viewer.role !== 'reader') throw new Error('Only a Reader can delete a Story');
+  async deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): Promise<void> {
+    if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
     try {
       const client = await getSupabaseClient();
-      const { data, error } = await client.functions.invoke('story-cleanup', {
-        body: { action: 'delete', storyId },
-      });
-      if (error || (data?.status !== 'deleted' && data?.status !== 'pending')) throw new Error();
+      if (viewer.role === 'reader') {
+        const { data, error } = await client.functions.invoke('story-cleanup', {
+          body: { action: 'delete', storyId },
+        });
+        if (error || (data?.status !== 'scheduled' && data?.status !== 'in_progress') ||
+          typeof data?.purgeAfter !== 'string' || !Number.isFinite(Date.parse(data.purgeAfter))) throw new Error();
+      } else {
+        if (!bookshelfId) throw new Error();
+        const { error } = await client.rpc('unlink_story_from_bookshelf', {
+          target_story_id: storyId,
+          target_bookshelf_id: bookshelfId,
+        });
+        if (error) throw new Error();
+      }
     } catch {
-      throw new Error('Could not delete this Story. Please try again.');
+      throw new Error(viewer.role === 'reader'
+        ? 'Could not delete this Story. Please try again.'
+        : 'Could not remove this Story from this Bookshelf. Please try again.');
+    }
+  },
+
+  async restoreStory(storyId: string, viewer: StoryViewer, bookshelfId: string): Promise<void> {
+    if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
+    try {
+      const client = await getSupabaseClient();
+      const { error } = viewer.role === 'reader'
+        ? await client.rpc('restore_story_deletion', { target_story_id: storyId })
+        : await client.rpc('restore_story_bookshelf_link', {
+          target_story_id: storyId,
+          target_bookshelf_id: bookshelfId,
+        });
+      if (error) throw new Error();
+    } catch {
+      throw new Error('Story unavailable');
     }
   },
 

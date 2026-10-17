@@ -40,7 +40,7 @@ export async function submitRecoveredRecording(id: string, readerId: string): Pr
 }
 
 export {
-  createDraft, saveDraftClip, finishDraft, discardDraft, discardDraftReplacement, deleteStory, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
+  createDraft, saveDraftClip, finishDraft, discardDraft, discardDraftReplacement, deleteStory, restoreStory, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
   repairProtection, assignRecoveredRecordingReader, keepRecoveredRecording,
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
   rememberPendingRecording, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck,

@@ -9,6 +9,7 @@ import {
   READER_FALLBACK_NAME,
   type LocalStoryRepository,
   type StorySummary,
+  type StoryViewer,
 } from './story-repository';
 import { localStore } from './local-store';
 import { clearDraftReminder } from './draft-expiry-notice';
@@ -670,15 +671,21 @@ export function discardDraftReplacement(id: string): Promise<void> {
 }
 
 /** Remove the entire Story, including its note, before deleting its media. */
-export function deleteStory(id: string): Promise<void> {
+export async function deleteStory(id: string, viewer: StoryViewer, _bookshelfId?: string): Promise<void> {
+  if (viewer?.role !== 'reader') throw new Error('Only a Reader can delete a Story');
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const record = stories.find((s) => s.id === id);
     if (!record) throw new Error('Saved Story unavailable');
+    if (record.readerId !== viewer.id) throw new Error('Could not delete this Story. Please try again.');
     await persist(stories.filter((s) => s !== record));
     await deleteMedia(record);
     log('deleted', id);
   });
+}
+
+export async function restoreStory(): Promise<void> {
+  throw new Error('Story unavailable');
 }
 
 function recordingPlaybackSource(record: LocalStoryRecord): StorySummary['playbackSource'] {
@@ -722,6 +729,7 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
   const repository: LocalStoryRepository = {
     ...fixtureStoryRepository,
     deleteStory,
+    restoreStory,
     updateStoryTitle,
     listBookshelves(viewer) {
       return fixtureStoryRepository.listBookshelves(viewer).map((bookshelf) => ({
@@ -793,6 +801,7 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
 export const localStoryRepository: LocalStoryRepository = {
   ...fixtureStoryRepository,
   deleteStory,
+  restoreStory,
   updateStoryTitle,
   getBookshelf: (bookshelfId, viewer) => snapshot.repository.getBookshelf(bookshelfId, viewer),
   listBookshelves: (viewer) => snapshot.repository.listBookshelves(viewer),

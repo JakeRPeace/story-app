@@ -6,15 +6,19 @@ type Environment = Partial<Record<
 type Deletion = {
   id: string;
   story_id: string;
-  status: 'pending' | 'bytes_deleted' | 'done' | 'failed';
+  bookshelf_id: string | null;
+  status: 'pending' | 'bytes_deleted' | 'done' | 'failed' | 'abandoned';
   media_paths: string[] | null;
-  mux_asset_id: string | null;
-  mux_upload_id: string | null;
+  requested_at: string;
+  claimed_at: string | null;
+  lease_until: string | null;
 };
-
 type FailureCode = 'storage_5xx' | 'storage_4xx' | 'storage_network' | 'mux_5xx' |
   'mux_4xx' | 'mux_network' | 'database_5xx' | 'database_network' | 'database_invalid';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STORAGE_PAGE_SIZE = 100;
+const STORAGE_DELETE_BATCH_SIZE = 100;
+const MUX_PAGE_SIZE = 100;
 
 class CleanupFailure extends Error {
   constructor(readonly code: FailureCode) { super(code); }
@@ -28,6 +32,10 @@ function constantTimeEqual(left: string, right: string): boolean {
     difference |= (a[index] ?? 0) ^ (b[index] ?? 0);
   }
   return difference === 0;
+}
+
+function storagePath(prefix: string, name: string): string {
+  return name.startsWith(prefix) ? name : prefix + name;
 }
 
 /** Only identifiers and short status codes may be logged here. */
@@ -70,17 +78,19 @@ export function createStoryCleanupHandler(
     if (!body || typeof body !== 'object' || Array.isArray(body)) return reply(400, { error: 'Cleanup action required' });
     const input = body as Record<string, unknown>;
     const authorization = request.headers.get('authorization') ?? '';
-
     const serviceHeaders = {
       apikey: serviceKey,
-      Authorization: `Bearer ${serviceKey}`,
+      Authorization: 'Bearer ' + serviceKey,
       'Content-Type': 'application/json',
     };
-    const restUrl = (path: string) => new URL(`/rest/v1/${path}`, baseUrl);
+    const restUrl = (path: string) => new URL('/rest/v1/' + path, baseUrl);
+
     const rpc = async (name: string, args: object): Promise<unknown> => {
       let response: Response;
       try {
-        response = await fetcher(restUrl(`rpc/${name}`), { method: 'POST', headers: serviceHeaders, body: JSON.stringify(args) });
+        response = await fetcher(restUrl('rpc/' + name), {
+          method: 'POST', headers: serviceHeaders, body: JSON.stringify(args),
+        });
       } catch { throw new CleanupFailure('database_network'); }
       if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'database_5xx' : 'database_invalid');
       if (response.status === 204) return null;
@@ -90,7 +100,8 @@ export function createStoryCleanupHandler(
     const readDeletion = async (id: string): Promise<Deletion> => {
       const url = restUrl('story_deletions');
       url.search = new URLSearchParams({
-        select: 'id,story_id,status,media_paths,mux_asset_id,mux_upload_id', id: `eq.${id}`,
+        select: 'id,story_id,bookshelf_id,status,media_paths,requested_at,claimed_at,lease_until',
+        id: 'eq.' + id,
       }).toString();
       let response: Response;
       try { response = await fetcher(url, { headers: serviceHeaders }); }
@@ -104,61 +115,208 @@ export function createStoryCleanupHandler(
       }
       return rows[0] as Deletion;
     };
-    const markFailed = async (id: string, code: FailureCode) => {
-      try { await rpc('mark_story_deletion_failed', { target_deletion_id: id, code }); }
-      catch { /* Queue state stays hidden; the next sweep can retry if the database recovers. */ }
-      logger(`[story-cleanup] deletion=${id} code=${code}`);
+    const readLiveUpload = async (storyId: string): Promise<{ mux_upload_id: string | null; mux_asset_id: string | null } | null> => {
+      const url = restUrl('story_uploads');
+      url.search = new URLSearchParams({ select: 'mux_upload_id,mux_asset_id', id: 'eq.' + storyId, limit: '1' }).toString();
+      let response: Response;
+      try { response = await fetcher(url, { headers: serviceHeaders }); }
+      catch { throw new CleanupFailure('database_network'); }
+      if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'database_5xx' : 'database_invalid');
+      let rows: unknown;
+      try { rows = await response.json(); }
+      catch { throw new CleanupFailure('database_invalid'); }
+      if (!Array.isArray(rows) || rows.length > 1) throw new CleanupFailure('database_invalid');
+      if (rows.length === 0) return null;
+      const row = rows[0];
+      if (!row || typeof row !== 'object') throw new CleanupFailure('database_invalid');
+      const uploadId = (row as { mux_upload_id?: unknown }).mux_upload_id;
+      const assetId = (row as { mux_asset_id?: unknown }).mux_asset_id;
+      if (!(uploadId === null || typeof uploadId === 'string') || !(assetId === null || typeof assetId === 'string')) {
+        throw new CleanupFailure('database_invalid');
+      }
+      return { mux_upload_id: uploadId, mux_asset_id: assetId };
+    };
+    const markFailed = async (id: string, code: FailureCode): Promise<boolean> => {
+      let abandoned = false;
+      try { abandoned = (await rpc('mark_story_deletion_failed', { target_deletion_id: id, code })) === true; }
+      catch { /* The lease expires and the next sweep can reclaim the hidden queue row. */ }
+      logger('[story-cleanup] deletion=' + id + ' code=' + code);
+      if (abandoned) logger('[story-cleanup] abandoned deletion=' + id);
+      return abandoned;
+    };
+    const abandonExhausted = async (): Promise<number> => {
+      const rows = await rpc('abandon_exhausted_story_deletions', {});
+      if (!Array.isArray(rows) || rows.some((id) => typeof id !== 'string' || !uuid.test(id))) {
+        throw new CleanupFailure('database_invalid');
+      }
+      for (const id of rows) logger('[story-cleanup] abandoned deletion=' + id);
+      return rows.length;
     };
 
-    const processDeletion = async (deletion: Deletion): Promise<boolean> => {
-      if (deletion.status === 'done') return true;
+    const listStoragePaths = async (story: Deletion): Promise<string[]> => {
+      if (!story.bookshelf_id || !uuid.test(story.bookshelf_id)) return [];
+      const prefix = story.bookshelf_id + '/' + story.story_id + '/';
+      const paths = new Set<string>();
+      for (let offset = 0; ; offset += STORAGE_PAGE_SIZE) {
+        let response: Response;
+        try {
+          response = await fetcher(new URL('/storage/v1/object/list/story-media', baseUrl), {
+            method: 'POST',
+            headers: serviceHeaders,
+            body: JSON.stringify({
+              prefix,
+              limit: STORAGE_PAGE_SIZE,
+              offset,
+              sortBy: { column: 'name', order: 'asc' },
+            }),
+          });
+        } catch { throw new CleanupFailure('storage_network'); }
+        if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'storage_5xx' : 'storage_4xx');
+        let rows: unknown;
+        try { rows = await response.json(); }
+        catch { throw new CleanupFailure('storage_4xx'); }
+        if (!Array.isArray(rows)) throw new CleanupFailure('storage_4xx');
+        for (const row of rows) {
+          if (!row || typeof row !== 'object' || typeof (row as { name?: unknown }).name !== 'string') {
+            throw new CleanupFailure('storage_4xx');
+          }
+          if ((row as { id?: unknown }).id === null && (row as { metadata?: unknown }).metadata == null) continue;
+          paths.add(storagePath(prefix, (row as { name: string }).name));
+        }
+        if (rows.length < STORAGE_PAGE_SIZE) break;
+      }
+      return [...paths];
+    };
+    const deleteStoragePaths = async (paths: string[]): Promise<void> => {
+      for (let index = 0; index < paths.length; index += STORAGE_DELETE_BATCH_SIZE) {
+        let response: Response;
+        try {
+          response = await fetcher(new URL('/storage/v1/object/story-media', baseUrl), {
+            method: 'DELETE',
+            headers: serviceHeaders,
+            body: JSON.stringify({ prefixes: paths.slice(index, index + STORAGE_DELETE_BATCH_SIZE) }),
+          });
+        } catch { throw new CleanupFailure('storage_network'); }
+        if (!response.ok && response.status !== 404) {
+          throw new CleanupFailure(response.status >= 500 ? 'storage_5xx' : 'storage_4xx');
+        }
+      }
+    };
+
+    const processDeletion = async (deletion: Deletion): Promise<{ completed: boolean; abandoned: boolean }> => {
+      if (deletion.status === 'done') return { completed: true, abandoned: false };
+      if (deletion.status === 'abandoned') return { completed: false, abandoned: true };
       try {
         if (deletion.status !== 'bytes_deleted') {
-          const paths = Array.isArray(deletion.media_paths) ? deletion.media_paths : [];
-          if (paths.length > 0) {
-            let storageResponse: Response;
-            try {
-              storageResponse = await fetcher(new URL('/storage/v1/object/story-media', baseUrl), {
-                method: 'DELETE', headers: serviceHeaders, body: JSON.stringify({ prefixes: paths }),
-              });
-            } catch { throw new CleanupFailure('storage_network'); }
-            if (!storageResponse.ok && storageResponse.status !== 404) {
-              throw new CleanupFailure(storageResponse.status >= 500 ? 'storage_5xx' : 'storage_4xx');
-            }
+          const listedPaths = await listStoragePaths(deletion);
+          const prefix = deletion.bookshelf_id && uuid.test(deletion.bookshelf_id)
+            ? deletion.bookshelf_id + '/' + deletion.story_id + '/'
+            : null;
+          const candidatePaths = [...new Set([
+            ...(Array.isArray(deletion.media_paths) ? deletion.media_paths : []),
+            ...listedPaths,
+          ].filter((path): path is string =>
+            typeof path === 'string' && path.length > 0 && prefix !== null && path.startsWith(prefix)))];
+          const sharedResult = await rpc('shared_story_media_paths', {
+            target_story_id: deletion.story_id,
+            candidate_paths: candidatePaths,
+          });
+          if (!Array.isArray(sharedResult) || sharedResult.some((path) => typeof path !== 'string')) {
+            throw new CleanupFailure('database_invalid');
           }
+          const shared = new Set(sharedResult as string[]);
+          await deleteStoragePaths(candidatePaths.filter((path) => !shared.has(path)));
 
+          // Snapshot ids can be stale after retries. Read the reservation now.
+          const liveUpload = await readLiveUpload(deletion.story_id);
           const tokenId = env.MUX_TOKEN_ID;
           const tokenSecret = env.MUX_TOKEN_SECRET;
-          const muxIds = [deletion.mux_asset_id, deletion.mux_upload_id].filter((id): id is string => Boolean(id));
-          if (muxIds.length > 0 && (!tokenId || !tokenSecret)) throw new CleanupFailure('mux_4xx');
-          const muxHeaders = tokenId && tokenSecret
-            ? { Authorization: `Basic ${btoa(`${tokenId}:${tokenSecret}`)}`, 'Content-Type': 'application/json' }
-            : undefined;
-          const deleteMux = async (url: string, method: 'DELETE' | 'PUT', completedUpload = false) => {
+          if (!tokenId || !tokenSecret) throw new CleanupFailure('mux_4xx');
+          const muxHeaders = {
+            Authorization: 'Basic ' + btoa(tokenId + ':' + tokenSecret),
+            'Content-Type': 'application/json',
+          };
+          const muxRequest = async (url: string, method: 'GET' | 'DELETE' | 'PUT') => {
             let response: Response;
             try { response = await fetcher(url, { method, headers: muxHeaders }); }
             catch { throw new CleanupFailure('mux_network'); }
-            if (!response.ok && response.status !== 404 && !(completedUpload && response.status === 400)) {
+            if (!response.ok && response.status !== 404 &&
+              !(method === 'PUT' && (response.status === 400 || response.status === 409))) {
               throw new CleanupFailure(response.status >= 500 ? 'mux_5xx' : 'mux_4xx');
             }
+            return response;
           };
-          if (deletion.mux_asset_id) {
-            await deleteMux(`https://api.mux.com/video/v1/assets/${encodeURIComponent(deletion.mux_asset_id)}`, 'DELETE');
+
+          let uploadStatus: string | undefined;
+          let uploadAssetId: string | undefined;
+          let uploadUrl: string | undefined;
+          if (liveUpload && liveUpload.mux_upload_id) {
+            uploadUrl = 'https://api.mux.com/video/v1/uploads/' + encodeURIComponent(liveUpload.mux_upload_id);
+            const uploadResponse = await muxRequest(uploadUrl, 'GET');
+            if (uploadResponse.status !== 404) {
+              let uploadBody: unknown;
+              try { uploadBody = await uploadResponse.json(); }
+              catch { throw new CleanupFailure('mux_4xx'); }
+              const data = uploadBody && typeof uploadBody === 'object'
+                ? (uploadBody as { data?: unknown }).data : undefined;
+              if (!data || typeof data !== 'object') throw new CleanupFailure('mux_4xx');
+              const assetId = (data as { asset_id?: unknown }).asset_id;
+              const status = (data as { status?: unknown }).status;
+              if (assetId != null && (typeof assetId !== 'string' || assetId.length === 0)) {
+                throw new CleanupFailure('mux_4xx');
+              }
+              if (status != null && typeof status !== 'string') throw new CleanupFailure('mux_4xx');
+              uploadAssetId = typeof assetId === 'string' ? assetId : undefined;
+              uploadStatus = typeof status === 'string' ? status : undefined;
+            }
           }
-          if (deletion.mux_upload_id) {
-            await deleteMux(
-              `https://api.mux.com/video/v1/uploads/${encodeURIComponent(deletion.mux_upload_id)}/cancel`,
-              'PUT', Boolean(deletion.mux_asset_id),
-            );
+
+          const assetIds = new Set<string>();
+          if (liveUpload && liveUpload.mux_asset_id) assetIds.add(liveUpload.mux_asset_id);
+          if (uploadAssetId) assetIds.add(uploadAssetId);
+          let page = 1;
+          while (true) {
+            const assetsUrl = new URL('https://api.mux.com/video/v1/assets');
+            assetsUrl.search = new URLSearchParams({ limit: String(MUX_PAGE_SIZE), page: String(page) }).toString();
+            const assetsResponse = await muxRequest(assetsUrl.toString(), 'GET');
+            if (assetsResponse.status === 404) break;
+            let assetsBody: unknown;
+            try { assetsBody = await assetsResponse.json(); }
+            catch { throw new CleanupFailure('mux_4xx'); }
+            if (!assetsBody || typeof assetsBody !== 'object' ||
+              !Array.isArray((assetsBody as { data?: unknown }).data)) throw new CleanupFailure('mux_4xx');
+            const data = (assetsBody as { data: unknown[] }).data;
+            for (const value of data) {
+              if (!value || typeof value !== 'object') throw new CleanupFailure('mux_4xx');
+              const asset = value as { id?: unknown; passthrough?: unknown };
+              if (asset.passthrough === deletion.story_id) {
+                if (typeof asset.id !== 'string' || asset.id.length === 0) throw new CleanupFailure('mux_4xx');
+                assetIds.add(asset.id);
+              }
+            }
+            const pagination = (assetsBody as { pagination?: unknown }).pagination;
+            const totalPages = pagination && typeof pagination === 'object'
+              ? (pagination as { total_pages?: unknown }).total_pages : undefined;
+            if (typeof totalPages === 'number' && Number.isFinite(totalPages)) {
+              if (page >= totalPages) break;
+            } else if (data.length < MUX_PAGE_SIZE) {
+              break;
+            }
+            page += 1;
           }
+
+          for (const assetId of assetIds) {
+            await muxRequest('https://api.mux.com/video/v1/assets/' + encodeURIComponent(assetId), 'DELETE');
+          }
+          if (uploadUrl && uploadStatus === 'waiting') await muxRequest(uploadUrl + '/cancel', 'PUT');
           await rpc('mark_story_deletion_bytes_deleted', { target_deletion_id: deletion.id });
         }
         await rpc('finish_story_deletion', { target_deletion_id: deletion.id });
-        return true;
+        return { completed: true, abandoned: false };
       } catch (error) {
         const code = error instanceof CleanupFailure ? error.code : 'database_network';
-        await markFailed(deletion.id, code);
-        return false;
+        const abandoned = await markFailed(deletion.id, code);
+        return { completed: false, abandoned };
       }
     };
 
@@ -177,7 +335,6 @@ export function createStoryCleanupHandler(
       if (!user || typeof user !== 'object' || !uuid.test(String((user as { id?: unknown }).id ?? ''))) {
         return reply(401, { error: 'Sign-in required' });
       }
-
       let deletionId: unknown;
       try {
         const response = await fetcher(restUrl('rpc/request_story_deletion'), {
@@ -185,19 +342,20 @@ export function createStoryCleanupHandler(
           headers: { apikey: anonKey, Authorization: authorization, 'Content-Type': 'application/json' },
           body: JSON.stringify({ target_story_id: input.storyId }),
         });
-        if (!response.ok) return reply(response.status === 401 || response.status === 403 ? 403 : 502, { error: response.status === 401 || response.status === 403 ? 'Story unavailable' : 'Could not delete this Story' });
+        if (!response.ok) return reply(response.status === 401 || response.status === 403 ? 403 : 502, {
+          error: response.status === 401 || response.status === 403 ? 'Story unavailable' : 'Could not delete this Story',
+        });
         deletionId = await response.json();
       } catch { return reply(502, { error: 'Could not delete this Story' }); }
       if (typeof deletionId !== 'string' || !uuid.test(deletionId)) return reply(502, { error: 'Could not delete this Story' });
       try {
         const deletion = await readDeletion(deletionId);
-        const completed = await processDeletion(deletion);
-        return reply(200, { status: completed ? 'deleted' : 'pending' });
-      } catch (error) {
-        const code = error instanceof CleanupFailure ? error.code : 'database_network';
-        await markFailed(deletionId, code);
-        return reply(200, { status: 'pending' });
-      }
+        const requestedAt = Date.parse(deletion.requested_at);
+        if (!Number.isFinite(requestedAt)) throw new CleanupFailure('database_invalid');
+        const purgeAfter = new Date(requestedAt + 30 * 24 * 60 * 60 * 1000).toISOString();
+        const activeLease = deletion.lease_until && Date.parse(deletion.lease_until) > Date.now();
+        return reply(200, { status: activeLease ? 'in_progress' : 'scheduled', purgeAfter });
+      } catch { return reply(502, { error: 'Could not schedule this Story' }); }
     }
 
     if (input.action === 'sweep' && Object.keys(input).length === 1) {
@@ -209,24 +367,32 @@ export function createStoryCleanupHandler(
       if (!cronAllowed && !serviceAllowed) return reply(401, { error: 'Sweep authorization required' });
       try {
         await rpc('enqueue_expired_story_uploads', {});
+        let abandoned = await abandonExhausted();
         const claimed = await rpc('claim_story_deletions', { batch: 25 });
         if (!Array.isArray(claimed)) throw new CleanupFailure('database_invalid');
         let deleted = 0;
         let pending = 0;
         for (const row of claimed) {
           if (!row || typeof row !== 'object' || !uuid.test(String((row as { id?: unknown }).id ?? ''))) continue;
-          const completed = await processDeletion(row as Deletion);
-          if (completed) deleted += 1;
+          const result = await processDeletion(row as Deletion);
+          if (result.completed) deleted += 1;
+          else if (result.abandoned) abandoned += 1;
           else pending += 1;
         }
-        return reply(200, { status: 'swept', deleted, pending });
+        abandoned += await abandonExhausted();
+        const purgedResult = await rpc('purge_story_deletions', { older_than: '30 days' });
+        if (typeof purgedResult !== 'number' && typeof purgedResult !== 'string') {
+          throw new CleanupFailure('database_invalid');
+        }
+        const purged = Number(purgedResult);
+        if (!Number.isSafeInteger(purged) || purged < 0) throw new CleanupFailure('database_invalid');
+        return reply(200, { status: 'swept', deleted, pending, abandoned, purged });
       } catch (error) {
         const code = error instanceof CleanupFailure ? error.code : 'database_network';
-        logger(`[story-cleanup] code=${code}`);
+        logger('[story-cleanup] code=' + code);
         return reply(502, { error: 'Cleanup is temporarily unavailable' });
       }
     }
-
     return reply(400, { error: 'Cleanup action required' });
   };
 }

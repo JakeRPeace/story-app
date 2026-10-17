@@ -181,8 +181,12 @@ export async function getSupabaseClient() { return activeClient; }
     from(table) {
       return {
         select(columns) { readRequest = { table, columns }; return this; },
-        async eq(column, value) {
+        eq(column, value) {
           readRequest.filters = [[column, value]];
+          return this;
+        },
+        async is(column, value) {
+          readRequest.filters.push([column, value]);
           return { data: [{ stories: cloudBook }], error: null };
         },
       };
@@ -190,6 +194,8 @@ export async function getSupabaseClient() { return activeClient; }
   });
   const cloudStories = await supabaseStoryRepository.listStories('shelf-a', { id: 'parent-a', role: 'parent' });
   assert.match(readRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
+  assert.deepEqual(readRequest.filters, [['bookshelf_id', 'shelf-a'], ['removed_at', null]],
+    'hosted Story listings exclude soft-removed Bookshelf links');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));

@@ -137,6 +137,10 @@ try {
         if (!state.created.has(key)) state.created.set(key, { ...(state.createdUpload ?? state.upload) });
         return json({ data: state.created.get(key) });
       }
+      if (method === 'PUT') {
+        assert.equal(target.pathname, '/video/v1/uploads/test-upload-id/cancel');
+        return new Response(null, { status: 200 });
+      }
       assert.equal(method, 'GET');
       const requestedUploadId = decodeURIComponent(target.pathname.split('/').at(-1));
       assert.equal(requestedUploadId, state.reservation.mux_upload_id);
@@ -365,6 +369,26 @@ try {
   assert.equal((await createMuxUploadHandler({ ...environment,
     SUPABASE_PUBLISHABLE_KEY: undefined, SUPABASE_ANON_KEY: environment.SUPABASE_PUBLISHABLE_KEY,
   }, fallbackKey.fetcher)(request())).status, 201);
+
+  // If publication wins the final availability re-check after Mux creation,
+  // cancel the orphan upload before returning the unavailable response.
+  const recheckRace = fixture();
+  const cancelLogs = [];
+  const recheckRaceHandler = createMuxUploadHandler(environment, async (url, options) => {
+    const target = new URL(String(url));
+    const response = await recheckRace.fetcher(url, options);
+    if (target.hostname === 'api.mux.com' && options?.method === 'POST') recheckRace.published = true;
+    if (target.hostname === 'api.mux.com' && options?.method === 'PUT') return new Response(null, { status: 503 });
+    return response;
+  }, message => cancelLogs.push(message));
+  const racedUpload = await recheckRaceHandler(request());
+  assert.equal(racedUpload.status, 409);
+  assert.deepEqual(await racedUpload.json(), { error: 'Story has already been published' });
+  assert.equal(recheckRace.calls.some(({ target, method }) =>
+    target.pathname === '/video/v1/uploads/test-upload-id/cancel' && method === 'PUT'), true);
+  assert.deepEqual(cancelLogs, [
+    '[mux-upload] cancel_failed story=' + input.storyId + ' upload=test-upload-id',
+  ], 'failed best-effort cancellation logs ids only');
 
   // Client seam is off until both the build gate and explicit public flag allow it.
   const clientSource = await readFile(new URL('../src/data/mux-upload.ts', import.meta.url), 'utf8');

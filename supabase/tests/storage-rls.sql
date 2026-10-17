@@ -26,9 +26,14 @@ BEGIN
   END IF;
   IF has_column_privilege('authenticated', 'public.story_uploads', 'expires_at', 'INSERT')
     OR has_column_privilege('authenticated', 'public.story_uploads', 'expires_at', 'UPDATE')
+    OR has_any_column_privilege('authenticated', 'public.story_uploads', 'UPDATE')
     OR has_function_privilege('authenticated', 'private.cleanup_expired_story_uploads()', 'EXECUTE')
     OR has_function_privilege('anon', 'private.cleanup_expired_story_uploads()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Reservation expiry and cleanup must remain server-owned';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'private.lock_story_upload_reservation(uuid)', 'EXECUTE')
+    OR has_function_privilege('anon', 'private.lock_story_upload_reservation(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Only authenticated callers may lock their own upload reservation';
   END IF;
   FOREACH mux_column IN ARRAY ARRAY['mux_upload_id', 'mux_asset_id'] LOOP
     FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP

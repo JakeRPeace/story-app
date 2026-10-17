@@ -78,14 +78,14 @@ const matrix = [
     await context.session.leave(); await context.session.answer(); await context.session.answer();
     assert.deepEqual(normalize(context.session.draft.media), context.earlier.media);
     await context.world.repo.finishDraft(prior.id);
-    await context.world.repo.deleteStory(prior.id);
+    await context.world.repo.deleteStory(prior.id, { id: prior.readerId, role: 'reader' });
   } },
   { rule: 'B', name: 'delete finished Story with previous take', event: async context => {
     await recordReplacement(context);
     // Older/recovered manifests may already contain a finished record with both takes.
     await context.world.core.persistManifest(context.world.store, [{ ...context.session.draft, state: 'finished' }]);
     await restart(context);
-    await context.world.repo.deleteStory(prior.id);
+    await context.world.repo.deleteStory(prior.id, { id: prior.readerId, role: 'reader' });
   } },
   { rule: 'B', name: 'successful newer-take save', event: async context => {
     await recordReplacement(context);
@@ -95,7 +95,7 @@ const matrix = [
     const saved = context.world.repo.localStoryRepository.getStory(prior.id, testParentViewer);
     assert.ok(saved?.playbackSource, 'the successfully saved newer take is playable');
     assert.deepEqual(normalize(context.world.store.listClipPaths()), savedPaths, 'only the newer take remains until Story deletion');
-    await context.world.repo.deleteStory(prior.id);
+    await context.world.repo.deleteStory(prior.id, { id: prior.readerId, role: 'reader' });
   } },
   { rule: 'B', name: 'discard plain draft', plain: true, event: async context => {
     await recordReplacement(context);
@@ -115,7 +115,8 @@ const matrix = [
     context.session.disk.data.delete(`document/${released.at(-1)}`);
     await restart(context);
     assert.equal(context.world.repo.useLocalStories().needsCheck, true);
-    const remove = () => action === 'discard' ? context.world.repo.discardDraft(prior.id) : context.world.repo.deleteStory(prior.id);
+    const remove = () => action === 'discard' ? context.world.repo.discardDraft(prior.id)
+      : context.world.repo.deleteStory(prior.id, { id: prior.readerId, role: 'reader' });
     await assert.rejects(remove, context.world.core.NeedsCheckError, 'removal waits for Repair');
     const queued = JSON.parse(context.session.disk.data.get(manifest));
     assert.ok(queued.pendingStoryRemovals.some(entry => entry.mediaOnly && entry.id === prior.id &&
@@ -137,7 +138,7 @@ const matrix = [
       assert.equal(context.world.store.tombstones().includes(path), false);
     }
     await remove();
-    await context.world.repo.deleteStory(partial.id);
+    await context.world.repo.deleteStory(partial.id, { id: partial.readerId, role: 'reader' });
   } })),
   { rule: 'Recovery', name: 'finished segmented Story missing one segment', kinds: ['segments'], finished: true, event: async context => {
     assert.equal(context.earlier.previousMedia, undefined);
