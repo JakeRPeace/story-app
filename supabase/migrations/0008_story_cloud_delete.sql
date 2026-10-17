@@ -17,6 +17,7 @@ create table public.story_deletions (
   media_bookshelf_ids uuid[] not null default '{}',
   mux_asset_id text,
   mux_upload_id text,
+  mux_search_page integer check (mux_search_page is null or mux_search_page > 0),
   requested_at timestamptz not null default now(),
   claimed_at timestamptz,
   lease_until timestamptz,
@@ -24,6 +25,12 @@ create table public.story_deletions (
   updated_at timestamptz not null default now(),
   next_attempt_at timestamptz not null default now()
 );
+comment on column public.story_deletions.bookshelf_id is
+  'Bookshelf whose link was removed / requested from; not where media lives';
+comment on column public.story_deletions.media_bookshelf_ids is
+  'Bookshelf prefixes where the Story media objects live (from story_uploads.bookshelf_id and snapshot paths); purge lists these';
+comment on column public.story_deletions.mux_search_page is
+  'Next Mux passthrough search page; null starts at page 1';
 alter table public.story_deletions enable row level security;
 alter table public.story_deletions force row level security;
 revoke all on table public.story_deletions from public, anon, authenticated;
@@ -576,15 +583,30 @@ begin
     raise exception 'Invalid deletion error code' using errcode = '22023';
   end if;
   update public.story_deletions
-  set status = case when attempts >= 10 then 'abandoned' else 'failed' end,
+  set status = case when code <> 'mux_search_continuing' and attempts >= 10 then 'abandoned' else 'failed' end,
+      attempts = case when code = 'mux_search_continuing' then greatest(attempts - 1, 0) else attempts end,
       last_error = code, updated_at = now(), lease_until = null,
-      next_attempt_at = case when attempts >= 10 then now()
+      next_attempt_at = case when code = 'mux_search_continuing' then now() + interval '1 minute'
+        when attempts >= 10 then now()
         else now() + make_interval(secs => least(86400, 60 * (2 ^ least(attempts, 10))::integer)) end
   where id = target_deletion_id and status in ('pending', 'failed', 'bytes_deleted');
   if not found then raise exception 'Story deletion unavailable' using errcode = '55000'; end if;
   select d.status = 'abandoned' into is_abandoned
     from public.story_deletions d where d.id = target_deletion_id;
   return is_abandoned;
+end;
+$$;
+
+create or replace function public.set_story_deletion_mux_search_page(target_deletion_id uuid, target_page integer)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if target_page is null or target_page < 1 then
+    raise exception 'Invalid Mux search page' using errcode = '22023';
+  end if;
+  update public.story_deletions
+  set mux_search_page = target_page, updated_at = now()
+  where id = target_deletion_id and status in ('pending', 'failed');
+  if not found then raise exception 'Story deletion unavailable' using errcode = '55000'; end if;
 end;
 $$;
 
@@ -607,7 +629,7 @@ returns void language plpgsql security definer set search_path = '' as $$
 begin
   update public.story_deletions
   set status = 'pending', attempts = 0, last_error = null, next_attempt_at = now(),
-      lease_until = null, updated_at = now()
+      mux_search_page = null, lease_until = null, updated_at = now()
   where id = target_deletion_id;
   if not found then raise exception 'Story deletion unavailable' using errcode = '55000'; end if;
 end;
@@ -648,10 +670,12 @@ grant execute on function private.enqueue_expired_story_uploads(), private.finis
 revoke all on function public.claim_story_deletions(integer), public.mark_story_deletion_bytes_deleted(uuid),
   public.mark_story_deletion_failed(uuid, text), public.finish_story_deletion(uuid),
   public.claim_story_deletion(uuid), public.abandon_exhausted_story_deletions(),
+  public.set_story_deletion_mux_search_page(uuid, integer),
   public.enqueue_expired_story_uploads(), public.purge_story_deletions(interval),
   public.requeue_story_deletion(uuid) from public, anon, authenticated;
 grant execute on function public.claim_story_deletions(integer), public.mark_story_deletion_bytes_deleted(uuid),
   public.mark_story_deletion_failed(uuid, text), public.finish_story_deletion(uuid),
   public.claim_story_deletion(uuid), public.abandon_exhausted_story_deletions(),
+  public.set_story_deletion_mux_search_page(uuid, integer),
   public.enqueue_expired_story_uploads(), public.purge_story_deletions(interval),
   public.requeue_story_deletion(uuid) to service_role;

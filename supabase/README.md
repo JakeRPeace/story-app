@@ -216,29 +216,39 @@ published Story. If paths or a reservation exist but no media shelf can be
 resolved, cleanup records `media_shelf_unresolved`. It does not mark bytes
 deleted until every expected media prefix has listed successfully.
 
-Cleanup rereads live Mux ids from `story_uploads` and looks up the current
-upload. It deletes recorded and resolved upload asset ids first, then searches
-passthrough assets for the Story id for at most 10 pages. If more pages remain,
-the row fails with `mux_search_bounded` even after resolved ids were deleted;
-the failure stays visible for operator requeue. A waiting upload is cancelled
-after assets are removed. Missing provider objects/assets/uploads count as
-success. Transient failures retry with backoff; the tenth failed attempt sets
-`abandoned` while the Story remains hidden. The sweep response includes
-`deleted`, `pending`, `abandoned`, and `purged` counts. Each sweep purges
-`done` tombstones older than 30 days. Logs contain deletion ids and short
-status codes only.
+When a tombstone has Mux ids, cleanup requires `MUX_UPLOAD_ENABLED=true` and
+both Mux token names. It GETs the live and recorded uploads, cancels any that
+are still waiting, then deletes recorded and resolved asset ids before the
+passthrough search. The search catches legacy or incomplete rows whose assets
+were not recorded. When Mux is configured, this search also runs if no ids were
+recorded. It scans up to 10 pages per attempt, starting at nullable
+`story_deletions.mux_search_page` (null starts at page 1). A short or empty page
+completes the search; 404 uploads/assets count as success. If all 10 pages are
+full, cleanup stores the next page and fails the row as
+`mux_search_continuing` for a one-minute retry. These continuation retries do
+not consume the abandonment attempt count. `bytes_deleted` is set only after
+the search reaches its end. If no Mux ids exist and Mux is not configured, the
+handler skips Mux entirely so Storage-only previews can complete. If Mux ids
+exist without the required configuration, it fails as `mux_not_configured`
+before deleting Storage objects. Other transient failures retry with
+backoff; the tenth failed attempt sets `abandoned` while the Story remains
+hidden. The sweep response includes `deleted`, `pending`, `abandoned`, and
+`purged` counts. Each sweep purges `done` tombstones older than 30 days. Logs
+contain deletion ids and short status codes only.
 
 Operators can requeue a tombstone after fixing its underlying issue, including
-`media_shelf_unresolved` or `mux_search_bounded`, by calling service-role-only
+`media_shelf_unresolved` or `mux_not_configured`, by calling service-role-only
 `public.requeue_story_deletion(target_deletion_id)`. It resets status to
-pending, attempts to zero, clears `last_error`, and makes the row due now; it
-does not change the original request time or reopen the undo window.
+pending, attempts to zero, clears `last_error` and `mux_search_page`, and makes
+the row due now; it does not change the original request time or reopen the
+undo window.
 
 The function gateway has `verify_jwt = false` so cron-secret requests can reach
 the handler; the handler validates every delete JWT against Auth and rejects
 unauthorized sweeps itself. Runtime configuration uses these environment names
 only: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-`MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and `STORY_CLEANUP_CRON_SECRET`. Supabase
+`MUX_UPLOAD_ENABLED`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
+`STORY_CLEANUP_CRON_SECRET`. Supabase
 database access stays server-side; no vendor receives anything beyond stored
 Mux ids.
 
@@ -332,9 +342,10 @@ voices, child names, or family content. Keep production's gate closed.
    `SUPABASE_SERVICE_ROLE_KEY` to the Edge Function runtime for conditional
    upload binding; never put it in client configuration. Missing upload
    configuration returns 501.
-   Cleanup needs the Mux credentials to find assets by passthrough, even while
-   uploads remain off. Signing credentials are deferred until playback-token
-   issuance exists.
+   A Storage-only preview needs no Mux credentials. Cleanup uses the Mux
+   credentials when `MUX_UPLOAD_ENABLED` is `true`, or fails closed with
+   `mux_not_configured` if a tombstone already contains Mux ids. Signing
+   credentials are deferred until playback-token issuance exists.
    `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to
    `https://story.peaces.lol`. Webhooks, finalization, and signed Mux playback
    still need a later implementation before enabling a product Mux flow.
@@ -427,7 +438,7 @@ scheduler setup has been run for this worktree. Keep synthetic data only.
 2. Deploy `story-cleanup` with the repository's `verify_jwt = false` setting;
    the handler validates user JWTs and sweep credentials itself.
 3. Ensure the Edge Function runtime has `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
+   `SUPABASE_SERVICE_ROLE_KEY`, `MUX_UPLOAD_ENABLED`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
    `STORY_CLEANUP_CRON_SECRET` configured by name. Supabase supplies its
    standard project runtime values; configure the Mux and cron secret names
    privately. Never copy secret values into this repository or the app.
