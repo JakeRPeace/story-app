@@ -375,10 +375,10 @@ The record flow decides the recipients. A multi-select Bookshelf picker appears 
 > **Which Bookshelves should this Story go to?**  
 > *Choose at least one Bookshelf.*
 
-- The picker lists only Bookshelves where the Reader is an active Reader, each with the child's name.
+- The picker lists every Bookshelf the person may record to (§10.2): those where they are an active Reader and, for a Parent, their own children's Bookshelves. Each shows the child's name.
 - When recording started from a Bookshelf, that Bookshelf is preselected (**Assumption (logged)**). From a general entry point nothing is preselected.
 - At least one Bookshelf is required; the add action stays disabled until one is chosen.
-- With exactly one eligible Bookshelf, show it as the fixed recipient (“For Bitsy”) instead of a list (**Assumption (logged)**).
+- With exactly one eligible Bookshelf, the picker still appears with that Bookshelf preselected (**Assumption (logged)**).
 - Picks are saved with the draft and restored on relaunch and recovery.
 - Linking happens only at publish: the Story is linked to every picked Bookshelf when it is added, never before. The one exception is restore from Recently Deleted, which re-adds the Story's previous links (Freya's #59 flag).
 - One Story is linked to every picked Bookshelf; media is never duplicated (§10.5).
@@ -478,7 +478,7 @@ Actions:
 
 - **Watch**
 - **Record Again**
-- **Add to Bitsy's Bookshelf**
+- **Add to Bitsy's Bookshelf** (one pick) or **Add to [N] Bookshelves** (several)
 
 Choosing Record Again asks:
 
@@ -507,6 +507,8 @@ If the upload fails:
 > **Your Story is safe. ❤️**  
 > We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.
 
+With several picks: *We couldn't finish adding it to your Bookshelves. We'll need to try again.* (**Assumption (logged)**). A retry links all picks together or none.
+
 Primary action: **Try Again**.
 
 Retry must resume or retry the existing submission; it must never send the Reader back to the camera or require re-recording. The product should preserve recordings through upload failures and, where possible, interruption/backgrounding.
@@ -515,6 +517,8 @@ On success:
 
 > **Your Story is on Bitsy's Bookshelf! ❤️**  
 > Bitsy can watch it whenever she wants.
+
+With several picks: **Your Story is on [N] Bookshelves! ❤️** / *Bitsy and Jack can watch it whenever they want.* (list up to three child names, then “and [N] more”; **Assumption (logged)**).
 
 Primary action: **Done**. A secondary **Watch Story** action may be present, but Done remains primary.
 
@@ -668,7 +672,7 @@ This section describes information the product needs to represent; it does not p
 
 ### MVP notification requirements
 
-- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. **Decided (Jake, 2026-10-15, relayed by Zidane):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
+- Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. With several picks (P-09), send one notification per distinct owning Parent per submission, naming each of their children's Bookshelves, deduplicated on (submission ID, Parent) (**Assumption (logged)**). **Decided (Jake, 2026-10-15, relayed by Zidane):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
 - The notification should name the Reader, child, and Book or Personal Story title when known. Example:
 
 > **Grandma just added a new Story to Bitsy's Bookshelf!**  
@@ -754,7 +758,7 @@ These decisions are not blockers to the product model but should be resolved bef
 
 ## 17. Concise End-to-End Happy Path
 
-Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, chooses Bitsy's Bookshelf, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, and taps **Add to Bitsy's Bookshelf**. The app reassures her while adding the Story, then confirms: **Your Story is on Bitsy's Bookshelf! ❤️** Grandma taps **Done**. Ali receives a notification, opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
+Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, sees Bitsy's Bookshelf already picked under **Which Bookshelves should this Story go to?**, and taps **Add to Bitsy's Bookshelf**. The app reassures her while adding the Story, then confirms: **Your Story is on Bitsy's Bookshelf! ❤️** Grandma taps **Done**. Ali receives a notification, opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
 
 ---
 

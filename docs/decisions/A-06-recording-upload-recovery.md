@@ -10,7 +10,7 @@
 
 ## Already agreed (not re-opened here)
 
-- **Idempotency:** one submission = exactly one Story, one success screen, one Parent notification. The client creates a submission ID when the draft is made; the server dedupes on it (#18).
+- **Idempotency:** one submission = exactly one Story, one success screen, and one notification per distinct owning Parent (one Parent unless several families' Bookshelves are picked; P-09, Jake, 2026-10-17; per-Parent rule is an **Assumption (logged)**). The client creates a submission ID when the draft is made; the server dedupes on it (#18).
 - **Interim copy rule:** the app never says "You can close the app" until A-06 is decided.
 - **Local storage:** recordings live in app-private storage until the server confirms the upload; then the local copy is deleted. The Expo proof of concept has no app-level media encryption. Platform-managed file protection is an **Assumption (logged)** pending physical-device verification; do not claim that current local media is encrypted at rest until verified. App-level encryption is separate roadmap work.
 - **Expiry:** unsent drafts expire on a fixed schedule, on the device and on the server (abandoned uploads are purged; ties into A-05 item 9).
