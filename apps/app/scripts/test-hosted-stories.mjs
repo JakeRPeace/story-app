@@ -147,6 +147,17 @@ export class File {
   assert.deepEqual(draft, original, 'submission must not edit the recovery manifest');
 
   events.length = 0;
+  const selectedWithoutStart = ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'];
+  await submitStory(draft, {
+    bookshelfIds: selectedWithoutStart,
+    primaryBookshelfId: 'test-shelf-b',
+  }, dependencies);
+  assert.equal(received.bookshelfId, 'test-shelf-b', 'submission reserves on the selected primary Bookshelf');
+  assert.deepEqual(received.bookshelfIds, selectedWithoutStart,
+    'submission can publish to three selected Bookshelves without the starting Bookshelf');
+  assert.deepEqual(events, ['finalized', ['discard', draft.id]]);
+
+  events.length = 0;
   await submitStory(draft, { title: undefined, note: undefined }, dependencies);
   assert.equal(received.title, undefined, 'clearing optional text remains explicit');
   assert.equal(received.note, null);

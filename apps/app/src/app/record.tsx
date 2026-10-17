@@ -16,6 +16,7 @@ import {
   canPublishToBookshelves,
   filterActiveReaderBookshelves,
   initialBookshelfSelection,
+  primaryBookshelfId,
   shouldShowBookshelfPicker,
   toggleBookshelfSelection,
 } from '@/components/record/bookshelf-picker-state';
@@ -67,9 +68,11 @@ export default function RecordScreen() {
     : [];
   const canPublishSelectedBookshelves = !!draft && canPublishToBookshelves(
     selectedBookshelfIds,
-    draft.bookshelfId,
     bookshelfOptions,
   );
+  const primarySelectedBookshelfId = draft
+    ? primaryBookshelfId(selectedBookshelfIds, draft.bookshelfId, bookshelfOptions)
+    : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const headerHeight = useHeaderHeight();
   const navigation = useNavigation();
@@ -145,7 +148,6 @@ export default function RecordScreen() {
         <BookshelfPicker
           bookshelves={bookshelfOptions}
           selectedBookshelfIds={selectedBookshelfIds}
-          startedBookshelfId={draft.bookshelfId}
           disabled={busy}
           onToggle={(bookshelfId) => setBookshelfSelection({
             draftId: draft.id,
@@ -153,7 +155,6 @@ export default function RecordScreen() {
               selectedBookshelfIds,
               bookshelfId,
               bookshelfOptions,
-              draft.bookshelfId,
             ),
           })}
         />
@@ -169,18 +170,19 @@ export default function RecordScreen() {
         label="Finish"
         testID="finish-story"
         variant="onMediaPrimary"
-        disabled={busy || !canPublishSelectedBookshelves}
+        disabled={busy || !canPublishSelectedBookshelves || !primarySelectedBookshelfId}
         onPress={() => void act(async () => {
           Keyboard.dismiss();
           const storyId = await submitDraft(draft.id, reader?.id, {
             note: note.trim() || undefined,
             title: title.trim() || undefined,
             bookshelfIds: selectedBookshelfIds,
+            primaryBookshelfId: primarySelectedBookshelfId,
           });
           setDraftNote(undefined);
           setDraftTitle(undefined);
           hapticSuccess();
-          router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: selectedBookshelf?.id } });
+          router.replace({ pathname: '/story/[id]', params: { id: storyId, bookshelfId: primarySelectedBookshelfId } });
         })}
       />
       <PlayerButton

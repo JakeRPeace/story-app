@@ -582,15 +582,16 @@ export function assignRecoveredRecordingReader(id: string, readerId: string): Pr
   });
 }
 
-async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[] }): Promise<void> {
+async function finishRecording(draft: LocalStoryRecord, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void> {
   if ((draft.recovered || draft.readerId === 'unknown-reader') &&
     (!readerId || draft.readerId === 'unknown-reader' || draft.readerId !== readerId)) {
     throw new Error('Only the assigned Reader can add this recording');
   }
   if (readerId && readerId !== draft.readerId) throw new Error('Only the owning Reader can add this Story');
   const bookshelfIds = [...new Set(options?.bookshelfIds ?? [draft.bookshelfId])];
-  if (!bookshelfIds.length || !bookshelfIds.includes(draft.bookshelfId)) {
-    throw new Error('The starting Bookshelf must be selected');
+  const primaryId = options?.primaryBookshelfId ?? draft.bookshelfId;
+  if (!bookshelfIds.length || !bookshelfIds.includes(primaryId)) {
+    throw new Error('At least one Bookshelf must be selected');
   }
   if (options?.bookshelfIds) {
     const targetReaderId = readerId ?? draft.readerId;
@@ -613,6 +614,7 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
         ...(options ? { note: sanitizeStoryNote(options.note) } : {}),
         ...(options ? { title: sanitizeStoryTitle(options.title) } : {}),
         recovered: undefined,
+        bookshelfId: primaryId,
         bookshelfIds,
         state: 'finished',
         updatedAt: new Date().toISOString(),
@@ -632,14 +634,17 @@ export function keepRecoveredRecording(id: string, readerId: string): Promise<vo
 }
 
 /** A-06: finish via an atomic manifest write before publishing; log ids only. */
-export function finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[] }): Promise<void> {
+export function finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void> {
   return mutate(async () => {
     const existing = stories.find((story) => story.id === id);
     if (existing?.state === 'finished') {
       if (readerId && readerId !== existing.readerId) throw new Error('Only the owning Reader can add this Story');
       const previousIds = [...new Set(existing.bookshelfIds ?? [existing.bookshelfId])];
       const requestedIds = [...new Set(options?.bookshelfIds ?? previousIds)];
-      if (requestedIds.length === previousIds.length && requestedIds.every((bookshelfId) => previousIds.includes(bookshelfId))) return;
+      const requestedPrimaryId = options?.primaryBookshelfId ?? existing.bookshelfId;
+      if (requestedPrimaryId === existing.bookshelfId
+        && requestedIds.length === previousIds.length
+        && requestedIds.every((bookshelfId) => previousIds.includes(bookshelfId))) return;
       throw new Error('This Story was already added to different Bookshelves');
     }
     await finishRecording(draftById(id), readerId, options);

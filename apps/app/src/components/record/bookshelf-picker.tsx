@@ -7,7 +7,6 @@ import { ThemedText } from '@/components/themed-text';
 export type BookshelfPickerProps = {
   bookshelves: readonly BookshelfSummary[];
   selectedBookshelfIds: readonly string[];
-  startedBookshelfId: string;
   onToggle: (bookshelfId: string) => void;
   disabled?: boolean;
 };
@@ -15,11 +14,11 @@ export type BookshelfPickerProps = {
 export function BookshelfPicker({
   bookshelves,
   selectedBookshelfIds,
-  startedBookshelfId,
   onToggle,
   disabled = false,
 }: BookshelfPickerProps) {
   const selected = new Set(selectedBookshelfIds);
+  const selectedCount = bookshelves.filter((bookshelf) => selected.has(bookshelf.id)).length;
 
   return (
     <View style={styles.container} testID="publish-bookshelf-picker">
@@ -27,20 +26,20 @@ export function BookshelfPicker({
         Which Bookshelves should this Story go to?
       </ThemedText>
       <ThemedText type="small" style={styles.hint}>
-        The starting Bookshelf stays selected. Choose at least one Bookshelf.
+        Choose at least one Bookshelf.
       </ThemedText>
       <View style={styles.options}>
         {bookshelves.map((bookshelf) => {
           const checked = selected.has(bookshelf.id);
-          const isStartedBookshelf = bookshelf.id === startedBookshelfId;
-          const cannotToggle = disabled || isStartedBookshelf || (checked && selected.size <= 1);
+          const isLastChecked = checked && selectedCount <= 1;
+          const cannotToggle = disabled || isLastChecked;
           return (
             <Pressable
               key={bookshelf.id}
               testID={`bookshelf-checkbox-${bookshelf.id}`}
               accessibilityRole="checkbox"
               accessibilityLabel={bookshelf.name}
-              accessibilityHint={isStartedBookshelf ? 'The starting Bookshelf stays selected.' : undefined}
+              accessibilityHint={isLastChecked ? 'Choose at least one Bookshelf.' : undefined}
               accessibilityState={{ checked, disabled: cannotToggle }}
               disabled={cannotToggle}
               onPress={() => onToggle(bookshelf.id)}
@@ -48,7 +47,7 @@ export function BookshelfPicker({
                 styles.option,
                 checked && styles.optionSelected,
                 pressed && !cannotToggle && styles.optionPressed,
-                cannotToggle && !isStartedBookshelf && styles.optionDisabled,
+                cannotToggle && styles.optionDisabled,
               ]}>
               <View style={[styles.checkbox, checked && styles.checkboxSelected]}>
                 {checked ? <View style={styles.checkmark} /> : null}

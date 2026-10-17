@@ -7,6 +7,7 @@ returns boolean language sql stable security definer set search_path = '' as $$
     select 1 from public.story_uploads u
     where u.id = target_id
       and u.reader_id = auth.uid()
+      and not exists (select 1 from public.story_deletions d where d.story_id = target_id)
       and private.is_current_user_bookshelf_reader(target_bookshelf_id)
       and exists (
         select 1 from public.stories s

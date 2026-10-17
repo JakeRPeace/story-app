@@ -205,13 +205,14 @@ export async function getSupabaseClient() { return activeClient; }
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
   const upload = {
-    submissionId: 'local-test-submission', bookshelfId: 'test-shelf',
-    bookshelfIds: ['test-shelf', 'test-shelf-b', 'test-shelf-c'], readerId: reader.id,
+    submissionId: 'local-test-submission-started-on-test-shelf-a', bookshelfId: 'test-shelf-b',
+    bookshelfIds: ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'], readerId: reader.id,
     title: `  ${'x'.repeat(61)}  `, note: '  Synthetic\u0000 note  ', mediaSource: 101, fileCount: 2,
     async readFile(index) { return new Uint8Array([index + 1]).buffer; },
   };
   const hostedId = 'test-hosted-story';
   const uploadEvents = [];
+  const publishArgumentsSeen = [];
   const uploadedObjects = new Map();
   const uploadWrites = [];
   let finalized = false;
@@ -258,6 +259,7 @@ export async function getSupabaseClient() { return activeClient; }
       uploadEvents.push([name, args]);
       if (name === 'begin_story_upload') return { data: hostedId, error: null };
       assert.equal(name, 'publish_story_upload_to_bookshelves');
+      publishArgumentsSeen.push(args);
       if (failFinalize) return { data: null, error: new Error('Synthetic finalization failure') };
       finalized = true;
       return { data: hostedId, error: null };
@@ -298,11 +300,20 @@ export async function getSupabaseClient() { return activeClient; }
     'retry verifies and skips objects that are already uploaded');
   assert.deepEqual(uploadWrites, firstPaths, 'finalization retries must not rewrite stored bytes');
   const [, publishArguments] = uploadEvents.at(-1);
+  const beginArguments = uploadEvents.find(([name]) => name === 'begin_story_upload')[1];
+  assert.equal(beginArguments.target_bookshelf_id, 'test-shelf-b',
+    'begin_story_upload reserves on the primary Bookshelf even when the draft started on another');
+  assert.ok(firstPaths.every(path => path.startsWith('test-shelf-b/')),
+    'media paths use the primary Bookshelf reservation');
   assert.equal(publishArguments.story_title, 'x'.repeat(60));
   assert.equal(publishArguments.story_note, null, 'publication must ignore any supplied local note');
   assert.deepEqual(publishArguments.target_media_paths, firstPaths);
-  assert.deepEqual(publishArguments.target_bookshelf_ids, ['test-shelf', 'test-shelf-b', 'test-shelf-c'],
+  assert.deepEqual(publishArguments.target_bookshelf_ids, ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
     'the repository sends all three picked Bookshelf ids to the new RPC');
+  assert.deepEqual(publishArgumentsSeen.slice(-2).map(args => args.target_bookshelf_ids), [
+    ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
+    ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
+  ], 'a finalization retry sends the same three selected Bookshelf ids');
   uploadEvents.length = 0;
   assert.equal(await supabaseStoryRepository.publishStory(upload), hostedId);
   assert.deepEqual(uploadEvents.map(([name]) => name), ['begin_story_upload'],
@@ -339,7 +350,7 @@ export async function getSupabaseClient() { return activeClient; }
 
   let signingError = false;
   let signedCalls = 0;
-  const mediaPaths = ['test-shelf/test-story/0000.mp4', 'test-shelf/test-story/0001.mp4'];
+  const mediaPaths = ['test-shelf-b/test-story/0000.mp4', 'test-shelf-b/test-story/0001.mp4'];
   setClient({
     from() {
       return {

@@ -43,14 +43,10 @@ export function toggleBookshelfSelection(
   selectedBookshelfIds: readonly string[],
   bookshelfId: string,
   availableBookshelves: readonly BookshelfSummary[],
-  requiredBookshelfId?: string,
 ): string[] {
   const availableIds = new Set(availableBookshelves.map((bookshelf) => bookshelf.id));
   const selected = [...new Set(selectedBookshelfIds)].filter((id) => availableIds.has(id));
-  if (requiredBookshelfId && availableIds.has(requiredBookshelfId) && !selected.includes(requiredBookshelfId)) {
-    selected.unshift(requiredBookshelfId);
-  }
-  if (!availableIds.has(bookshelfId) || bookshelfId === requiredBookshelfId) return selected;
+  if (!availableIds.has(bookshelfId)) return selected;
   if (selected.includes(bookshelfId)) {
     return selected.length <= 1 ? selected : selected.filter((id) => id !== bookshelfId);
   }
@@ -59,12 +55,24 @@ export function toggleBookshelfSelection(
 
 export function canPublishToBookshelves(
   selectedBookshelfIds: readonly string[],
-  startedBookshelfId: string,
   availableBookshelves: readonly BookshelfSummary[],
 ): boolean {
   const availableIds = new Set(availableBookshelves.map((bookshelf) => bookshelf.id));
   const selected = [...new Set(selectedBookshelfIds)];
   return selected.length > 0
-    && selected.includes(startedBookshelfId)
     && selected.every((id) => availableIds.has(id));
+}
+
+/** Pick the reservation/media Bookshelf without changing the selection's display order. */
+export function primaryBookshelfId(
+  selectedBookshelfIds: readonly string[],
+  startedBookshelfId: string,
+  availableBookshelves: readonly Pick<BookshelfSummary, 'id'>[],
+): string | undefined {
+  const selected = new Set(selectedBookshelfIds);
+  if (selected.has(startedBookshelfId)
+    && availableBookshelves.some((bookshelf) => bookshelf.id === startedBookshelfId)) {
+    return startedBookshelfId;
+  }
+  return availableBookshelves.find((bookshelf) => selected.has(bookshelf.id))?.id;
 }

@@ -169,6 +169,36 @@ for (const [param, picker, selected] of [
   }
   await session.close();
 }
+
+const secondShelf = { id: 'bookshelf-second', name: 'Second Test Bookshelf' };
+const thirdShelf = { id: 'bookshelf-third', name: 'Third Test Bookshelf' };
+const multiShelfReview = await setup({
+  route: true,
+  reuse: true,
+  params: { bookshelfId },
+  shelves: [shelf, secondShelf, thirdShelf],
+});
+let picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
+assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [bookshelfId], 'the starting Bookshelf is pre-checked on review');
+picker.props.onToggle(secondShelf.id);
+await settle();
+picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
+picker.props.onToggle(bookshelfId);
+await settle();
+picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
+assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [secondShelf.id],
+  'the starting Bookshelf can be unchecked while another remains selected');
+picker.props.onToggle(secondShelf.id);
+await settle();
+picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
+assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [secondShelf.id], 'the last selected Bookshelf stays checked');
+await multiShelfReview.press('finish-story', true);
+const publishedWithoutStart = JSON.parse(await multiShelfReview.world.store.readManifest()).stories
+  .find(story => story.id === prior.id);
+assert.equal(publishedWithoutStart.bookshelfId, secondShelf.id, 'the remaining selected Bookshelf becomes primary');
+assert.deepEqual(publishedWithoutStart.bookshelfIds, [secondShelf.id]);
+await multiShelfReview.close();
+
 const single = await setup({ route: true, params: { bookshelfId: [] } });
 assert.equal(nodes(single.routeTree).find(node => node.type === 'CameraRecorder').props.bookshelfId, bookshelfId, 'invalid param skips picker for one shelf');
 await single.close();

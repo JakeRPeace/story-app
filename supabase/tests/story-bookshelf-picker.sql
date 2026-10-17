@@ -12,6 +12,13 @@ VALUES ('00000000-0000-4000-8000-000000000003', '00000000-0000-0000-0000-0000000
   '{"provider":"email","providers":["email"]}', '{}', now(), now())
 ON CONFLICT (id) DO NOTHING;
 
+INSERT INTO public.bookshelves (id, owner_id, child_name)
+VALUES ('00000000-0000-4000-8000-000000000016', '00000000-0000-4000-8000-000000000001', 'Test Child D')
+ON CONFLICT (id) DO NOTHING;
+INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status)
+VALUES ('00000000-0000-4000-8000-000000000016', '00000000-0000-4000-8000-000000000002', 'reader', 'active')
+ON CONFLICT (bookshelf_id, user_id) DO UPDATE SET role = excluded.role, status = excluded.status;
+
 INSERT INTO public.story_uploads (id, reader_id, bookshelf_id, submission_id)
 VALUES
   ('10000000-0000-4000-8000-000000000201',
@@ -181,5 +188,19 @@ BEGIN
   IF NOT denied THEN RAISE EXCEPTION 'A removed Reader membership must not allow publication'; END IF;
 END $$;
 DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker case 5: pending and removed memberships denied'; END $$;
+
+-- A deletion tombstone blocks new Reader links even when the target shelf is active.
+DO $$
+DECLARE denied boolean := false;
+BEGIN
+  PERFORM public.request_story_deletion('10000000-0000-4000-8000-000000000201');
+  BEGIN
+    INSERT INTO public.story_bookshelves (story_id, bookshelf_id)
+    VALUES ('10000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000016');
+  EXCEPTION WHEN SQLSTATE '42501' THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'A pending Story deletion must block direct links to another active Reader Bookshelf'; END IF;
+END $$;
+DO $$ BEGIN RAISE NOTICE 'PASS story-bookshelf-picker case 6: pending deletion blocks direct links'; END $$;
 
 ROLLBACK;

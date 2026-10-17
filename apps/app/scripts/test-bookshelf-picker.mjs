@@ -47,13 +47,21 @@ try {
     'the final selected Bookshelf cannot be unchecked');
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-b', eligibleBookshelves), ['shelf-a', 'shelf-b']);
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-b', eligibleBookshelves), ['shelf-a']);
-  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-a', eligibleBookshelves, 'shelf-a'), ['shelf-a', 'shelf-b'],
-    'the starting Bookshelf remains selected for its reservation');
+  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-a', eligibleBookshelves), ['shelf-b'],
+    'the starting Bookshelf can be unchecked when another remains selected');
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-parent', eligibleBookshelves), ['shelf-a'],
     'a Bookshelf outside the Reader membership list cannot be selected');
-  assert.equal(state.canPublishToBookshelves(['shelf-a', 'shelf-b'], 'shelf-a', eligibleBookshelves), true);
-  assert.equal(state.canPublishToBookshelves(['shelf-b'], 'shelf-a', eligibleBookshelves), false,
-    'publication requires the Bookshelf holding the upload reservation');
+  assert.equal(state.canPublishToBookshelves(['shelf-a', 'shelf-b'], eligibleBookshelves), true);
+  assert.equal(state.canPublishToBookshelves(['shelf-b'], eligibleBookshelves), true,
+    'publication can omit the starting Bookshelf');
+  assert.equal(state.canPublishToBookshelves([], eligibleBookshelves), false,
+    'publication is disabled when no Bookshelf is selected');
+  const displayOrderedShelves = [{ id: 'shelf-a' }, { id: 'shelf-b' }, { id: 'shelf-c' }];
+  assert.equal(state.primaryBookshelfId(['shelf-c', 'shelf-a'], 'shelf-a', displayOrderedShelves), 'shelf-a',
+    'the starting Bookshelf is primary when it is selected');
+  assert.equal(state.primaryBookshelfId(['shelf-c', 'shelf-b'], 'shelf-a', displayOrderedShelves), 'shelf-b',
+    'otherwise the first selected Bookshelf in display order is primary');
+  assert.equal(state.primaryBookshelfId([], 'shelf-a', displayOrderedShelves), undefined);
   assert.equal(state.shouldShowBookshelfPicker([shelves[0]]), false, 'one Bookshelf skips the picker');
   assert.equal(state.shouldShowBookshelfPicker(shelves.slice(0, 2)), true);
 
@@ -87,16 +95,17 @@ try {
   const tree = exports.BookshelfPicker({
     bookshelves: shelves.slice(0, 2),
     selectedBookshelfIds: ['shelf-a', 'shelf-b'],
-    startedBookshelfId: 'shelf-a',
     onToggle: id => toggled.push(id),
   });
   const renderedNodes = nodes(tree);
   assert.ok(renderedNodes.some(node => node.type === 'ThemedText' && node.props.children === 'Which Bookshelves should this Story go to?'));
-  assert.ok(renderedNodes.some(node => node.type === 'ThemedText' && node.props.children === 'The starting Bookshelf stays selected. Choose at least one Bookshelf.'));
+  assert.ok(renderedNodes.some(node => node.type === 'ThemedText' && node.props.children === 'Choose at least one Bookshelf.'));
   const started = renderedNodes.find(node => node.props?.testID === 'bookshelf-checkbox-shelf-a');
   const sibling = renderedNodes.find(node => node.props?.testID === 'bookshelf-checkbox-shelf-b');
   assert.equal(started.props.accessibilityState.checked, true);
-  assert.equal(started.props.accessibilityState.disabled, true);
+  assert.equal(started.props.accessibilityState.disabled, false,
+    'the checked starting Bookshelf remains toggleable while another is selected');
+  assert.equal(started.props.accessibilityHint, undefined);
   assert.equal(started.props.accessibilityRole, 'checkbox');
   assert.equal(sibling.props.accessibilityRole, 'checkbox');
   assert.equal(sibling.props.accessibilityState.checked, true);
@@ -105,6 +114,16 @@ try {
   assert.ok(rowStyles.some(style => style?.minHeight === 44), 'every checkbox row has at least a 44pt target');
   sibling.props.onPress();
   assert.deepEqual(toggled, ['shelf-b'], 'pressing a checkbox reports its Bookshelf id');
+
+  const lastTree = exports.BookshelfPicker({
+    bookshelves: shelves.slice(0, 2),
+    selectedBookshelfIds: ['shelf-a'],
+    onToggle: id => toggled.push(id),
+  });
+  const lastChecked = nodes(lastTree).find(node => node.props?.testID === 'bookshelf-checkbox-shelf-a');
+  assert.equal(lastChecked.props.accessibilityState.disabled, true);
+  assert.equal(lastChecked.props.accessibilityHint, 'Choose at least one Bookshelf.');
+  assert.equal(lastChecked.props.disabled, true, 'the last checked box cannot be unchecked');
 
   console.log('Bookshelf picker state and accessible component tests passed.');
 } finally {

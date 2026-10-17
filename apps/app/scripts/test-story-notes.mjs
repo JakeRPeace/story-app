@@ -140,13 +140,15 @@ export const filterActiveReaderBookshelves = bookshelves => bookshelves.filter(s
 export const initialBookshelfSelection = (bookshelves, startedId) => bookshelves.length
   ? [bookshelves.some(shelf => shelf.id === startedId) ? startedId : bookshelves[0].id] : [];
 export const shouldShowBookshelfPicker = bookshelves => bookshelves.length > 1;
-export const canPublishToBookshelves = (selected, startedId, shelves) => selected.includes(startedId)
-  && selected.length > 0 && selected.every(id => shelves.some(shelf => shelf.id === id));
-export const toggleBookshelfSelection = (selected, id, shelves, requiredId) => {
+export const canPublishToBookshelves = (selected, shelves) => selected.length > 0
+  && selected.every(id => shelves.some(shelf => shelf.id === id));
+export const primaryBookshelfId = (selected, startedId, shelves) => selected.includes(startedId)
+  && shelves.some(shelf => shelf.id === startedId)
+  ? startedId : shelves.find(shelf => selected.includes(shelf.id))?.id;
+export const toggleBookshelfSelection = (selected, id, shelves) => {
   const allowed = new Set(shelves.map(shelf => shelf.id));
   const result = [...new Set(selected)].filter(value => allowed.has(value));
-  if (requiredId && allowed.has(requiredId) && !result.includes(requiredId)) result.unshift(requiredId);
-  if (!allowed.has(id) || id === requiredId) return result;
+  if (!allowed.has(id)) return result;
   if (result.includes(id)) return result.length <= 1 ? result : result.filter(value => value !== id);
   return [...result, id];
 };
