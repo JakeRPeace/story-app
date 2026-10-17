@@ -17,7 +17,7 @@ const testParentViewer = { id: 'person-parent', role: 'parent' };
 const readerViewerFor = record => ({ id: record.readerId, role: 'reader' });
 try {
   // Use real repositories and both stores, with only platform hosts replaced.
-  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
+  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'story-title-permissions', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -26,6 +26,7 @@ try {
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
       .replaceAll("'./story-summary'", "'./story-summary.mjs'")
+      .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
       .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
       .replaceAll("'./story-repository'", "'./story-repository.mjs'")
       .replaceAll("'./local-store'", "'./local-store.mjs'")
@@ -110,6 +111,8 @@ export const useVideoPlayer = source => {
 export const Platform = { get OS() { return ui.os; } }, StyleSheet = { create: value => value };
 export const Keyboard = { dismiss() { ui.dismisses++; } };
 export const useHeaderHeight = () => 92;
+export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
+export const addSafeAreaInset = (padding, inset) => padding + Math.max(0, inset);
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { role: 'reader', id: 'person-aunt-sarah' } } });
 export const resolveStoryViewer = session => {
   if (session) {
@@ -147,6 +150,7 @@ export const toggleBookshelfSelection = (selected, id, shelves, requiredId) => {
   if (result.includes(id)) return result.length <= 1 ? result : result.filter(value => value !== id);
   return [...result, id];
 };
+export const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id);
 export const confirmDiscard = async () => true, confirmLeaveRecording = async () => true, confirmRecordAgain = async () => true;
 export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};
@@ -438,17 +442,17 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     assert.equal(titledStory.title, 'A story to remember');
     assert.equal(titledStory.customTitle, 'A story to remember');
     await assert.rejects(
-      titled.localStoryRepository.updateStoryTitle(base.id, 'Parent edit', testParentViewer),
+      titled.localStoryRepository.updateStoryTitle(titledStory, 'Parent edit', testParentViewer),
       /Only the owning Reader/,
     );
     await assert.rejects(
-      titled.localStoryRepository.updateStoryTitle(base.id, 'Other Reader edit', { id: 'person-grandma', role: 'reader' }),
-      /unavailable to this Reader/,
+      titled.localStoryRepository.updateStoryTitle(titledStory, 'Other Reader edit', { id: 'person-grandma', role: 'reader' }),
+      /Only the owning Reader/,
     );
-    await titled.localStoryRepository.updateStoryTitle(base.id, 'A newer title', { id: base.readerId, role: 'reader' });
+    await titled.localStoryRepository.updateStoryTitle(titledStory, 'A newer title', { id: base.readerId, role: 'reader' });
     titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
     assert.equal(titledStory.title, 'A newer title');
-    await titled.localStoryRepository.updateStoryTitle(base.id, undefined, { id: base.readerId, role: 'reader' });
+    await titled.localStoryRepository.updateStoryTitle(titledStory, undefined, { id: base.readerId, role: 'reader' });
     titledStory = titled.localStoryRepository.getStory(base.id, testParentViewer);
     assert.equal(titledStory.title, 'Untitled Story');
     assert.equal(titledStory.customTitle, undefined);
@@ -754,7 +758,15 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       byId(details, 'save-story-title').props.onPress();
       await settle();
       assert.equal(ui.repo.localStoryRepository.getStory(base.id, testParentViewer).title, 'Edited in Story details');
-      await ui.repo.localStoryRepository.updateStoryTitle(base.id, undefined, { id: base.readerId, role: 'reader' });
+      await assert.rejects(
+        ui.repo.localStoryRepository.updateStoryTitle(story, 'Parent edit attempt', testParentViewer),
+        /owning Reader/,
+      );
+      await assert.rejects(
+        ui.repo.localStoryRepository.updateStoryTitle(story, 'Other Reader edit attempt', { id: 'other-reader', role: 'reader' }),
+        /owning Reader/,
+      );
+      await ui.repo.localStoryRepository.updateStoryTitle(story, undefined, { id: base.readerId, role: 'reader' });
       ui.hooks = [];
       details = render(Details);
       assert.equal(byId(details, 'story-title-edit-input').props.value, '', 'the title editor stays empty when no custom title is stored');

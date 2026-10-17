@@ -517,7 +517,7 @@ function scenarios(platform) {
     secondWrite = secondTab.store.writeManifest(json(concurrent));
     return protectedClipPaths.call(this);
   };
-  await firstTab.repo.updateStoryTitle(edited.id, 'Title saved in the first tab', { id: edited.readerId, role: 'reader' });
+  await firstTab.repo.updateStoryTitle(edited, 'Title saved in the first tab', { id: edited.readerId, role: 'reader' });
   assert.ok(secondWrite, 'the second tab writes during the first tab mutation');
   await secondWrite;
   const saved = realParse(disk.data.get(key)).stories;

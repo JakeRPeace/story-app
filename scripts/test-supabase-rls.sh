@@ -25,3 +25,4 @@ psql "$database_url" -v ON_ERROR_STOP=1 -f "$script_dir/../supabase/tests/rls.sq
 psql "$database_url" -v ON_ERROR_STOP=1 -f "$script_dir/../supabase/tests/story-deletion.sql"
 psql "$database_url" -v ON_ERROR_STOP=1 -f "$script_dir/../supabase/tests/story-multishelf.sql"
 psql "$database_url" -v ON_ERROR_STOP=1 -f "$script_dir/../supabase/tests/story-bookshelf-picker.sql"
+psql "$database_url" -v ON_ERROR_STOP=1 -f "$script_dir/../supabase/tests/story-title-owner.sql"

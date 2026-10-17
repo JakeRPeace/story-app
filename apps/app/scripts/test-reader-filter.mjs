@@ -17,6 +17,10 @@ try {
   await writeFile(join(directory, 'story-summary.mjs'), ts.transpileModule(summarySource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
+  const titlePermissionsSource = await readFile(new URL('../src/data/story-title-permissions.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'story-title-permissions.mjs'), ts.transpileModule(titlePermissionsSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
 
   const viewerSource = await readFile(new URL('../src/auth/story-viewer.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'story-viewer.mjs'), ts.transpileModule(viewerSource, {
@@ -29,7 +33,8 @@ try {
   }).outputText
     .replaceAll("'@/fixtures/family'", "'./family.mjs'")
     .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
-    .replaceAll("'./story-summary'", "'./story-summary.mjs'"));
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
+    .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'"));
 
   // The local repository's read path is exercised with an empty storage adapter;
   // its sample Stories still come from the real fixture repository above.

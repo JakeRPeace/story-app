@@ -2,7 +2,7 @@ import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as ReactNative from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { confirmDiscard, confirmDismissPendingCheck, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
@@ -32,6 +32,7 @@ import {
   draftNotice,
   isDraftReminderDismissed,
 } from '@/data/draft-expiry-notice';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
@@ -43,6 +44,7 @@ const DevLoginPanel = __DEV__
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
+  const insets = useSafeAreaInsets();
   const { repository: storyRepository, hydrated, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useAppStories();
   const [showRecovery, setShowRecovery] = useState(false);
   const [restoreMessage, setRestoreMessage] = useState('');
@@ -206,9 +208,13 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen}>
+      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          style={styles.scroll}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+          ]}
           refreshControl={
             <ReactNative.RefreshControl refreshing={refreshing} onRefresh={() => void refreshBookshelf()} />
           }>
@@ -451,6 +457,9 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: Palette.page,
+  },
+  scroll: {
+    flex: 1,
   },
   scrollContent: {
     alignItems: 'center',
