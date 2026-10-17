@@ -690,7 +690,7 @@ The PRD includes adding an existing Story to other Bookshelves, removing availab
 - A Parent's formal erasure request removes only their own Bookshelf link; a request about their own child appearing in the Story hides it on every Bookshelf right away and is not Reader-restorable (exception pending counsel confirmation; Jake, 2026-10-16).
 - 30 days after a Reader delete or after the last link is removed, the server sweep begins purging database rows, every Storage object under the Story prefix (including orphaned unpublished segments and objects not in media_paths), and Mux assets found by passthrough, including assets never recorded in the database. The sweep is idempotent and safe to rerun; backup restores replay tombstones. Formal erasure requests follow the same timeline (A-05).
 - Removed Readers and other families cannot delete, remove, or restore; RLS/server checks deny them, with tests.
-- Reader-submitted Stories are immutable to Readers, except that the owning Reader may edit the Story title at any time (Jake, 2026-10-15; item 14) and delete their own Story (Jake, 2026-10-16). Ordinary Reader account deletion preserves Story attribution; formal erasure is a separate request and deletes the Reader's Stories under A-05.
+- Reader-submitted Stories are immutable to Readers, except that the owning Reader may edit the Story title (Jake, 2026-10-15) and listener note (Jake, 2026-10-17; items 14 and 14a) at any time and delete their own Story (Jake, 2026-10-16). Parents cannot edit titles or notes. Ordinary Reader account deletion preserves Story attribution; formal erasure is a separate request and deletes the Reader's Stories under A-05.
 - The Parent receives one in-app notification per finalized Story, can mark it read, and tapping it opens that Story (in-app only decided by Jake, 2026-10-15; mark-read and tap-through per PRD §12). The notification names Reader, child, and Book/title when known. Reader confirmation stays in-app; no push/email is sent.
 
 ### Behavior spec
@@ -725,6 +725,18 @@ Jake decided on 2026-10-15 (relayed by Zidane) that the Reader can give each Sto
 - **Permissions:** only the owning Reader sets or edits the title (server-enforced after submission); anyone who can watch the Story on that Bookshelf sees it.
 - **Deletion:** deleting or discarding the Story/draft removes the title with it.
 - **Privacy:** same as listener notes; IDs only outside the Story record. Titles are never written to local recovery backups (Freya, 2026-10-16).
+
+### 14a. Listener note editing after publish (P-10)
+
+Decided by Jake, 2026-10-17 12:32 PM ET (relayed by Zidane); in progress in draft PR #59.
+
+**Acceptance criteria**
+
+- The owning Reader sees a note editor on the Story details page: **Note to your listener (optional)**, placeholder **Add a note for this Story**, counter **[count]/280**, **Save note** / **Saving…**, then **Note saved**; on failure **We couldn't save this note. Try again.**
+- Cap 280 characters. Clearing the note removes it.
+- Only the Reader who recorded the Story, with an active Reader relationship to a Bookshelf where the Story is available (as with titles), can edit; removed Readers cannot until re-invited. Parents and other Readers see the note read-only with **Only the Reader who recorded this Story can change its note.** Parents cannot edit notes or titles.
+- Scope: local-only. Note text stays on the device: no sync, never in the Supabase publish payload, and the existing `stories.note` column is always written as null; tests assert the payload never contains note text.
+- Note text never appears in logs. A later edit does not re-notify the Parent (**Assumption (logged)**). The edit changes only the note, never media, attribution, title, or Bookshelf links.
 
 ## 15. Recording setup and controls
 
