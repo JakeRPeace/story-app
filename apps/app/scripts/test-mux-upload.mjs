@@ -125,8 +125,8 @@ try {
         const key = headers.get('idempotency-key');
         assert.equal(key, `story-upload-${input.storyId}`);
         assert.deepEqual(JSON.parse(options.body), {
-          timeout: 3600, cors_origin: 'https://story.peaces.lol',
-          new_asset_settings: { test: true, playback_policies: ['signed'], video_quality: 'basic', passthrough: input.storyId },
+          timeout: 3600, test: true, cors_origin: 'https://story.peaces.lol',
+          new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough: input.storyId },
         }, 'Mux gets a test asset, one-hour timeout, signed playback, and id-only metadata');
         if (!state.created.has(key)) state.created.set(key, { ...state.upload });
         return json({ data: state.created.get(key) });
@@ -193,9 +193,17 @@ try {
   // Completed uploads may no longer have an upload URL. Still save their asset
   // id and never replace them with a fresh upload merely to produce a URL.
   const completed = fixture({ mux_upload_id: 'test-upload-id' }, { asset_id: 'test-completed-asset', url: undefined });
-  assert.equal((await createMuxUploadHandler(environment, completed.fetcher)(request())).status, 502);
+  const completedResult = await createMuxUploadHandler(environment, completed.fetcher)(request());
+  assert.equal(completedResult.status, 200);
+  assert.deepEqual(await completedResult.json(), { uploadId: 'test-upload-id', assetId: 'test-completed-asset' });
   assert.equal(completed.reservation.mux_asset_id, 'test-completed-asset');
   assert.equal(completed.created.size, 0);
+  const completedWithSavedAsset = fixture({ mux_upload_id: 'test-upload-id', mux_asset_id: 'test-saved-asset' }, { asset_id: undefined, url: undefined });
+  const savedAssetResult = await createMuxUploadHandler(environment, completedWithSavedAsset.fetcher)(request());
+  assert.equal(savedAssetResult.status, 200);
+  assert.deepEqual(await savedAssetResult.json(), { uploadId: 'test-upload-id', assetId: 'test-saved-asset' });
+  const insecureUrl = fixture({ mux_upload_id: 'test-upload-id' }, { url: 'http://uploads.example.com/test-upload' });
+  assert.equal((await createMuxUploadHandler(environment, insecureUrl.fetcher)(request())).status, 502);
 
   // Both requests see an unbound reservation before either reaches Mux. The
   // fake vendor honors the shared key, and the losing DB write re-reads it.
@@ -314,7 +322,16 @@ export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.
     assert.deepEqual(options.body, input);
     return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
   };
-  assert.equal((await muxUploader.createUpload(input)).uploadId, 'test-upload');
+  const readyUpload = await muxUploader.createUpload(input);
+  assert.deepEqual(readyUpload, {
+    uploadId: 'test-upload', url: 'https://uploads.example.com/test', alreadyUploaded: false,
+  });
+  globalThis.testInvoke = async () => ({
+    data: { uploadId: 'test-upload', assetId: 'test-asset' }, error: null,
+  });
+  const uploaded = await muxUploader.createUpload(input);
+  assert.deepEqual(uploaded, { uploadId: 'test-upload', assetId: 'test-asset', alreadyUploaded: true });
+  assert.equal('url' in uploaded, false, 'completed uploads have no URL, so callers skip the PUT');
   globalThis.testInvoke = async () => ({ error: new Error('Synthetic private upstream error') });
   await assert.rejects(muxUploader.createUpload(input), /^Error: Mux upload is unavailable$/);
   console.log('Mux upload gates, retry/concurrency idempotency, server-owned ids, test settings, and signing-free uploads passed.');
