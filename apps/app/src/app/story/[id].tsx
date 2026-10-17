@@ -8,12 +8,14 @@ import { StoryDate } from '@/components/bookshelf/story-date';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
 import { StoryNote } from '@/components/story-note';
+import { confirmStoryRemoval } from '@/components/confirm';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
+import type { StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
 
 /**
@@ -38,7 +40,10 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  */
 export default function StoryPlayerScreen() {
   const { id, bookshelfId: requestedBookshelfId } = useLocalSearchParams<{ id: string; bookshelfId?: string }>();
-  const { repository, hydrated, loadError, retryLoad } = useAppStories(id);
+  const { repository, hydrated, loadError, retryLoad, hosted } = useAppStories(id);
+  const [removedStory, setRemovedStory] = useState<StorySummary | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState(false);
   const { session, provider: authProvider, status: authStatus } = useAuth();
   const libraryViewer = resolveStoryViewer(session);
   const bookshelves = libraryViewer ? repository.listBookshelves(libraryViewer) : [];
@@ -54,19 +59,73 @@ export default function StoryPlayerScreen() {
       ? repository.getNextStory(bookshelf.id, story.id, viewer)
       : undefined;
 
+  const removeStory = async () => {
+    if (!story || !viewer || !bookshelf) return;
+    const isParent = viewer.role === 'parent';
+    if (!await confirmStoryRemoval(story.title, isParent, hosted)) return;
+    setRemoveBusy(true);
+    setRemoveError(false);
+    try {
+      await repository.deleteStory(story.id, viewer, bookshelf.id);
+      setRemovedStory(story);
+    } catch {
+      setRemoveError(true);
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+  const restoreRemovedStory = async () => {
+    if (!removedStory || !viewer || !bookshelf) return;
+    setRemoveBusy(true);
+    setRemoveError(false);
+    try {
+      await repository.restoreStory(removedStory.id, viewer, bookshelf.id);
+      setRemovedStory(null);
+    } catch {
+      setRemoveError(true);
+    } finally {
+      setRemoveBusy(false);
+    }
+  };
+  const hostedDeletion = hosted;
 
   return (
     <ThemedView style={styles.screen}>
       <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
         <ScrollView contentContainerStyle={styles.scrollContent}>
           <View style={styles.content}>
-            {loadError && (
+            {removedStory ? (
+              <View style={styles.meta}>
+                <ThemedText type="subtitle" accessibilityRole="header">
+                  {viewer?.role === 'parent'
+                    ? 'Removed from this Bookshelf'
+                    : hostedDeletion ? 'Story scheduled for deletion' : 'Story deleted from this device'}
+                </ThemedText>
+                <ThemedText>
+                  {viewer?.role === 'parent'
+                    ? hostedDeletion
+                      ? 'Only you, the Parent, can restore this Story to this Bookshelf within 30 days.'
+                      : 'This Story was removed from this Bookshelf.'
+                    : hostedDeletion
+                      ? 'This Story is hidden and can be restored for 30 days.'
+                      : 'This Story was deleted from this device.'}
+                </ThemedText>
+                {hostedDeletion && <PlayerButton
+                  label={removeBusy ? 'Restoring…' : viewer?.role === 'parent' ? 'Restore to Bookshelf' : 'Restore Story'}
+                  testID="restore-removed-story"
+                  disabled={removeBusy || !bookshelf}
+                  onPress={() => void restoreRemovedStory()}
+                />}
+                {removeError && <ThemedText>This Story is no longer available to restore.</ThemedText>}
+                {bookshelf && <PlayerLinkButton href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} label="Back to Bookshelf" />}
+              </View>
+            ) : loadError && (
               <View style={styles.meta}>
                 <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
-            {!story && (!hydrated || (authProvider !== 'local' && authStatus === 'loading')) ? (
+            {!removedStory && (!story && (!hydrated || (authProvider !== 'local' && authStatus === 'loading')) ? (
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
@@ -96,6 +155,22 @@ export default function StoryPlayerScreen() {
                       }}
                     />
                   )}
+                  {viewer && bookshelf && (
+                    ((hostedDeletion && viewer.role === 'parent') || (viewer.role === 'reader' && viewer.id === story.readerId))
+                      ? (
+                        <>
+                          <PlayerButton
+                            label={removeBusy ? 'Removing…' : viewer.role === 'parent' ? 'Remove from this Bookshelf' : 'Delete Story'}
+                            variant="destructive"
+                            testID="remove-story"
+                            disabled={removeBusy}
+                            onPress={() => void removeStory()}
+                          />
+                          {removeError && <ThemedText>We couldn&apos;t remove this Story. Please try again.</ThemedText>}
+                        </>
+                      )
+                      : null
+                  )}
                 </View>
               </View>
             ) : (
@@ -114,7 +189,7 @@ export default function StoryPlayerScreen() {
                   ? <PlayerLinkButton href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} label="Back to Bookshelf" />
                   : <PlayerLinkButton href="/" label="Back to Your Library" />}
               </View>
-            )}
+            ))}
           </View>
         </ScrollView>
       </SafeAreaView>

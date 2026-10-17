@@ -62,3 +62,20 @@ export function confirmStartFresh(): Promise<boolean> {
     ], { cancelable: true, onDismiss: () => resolve(false) });
   });
 }
+
+export function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {
+  const heading = isParent ? 'Remove “' + title + '” from this Bookshelf?' : 'Delete “' + title + '”?';
+  const detail = isParent
+    ? canRestore
+      ? 'Only you, the Parent, can restore this Story to this Bookshelf within 30 days.'
+      : 'This Story will be removed from this Bookshelf.'
+    : canRestore
+      ? 'This Story will be hidden everywhere and can be restored for 30 days.'
+      : 'This Story will be deleted from this device.';
+  return new Promise((resolve) => {
+    Alert.alert(heading, detail, [
+      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+      { text: isParent ? 'Remove' : 'Delete Story', style: 'destructive', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}

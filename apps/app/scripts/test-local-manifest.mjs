@@ -466,7 +466,7 @@ export class Directory {
     else if (['discard', 'delete'].includes(reason)) {
       await repo.retryLoad();
       if (reason === 'discard') await repo.discardDraft(draft.id);
-      else await repo.deleteStory(draft.id);
+      else await repo.deleteStory(draft.id, { id: draft.readerId, role: 'reader' });
     }
     else assert.equal((await clean(mock)).some(record => record.id === draft.id), true, reason);
     await loadManifest(mock);

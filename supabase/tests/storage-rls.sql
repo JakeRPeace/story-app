@@ -26,9 +26,14 @@ BEGIN
   END IF;
   IF has_column_privilege('authenticated', 'public.story_uploads', 'expires_at', 'INSERT')
     OR has_column_privilege('authenticated', 'public.story_uploads', 'expires_at', 'UPDATE')
+    OR has_any_column_privilege('authenticated', 'public.story_uploads', 'UPDATE')
     OR has_function_privilege('authenticated', 'private.cleanup_expired_story_uploads()', 'EXECUTE')
     OR has_function_privilege('anon', 'private.cleanup_expired_story_uploads()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Reservation expiry and cleanup must remain server-owned';
+  END IF;
+  IF NOT has_function_privilege('authenticated', 'private.lock_story_upload_reservation(uuid)', 'EXECUTE')
+    OR has_function_privilege('anon', 'private.lock_story_upload_reservation(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Only authenticated callers may lock their own upload reservation';
   END IF;
   FOREACH mux_column IN ARRAY ARRAY['mux_upload_id', 'mux_asset_id'] LOOP
     FOREACH client_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
@@ -240,7 +245,7 @@ END $$;
 
 -- Retries reuse the same reservation, expiry, and bound upload session.
 DO $$
-DECLARE upload_id uuid; paths text[]; size integer;
+DECLARE upload_id uuid; paths text[]; size integer; denied boolean;
 BEGIN
   upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-owner');
   IF upload_id <> '10000000-0000-4000-8000-000000000020'
@@ -251,7 +256,16 @@ BEGIN
   upload_id := public.begin_story_upload('10000000-0000-4000-8000-000000000010', 'storage-test-segment-cap');
   SELECT array_agg('10000000-0000-4000-8000-000000000010/' || upload_id || '/' || lpad(i::text, 4, '0') || '.mp4' ORDER BY i)
     INTO paths FROM generate_series(0, 20) i;
-  INSERT INTO storage.objects (bucket_id, name) SELECT 'story-media', unnest(paths);
+  INSERT INTO storage.objects (bucket_id, name) SELECT 'story-media', unnest(paths[1:20]);
+  IF private.can_write_story_media(paths[21]) OR private.can_read_story_media(paths[21]) THEN
+    RAISE EXCEPTION 'The 21st media segment path must not be readable or writable';
+  END IF;
+  denied := false;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', paths[21]);
+  EXCEPTION WHEN insufficient_privilege THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'The 21st media segment path must be rejected'; END IF;
   FOREACH size IN ARRAY ARRAY[0, 21] LOOP
     BEGIN
       PERFORM public.publish_story_upload(upload_id, paths[1:size]);
@@ -307,14 +321,21 @@ BEGIN
 END $$;
 SET LOCAL ROLE service_role;
 DO $$
-DECLARE removed bigint;
+DECLARE queued bigint;
 BEGIN
-  removed := private.cleanup_expired_story_uploads();
-  IF removed <> 1 OR EXISTS (SELECT 1 FROM public.story_uploads WHERE id = '10000000-0000-4000-8000-000000000022')
-    OR (SELECT count(*) FROM public.story_uploads WHERE id IN ('10000000-0000-4000-8000-000000000020', '10000000-0000-4000-8000-000000000023')) <> 2 THEN
-    RAISE EXCEPTION 'Cleanup must delete only expired unpublished reservations';
+  queued := private.cleanup_expired_story_uploads();
+  IF queued <> 1 OR NOT EXISTS (SELECT 1 FROM public.story_uploads WHERE id = '10000000-0000-4000-8000-000000000022')
+    OR (SELECT count(*) FROM public.story_uploads WHERE id IN (
+      '10000000-0000-4000-8000-000000000020', '10000000-0000-4000-8000-000000000022',
+      '10000000-0000-4000-8000-000000000023')) <> 3 THEN
+    RAISE EXCEPTION 'Cleanup must enqueue expired unpublished reservations and preserve rows';
   END IF;
-  IF private.cleanup_expired_story_uploads() <> 0 THEN RAISE EXCEPTION 'Cleanup must be idempotent'; END IF;
+  IF private.cleanup_expired_story_uploads() <> 0 THEN RAISE EXCEPTION 'Cleanup enqueue must be idempotent'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.story_deletions WHERE story_id = '10000000-0000-4000-8000-000000000022'
+      AND reason = 'reservation_expired'
+      AND media_paths = ARRAY['10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000022/0000.mp4']) THEN
+    RAISE EXCEPTION 'Cleanup must queue the expired reservation media path';
+  END IF;
 END $$;
 RESET ROLE;
 DO $$

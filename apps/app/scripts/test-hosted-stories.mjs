@@ -64,7 +64,7 @@ export class File {
 
   const { assertHostedSampleModule } = await import(pathToFileURL(join(directory, 'hosted-preview.mjs')));
   const { io } = await import(pathToFileURL(join(directory, 'media-host.mjs')));
-  const rejectionMessage = 'Preview mode only uploads the sample clip; camera takes stay on this device.';
+  const rejectionMessage = 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.';
   const invalidSources = ['file://camera/take.mp4', '/camera/take.mp4', 'take.mp4', '101', 102, NaN, null, undefined, { uri: 'file://camera/take.mp4' }];
   globalThis.testDevelopment = true;
   for (const source of invalidSources) {
@@ -72,7 +72,7 @@ export class File {
   }
   assertHostedSampleModule(101);
   globalThis.testDevelopment = false;
-  assert.throws(() => assertHostedSampleModule('file://camera/take.mp4'), { message: 'Preview mode only uploads the sample clip.' },
+  assert.throws(() => assertHostedSampleModule('file://camera/take.mp4'), { message: 'Hosted preview accepts only the bundled sample clip for uploads.' },
     'the allowlist also applies to non-DEV preview builds');
   globalThis.testDevelopment = true;
 
@@ -164,15 +164,37 @@ export class File {
   assert.deepEqual(draft, original);
 
   const { remoteStorySnapshot } = await import(pathToFileURL(join(directory, 'remote-story-snapshot.mjs')));
-  const writes = { async updateStoryTitle() {}, async deleteStory() {} };
+  const deleted = [];
+  const restored = [];
+  const writes = { async updateStoryTitle() {}, async deleteStory(...args) { deleted.push(args); }, async restoreStory(...args) { restored.push(args); } };
   const rows = [{ id: 'test-a' }, { id: 'test-b' }];
-  const snapshot = remoteStorySnapshot('test-reader', [{ id: 'test-shelf' }], new Map([['test-shelf', rows]]), writes);
+  const snapshot = remoteStorySnapshot('test-reader', [{ id: 'test-shelf', viewerRole: 'reader' }], new Map([['test-shelf', rows]]), writes);
   const viewer = { id: 'test-reader', role: 'reader' };
   assert.equal(snapshot.getStory('test-a', viewer, 'test-shelf'), rows[0]);
   assert.equal(snapshot.getNextStory('test-shelf', 'test-a', viewer), rows[1]);
   assert.equal(snapshot.getStory('test-a', viewer, 'other-shelf'), undefined);
   assert.deepEqual(snapshot.listStories('test-shelf', { id: 'other-reader', role: 'parent' }), []);
   assert.equal(snapshot.getStory('test-a', { id: 'other-reader', role: 'reader' }), undefined);
+  await snapshot.deleteStory('test-a', viewer);
+  assert.deepEqual(deleted, [['test-a', viewer, undefined]], 'a current Reader viewer is forwarded to the delete repository');
+  await assert.rejects(snapshot.deleteStory('test-a'), {
+    message: 'Story unavailable',
+  });
+  await assert.rejects(snapshot.deleteStory('test-a', { id: 'other-reader', role: 'reader' }), {
+    message: 'Story unavailable',
+  });
+  assert.equal(deleted.length, 1, 'non-owning viewers cannot reach the delete repository');
+  await snapshot.restoreStory('test-a', viewer, 'test-shelf');
+  assert.deepEqual(restored, [['test-a', viewer, 'test-shelf']], 'Reader restore uses the current shelf context');
+  await assert.rejects(snapshot.restoreStory('test-a', { id: 'other-reader', role: 'reader' }, 'test-shelf'), {
+    message: 'Story unavailable',
+  });
+  const parentSnapshot = remoteStorySnapshot('test-parent', [{ id: 'test-shelf-a', viewerRole: 'parent' }], new Map(), writes);
+  const parent = { id: 'test-parent', role: 'parent' };
+  await parentSnapshot.deleteStory('test-a', parent, 'test-shelf-a');
+  assert.deepEqual(deleted.at(-1), ['test-a', parent, 'test-shelf-a'], 'Parent delete forwards a bookshelf-scoped unlink');
+  await parentSnapshot.restoreStory('test-a', parent, 'test-shelf-a');
+  assert.deepEqual(restored.at(-1), ['test-a', parent, 'test-shelf-a'], 'Parent restore uses the same Bookshelf');
   assert.deepEqual(snapshot.listBookshelves(), [], 'a missing viewer fails closed');
   assert.equal(snapshot.getBookshelf('test-shelf'), undefined);
   assert.deepEqual(snapshot.listStories('test-shelf'), []);

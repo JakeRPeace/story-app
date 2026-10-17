@@ -3,13 +3,19 @@
 The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
-behavior, and the recordings table's lack of client access. All six public
+behavior, and the recordings table's lack of client access. All seven public
 tables must enable and force RLS. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
 restrictive boundaries still deny access. All fixtures and temporary grants
-roll back.
+roll back. `story-deletion.sql` separately checks Reader-only soft-delete and
+restore, role denials, the publish/expiry race, queue grants, due-time
+eligibility, shared-path exclusion, leases, requeue, retention, and the
+bytes-deleted finish gate. `story-multishelf.sql` prints one PASS notice for
+each Parent unlink, cross-Bookshelf denial, last-link restore, and Reader
+global-delete case; it verifies that removing one link preserves the Story and
+media for the other Bookshelf.
 
 ## Existing local Supabase stack
 
@@ -23,9 +29,15 @@ supabase db reset
 ```
 
 This helper requires Docker, the Supabase CLI, and `psql`. It runs
-`supabase/tests/rls.sql` against `127.0.0.1:54322` by default; set
+`supabase/tests/rls.sql`, `story-deletion.sql`, and `story-multishelf.sql`
+against `127.0.0.1:54322` by default; set
 `SUPABASE_TEST_DATABASE_URL` to select a different local test database. Do not
 run `supabase db reset` against a hosted project.
+
+The cloud-deletion worktree adds publish/expiry, soft-delete/restore, lease,
+requeue, and multi-Bookshelf cases to these SQL files. They still require a
+local PostgreSQL/Supabase test database; the Docker-backed SQL suite was not
+run for this pass.
 
 ## Direct disposable PostgreSQL container
 
@@ -44,7 +56,7 @@ database on host port 54322 and gives the GoTrue container a
 It also runs the migration entrypoint from pinned `supabase/storage-api:v1.74.0`
 to install the actual Storage schema without starting the Storage API.
 It then applies repository migrations in filename order,
-`supabase/seed.sql`, and this directory's `rls.sql`, all with
+`supabase/seed.sql`, and this directory's `rls.sql` and `story-deletion.sql`, all with
 `ON_ERROR_STOP`. The script checks that every public table has RLS enabled and
 forced, then removes its container on exit. Set
 `SUPABASE_RLS_CONTAINER_NAME` to use another container name. It refuses to
@@ -54,17 +66,20 @@ reuse a container name that already exists.
 
 The operator must explicitly supply `SUPABASE_PROJECT_REF` and privately provide
 `SUPABASE_ACCESS_TOKEN` to `scripts/test-supabase-rls-hosted.sh`. It checks public
-RLS/helper/grant metadata and runs `storage-rls.sql` in a rolled-back transaction.
-It never prints raw Management API responses. The exact migration-history
-repair, deployment, and verification steps are in
+RLS/helper/grant metadata and runs `rls.sql` (including `storage-rls.sql` via
+`\ir`), `story-deletion.sql`, and `story-multishelf.sql` with synthetic fixtures
+that roll back. Hosted has no `seed.sql` applied, so the script inlines
+`supabase/seed.sql` right after each suite's opening `BEGIN;`; the seed rows
+roll back with the suite and are never left on hosted. It never prints raw Management API responses. The exact
+migration-history repair, deployment, and verification steps are in
 [Hosted steps for Zidane](../README.md#hosted-steps-for-zidane).
 
 ## Preview attempt on 2026-10-16
 
 Docker is installed but its daemon/socket is unavailable in this sandbox, so
 the direct-container suite could not execute. Local PostgreSQL socket creation
-is also denied. The new 0006 Storage/publishing policies still need live RLS
-verification; the recorded passing runs below predate them.
+is also denied. The new 0006 Storage/publishing and 0008 cloud-deletion policies
+still need live RLS verification; the recorded passing runs below predate them.
 
 ## Prior live result recorded 2026-10-15
 

@@ -11,10 +11,22 @@ type Reservation = {
   mux_upload_id: string | null;
   mux_asset_id: string | null;
 };
-type MuxUpload = { id: string; url?: string; asset_id?: string | null };
+type ServerReservation = {
+  id: string;
+  reader_id: string;
+  bookshelf_id: string;
+  expires_at: string;
+};
+type MuxUpload = { id: string; url?: string; asset_id?: string | null; status?: string };
 
 /** Server stub: never log requests, upstream responses, URLs, or credentials. */
-export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch = fetch) {
+export function createMuxUploadHandler(
+  env: Environment,
+  fetcher: typeof fetch = fetch,
+  logger: (message: string) => void = (message) => console.error(message),
+  // Tests may pass a placeholder ref; index.ts never overrides the allowlist.
+  projectRefs: readonly string[] = allowedProjectRefs,
+) {
   return async (request: Request): Promise<Response> => {
     const allowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
     const origin = request.headers.get('origin');
@@ -44,7 +56,7 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
       const projectUrl = new URL(supabaseUrl);
       const projectRef = projectUrl.hostname.split('.')[0];
       if (projectUrl.protocol !== 'https:' || projectUrl.hostname !== `${projectRef}.supabase.co` ||
-        !allowedProjectRefs.includes(projectRef)) {
+        !projectRefs.includes(projectRef)) {
         return reply(403, { error: 'Mux upload is unavailable for this project' });
       }
     } catch {
@@ -86,15 +98,48 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
       let reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
       if (!reservation) return reply(403, { error: 'Upload unavailable' });
 
-      const muxUpload = async (uploadId?: string): Promise<MuxUpload> => {
+      const serviceHeaders = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` };
+      const serverReservationUrl = new URL(`${supabaseUrl}/rest/v1/story_uploads`);
+      serverReservationUrl.search = new URLSearchParams({
+        select: 'id,reader_id,bookshelf_id,expires_at',
+        id: `eq.${body.storyId}`, bookshelf_id: `eq.${body.bookshelfId}`, reader_id: `eq.${user.id}`,
+      }).toString();
+      const publishedStoryUrl = new URL(`${supabaseUrl}/rest/v1/stories`);
+      publishedStoryUrl.search = new URLSearchParams({ select: 'id', id: `eq.${body.storyId}`, limit: '1' }).toString();
+      const checkReservationAvailability = async (): Promise<Response | null> => {
+        const [reservationResponse, publishedResponse] = await Promise.all([
+          fetcher(serverReservationUrl, { headers: serviceHeaders }),
+          fetcher(publishedStoryUrl, { headers: serviceHeaders }),
+        ]);
+        if (!reservationResponse.ok || !publishedResponse.ok) throw new Error('Upload reservation is unavailable');
+        const rows: ServerReservation[] = await reservationResponse.json();
+        const publishedRows = await publishedResponse.json();
+        if (!Array.isArray(rows) || rows.length !== 1 || rows[0]?.id !== body.storyId ||
+          rows[0]?.reader_id !== user.id || rows[0]?.bookshelf_id !== body.bookshelfId ||
+          typeof rows[0]?.expires_at !== 'string' || !Array.isArray(publishedRows)) {
+          return reply(409, { error: 'Upload reservation is unavailable' });
+        }
+        if (publishedRows.some((story) => story?.id === body.storyId)) {
+          return reply(409, { error: 'Story has already been published' });
+        }
+        const expiresAt = Date.parse(rows[0].expires_at);
+        if (!Number.isFinite(expiresAt)) throw new Error('Upload reservation is unavailable');
+        if (expiresAt <= Date.now()) return reply(410, { error: 'Upload reservation has expired' });
+        return null;
+      };
+      const unavailable = await checkReservationAvailability();
+      if (unavailable) return unavailable;
+
+      const muxUpload = async (uploadId?: string, idempotencyKey = `story-upload-${body.storyId}`): Promise<MuxUpload> => {
         const response = await fetcher(`https://api.mux.com/video/v1/uploads${uploadId ? `/${encodeURIComponent(uploadId)}` : ''}`, {
           method: uploadId ? 'GET' : 'POST',
           headers: {
             'Content-Type': 'application/json', Authorization: `Basic ${btoa(`${tokenId}:${tokenSecret}`)}`,
-            ...(!uploadId ? { 'Idempotency-Key': `story-upload-${body.storyId}` } : {}),
+            ...(!uploadId ? { 'Idempotency-Key': idempotencyKey } : {}),
           },
           ...(!uploadId ? { body: JSON.stringify({
-            timeout: 3600, test: true,
+            timeout: 3600,
+            test: true, // TODO: remove before launch; Mux test assets are watermarked, capped at 10s, and deleted after 24h.
             cors_origin: allowedOrigin,
             new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough: body.storyId },
           }) } : {}),
@@ -107,18 +152,76 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
         }
         return upload;
       };
+      const cancelOrphanUpload = async (uploadId: string) => {
+        try {
+          const response = await fetcher(
+            'https://api.mux.com/video/v1/uploads/' + encodeURIComponent(uploadId) + '/cancel',
+            {
+              method: 'PUT',
+              headers: { Authorization: 'Basic ' + btoa(tokenId + ':' + tokenSecret) },
+            },
+          );
+          if (!response.ok && response.status !== 404 && response.status !== 400 && response.status !== 409) {
+            logger('[mux-upload] cancel_failed story=' + body.storyId + ' upload=' + uploadId);
+          }
+        } catch {
+          logger('[mux-upload] cancel_failed story=' + body.storyId + ' upload=' + uploadId);
+        }
+      };
+      const recheckOrCancel = async (uploadId: string): Promise<Response | null> => {
+        try {
+          const unavailable = await checkReservationAvailability();
+          if (unavailable) await cancelOrphanUpload(uploadId);
+          return unavailable;
+        } catch {
+          await cancelOrphanUpload(uploadId);
+          throw new Error('Upload reservation is unavailable');
+        }
+      };
       const writeHeaders = {
-        apikey: serviceKey, Authorization: `Bearer ${serviceKey}`,
+        ...serviceHeaders,
         'Content-Type': 'application/json', Prefer: 'return=representation',
       };
       let upload: MuxUpload;
       if (reservation.mux_upload_id) {
-        upload = await muxUpload(reservation.mux_upload_id);
+        const oldUploadId = reservation.mux_upload_id;
+        upload = await muxUpload(oldUploadId);
+        if (['timed_out', 'errored', 'cancelled'].includes(upload.status ?? '')) {
+          // Reuse an idempotency key for concurrent retries of this stale binding,
+          // while keeping it distinct from the original upload's create request.
+          const replacement = await muxUpload(undefined, `story-upload-${body.storyId}-retry-${oldUploadId}`);
+          const unavailableBeforeRebinding = await recheckOrCancel(replacement.id);
+          if (unavailableBeforeRebinding) return unavailableBeforeRebinding;
+          const rebindUrl = new URL(reservationUrl);
+          rebindUrl.searchParams.set('mux_upload_id', `eq.${oldUploadId}`);
+          const saved = await fetcher(rebindUrl, {
+            method: 'PATCH', headers: writeHeaders,
+            body: JSON.stringify({ mux_upload_id: replacement.id, mux_asset_id: replacement.asset_id ?? null }),
+          });
+          if (!saved.ok && saved.status !== 409) return reply(502, { error: 'Mux upload is unavailable' });
+          const rebound = saved.ok ? await readReservation(saved) : null;
+          if (rebound?.mux_upload_id === replacement.id) {
+            reservation = rebound;
+            upload = replacement;
+          } else {
+            // Another request may have rebound the same stale id first. Return
+            // that canonical upload instead of replacing its winner.
+            reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
+            if (!reservation?.mux_upload_id || reservation.mux_upload_id === oldUploadId) {
+              await cancelOrphanUpload(replacement.id);
+              return reply(502, { error: 'Mux upload is unavailable' });
+            }
+            if (reservation.mux_upload_id !== replacement.id) await cancelOrphanUpload(replacement.id);
+            upload = await muxUpload(reservation.mux_upload_id);
+          }
+        }
       } else {
         // Mux deduplicates concurrent/lost requests using the reservation id.
         // Only the server can bind it, and the conditional write cannot replace
         // another request's binding. No upload URLs or credentials are stored.
         upload = await muxUpload();
+        const unavailableBeforeBinding = await recheckOrCancel(upload.id);
+        if (unavailableBeforeBinding) return unavailableBeforeBinding;
         const claimUrl = new URL(reservationUrl);
         claimUrl.searchParams.set('mux_upload_id', 'is.null');
         const saved = await fetcher(claimUrl, {
@@ -134,11 +237,17 @@ export function createMuxUploadHandler(env: Environment, fetcher: typeof fetch =
           // A concurrent conditional write/unique conflict won. Re-read under
           // the caller's RLS and return the canonical upload, never create again.
           reservation = await readReservation(await fetcher(reservationUrl, { headers: authHeaders }));
-          if (!reservation?.mux_upload_id) return reply(502, { error: 'Mux upload is unavailable' });
+          if (!reservation?.mux_upload_id) {
+            await cancelOrphanUpload(upload.id);
+            return reply(502, { error: 'Mux upload is unavailable' });
+          }
+          if (reservation.mux_upload_id !== upload.id) await cancelOrphanUpload(upload.id);
           upload = await muxUpload(reservation.mux_upload_id);
         }
       }
       if (upload.asset_id && upload.asset_id !== reservation.mux_asset_id) {
+        const unavailableBeforeBinding = await checkReservationAvailability();
+        if (unavailableBeforeBinding) return unavailableBeforeBinding;
         const assetUrl = new URL(reservationUrl);
         assetUrl.searchParams.set('mux_upload_id', `eq.${upload.id}`);
         const saved = await readReservation(await fetcher(assetUrl, {

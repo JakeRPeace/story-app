@@ -14,6 +14,7 @@ const logs = [];
 const privateNote = 'PRIVATE_FAMILY_NOTE_7a93f2: Sweet dreams, my listener. ❤️';
 const privateTitle = 'PRIVATE_FAMILY_TITLE_7a93f2';
 const testParentViewer = { id: 'person-parent', role: 'parent' };
+const readerViewerFor = record => ({ id: record.readerId, role: 'reader' });
 try {
   // Use real repositories and both stores, with only platform hosts replaced.
   for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
@@ -99,6 +100,7 @@ export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
 export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
+export const confirmStoryRemoval = async () => true;
 export const safePlaybackErrorMessage = message => message || 'unknown';
 export const usePlayableSources = sources => ui.playableSourceResult ?? ({ sources, failed: false, pending: false, retry() {} });
 export const useVideoPlayer = source => {
@@ -334,7 +336,16 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     fault(false, backupPath + '.tmp');
 
     // Deletion removes the live note; retained backups already contain none.
-    await migrated.localStoryRepository.deleteStory(draft.id);
+    await assert.rejects(migrated.localStoryRepository.deleteStory(draft.id), {
+      message: 'Only a Reader can delete a Story',
+    });
+    await assert.rejects(migrated.localStoryRepository.deleteStory(draft.id, testParentViewer), {
+      message: 'Only a Reader can delete a Story',
+    });
+    await assert.rejects(migrated.localStoryRepository.deleteStory(draft.id, { id: 'person-other-reader', role: 'reader' }), {
+      message: 'Could not delete this Story. Please try again.',
+    });
+    await migrated.localStoryRepository.deleteStory(draft.id, readerViewerFor(draft));
     assert.equal(allPersisted().includes(privateNote), false);
     assertBackupsNoteFree();
     assert.equal((await launch()).localStoryRepository.getStory(draft.id, testParentViewer), undefined);
@@ -499,13 +510,13 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     const failing = await launch();
     const originalBackup = backupText();
     fault(true);
-    await assert.rejects(failing.localStoryRepository.deleteStory(base.id), /Write failed/);
+    await assert.rejects(failing.localStoryRepository.deleteStory(base.id, readerViewerFor(base)), /Write failed/);
     assert.equal(JSON.parse(persisted()).stories[0].note, privateNote);
     assert.equal(failing.localStoryRepository.getStory(base.id, testParentViewer).note, privateNote);
     assert.equal(backupText(), originalBackup);
     if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), true);
     fault(false);
-    await failing.localStoryRepository.deleteStory(base.id);
+    await failing.localStoryRepository.deleteStory(base.id, readerViewerFor(base));
     assert.equal(allPersisted().includes(privateNote), false);
     assertBackupsNoteFree();
 
@@ -537,7 +548,7 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       put(backupPath, '{broken');
       const removing = await launch();
       if (action === 'discard') await removing.discardDraft(base.id);
-      if (action === 'delete') await removing.localStoryRepository.deleteStory(base.id);
+      if (action === 'delete') await removing.localStoryRepository.deleteStory(base.id, readerViewerFor(base));
       assert.equal(JSON.parse(persisted()).stories.some(record => record.id === base.id), false);
       assert.equal(backupText(), undefined);
       const entries = platform === 'native' ? [...files] : Object.entries(storage);
@@ -638,7 +649,7 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       files.set('document/' + secondPath, secondBytes);
       await segmented.finishDraft(draft.id, base.readerId, { title: 'Two camera angles' });
       assert.deepEqual(segmented.localStoryRepository.getStory(draft.id, testParentViewer).playbackSource, playback);
-      await segmented.localStoryRepository.deleteStory(draft.id);
+      await segmented.localStoryRepository.deleteStory(draft.id, readerViewerFor(draft));
       assert.ok(record.media.relativePaths.every(path => store.tombstones().includes(path)));
       assert.ok(record.media.relativePaths.every(path => !files.has('document/' + path)));
       assert.ok(store.tombstones().includes(draft.id));

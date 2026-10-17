@@ -5,11 +5,32 @@ export function remoteStorySnapshot(
   ownerId: string,
   shelves: BookshelfSummary[],
   stories: ReadonlyMap<string, StorySummary[]>,
-  writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'deleteStory'>,
+  writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'deleteStory' | 'restoreStory'>,
 ): LocalStoryRepository {
   const allowed = (viewer?: StoryViewer) => !!ownerId && viewer?.id === ownerId;
+  const bookshelfAllowed = (bookshelfId: string, viewer?: StoryViewer) => !!viewer && allowed(viewer) &&
+    shelves.some((shelf) => shelf.id === bookshelfId && (
+      viewer.role === 'parent' ? shelf.viewerRole === 'parent' :
+        viewer.role === 'reader' && shelf.viewerRole === 'reader'
+    ));
   const repository: LocalStoryRepository = {
-    ...writes,
+    updateStoryTitle: writes.updateStoryTitle,
+    deleteStory: async (storyId, viewer, bookshelfId) => {
+      if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
+      if (!allowed(viewer)) throw new Error('Story unavailable');
+      if (viewer.role === 'reader') {
+        await writes.deleteStory(storyId, viewer, bookshelfId);
+        return;
+      }
+      if (!bookshelfId || !bookshelfAllowed(bookshelfId, viewer)) {
+        throw new Error('Story unavailable');
+      }
+      await writes.deleteStory(storyId, viewer, bookshelfId);
+    },
+    restoreStory: async (storyId, viewer, bookshelfId) => {
+      if (!allowed(viewer) || !bookshelfAllowed(bookshelfId, viewer)) throw new Error('Story unavailable');
+      await writes.restoreStory(storyId, viewer, bookshelfId);
+    },
     getDefaultBookshelf: () => shelves[0],
     getBookshelf: (id, viewer) => allowed(viewer) ? shelves.find((shelf) => shelf.id === id) : undefined,
     listBookshelves: (viewer) => allowed(viewer) ? shelves : [],

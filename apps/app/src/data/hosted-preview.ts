@@ -8,8 +8,8 @@ const HOSTED_SAMPLE_MODULE = sampleClipByKey['sample-recording'];
 export function assertHostedSampleModule(source: unknown): asserts source is number {
   if (typeof source !== 'number' || source !== HOSTED_SAMPLE_MODULE) {
     throw new Error(__DEV__
-      ? 'Preview mode only uploads the sample clip; camera takes stay on this device.'
-      : 'Preview mode only uploads the sample clip.');
+      ? 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.'
+      : 'Hosted preview accepts only the bundled sample clip for uploads.');
   }
 }
 

@@ -133,7 +133,13 @@ done
 
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
 docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
+# rls.sql includes storage-rls.sql inside its BEGIN/ROLLBACK transaction.
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/rls.sql
+echo 'storage-rls.sql: PASS (incl. 21-segment rejection)'
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-deletion.sql
+echo 'story-deletion.sql: PASS'
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-multishelf.sql
+echo 'story-multishelf.sql: PASS'
 
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"

@@ -85,8 +85,10 @@ export interface StoryRepository {
   getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): RepositoryResult<StorySummary | undefined>;
   /** An owning Reader may set or clear a Story's optional title. */
   updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void>;
-  /** Delete a locally saved Story and its family content. Sample Stories are read-only. */
-  deleteStory(storyId: string): Promise<void>;
+  /** Readers delete the whole Story; Parents unlink it from the current Bookshelf. */
+  deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): Promise<void>;
+  /** Restore a deleted Story as its Reader or restore its Bookshelf link as its Parent. */
+  restoreStory(storyId: string, viewer: StoryViewer, bookshelfId: string): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): RepositoryResult<string[]>;
   /**
@@ -245,8 +247,12 @@ export const fixtureStoryRepository: LocalStoryRepository = {
     throw new Error('Sample Stories cannot be edited');
   },
 
-  async deleteStory() {
+  async deleteStory(_storyId: string, _viewer: StoryViewer) {
     throw new Error('Sample Stories cannot be deleted');
+  },
+
+  async restoreStory() {
+    throw new Error('Story unavailable');
   },
 
   listStoryIds() {

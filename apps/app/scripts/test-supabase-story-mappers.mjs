@@ -181,8 +181,12 @@ export async function getSupabaseClient() { return activeClient; }
     from(table) {
       return {
         select(columns) { readRequest = { table, columns }; return this; },
-        async eq(column, value) {
+        eq(column, value) {
           readRequest.filters = [[column, value]];
+          return this;
+        },
+        async is(column, value) {
+          readRequest.filters.push([column, value]);
           return { data: [{ stories: cloudBook }], error: null };
         },
       };
@@ -190,6 +194,8 @@ export async function getSupabaseClient() { return activeClient; }
   });
   const cloudStories = await supabaseStoryRepository.listStories('shelf-a', { id: 'parent-a', role: 'parent' });
   assert.match(readRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
+  assert.deepEqual(readRequest.filters, [['bookshelf_id', 'shelf-a'], ['removed_at', null]],
+    'hosted Story listings exclude soft-removed Bookshelf links');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
@@ -255,7 +261,7 @@ export async function getSupabaseClient() { return activeClient; }
     await assert.rejects(supabaseStoryRepository.publishStory({
       ...upload, mediaSource,
       readFile() { assert.fail('disallowed media must be rejected before bytes are read'); },
-    }), { message: 'Preview mode only uploads the sample clip; camera takes stay on this device.' });
+    }), { message: 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.' });
     assert.equal(clientCalls, 0, 'disallowed media must be rejected before authorization/reservations');
     assert.deepEqual(uploadEvents, [], 'disallowed media must never upload or publish');
     assert.equal(uploadedObjects.size, 0);

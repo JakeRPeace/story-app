@@ -45,6 +45,12 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 | #49 chore(hosted): Storytime wiring, package IDs, EAS, App Links | Done | [PR #49](https://github.com/ali-peace/story-app/pull/49) | Merged 2026-10-15 at `8f9cc5d`. `com.alipeace.familystory` package ID, EAS profiles, SecureStore migration cleanup, hosted RLS script, App Links on story.peaces.lol. |
 | #50 Reader-scoped Story lists + #49 nits | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) | Merged 2026-10-15 at `2aecc2e`. Reader ownership filtering in fixture, local, and Supabase reads; signed-out remote screens fail closed; callback fallback; grant/RLS guidance. |
 
+## In-progress pull requests
+
+| Feature/item | Status | PR/stack | Notes |
+|---|---|---|---|
+| A-05 cloud deletion, stacked on #54 | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (draft, `vivi/cloud-delete`, stacked on #54) | Migration 0008 queues Reader deletes and final-link Parent removals for 30-day retention. Cleanup removes owned Storage/Mux media; Mux uses both tokens regardless of upload switch. Sweeps require the configured cron header only, and hosted RLS covers deletion/multishelf suites. Recently Deleted and durable local undo remain follow-ups. Listed local checks pass; no hosted migration, deployment, secrets, or schedule have been applied. Zidane's hosted steps are in [supabase/README.md](../../supabase/README.md#a-05-cloud-deletion-handoff-for-zidane-stacked-on-54). |
+
 ## Draft PR — Story title plan and PRD gap audit (garnet/story-title-plan)
 
 | Draft PR | Status | Branch | Notes |
@@ -111,9 +117,10 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
 - Beatrix web cross-tab (c53d3a5): `persist` re-reads the stored manifest, rebases this tab's edits onto the fresh record, and releases only media paths also present in the freshly read record; second-tab regression in the crash harness.
 - Freya expiry (7c15124): an abandoned re-record of a finished Story expires 14 days after the replacement started — only the new clips are released (tombstone-first), the Story reverts to `previousMedia`, and the Story plus earlier take are kept. A re-recorded never-finished draft uses normal 14-day expiry from `createdAt`, releasing both takes. The 10-minute guard stays; nothing expires while a take is pending; recovered unknown-Reader drafts are exempt. Rows added to the take-lifecycle matrix.
 - Freya gaps (e5d781f): matrix row for discard/delete during needs-check (blocked; queued releases finish after Repair); finished Stories that lost a segment keep a persisted `recoveryIncomplete` marker shown on the Story card and Player after Repair; an intact current take with a broken `previousMedia` now raises needs-check instead of returning early.
-- **HARD BLOCKER (TODO, A-05) before any real family data:** hosted cloud deletion, expiry, and cleanup are not implemented. `private.cleanup_expired_story_uploads()` (0006) only removes expired, unpublished reservation metadata; Storage objects/bytes and Mux assets are never deleted. Synthetic data only until A-05/A-08 land.
+- **A-05 production gate before any real family data:** cloud deletion and reservation-expiry cleanup are implemented locally by the in-progress A-05 work, but migration 0008 still needs hosted application after 0007, function deployment, scheduling, and verification. Legal/A-08 review and backup/restore tombstone handling remain required. Synthetic data only.
 - Story notes are local-only in hosted preview: `stories.note` is always written as null; notes stay on the device (tested).
 - Hosted preview uploads only the bundled sample module; camera takes stay local (tested). Segments bounded to 1–20; reservations expire after 24h; one Mux upload per reservation.
+- Should-fixes: Storage asserts RLS is enabled and rejects a 21st segment path; Mux checks reservation expiry/publication; preview copy explains the bundled-sample-only flow.
 - Untraced (Eiko): web hydration warning and a 404 after reload on hosted preview; not yet root-caused.
 - Hosted run (Zidane, at b4777c2): surfaced three issues, fixed in one follow-up head: (1) Mux test mode was ignored because `test: true` sat in `new_asset_settings`; it is now top-level next to `timeout` (tested). (2) `storage-rls.sql` upserts failed on hosted with 42P10 (hosted `storage.objects` only has a partial unique index `(bucket_id, name COLLATE "C") WHERE archived_at IS NULL`); the test now picks the ON CONFLICT target at runtime, passing on local Docker and the hosted shape. (3) Retrying `mux-upload` after the asset exists returned 502 (Mux returns no upload URL); it now returns 200 `{ uploadId, assetId }` with no URL, and the client treats that as already uploaded (tested). A-05 and remaining should-fixes stay for the next PR.
 
@@ -231,7 +238,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 9: Parent setup and Your Library | Not started | — (no PR yet) | Build account/profile setup, child and Bookshelf creation, and multi-Bookshelf Library behavior on the cloud repository. Draft #51's multi-Bookshelf Library is fixture/local only. |
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry decided (Jake, 2026-10-15); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |
 | Roadmap 11: Book and prompt selection | Not started | — (no PR yet) | Open Library, US only, manual entry fallback (P-02). Search and manual entry share the same US public-domain eligibility rule. |
-| Roadmap 12: Story sharing, deletion, and notifications | Not started | — (no PR yet) | Preserve one Story across Bookshelves; implement owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge (Jake, 2026-10-16; cloud part in PR #55), P-05 confirm-then-Recently-Deleted Undo, and the in-app-only Parent notification (decided by Jake, 2026-10-15). |
+| Roadmap 12: Story sharing, deletion, and notifications | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (A-05 cloud deletion, stacked on #54) | Preserve one Story across Bookshelves. PR #55 implements the cloud part of Jake's 2026-10-16 policy: cloud tombstones, owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge, and expiry processing. The P-05 confirm-then-Recently-Deleted Undo UI and the in-app-only Parent notification (decided by Jake, 2026-10-15) remain future work. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
 | Roadmap 14: Optional Story title | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds an optional title beside the post-recording note, owner-only Reader editing, and an additive local-manifest migration that continues to load older manifests. Garnet confirmed a 60-character cap after trim (2026-10-16). Native and web recovery backups strip titles; a title-free restore keeps storage absent and displays the Book title/prompt, then “Untitled Story.” Parent and non-owner views cannot edit. |
 | Roadmap 15: Guided recording flow (PRD §§9.12–9.13) | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds the setup tips, three-second countdown, recording indicator/timer, pause/resume, camera switch, finish and leave/discard confirmations, and safe segment-based capture. Existing draft recovery and tombstone checks remain in the sweep; physical-device validation is still needed. |
@@ -251,7 +258,7 @@ work is deferred and is not a prerequisite for this PR.
 | P-01 invitation flow | Not started | — | Email and seven-day expiry decided (Jake, 2026-10-15); resend/cancel token behavior and invited-account matching are Assumption (logged). |
 | P-02 public-domain book search | Not started | — | Open Library, US only, manual entry fallback (decided). Implement with the shared eligibility rule. |
 | P-03 Parent notification delivery | Not started | — | In-app-only delivery decided (Jake, 2026-10-15); Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
-| P-05 global Story deletion controls | Not started | — | Confirm screen that names the Story, then 30-day Undo through Recently Deleted (decided); A-05 timing still applies. |
+| P-05 global Story deletion controls | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |
 | P-06 production operations | Not started | — | Jake and Ali own operations; EAS; Supabase built-in backups; family email inbox for privacy requests (decided). Runbooks still required. |
 | Supabase Free backup/restore fit | Blocked | — | P-06 selects Supabase built-in backups; confirm Free-plan restore/tombstone behavior meets A-05/A-08 before real family data. |
 
@@ -332,8 +339,9 @@ local file URI; web is unchanged. A `__DEV__`-only log
 `[story-player] playback error story=<id> message=<redacted message>` (ids
 only, URIs stripped) confirms on device if anything still fails.
 
-- Roadmap 12 follow-up: local `deleteStory` has no role check yet. Per Jake
-  (2026-10-16), only the owning Reader deletes; a Parent only removes from their own Bookshelf.
+- Roadmap 12 follow-up: local `deleteStory` is Reader-only (per Jake, 2026-10-16,
+  only the owning Reader deletes; a Parent only removes from their own Bookshelf).
+  Durable local undo remains a follow-up because local deletion removes its media immediately.
 - Record opened from Your Library now labels its back button "Your Library".
 - Web export now includes `+not-found.html` (new `+not-found` route).
 - Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.
