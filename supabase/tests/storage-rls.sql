@@ -301,14 +301,21 @@ BEGIN
 END $$;
 SET LOCAL ROLE service_role;
 DO $$
-DECLARE removed bigint;
+DECLARE queued bigint;
 BEGIN
-  removed := private.cleanup_expired_story_uploads();
-  IF removed <> 1 OR EXISTS (SELECT 1 FROM public.story_uploads WHERE id = '10000000-0000-4000-8000-000000000022')
-    OR (SELECT count(*) FROM public.story_uploads WHERE id IN ('10000000-0000-4000-8000-000000000020', '10000000-0000-4000-8000-000000000023')) <> 2 THEN
-    RAISE EXCEPTION 'Cleanup must delete only expired unpublished reservations';
+  queued := private.cleanup_expired_story_uploads();
+  IF queued <> 1 OR NOT EXISTS (SELECT 1 FROM public.story_uploads WHERE id = '10000000-0000-4000-8000-000000000022')
+    OR (SELECT count(*) FROM public.story_uploads WHERE id IN (
+      '10000000-0000-4000-8000-000000000020', '10000000-0000-4000-8000-000000000022',
+      '10000000-0000-4000-8000-000000000023')) <> 3 THEN
+    RAISE EXCEPTION 'Cleanup must enqueue expired unpublished reservations and preserve rows';
   END IF;
-  IF private.cleanup_expired_story_uploads() <> 0 THEN RAISE EXCEPTION 'Cleanup must be idempotent'; END IF;
+  IF private.cleanup_expired_story_uploads() <> 0 THEN RAISE EXCEPTION 'Cleanup enqueue must be idempotent'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.story_deletions WHERE story_id = '10000000-0000-4000-8000-000000000022'
+      AND reason = 'reservation_expired'
+      AND media_paths = ARRAY['10000000-0000-4000-8000-000000000010/10000000-0000-4000-8000-000000000022/0000.mp4']) THEN
+    RAISE EXCEPTION 'Cleanup must queue the expired reservation media path';
+  END IF;
 END $$;
 RESET ROLE;
 DO $$

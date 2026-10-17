@@ -134,6 +134,7 @@ done
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
 docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/rls.sql
+docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-deletion.sql
 
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"

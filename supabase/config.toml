@@ -18,3 +18,8 @@ sql_paths = ["./seed.sql"]
 
 [functions.mux-upload]
 verify_jwt = true
+
+# The handler validates user JWTs for delete requests and a cron secret or
+# service-role bearer for sweeps; the gateway must let both auth modes through.
+[functions.story-cleanup]
+verify_jwt = false

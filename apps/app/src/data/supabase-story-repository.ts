@@ -12,7 +12,6 @@ import { assertHostedSampleModule } from './hosted-preview';
 import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload } from './story-media';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, note, media_paths';
-const WRITE_UNAVAILABLE = 'Supabase writes unavailable: no write policies yet';
 
 async function playableStory(row: SupabaseStoryRecord): Promise<StorySummary> {
   const summary = mapStoryRecord(row);
@@ -197,8 +196,17 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (error || !data) throw new Error('Could not save this Story title');
   },
 
-  async deleteStory(): Promise<void> {
-    throw new Error(WRITE_UNAVAILABLE);
+  async deleteStory(storyId: string, viewer?: StoryViewer): Promise<void> {
+    if (viewer && viewer.role !== 'reader') throw new Error('Only a Reader can delete a Story');
+    try {
+      const client = await getSupabaseClient();
+      const { data, error } = await client.functions.invoke('story-cleanup', {
+        body: { action: 'delete', storyId },
+      });
+      if (error || (data?.status !== 'deleted' && data?.status !== 'pending')) throw new Error();
+    } catch {
+      throw new Error('Could not delete this Story. Please try again.');
+    }
   },
 
   async listStoryIds(): Promise<string[]> {

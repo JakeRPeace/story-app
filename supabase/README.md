@@ -129,10 +129,11 @@ id and retains its single Mux upload binding. Reservations expire after 24 hours
 expired reservations cannot accept media writes or publication. Stories contain
 1–20 ordered segments, checked by the client, publication RPC, and table constraint
 (legacy metadata-only Stories may have null `media_paths`).
-`private.cleanup_expired_story_uploads()` is a server-only SECURITY DEFINER
-function that deletes expired, unpublished reservations and preserves published
-and unexpired rows. Storage object/byte removal still needs a scheduled job using
-the Storage API; that job is later work, and this function removes metadata only.
+Migration 0008 replaces `private.cleanup_expired_story_uploads()` with a
+server-only enqueue operation for expired, unpublished reservations. It keeps
+the reservation row until cloud bytes are removed. The `story-cleanup` Edge
+Function removes queued Storage objects and Mux assets before calling the
+service-only finish function to remove Story and reservation metadata.
 Publication checks every ordered object and atomically inserts the Story
 and Bookshelf link. Only after finalization succeeds does the client discard
 the local draft using its existing cleanup contract. A lost successful response
@@ -141,8 +142,9 @@ RLS-protected Story row; listener notes stay local. Object paths and vendor meta
 ids only. Signed playback URLs are issued on Player open/refresh for 300 seconds
 and are never persisted. The Player re-signs expired URLs, automatically retries
 signing once on a playback error, and always re-signs on Try Again. Use short
-synthetic clips; resumable transfer, scheduled Storage object cleanup, and cloud
-Story deletion are deferred.
+synthetic clips; resumable transfer remains deferred. A-05 cloud deletion is
+implemented in migration 0008 and `functions/story-cleanup`; hosted rollout and
+operational verification remain pending.
 
 Storage is a synthetic-preview bridge. The Mux client upload-session seam and
 `functions/mux-upload` stub are separate and off by default. With missing
@@ -170,6 +172,47 @@ deno check supabase/functions/mux-upload/index.ts
 
 The mocked handler/client suite runs in `apps/app` with
 `node scripts/test-mux-upload.mjs` and is included in `npm run -s test:sweep`.
+
+## Cloud Story deletion (A-05)
+
+Migration `0008_story_cloud_delete.sql` adds the service-only tombstone queue.
+An owning active Reader can call `request_story_deletion`; a pending tombstone
+hides the Story and its media from Readers and Parents immediately. Shared
+Storage paths are excluded from the deletion queue. Expired reservations are
+enqueued by `private.cleanup_expired_story_uploads()` and remain in
+`story_uploads` until the Edge Function confirms provider cleanup.
+
+`functions/story-cleanup` accepts `{ action: "delete", storyId }` with a user
+JWT and `{ action: "sweep" }` with either the `STORY_CLEANUP_CRON_SECRET`
+header (`x-story-cleanup-cron-secret`) or a service-role bearer. The delete
+request records the tombstone as the user and tries it immediately. Sweeps
+enqueue expirations, claim up to 25 due rows, delete Storage objects, then delete
+Mux assets/cancel uploads, and only then finalize database rows. Missing provider
+objects/assets count as success. Transient failures leave the Story hidden and
+retry with backoff. Logs contain deletion ids and short status codes only.
+
+The function gateway has `verify_jwt = false` so cron-secret requests can reach
+the handler; the handler validates every delete JWT against Auth and rejects
+unauthorized sweeps itself. Runtime configuration uses these environment names
+only: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
+`MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and `STORY_CLEANUP_CRON_SECRET`. Supabase
+database access stays server-side; no vendor receives anything beyond stored
+Mux ids.
+
+Schedule `{ action: "sweep" }` every 15 minutes. One option is an operator
+configured `pg_cron` job using `pg_net` to POST to the Supabase
+`/functions/v1/story-cleanup` endpoint, sourcing the
+`STORY_CLEANUP_CRON_SECRET` from Supabase Vault for the
+`x-story-cleanup-cron-secret` header. An external scheduler can send the same
+request and header. Migration 0008 does not install or enable either extension
+and does not create a schedule automatically.
+
+The handler tests use mocked Fetch responses and synthetic identifiers:
+
+```sh
+~/.deno/bin/deno check supabase/functions/story-cleanup/index.ts
+~/.deno/bin/deno test supabase/functions/story-cleanup
+```
 
 `SECURITY DEFINER` helpers belong in the non-exposed `private` schema, use a
 fixed empty `search_path`, and must be owned by a role with `BYPASSRLS` (the
@@ -295,6 +338,28 @@ voices, child names, or family content. Keep production's gate closed.
    Reopen the Player to renew its five-minute URLs. Record device/browser
    evidence without names, emails, media URLs, tokens, or credentials.
 
+### A-05 cloud deletion handoff for Zidane (stacked on #54)
+
+These are future hosted steps only; no migration, deployment, secret change, or
+scheduler setup has been run for this worktree. Keep synthetic data only.
+
+1. Wait for migration `0007` to be applied and recorded. Then apply
+   `0008_story_cloud_delete.sql` and confirm the dry run contains only 0008.
+   Do not create or edit 0007.
+2. Deploy `story-cleanup` with the repository's `verify_jwt = false` setting;
+   the handler validates user JWTs and sweep credentials itself.
+3. Ensure the Edge Function runtime has `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+   `SUPABASE_SERVICE_ROLE_KEY`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
+   `STORY_CLEANUP_CRON_SECRET` configured by name. Supabase supplies its
+   standard project runtime values; configure the Mux and cron secret names
+   privately. Never copy secret values into this repository or the app.
+4. Schedule a sweep every 15 minutes with `pg_cron` and `pg_net`, using the
+   cron secret from Vault in `x-story-cleanup-cron-secret`, or configure an
+   external scheduler to POST `{ "action": "sweep" }` with that header.
+5. Run `story-deletion.sql` against the synthetic local database and perform a
+   hosted smoke check with synthetic data only. Record ids and status codes;
+   do not record titles, notes, names, media URLs, or credentials.
+
 ## Synthetic RLS test
 
 The seed includes only invented `@example.com` accounts and names, marked
@@ -319,7 +384,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all six public tables, exact Parent and Reader row ids,
+forced RLS on all seven public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer
@@ -327,6 +392,10 @@ ownership and anon's lack of SELECT grants, then grants SELECT inside a rolled-
 back transaction to prove anon receives zero rows under RLS. The same
 temporary grant checks that authenticated users still see zero recordings. No
 test grants or data changes survive the rollback.
+
+The direct-container path also runs `story-deletion.sql`, which checks Reader
+ownership, pending Story/media hiding, service-only queue access, expiry enqueue
+behavior, shared-path exclusion, and the finish gate.
 
 `scripts/test-supabase-rls-docker.sh` starts a disposable PostgreSQL container,
 runs the pinned GoTrue auth migrations, applies repository migrations and seed

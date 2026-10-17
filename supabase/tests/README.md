@@ -3,13 +3,15 @@
 The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
-behavior, and the recordings table's lack of client access. All six public
+behavior, and the recordings table's lack of client access. All seven public
 tables must enable and force RLS. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
 restrictive boundaries still deny access. All fixtures and temporary grants
-roll back.
+roll back. `story-deletion.sql` separately checks Reader-only requests,
+immediate Story/Storage hiding, queue grants, idempotent expiry enqueueing,
+shared-path exclusion, and the bytes-deleted finish gate.
 
 ## Existing local Supabase stack
 
@@ -44,7 +46,7 @@ database on host port 54322 and gives the GoTrue container a
 It also runs the migration entrypoint from pinned `supabase/storage-api:v1.74.0`
 to install the actual Storage schema without starting the Storage API.
 It then applies repository migrations in filename order,
-`supabase/seed.sql`, and this directory's `rls.sql`, all with
+`supabase/seed.sql`, and this directory's `rls.sql` and `story-deletion.sql`, all with
 `ON_ERROR_STOP`. The script checks that every public table has RLS enabled and
 forced, then removes its container on exit. Set
 `SUPABASE_RLS_CONTAINER_NAME` to use another container name. It refuses to
@@ -63,8 +65,8 @@ repair, deployment, and verification steps are in
 
 Docker is installed but its daemon/socket is unavailable in this sandbox, so
 the direct-container suite could not execute. Local PostgreSQL socket creation
-is also denied. The new 0006 Storage/publishing policies still need live RLS
-verification; the recorded passing runs below predate them.
+is also denied. The new 0006 Storage/publishing and 0008 cloud-deletion policies
+still need live RLS verification; the recorded passing runs below predate them.
 
 ## Prior live result recorded 2026-10-15
 

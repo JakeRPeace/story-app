@@ -86,7 +86,7 @@ export interface StoryRepository {
   /** An owning Reader may set or clear a Story's optional title. */
   updateStoryTitle(storyId: string, title: string | undefined, viewer: StoryViewer): Promise<void>;
   /** Delete a locally saved Story and its family content. Sample Stories are read-only. */
-  deleteStory(storyId: string): Promise<void>;
+  deleteStory(storyId: string, viewer?: StoryViewer): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): RepositoryResult<string[]>;
   /**
