@@ -17,9 +17,11 @@ function LocalAuthProvider({ children }: PropsWithChildren) {
     provider: 'local',
     status: session ? 'signed-in' : 'signed-out',
     session,
+    authLoadError: false,
     requestMagicLink: async () => {
       throw new Error('Magic-link sign-in is unavailable in local auth mode');
     },
+    refresh: async () => {},
     signIn: async (identity: Identity) => {
       const bookshelfRoles: Record<string, Role> = {};
       for (const shelf of bookshelves) {

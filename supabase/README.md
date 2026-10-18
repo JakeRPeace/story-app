@@ -5,7 +5,7 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-17 local review did not verify its current schema or deployed functions.
-Compare actual history with migrations through `0010` before any rollout. See
+Compare actual history with migrations through `0012` before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
 
@@ -31,9 +31,11 @@ EAS `preview` profile. That profile selects both Supabase providers and pins
 For a local development build, explicitly select both providers as `supabase`.
 Library, Bookshelf, recorder, and Player await remote reads via `useAppStories`;
 local drafts retain their recovery behavior. Sign-out clears the remote view,
-and cloud errors never fall back to fixtures. The Library provides magic-link
-sign-in for pre-provisioned accounts and sign-out. Account creation is deferred.
-Roles come from active Bookshelf membership and ownership, never user metadata.
+and cloud errors never fall back to fixtures. The Library provides create-account
+and sign-in magic links in the internal preview. New accounts complete a private
+profile before creating their first Child and Bookshelf. Roles come from active
+Bookshelf membership and ownership, never user metadata. Profile and Child avatars
+use bundled garden symbols; this setup flow does not upload family photos.
 
 `EXPO_PUBLIC_MUX_UPLOAD=off` is the default, including in the preview profile.
 Production still pins `FAMILY_STORY_HOSTED_GATE=closed`; dashboard environment
@@ -101,8 +103,8 @@ Universal Links or App Links.
 ## Database boundary
 
 `migrations/0001_init.sql` defines Bookshelves, contextual memberships, Stories,
-Story-to-Bookshelf links, and a metadata-only recordings table. Every public
-table enables and forces RLS. Authenticated clients can read Bookshelves,
+Story-to-Bookshelf links, and a metadata-only recordings table. All public tables
+enable and force RLS. Authenticated clients can read Bookshelves,
 membership rows visible to the caller, visible Stories, and authorized
 Story-to-Bookshelf links. Readers see only Stories they created on active
 Bookshelves; Parents can see Stories on their Bookshelves. The membership policy
@@ -115,9 +117,12 @@ allows only owning active Readers to update Story titles; 0005 adds the Book
 title fallback. Migration 0006 adds narrowly granted upload reservations and
 publication through caller/RLS-enforced `begin_story_upload` and
 `publish_story_upload` functions. Other writes remain unavailable. Reader
-profile names and book covers remain absent; remote attribution uses “someone
-special.” New preview recordings are Personal Stories, matching the current
-local draft metadata contract.
+Migration 0012 adds private `profiles` and `children` rows with contextual
+Reader-profile and Child visibility. Parent setup stores a display name and an
+optional bundled avatar key, not uploaded family photos. Remote Story attribution
+uses the profile display name when RLS allows it and falls back to “someone
+special.” Book covers remain absent. New preview recordings are Personal Stories,
+matching the current local draft metadata contract.
 
 Migration 0006 creates the private `story-media` bucket (`public=false`, MP4
 only, 50 MiB per object). Its id-only paths are
@@ -329,7 +334,7 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0010`; do not assume only `0008` is pending. In particular, historical
+   through `0012`; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
@@ -518,7 +523,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all seven public tables, exact Parent and Reader row ids,
+forced RLS on all nine public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer

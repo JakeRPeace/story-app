@@ -28,6 +28,8 @@ SELECT
   CASE WHEN metadata IS NULL THEN NULL ELSE
     ((xpath('/table/row/sweep_count/text()', metadata))[1]::text)::integer END AS cleanup_sweep_body_job_count,
   EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_net') AS pg_net_installed,
+  to_regclass('public.profiles') IS NOT NULL AS profiles_table_available,
+  to_regclass('public.children') IS NOT NULL AS children_table_available,
   (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
    WHERE n.nspname = 'public' AND p.proname IN (
     'request_story_deletion', 'restore_story_deletion', 'unlink_story_from_bookshelf',

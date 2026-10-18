@@ -10,6 +10,8 @@ export type Person = {
   /** Name shown in the product, e.g. "Grandma" in "Read by Grandma". */
   displayName: string;
   profileImageUrl?: string;
+  /** A bundled Watercolor Garden avatar; no family image is uploaded in v1. */
+  avatarKey?: 'flower' | 'leaf' | 'bird' | 'book';
 };
 
 /** A child has no account in the MVP and has exactly one Bookshelf. */
@@ -17,6 +19,7 @@ export type Child = {
   id: string;
   name: string;
   avatarUrl?: string;
+  avatarKey?: 'flower' | 'leaf' | 'bird' | 'book';
 };
 
 /** One child's collection of Stories, e.g. "Bitsy's Bookshelf". */

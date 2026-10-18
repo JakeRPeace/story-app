@@ -12,8 +12,11 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
     .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
+    .replaceAll("'@/data/story-summary'", "'./story-summary.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
+    .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
     .replaceAll("'./story-media'", "'./story-media.mjs'");
@@ -22,6 +25,8 @@ try {
   await writeFile(join(directory, 'story-title-permissions.mjs'), ts.transpileModule(helper, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
+  await writeFile(join(directory, 'story-summary.mjs'), 'export const READER_FALLBACK_NAME = "someone special";');
+  await writeFile(join(directory, 'family-setup.mjs'), 'export const isFamilyAvatarKey = () => false;');
   await writeFile(join(directory, 'supabase-client.mjs'), 'export async function getSupabaseClient() { return globalThis.testClient; }');
   await writeFile(join(directory, 'supabase-story-mappers.mjs'), `
 export const mapBookshelfRecord = (row) => row;

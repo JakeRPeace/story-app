@@ -1,4 +1,4 @@
-import { useEffect, useState, type PropsWithChildren } from 'react';
+import { useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import * as Linking from 'expo-linking';
 import { AppState, type AppStateStatus } from 'react-native';
 import type { Session as SupabaseSession, SupabaseClient } from '@supabase/supabase-js';
@@ -10,21 +10,44 @@ import { getSupabaseClient } from '@/data/supabase-client';
 
 async function appSession(session: SupabaseSession | null, client: SupabaseClient): Promise<Session | null> {
   if (!session) return null;
-  const [members, shelves] = await Promise.all([
+  const [members, shelves, profile] = await Promise.all([
     client.from('bookshelf_members').select('bookshelf_id, role').eq('user_id', session.user.id).eq('status', 'active'),
     client.from('bookshelves').select('id').eq('owner_id', session.user.id),
+    client.from('profiles').select('display_name, avatar_key').eq('user_id', session.user.id).maybeSingle(),
   ]);
-  if (members.error || shelves.error) throw new Error('Could not load account access');
+  if (members.error || shelves.error || profile.error) throw new Error('Could not load account access');
   const bookshelfRoles: Record<string, Role> = {};
   for (const row of members.data ?? []) {
     if (row.role === 'reader' || row.role === 'parent') bookshelfRoles[row.bookshelf_id] = row.role;
   }
   for (const row of shelves.data ?? []) bookshelfRoles[row.id] = 'parent';
+  const metadataName = session.user.user_metadata?.display_name;
+  const displayName = profile.data?.display_name ?? (typeof metadataName === 'string' && metadataName.trim()
+    ? metadataName.trim()
+    : 'Signed-in account');
+  const avatarKey = profile.data?.avatar_key;
   return {
     identity: {
       id: session.user.id,
-      displayName: 'Signed-in account',
+      displayName,
       bookshelfRoles,
+      profileComplete: !!profile.data,
+      ...(avatarKey === 'flower' || avatarKey === 'leaf' || avatarKey === 'bird' || avatarKey === 'book'
+        ? { avatarKey }
+        : {}),
+    },
+  };
+}
+
+function fallbackSession(session: SupabaseSession): Session {
+  const metadataName = session.user.user_metadata?.display_name;
+  return {
+    identity: {
+      id: session.user.id,
+      displayName: typeof metadataName === 'string' && metadataName.trim()
+        ? metadataName.trim()
+        : 'Signed-in account',
+      bookshelfRoles: {},
     },
   };
 }
@@ -32,12 +55,14 @@ async function appSession(session: SupabaseSession | null, client: SupabaseClien
 export function SupabaseAuthProvider({ children }: PropsWithChildren) {
   const [status, setStatus] = useState<AuthContextValue['status']>('loading');
   const [session, setSession] = useState<Session | null>(null);
+  const [authLoadError, setAuthLoadError] = useState(false);
+  const clientRef = useRef<SupabaseClient | undefined>(undefined);
+  const sessionVersion = useRef(0);
 
   useEffect(() => {
     let mounted = true;
     let unsubscribeAuth: (() => void) | undefined;
     let authClient: SupabaseClient | undefined;
-    let sessionVersion = 0;
 
     const syncAutoRefresh = (nextState: AppStateStatus | null) => {
       if (!authClient) return;
@@ -52,22 +77,28 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
 
     const updateSession = (next: SupabaseSession | null) => {
       if (!mounted) return;
-      const version = ++sessionVersion;
+      const version = ++sessionVersion.current;
       setSession(null);
+      setAuthLoadError(false);
       setStatus(next ? 'loading' : 'signed-out');
       if (!next || !authClient) return;
       // Supabase auth callbacks run under its session lock. Schedule database
       // reads after that callback returns, then discard any stale completion.
       setTimeout(() => {
-        if (!mounted || version !== sessionVersion || !authClient) return;
+        if (!mounted || version !== sessionVersion.current || !authClient) return;
         void appSession(next, authClient).then((resolved) => {
-          if (!mounted || version !== sessionVersion) return;
+          if (!mounted || version !== sessionVersion.current) return;
           setSession(resolved);
+          setAuthLoadError(false);
           setStatus(resolved ? 'signed-in' : 'signed-out');
         }).catch(() => {
-          if (!mounted || version !== sessionVersion) return;
-          setSession(null);
-          setStatus('signed-out');
+          if (!mounted || version !== sessionVersion.current) return;
+          setSession((current) => {
+            if (sessionVersion.current !== version) return current;
+            return current?.identity.id === next.user.id ? current : fallbackSession(next);
+          });
+          setAuthLoadError(true);
+          setStatus('signed-in');
         });
       }, 0);
     };
@@ -77,6 +108,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         const client = await getSupabaseClient();
         if (!mounted) return;
         authClient = client;
+        clientRef.current = client;
         syncAutoRefresh(AppState.currentState);
 
         const { data } = client.auth.onAuthStateChange((_event, next) => updateSession(next));
@@ -101,7 +133,8 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     provider: 'supabase',
     status,
     session,
-    requestMagicLink: async (email) => {
+    authLoadError,
+    requestMagicLink: async (email, createAccount = false) => {
       try {
         const client = await getSupabaseClient();
         const emailRedirectTo = resolveAuthRedirectUrl(
@@ -113,12 +146,37 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
           email: email.trim(),
           options: {
             emailRedirectTo,
-            shouldCreateUser: false,
+            shouldCreateUser: createAccount,
           },
         });
         if (error) throw new Error('The sign-in link could not be sent');
       } catch {
         throw new Error('The sign-in link could not be sent');
+      }
+    },
+    refresh: async () => {
+      const previousSession = session;
+      const previousStatus = status;
+      const version = ++sessionVersion.current;
+      setAuthLoadError(false);
+      setStatus('loading');
+      try {
+        const client = clientRef.current ?? await getSupabaseClient();
+        clientRef.current = client;
+        const { data, error } = await client.auth.getSession();
+        if (error) throw new Error();
+        const resolved = await appSession(data.session, client);
+        if (version !== sessionVersion.current) return;
+        setSession(resolved);
+        setAuthLoadError(false);
+        setStatus(resolved ? 'signed-in' : 'signed-out');
+      } catch {
+        if (version === sessionVersion.current) {
+          setSession(previousSession);
+          setAuthLoadError(true);
+          setStatus(previousSession ? 'signed-in' : previousStatus);
+        }
+        throw new Error('Could not refresh your account');
       }
     },
     signIn: async () => {
@@ -130,6 +188,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         const { error } = await client.auth.signOut();
         if (error) throw new Error('Sign-out could not be completed');
         setSession(null);
+        setAuthLoadError(false);
         setStatus('signed-out');
       } catch {
         throw new Error('Sign-out could not be completed');

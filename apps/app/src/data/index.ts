@@ -12,6 +12,10 @@ export const storyRepository: StoryRepository = supabaseStoriesSelected
   ? supabaseStoryRepository
   : localStoryRepository;
 
+// Parent account setup is available only with the hosted repository selected.
+export { supabaseFamilyRepository as familyRepository } from './supabase-family-repository';
+export type { FamilyRepository, ParentProfile, CreateChildBookshelfInput } from './family-repository';
+
 export function useStoryRepository() {
   return storyRepository;
 }

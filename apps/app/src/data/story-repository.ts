@@ -8,6 +8,7 @@
  * await reads; the local recording workflow keeps its narrower local contract.
  */
 import type { Story, StoryType } from '@/domain/types';
+import type { FamilyAvatarKey } from '@/domain/family-setup';
 import type { Role } from '@/auth/types';
 import * as fixtures from '@/fixtures/family';
 import { sampleMediaByStoryId } from '@/fixtures/sample-media';
@@ -28,6 +29,9 @@ export type StoryPlaybackSource = number | string | (number | string)[];
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
   id: string;
+  ownerId?: string;
+  childId?: string;
+  childAvatarKey?: 'flower' | 'leaf' | 'bird' | 'book';
   /** Contextual role resolved from ownership or active membership. */
   viewerRole?: Role;
   /** False for non-owning Parent memberships, which cannot record. */
@@ -63,6 +67,7 @@ export type StorySummary = {
   /** True when readerName is the fallback, so UI never has to match on its text. */
   readerNameMissing: boolean;
   readerImageUrl?: string;
+  readerAvatarKey?: FamilyAvatarKey;
   /** ISO 8601 timestamp. */
   createdAt: string;
   /** Undefined when the Story has nothing playable; the Player shows its error state. */

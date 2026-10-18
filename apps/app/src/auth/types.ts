@@ -10,6 +10,9 @@ export interface Identity {
   /** Cloud roles come from active Bookshelf membership, never user metadata. */
   bookshelfRoles?: Record<string, Role>;
   displayName: string;
+  /** False when a new cloud account still needs the basic profile step. */
+  profileComplete?: boolean;
+  avatarKey?: 'flower' | 'leaf' | 'bird' | 'book';
 }
 
 export interface Session {
@@ -20,7 +23,11 @@ export interface AuthContextValue {
   provider: AuthProviderKind;
   status: AuthStatus;
   session: Session | null;
-  requestMagicLink(email: string): Promise<void>;
+  /** Account/session is retained when contextual access data needs retrying. */
+  authLoadError: boolean;
+  requestMagicLink(email: string, createAccount?: boolean): Promise<void>;
+  /** Reload profile and contextual Bookshelf roles after setup writes. */
+  refresh(): Promise<void>;
   signIn(identity: Identity): Promise<void>;
   signOut(): Promise<void>;
 }
