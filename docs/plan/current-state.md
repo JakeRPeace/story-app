@@ -4,7 +4,8 @@
 including #60). This describes checked-in implementation, not proof of hosted
 deployment. See the [local baseline](../testing/local-baseline-2026-10-17.md).
 
-**Draft PR #61:** branch `codex/readiness-followups` at `44ccf88` adds Parent
+**Draft PR #61:** branch `codex/readiness-followups` at `43f70b5` (implementation
+commit `44ccf88`) adds Parent
 recording and review-time recipient selection, media-integrity checks, iOS
 backup-exclusion handling, hosted SQL test discovery/read-only checks, and
 operational runbooks. The [recipient report](../testing/recipient-flow-2026-10-17.md),
@@ -14,8 +15,8 @@ and remaining limits. The final manifest sweep still has a pending-write
 retry/discard assertion failure. Hosted SQL execution and physical-device
 behavior remain unverified; no hosted changes have been made.
 
-**Roadmap 9 work in progress:** branch `codex/roadmap9-parent-setup`, stacked
-on #61, adds Parent account/profile completion, atomic Child/Bookshelf setup,
+**Draft PR #62:** branch `codex/roadmap9-parent-setup`, stacked on #61, adds
+Parent account/profile completion, atomic Child/Bookshelf setup,
 multi-Bookshelf Library data, and link-only reuse of Stories. The current
 checks and limits are in the [Parent setup report](../testing/parent-setup-2026-10-17.md).
 Migration 0012 and its SQL suite have not been run against hosted state; the
@@ -75,10 +76,11 @@ Next planned work (unblocking most first):
    backup exclusion and interrupted promotion behavior, and measure recording
    limits. Local checksum verification and backup-exclusion source code are in
    the follow-up branch; device evidence is still required.
-3. Review and merge the recipient-flow implementation: Parent recording,
+3. Review and merge draft PR #61: Parent recording,
    visible review-time recipient selection, and immediate general recording
    are implemented locally, with migration 0011 pending database validation.
-4. Review and validate Roadmap 9 Parent setup/Bookshelf creation, then build
+4. Review and validate draft PR #62 for Roadmap 9 Parent setup/Bookshelf
+   creation, then build
    invitations/management (10), Book/Personal Story selection (11), and
    remaining sharing/deletion/notification journeys (12), including Recently
    Deleted and durable local undo.

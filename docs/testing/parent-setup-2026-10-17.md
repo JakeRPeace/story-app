@@ -1,7 +1,8 @@
 # Roadmap 9: Parent setup and Your Library
 
-Date: 2026-10-17. Branch: `codex/roadmap9-parent-setup`, stacked on draft
-PR #61. The work uses synthetic accounts and Story metadata only. Migration
+Date: 2026-10-17. Draft [PR #62](https://github.com/ali-peace/story-app/pull/62),
+branch `codex/roadmap9-parent-setup`, stacked on PR #61. The work uses
+synthetic accounts and Story metadata only. Migration
 0012 has not been applied to the hosted project.
 
 ## Implemented in this branch

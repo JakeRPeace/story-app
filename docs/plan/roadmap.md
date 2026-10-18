@@ -11,8 +11,8 @@ acceptance criteria remain requirements, not proof that every criterion passed.
 Use [current state](current-state.md) and the reconciliation in
 [progress](progress.md) for remaining work.
 
-**Roadmap 9 update (2026-10-17):** draft work on
-`codex/roadmap9-parent-setup`, stacked on PR #61, implements Parent account and
+**Roadmap 9 update (2026-10-17):** draft [PR #62](https://github.com/ali-peace/story-app/pull/62),
+branch `codex/roadmap9-parent-setup`, stacked on PR #61, implements Parent account and
 profile setup, Child/Bookshelf creation, multi-Bookshelf Library data, and
 link-only Story reuse. The app checks and SQL limitations are recorded in the
 [Parent setup report](../testing/parent-setup-2026-10-17.md). Bundled avatars
