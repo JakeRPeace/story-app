@@ -1,12 +1,12 @@
 # Recipient flow verification — 2026-10-17
 
-Synthetic fixtures only. Shared checkout on `codex/readiness-followups`; no commits, hosted writes, deployments, dependency changes, or production-gate changes by this worker.
+Synthetic fixtures only. Branch `codex/readiness-followups` at `44ccf88`, included in [draft PR #61](https://github.com/ali-peace/story-app/pull/61). No hosted writes, deployments, dependency changes, or production-gate changes.
 
 The recipient picker now appears at review for one or many eligible Bookshelves. General entry records immediately, initializes an explicit empty selection when several shelves are eligible, and preselects a sole eligible shelf. Shelf entry preselects that shelf. Picks can be cleared; publishing stays disabled until at least one eligible shelf is picked. A reserved upload shelf remains locked. Explicit empty picks, selected picks, and legacy drafts remain distinct through persistence. Stale saved picks are removed at review/recovery rather than replaced with an arbitrary recipient.
 
 Parents can record to their own shelves alongside shelves where they are active Readers. Local authorization uses fixture ownership/active relationships, not a caller's global role. Cloud summaries explicitly exclude a non-owning Parent membership from recording; migration 0011 checks actual database ownership or active Reader membership for reservation, media access, and both publication RPCs. It retains 0010 direct Story/link INSERT lockdown, immutable published media, reservation locks, and idempotent one-Story publication. The creator can edit their own title/note regardless of contextual Parent/Reader role; another Parent cannot edit someone else's Story. The title RLS policy now requires creator identity plus a currently recordable active link.
 
-Recovered recordings route through review instead of publishing directly. Their original Reader identity remains required. Other identified Readers' recovered drafts are filtered out. General entry can resume the newest owned ordinary draft even if its original storage shelf is no longer eligible. This does not change pending-take storage, manifest migration, checksum, backup, or iCloud code.
+Recovered recordings route through review instead of publishing directly. Their original Reader identity remains required. Other identified Readers' recovered drafts are filtered out. General entry can resume the newest owned ordinary draft even if its original storage shelf is no longer eligible. The recipient-flow changes do not themselves alter pending-take storage, manifest migration, checksums, backup, or iCloud behavior; the accompanying integrity work is documented in the [recording reliability report](recording-reliability-2026-10-17.md).
 
 ## Passed checks
 

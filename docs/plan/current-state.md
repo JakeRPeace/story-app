@@ -4,15 +4,15 @@
 including #60). This describes checked-in implementation, not proof of hosted
 deployment. See the [local baseline](../testing/local-baseline-2026-10-17.md).
 
-**Local follow-up:** branch `codex/readiness-followups` now has uncommitted
-implementation for Parent recording and review-time recipient selection,
-media-integrity checks, iOS backup-exclusion handling, hosted SQL test
-discovery/read-only checks, and operational runbooks. The details and evidence
-are in the dated [recipient report](../testing/recipient-flow-2026-10-17.md),
+**Draft PR #61:** branch `codex/readiness-followups` at `44ccf88` adds Parent
+recording and review-time recipient selection, media-integrity checks, iOS
+backup-exclusion handling, hosted SQL test discovery/read-only checks, and
+operational runbooks. The [recipient report](../testing/recipient-flow-2026-10-17.md),
 [recording report](../testing/recording-reliability-2026-10-17.md), and
-[hosted report](../testing/hosted-readiness-2026-10-17.md). Hosted SQL execution
-and physical-device behavior remain unverified; these local changes are not
-merged or deployed.
+[hosted report](../testing/hosted-readiness-2026-10-17.md) describe the evidence
+and remaining limits. The final manifest sweep still has a pending-write
+retry/discard assertion failure. Hosted SQL execution and physical-device
+behavior remain unverified; no hosted changes have been made.
 
 ## Merged
 
