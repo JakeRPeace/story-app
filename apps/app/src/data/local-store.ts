@@ -1,15 +1,123 @@
-/**
- * Media stays in durable Paths.document/stories, not cache. The current Expo
- * FileSystem API has no supported per-directory iCloud backup exclusion.
- * TODO(Roadmap 5): add a native module/config plugin for stories/ and verify the
- * exclusion on a physical iPhone before using real family media.
- */
-import { File, Directory, Paths } from 'expo-file-system';
-import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { File, Directory, Paths, FileMode } from 'expo-file-system';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validManifestRecord, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+
+import { hashMediaAsync, validSha256 } from './media-sha256';
+import { applyStoryBackupExclusion, storyBackupExclusionStatus } from './story-backup-exclusion';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
   /^stories\/[a-z0-9-]+\.mp4(?:\.tmp)?$/.test(path) ? new File(Paths.document, path) : undefined;
+/** Checksums are immutable per unique segment path. Verified stages survive
+ * interruption; malformed committed checksums fail closed without rebaselining. */
+const expectedChecksums = new Map<string, Set<string>>();
+// Trust is scoped to a file's observed URL, size and modification time. Async
+// load/import paths hash bytes; synchronous render-time lookup checks this fingerprint.
+const verifiedMedia = new Map<string, { uri: string; size: number; modifiedAt: number | null; digest: string }>();
+function expectChecksums(records: unknown[]): void {
+  for (const item of records) {
+    const checksums = (item as { mediaChecksums?: unknown } | null)?.mediaChecksums;
+    if (checksums === undefined) continue;
+    if (!checksums || typeof checksums !== 'object' || Array.isArray(checksums)) {
+      for (const path of fileReferences([item])) expectedChecksums.set(path, new Set(['invalid']));
+      continue;
+    }
+    for (const [path, digest] of Object.entries(checksums)) {
+      const values = expectedChecksums.get(path) ?? new Set<string>();
+      values.add(validSha256(digest) ? digest : 'invalid'); expectedChecksums.set(path, values);
+    }
+  }
+}
+const checksumFile = (file: File) => new File(`${file.uri}.sha256`);
+const failureFile = (file: File) => new File(`${file.uri}.integrity-failed`);
+function fingerprint(file: File) {
+  return { uri: file.uri, size: file.size, modifiedAt: file.modificationTime ?? file.lastModified ?? null };
+}
+function verifyMedia(path: string): string | undefined {
+  const file = clip(path);
+  if (!file?.exists) return;
+  try {
+    const current = fingerprint(file), cached = verifiedMedia.get(path);
+    const checksum = checksumFile(file), staged = new File(`${checksum.uri}.tmp`);
+    if (cached && cached.uri === current.uri && cached.size === current.size && cached.modifiedAt === current.modifiedAt &&
+      checksum.exists && checksum.textSync() === cached.digest && (!staged.exists || staged.textSync() === cached.digest) && !failureFile(file).exists) return cached.digest;
+    integrityFailures.add(path);
+    if (!failureFile(file).exists) failureFile(file).write('integrity-check-required');
+    return;
+  } catch { integrityFailures.add(path); return; }
+}
+async function verifyMediaAsync(path: string, force = false): Promise<string | undefined> {
+  const file = clip(path);
+  if (!file?.exists) return;
+  try {
+    const before = fingerprint(file), cached = verifiedMedia.get(path);
+    if (!force && cached && cached.uri === before.uri && cached.size === before.size && cached.modifiedAt === before.modifiedAt && !failureFile(file).exists) return cached.digest;
+    if (before.size <= 0) throw new Error('Empty media');
+    const actual = await hashMediaAsync(() => file.open(FileMode.ReadOnly), before.size);
+    const after = fingerprint(file);
+    if (after.uri !== before.uri || after.size !== before.size || after.modifiedAt !== before.modifiedAt) throw new Error('Media changed during verification');
+    const expected = expectedChecksums.get(path.replace(/\.mp4\.tmp$/, '.mp4'));
+    if (expected && [...expected].some(value => value !== actual)) throw new Error('Media checksum mismatch');
+    const candidates = [checksumFile(file)];
+    if (path.endsWith('.mp4.tmp')) candidates.push(new File(`${file.uri.slice(0, -4)}.sha256`));
+    for (const candidate of candidates) {
+      if (candidate.exists && candidate.textSync() !== actual) throw new Error('Media checksum mismatch');
+      const staged = new File(`${candidate.uri}.tmp`);
+      if (staged.exists && staged.textSync() !== actual) throw new Error('Staged media checksum mismatch');
+    }
+    verifiedMedia.set(path, { ...after, digest: actual });
+    if (failureFile(file).exists) failureFile(file).delete();
+    integrityFailures.delete(path);
+    return actual;
+  } catch {
+    try { if (!failureFile(file).exists) failureFile(file).write('integrity-check-required'); } catch { /* Keep media even when full. */ }
+    verifiedMedia.delete(path);
+    integrityFailures.add(path);
+    return;
+  }
+}
+const integrityFailures = new Set<string>();
+async function sealChecksum(path: string, force = false): Promise<string | undefined> {
+  const file = clip(path);
+  if (!file?.exists) return;
+  const digest = await verifyMediaAsync(path, force);
+  if (!digest) return;
+  const checksum = checksumFile(file);
+  if (!checksum.exists) {
+    const staged = new File(`${checksum.uri}.tmp`);
+    // A complete earlier baseline must agree before promotion/retry.
+    if (staged.exists) {
+      const value = staged.textSync();
+      if (validSha256(value) && value !== digest) {
+        integrityFailures.add(path);
+        if (!failureFile(file).exists) failureFile(file).write('integrity-check-required');
+        return;
+      }
+    }
+    await writeVerified(checksum, digest, (stored) => {
+      if (!validSha256(stored)) throw new Error('Invalid media checksum');
+    }, 'Checksum persistence failed');
+  }
+  const values = expectedChecksums.get(path.replace(/\.mp4\.tmp$/, '.mp4')) ?? new Set<string>();
+  values.add(digest);
+  expectedChecksums.set(path.replace(/\.mp4\.tmp$/, '.mp4'), values);
+  const current = fingerprint(file);
+  verifiedMedia.set(path, { ...current, digest });
+  return digest;
+}
+async function checksummedManifest(json: string): Promise<string> {
+  const manifest = JSON.parse(json);
+  expectChecksums(manifest.stories ?? []);
+  for (const record of manifest.stories ?? []) {
+    if (!validManifestRecord(record)) continue;
+    const checksums = { ...record.mediaChecksums };
+    for (const path of fileReferences([record])) {
+      const digest = await sealChecksum(path);
+      if (digest) checksums[path] = digest;
+    }
+    if (Object.keys(checksums).length) record.mediaChecksums = checksums;
+  }
+  return JSON.stringify(manifest);
+}
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 const backupFile = () => new File(directory(), `manifest.corrupt-${unique()}.json`);
 const backupMigrationCheckFile = () => new File(directory(), 'backup-migration-needs-check.json');
@@ -245,6 +353,17 @@ async function manifestRecordsForTombstones(): Promise<unknown[]> {
 }
 
 export const localStore = {
+  expectChecksums,
+  backupExclusionStatus: storyBackupExclusionStatus,
+  integrityFailedPaths(): string[] {
+    const dir = directory();
+    if (dir.exists) for (const entry of dir.list()) {
+      if (entry instanceof File && /\.mp4(?:\.tmp)?\.integrity-failed$/.test(entry.name)) integrityFailures.add(`stories/${entry.name.replace(/\.integrity-failed$/, '')}`);
+    }
+    return [...integrityFailures].filter((path) => {
+      try { return clip(path)?.exists; } catch { return true; }
+    });
+  },
   mergeBeforeWrite: false,
   subscribe(_listener: () => void) {},
   cacheFileName: cacheFilename,
@@ -446,6 +565,7 @@ export const localStore = {
   },
 
   async readManifest(): Promise<string | null> {
+    applyStoryBackupExclusion();
     const file = new File(directory(), 'manifest.json');
     const temporary = new File(directory(), 'manifest.json.tmp');
     let invalid: string | undefined;
@@ -480,6 +600,15 @@ export const localStore = {
         verifyFile(destination, json, validateManifestJson, 'Manifest verification failed');
       }
       manifestNeedsCheck = inspectPendingStoryRemovals(json).unreadableCount > 0;
+      const records = JSON.parse(json).stories;
+      expectChecksums(records);
+      for (const path of fileReferences(records)) {
+        const media = clip(path);
+        if (media?.exists) {
+          try { if (!await sealChecksum(path, true)) manifestNeedsCheck = true; }
+          catch { manifestNeedsCheck = true; } // Verification yields; readable old Stories stay available.
+        }
+      }
       return json;
     }
     manifestNeedsCheck = unreadable;
@@ -705,7 +834,7 @@ export const localStore = {
   },
 
   sweepDisabled(): boolean {
-    return this.needsCheck() || this.pendingTakeNeedsCheck() || this.protectionMissing() || listExists('sweep-disabled');
+    return this.needsCheck() || this.integrityFailedPaths().length > 0 || this.pendingTakeNeedsCheck() || this.protectionMissing() || listExists('sweep-disabled');
   },
 
   async disableSweep(fingerprint: string): Promise<void> {
@@ -752,6 +881,7 @@ export const localStore = {
     const file = new File(directory(), 'manifest.json');
     if (file.exists && inspectPendingStoryRemovals(await file.text()).unreadableCount > 0) throw new Error('Pending Story removals need Repair');
     if (inspectPendingStoryRemovals(json).unreadableCount > 0) throw new Error('Invalid pending Story removals');
+    json = await checksummedManifest(json);
     await writeVerified(file, json, validateManifestJson, 'Manifest verification failed');
     manifestNeedsCheck = false;
   },
@@ -767,15 +897,41 @@ export const localStore = {
     const temporary = clip(`${relativePath}.tmp`);
     if (!destination || !temporary) throw new Error('Invalid Story id');
     directory().create({ intermediates: true, idempotent: true });
-    if (destination.exists && destination.size > 0) return relativePath;
+    if (destination.exists && destination.size > 0) {
+      if (!await verifyMediaAsync(relativePath)) throw new Error('Clip integrity verification failed');
+      applyStoryBackupExclusion();
+      return relativePath;
+    }
     await this.writePendingTake({ ...pending, importPath: relativePath });
     // SDK 57 File.move supports same-volume cache -> document renames: budget 1x.
     const source = new File(sourceUri);
     const size = temporary.exists ? temporary.size : source.size;
-    if (!temporary.exists) await source.move(temporary);
+    if (!temporary.exists) {
+      // Exclude the trusted Camera source before it enters Documents. If the
+      // platform cannot do this, preserve recording/review and leave device
+      // readiness gated on the native read-back evidence.
+      applyStoryBackupExclusion(sourceUri);
+      await source.move(temporary);
+    }
+    applyStoryBackupExclusion();
     if (!temporary.exists || size <= 0 || temporary.size !== size) throw new Error('Clip verification failed');
+    const digest = await hashMediaAsync(() => temporary.open(FileMode.ReadOnly), size);
+    const savedChecksum = checksumFile(destination);
+    if (savedChecksum.exists && savedChecksum.textSync() !== digest) throw new Error('Clip checksum mismatch');
+    const stagedChecksum = new File(`${savedChecksum.uri}.tmp`);
+    if (stagedChecksum.exists) {
+      const saved = stagedChecksum.textSync();
+      if (validSha256(saved) && saved !== digest) throw new Error('Staged clip checksum mismatch');
+    }
+    if (!savedChecksum.exists) await writeVerified(savedChecksum, digest, (stored) => {
+      if (!validSha256(stored)) throw new Error('Invalid media checksum');
+    }, 'Checksum persistence failed');
+    if (savedChecksum.textSync() !== digest) throw new Error('Checksum persistence failed');
     await temporary.move(destination);
+    applyStoryBackupExclusion();
     if (!destination.exists || destination.size !== size) throw new Error('Clip verification failed');
+    if (!await verifyMediaAsync(relativePath, true)) throw new Error('Clip integrity verification failed');
+    applyStoryBackupExclusion();
     return relativePath;
   },
 
@@ -795,7 +951,12 @@ export const localStore = {
 
   resolveClipUri(relativePath: string): string | undefined {
     const file = clip(relativePath);
-    return file?.exists && file.size > 0 ? file.uri : undefined;
+    return file && verifyMedia(relativePath) ? file.uri : undefined;
+  },
+  async verifyClip(relativePath: string): Promise<string | undefined> {
+    const file = clip(relativePath);
+    if (relativePath.endsWith('.mp4.tmp')) return file && await verifyMediaAsync(relativePath) ? file.uri : undefined;
+    return file && await sealChecksum(relativePath) ? file.uri : undefined;
   },
 
   clipModificationTime(relativePath: string): number | null | undefined {
@@ -810,5 +971,13 @@ export const localStore = {
     } catch { return; }
     const file = clip(relativePath);
     if (file?.exists) file.delete();
+    // Digest/incident metadata belongs to this exact media path. Retire it only
+    // after a durable tombstone and successful media removal, never by sweeping.
+    if (file && !file.exists && this.tombstones().includes(relativePath)) {
+      for (const metadata of [checksumFile(file), new File(`${file.uri}.sha256.tmp`), failureFile(file)]) {
+        if (metadata.exists) metadata.delete();
+      }
+      integrityFailures.delete(relativePath);
+    }
   },
 };

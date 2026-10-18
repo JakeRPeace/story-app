@@ -4,6 +4,37 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 ## Merged pull requests
 
+### Reconciliation at `d1828cb` — 2026-10-17
+
+Git history confirms #48, #51–#60 are merged. The older draft/worktree notes
+below are retained as dated implementation history; their "draft" and "In
+progress" PR labels do not describe current GitHub status. A merged PR means
+code landed, not that hosted rollout, device validation, or the whole roadmap
+item is complete. See [current state](current-state.md) for the source snapshot.
+
+| Landed work | Remaining acceptance |
+|---|---|
+| #51 Library navigation, title editing, guided/segmented recording | Physical-device evidence; checksums; full Parent setup remains item 9. |
+| #53 native sample playback | Full iOS/Android camera/recovery validation, beyond the recorded Android sample result. |
+| #54 synthetic Supabase Storage preview | Actual deployed schema/function state and hosted synthetic smoke/RLS evidence need verification. Mux finalization/playback remains missing. |
+| #55 cloud delete/unlink/restore and cleanup | Hosted cleanup deployment/schedule, Recently Deleted UI, durable local undo, restore/tombstone operations evidence. |
+| #59 multi-Bookshelf publish, owner controls, local note editing, 0010 lockdown | Follow-up branch implements Parent recording and review-time recipient selection; migration 0011 still needs SQL/database validation. Notes remain manifest-backed/local only. |
+| #48, #52, #56–#58, #60 product/plan decisions | Documentation merges do not satisfy implementation/device/privacy gates. |
+
+Local follow-up branch `codex/readiness-followups` records the
+[2026-10-17 baseline](../testing/local-baseline-2026-10-17.md), adds draft
+[operations runbooks](../operations/production-readiness.md), and implements the
+recipient-flow, local-integrity, and hosted-readiness work described in the
+dated testing reports. Focused recipient, integrity, and backup-autolinking
+suites pass; TypeScript, strict lint, web export, dev-login stripping, and hosted
+SQL runner helper checks pass. The latest manifest integration rerun stops at the pending-write
+failure flag assertion (`test-local-manifest.mjs:2345`) after retry/discard; the
+aggregate suite has not passed on this final source. The
+earlier full baseline sweep is historical evidence only. SQL execution was
+blocked by Docker socket access and hosted credentials are unavailable. Native
+Swift/device behavior is unverified. Runbooks are prepared, not rehearsed; item
+13 remains incomplete. No PR opened and no hosted changes made for this follow-up.
+
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
 | #2 chore: enable Entire Codex checkpoints | Done | [PR #2](https://github.com/ali-peace/story-app/pull/2) | Tooling only. |
@@ -244,7 +275,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 14: Optional Story title | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds an optional title beside the post-recording note, owner-only Reader editing, and an additive local-manifest migration that continues to load older manifests. Garnet confirmed a 60-character cap after trim (2026-10-16). Native and web recovery backups strip titles; a title-free restore keeps storage absent and displays the Book title/prompt, then “Untitled Story.” Parent and non-owner views cannot edit. |
 | Roadmap 14a: Listener note editing after publish (P-10) | In progress | [PR #59](https://github.com/ali-peace/story-app/pull/59) (draft, `vivi/shelf-picker`) | Jake, 2026-10-17: owning Reader edits the note on the Story page; 280 cap; Parents read-only; local-only (note text never synced or sent; `stories.note` written as null). Recorded on master directly (docs-only rule, 2026-10-17). |
 | Roadmap 15: Guided recording flow (PRD §§9.12–9.13) | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds the setup tips, three-second countdown, recording indicator/timer, pause/resume, camera switch, finish and leave/discard confirmations, and safe segment-based capture. Existing draft recovery and tombstone checks remain in the sweep; physical-device validation is still needed. |
-| Roadmap 16: Recording Bookshelf picker | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`); [PR #59](https://github.com/ali-peace/story-app/pull/59) (open) | #51 shipped a single-choice picker on the general entry point only. Jake (2026-10-17, P-09) moved it to a multi-select picker at review, shown even from a specific Bookshelf, with at least one required and picks saved with the draft; #59 is implementing it. |
+| Roadmap 16: Recording Bookshelf picker | In progress | — (`codex/readiness-followups`) | Local follow-up implements Parent recording, immediate general entry, visible review-time multi-select for one or many shelves, saved selections, and recovered-draft routing. Focused tests pass; manifest recovery integration still has a pending-write flag assertion, and migration 0011 SQL remains unexecuted. |
 | docs: record P-09 recipient Bookshelf picker decision | In progress | [PR #60](https://github.com/ali-peace/story-app/pull/60) (draft, `garnet/bookshelf-picker-decision`) | Docs only: PRD §9.11/§9.14, Roadmap 16, register P-09, decisions row, recovery checklist row 26. |
 | Roadmap 17: Reader-scoped Story visibility | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) (merged) | Repository-level Reader filtering for fixture, local, and Supabase reads shipped in #50. Remaining: “Your Stories” label and Player next-Story scoping, covered by draft [PR #51](https://github.com/ali-peace/story-app/pull/51) (Roadmap 1). |
 | Roadmap 18: Watercolor Garden illustrations | Not started | — (no PR yet) | design-language.md: original hand-painted garden details; palette/fonts shipped in #42, illustrations not yet. Planned in PR #48. |

@@ -157,15 +157,14 @@ for (const reuse of [false, true]) {
 // Exercise route normalization through the screen, including picker rules.
 for (const [param, picker, selected] of [
   [[bookshelfId, 'ignored'], false, bookshelfId], [['  ' + bookshelfId + '  '], false, bookshelfId],
-  [[], true], [['  '], true], [42, true], [undefined, true], [['missing', bookshelfId], false],
+  [[], false, bookshelfId], [['  '], false, bookshelfId], [42, false, bookshelfId], [undefined, false, bookshelfId], [['missing', bookshelfId], false],
 ]) {
   const session = await setup({ route: true, params: { bookshelfId: param }, shelves: [shelf, { id: 'bookshelf-second', name: 'Second Test Bookshelf' }] });
   assert.equal(!!byId(session.routeTree, 'bookshelf-picker'), picker);
   const cameraNode = nodes(session.routeTree).find(node => node.type === 'CameraRecorder');
   assert.equal(cameraNode?.props.bookshelfId, selected);
-  if (picker) {
-    await session.press('choose-bookshelf-bookshelf-second', true);
-    assert.equal(nodes(session.routeTree).find(node => node.type === 'CameraRecorder').props.bookshelfId, 'bookshelf-second');
+  if (!param || Array.isArray(param) && !param[0]?.trim()) {
+    assert.deepEqual(Array.from(cameraNode.props.initialBookshelfIds), [], 'general entry defers recipients until review');
   }
   await session.close();
 }
@@ -191,12 +190,15 @@ assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [secondShelf.id]
 picker.props.onToggle(secondShelf.id);
 await settle();
 picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
-assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [secondShelf.id], 'the last selected Bookshelf stays checked');
+assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [], 'the last selected Bookshelf can be cleared');
+assert.equal(byId(multiShelfReview.routeTree, 'finish-story').props.disabled, true, 'empty picks disable publication');
 assert.deepEqual(
   JSON.parse(await multiShelfReview.world.store.readManifest()).stories.find(story => story.id === prior.id).selectedBookshelfIds,
-  [secondShelf.id],
+  [],
   'each picker toggle is persisted on the local draft',
 );
+picker.props.onToggle(secondShelf.id);
+await settle();
 await multiShelfReview.press('finish-story', true);
 const publishedWithoutStart = JSON.parse(await multiShelfReview.world.store.readManifest()).stories
   .find(story => story.id === prior.id);
@@ -207,5 +209,10 @@ await multiShelfReview.close();
 const single = await setup({ route: true, params: { bookshelfId: [] } });
 assert.equal(nodes(single.routeTree).find(node => node.type === 'CameraRecorder').props.bookshelfId, bookshelfId, 'invalid param skips picker for one shelf');
 await single.close();
+const singleReview = await setup({ route: true, reuse: true });
+const singlePicker = nodes(singleReview.routeTree).find(node => node.type === 'BookshelfPicker');
+assert.ok(singlePicker, 'a single-shelf review still shows the picker');
+assert.deepEqual(Array.from(singlePicker.props.selectedBookshelfIds), [bookshelfId]);
+await singleReview.close();
 
 console.info('Mocked camera: native limits, segment budgets, pause/switch, lifecycle, leave/discard, replacement, process restart and route params passed.');

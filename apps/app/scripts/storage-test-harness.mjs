@@ -7,7 +7,7 @@ import ts from 'typescript';
 // Each boot has a new module cache and JS realm. Only Disk.data survives a kill.
 // Host operations are poisoned after a kill: catches/finally cannot do more IO.
 const scripts = new Map();
-for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+for (const name of ['media-sha256', 'story-backup-exclusion', 'sweep-policy', 'draft-expiry-notice', 'story-summary', 'story-title-permissions', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
   const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -218,6 +218,17 @@ function filesystem(disk) {
     get modificationTime() { return disk.op('mtime', this.uri, () => now - 3600000); }
     get lastModified() { return this.modificationTime; }
     textSync() { return disk.read(this.uri); }
+    open() {
+      let offset = 0;
+      return {
+        readBytes: length => disk.op('read-bytes', this.uri, () => {
+          if (disk.faults.has(this.uri)) throw new Error('Unreadable media');
+          const bytes = Buffer.from(disk.data.get(this.uri) ?? '');
+          const chunk = bytes.subarray(offset, offset + length); offset += chunk.length; return chunk;
+        }),
+        close: () => disk.op('close', this.uri),
+      };
+    }
     async text() { return this.textSync(); }
     write(text) { disk.write(this.uri, text); }
     delete() { disk.unlink(this.uri); }
@@ -255,7 +266,7 @@ function filesystem(disk) {
       });
     }
   }
-  return { File, Directory, Paths: { document: 'document', cache: { uri: 'cache' } } };
+  return { File, Directory, FileMode: { ReadOnly: 'r' }, Paths: { document: 'document', cache: { uri: 'cache' } } };
 }
 
 function storage(disk) {
@@ -285,9 +296,11 @@ function storage(disk) {
 
 function boot(disk) {
   const logs = [];
-  const fixtureRelationships = [];
+  const fixtureRelationships = [{ personId: 'reader-release', bookshelfId: 'bookshelf-test', status: 'active' }, { personId: 'person-aunt-sarah', bookshelfId: 'bookshelf-bitsy', status: 'active' }];
+  const fixtureBookshelves = [{ id: 'bookshelf-test', ownerId: 'person-parent' }, { id: 'bookshelf-bitsy', ownerId: 'person-parent' }];
   const context = createContext({
     __DEV__: true,
+    setTimeout,
     console: { info: (...args) => logs.push(args.join(' ')) },
     JSON: { stringify: JSON.stringify, parse: (text, reviver) => disk.parse(text, reviver) },
     ...(disk.platform === 'web' ? { window: { localStorage: storage(disk), addEventListener() {} } } : {}),
@@ -295,11 +308,18 @@ function boot(disk) {
   const modules = new Map();
   const hosts = {
     'expo-file-system': filesystem(disk),
+    expo: { requireOptionalNativeModule: () => null },
     react: { useSyncExternalStore: (_, get) => get() },
     '@react-native-async-storage/async-storage': { default: storage(disk) },
-    '@/fixtures/family': { people: [], readerRelationships: fixtureRelationships },
+    '@/fixtures/family': { people: [], bookshelves: fixtureBookshelves, readerRelationships: fixtureRelationships },
     '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': { fixtureStoryRepository: { listStories: () => [], getStory: () => undefined }, canEditStoryTitle: (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id), isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id), PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader' },
+    './story-repository': {
+      fixtureStoryRepository: { listStories: () => [], getStory: () => undefined },
+      get canEditStoryTitle() { return require('./story-title-permissions').canEditStoryTitle; },
+      get canEditStoryDetails() { return require('./story-title-permissions').canEditStoryDetails; },
+      isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id),
+      PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader',
+    },
   };
   const require = name => {
     if (hosts[name]) return hosts[name];
@@ -312,7 +332,7 @@ function boot(disk) {
     scripts.get(name).runInContext(context)(require, exports);
     return exports;
   };
-  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs, fixtureRelationships };
+  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs, fixtureRelationships, fixtureBookshelves };
 }
 
 

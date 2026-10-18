@@ -1,9 +1,12 @@
 # Supabase dev preview
 
-Roadmap 4's synthetic dev preview can upload a short recorded Story to private
+Roadmap 4's synthetic dev preview can upload the bundled sample clip to private
 Storage, publish its metadata through the Supabase StoryRepository, and read it
-from another authorized preview session. Hosted Storytime is project
-`rpnvfmdaceodbcvysdra`. These changes have not been applied to that project.
+from another authorized preview session. Camera recordings stay local. Hosted
+Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
+the 2026-10-17 local review did not verify its current schema or deployed functions.
+Compare actual history with migrations through `0010` before any rollout. See
+[the readiness checklist](../docs/operations/production-readiness.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
 
 ## App configuration
@@ -325,7 +328,10 @@ voices, child names, or family content. Keep production's gate closed.
 
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
-   applied schema. The dry run should show only the new `0008` migration. Do
+   applied schema. The dry run must match the reviewed set of missing migrations
+   through `0010`; do not assume only `0008` is pending. In particular, historical
+   notes report hosted `0009`, with `0010` still pending at that time. Verify
+   current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
    [CLI migration repair reference](https://supabase.com/docs/reference/cli/supabase-migration-repair).
 
@@ -404,9 +410,9 @@ voices, child names, or family content. Keep production's gate closed.
    before the smoke check. Open a PKCE link in the browser/app that requested
    it so its code verifier is available.
 
-8. With Mux upload still off, use the Reader's development build to add a short
-   synthetic recording (or **Use sample clip** in a development web build).
-   Confirm one hosted Story/link, its private Storage objects, and preservation
+8. With Mux upload still off, use **Use sample clip** in a development web build.
+   The current preview rejects camera media; native camera recordings stay local.
+   Confirm one hosted Story, one link per selected Bookshelf, its private Storage objects, and preservation
    of the draft on an interrupted upload. Open the same Bookshelf from an
    authorized Parent preview session and play the Story. Other Readers should
    see only their own Stories; a non-member or signed-out session sees none.

@@ -25,7 +25,6 @@ export function BookshelfPicker({
   if (reservedBookshelfId && bookshelves.some((bookshelf) => bookshelf.id === reservedBookshelfId)) {
     selected.add(reservedBookshelfId);
   }
-  const selectedCount = bookshelves.filter((bookshelf) => selected.has(bookshelf.id)).length;
 
   return (
     <View style={styles.container} testID="publish-bookshelf-picker">
@@ -42,16 +41,15 @@ export function BookshelfPicker({
         {bookshelves.map((bookshelf) => {
           const checked = selected.has(bookshelf.id);
           const isReserved = bookshelf.id === reservedBookshelfId;
-          const isLastChecked = checked && selectedCount <= 1;
-          const cannotToggle = disabled || isReserved || isLastChecked;
-          const rowDescription = isReserved || isLastChecked ? `${hintId} ${lockedHintId}` : hintId;
+          const cannotToggle = disabled || isReserved;
+          const rowDescription = isReserved ? `${hintId} ${lockedHintId}` : hintId;
           return (
             <TouchableOpacity
               key={bookshelf.id}
               testID={`bookshelf-checkbox-${bookshelf.id}`}
               accessibilityRole="checkbox"
               accessibilityLabel={bookshelf.name}
-              accessibilityHint={isReserved ? 'This Bookshelf stays selected for this Story.' : isLastChecked ? 'At least one Bookshelf must stay selected.' : undefined}
+              accessibilityHint={isReserved ? 'This Bookshelf stays selected for this Story.' : undefined}
               accessibilityState={{ checked, disabled: cannotToggle }}
               aria-checked={checked}
               aria-disabled={cannotToggle ? true : undefined}
@@ -78,10 +76,6 @@ export function BookshelfPicker({
       {reservedBookshelfId && bookshelves.some((bookshelf) => bookshelf.id === reservedBookshelfId) ? (
         <ThemedText nativeID={lockedHintId} accessible style={styles.visuallyHidden}>
           This Bookshelf stays selected for this Story.
-        </ThemedText>
-      ) : selectedCount === 1 ? (
-        <ThemedText nativeID={lockedHintId} accessible style={styles.visuallyHidden}>
-          At least one Bookshelf must stay selected.
         </ThemedText>
       ) : null}
     </View>

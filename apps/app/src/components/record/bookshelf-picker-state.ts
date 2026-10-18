@@ -20,11 +20,12 @@ export function isActiveReaderMember(
 
 /** listBookshelves is already scoped to the current viewer; role summaries mark active membership. */
 export function filterActiveReaderBookshelves(bookshelves: readonly BookshelfSummary[]): BookshelfSummary[] {
-  return bookshelves.filter((bookshelf) => bookshelf.viewerRole === 'reader');
+  return bookshelves.filter((bookshelf) => bookshelf.recordable !== false
+    && (bookshelf.viewerRole === 'reader' || bookshelf.viewerRole === 'parent'));
 }
 
 export function shouldShowBookshelfPicker(bookshelves: readonly BookshelfSummary[]): boolean {
-  return bookshelves.length > 1;
+  return bookshelves.length > 0;
 }
 
 export function initialBookshelfSelection(
@@ -35,11 +36,11 @@ export function initialBookshelfSelection(
   const availableIds = new Set(bookshelves.map((bookshelf) => bookshelf.id));
   const firstId = startedBookshelfId && availableIds.has(startedBookshelfId)
     ? startedBookshelfId
-    : bookshelves[0].id;
+    : bookshelves.length === 1 ? bookshelves[0].id : undefined;
   return firstId ? [firstId] : [];
 }
 
-/** Restore only current Reader Bookshelves; old or stale ids never stay selected. */
+/** Restore only currently recordable Bookshelves; old or stale ids never stay selected. */
 export function restoreBookshelfSelection(
   persistedBookshelfIds: readonly string[] | undefined,
   availableBookshelves: readonly BookshelfSummary[],
@@ -51,7 +52,7 @@ export function restoreBookshelfSelection(
   if (reservedBookshelfId && availableIds.has(reservedBookshelfId) && !selected.includes(reservedBookshelfId)) {
     selected.unshift(reservedBookshelfId);
   }
-  if (selected.length === 0) selected.push(...initialBookshelfSelection(availableBookshelves, startedBookshelfId));
+  if (persistedBookshelfIds === undefined && selected.length === 0) selected.push(...initialBookshelfSelection(availableBookshelves, startedBookshelfId));
   return selected;
 }
 
@@ -69,7 +70,7 @@ export function toggleBookshelfSelection(
   if (!availableIds.has(bookshelfId)) return selected;
   if (selected.includes(bookshelfId)) {
     if (bookshelfId === reservedBookshelfId) return selected;
-    return selected.length <= 1 ? selected : selected.filter((id) => id !== bookshelfId);
+    return selected.filter((id) => id !== bookshelfId);
   }
   return [...selected, bookshelfId];
 }

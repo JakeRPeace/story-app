@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
-import { Disk, boot, json, key, now, privateNote, realParse, record, normalize, testParentViewer } from './storage-test-harness.mjs';
+import { Disk, boot as bootStore, json, key, now, privateNote, realParse, record, normalize, testParentViewer } from './storage-test-harness.mjs';
+
+// Storage crash scenarios exercise authorized edits/deletions. Keep their
+// synthetic creator links explicit as application membership checks evolve.
+function boot(disk) {
+  const world = bootStore(disk);
+  for (const text of disk.data.values()) for (const story of disk.records(text)) {
+    if (typeof story.readerId === 'string' && story.readerId !== 'unknown-reader' &&
+      !world.fixtureRelationships.some(link => link.personId === story.readerId && link.bookshelfId === story.bookshelfId)) {
+      world.fixtureRelationships.push({ personId: story.readerId, bookshelfId: story.bookshelfId, status: 'active' });
+    }
+  }
+  return world;
+}
 
 function scenarios(platform) {
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
@@ -45,7 +58,10 @@ function scenarios(platform) {
     for (const id of expected) assert.ok(current.stories.some(story => story.id === id), `Expected live ${id}`);
     for (const id of absent) assert.ok(!current.stories.some(story => story.id === id), `Removed ${id}`);
     const liveOne = current.stories.find(story => story.id === one.id);
-    if (liveOne) assert.deepEqual(normalize(liveOne), one);
+    if (liveOne) {
+      const { mediaChecksums: _checksums, ...metadata } = normalize(liveOne);
+      assert.deepEqual(metadata, one);
+    }
   };
   return [
     {

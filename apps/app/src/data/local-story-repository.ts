@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { people, readerRelationships } from '@/fixtures/family';
+import { people, readerRelationships, bookshelves } from '@/fixtures/family';
 import { sampleClipByKey } from '@/fixtures/sample-media';
 import { displayStoryTitle } from './story-summary';
 import {
@@ -37,7 +37,7 @@ let pendingStoryRemovalRepair: PendingStoryRemovalRepairSummary | null = null;
 
 export type LocalStoriesSnapshot = {
   repository: LocalStoryRepository;
-  getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
+  getActiveDraft(readerId: string, bookshelfId?: string): LocalStoryRecord | undefined;
   listRecoveredRecordings(): LocalStoryRecord[];
   olderRecordingsBytes: number;
   hydrated: boolean;
@@ -189,6 +189,10 @@ export function hydrateLocalStories(): Promise<void> {
       unknownRecords = loaded.unknown;
       stories = await recoverMissingMedia(localStore, stories, unknownRecords, Date.now());
       pendingTake = localStore.readPendingTake();
+      let pendingImportVerified = false;
+      if (pendingTake?.importPath && !fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath)) {
+        pendingImportVerified = !!(await localStore.verifyClip(pendingTake.importPath) || await localStore.verifyClip(`${pendingTake.importPath}.tmp`));
+      }
       await refreshProtection();
       if (!needsCheck && !pendingTakeNeedsCheck) {
         const swept = localStore.sweepCameraCache();
@@ -198,7 +202,7 @@ export function hydrateLocalStories(): Promise<void> {
       if (!needsCheck && !pendingTakeNeedsCheck && hasDurablePendingTake && pendingTake && (
         localStore.sourceExists(localStore.pendingTakeUri(pendingTake)) ||
         (pendingTake.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
-          localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`)))
+          pendingImportVerified || localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`)))
       )) {
         await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
       }
@@ -284,11 +288,11 @@ export class DraftExistsError extends Error {
 }
 
 /** A-06: find the one active draft for a Reader on this Bookshelf. */
-const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId: string) =>
+const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId?: string) =>
   records.filter(
-    (s) => s.state === 'draft' && !s.recovered && s.readerId === readerId && s.bookshelfId === bookshelfId,
+    (s) => s.state === 'draft' && !s.recovered && s.readerId === readerId && (bookshelfId === undefined || s.bookshelfId === bookshelfId),
   ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
-export const getActiveDraft = (readerId: string, bookshelfId: string) => newestDraft(stories, readerId, bookshelfId);
+export const getActiveDraft = (readerId: string, bookshelfId?: string) => newestDraft(stories, readerId, bookshelfId);
 export const listRecoveredRecordings = () => snapshot.listRecoveredRecordings();
 
 function newDraft(readerId: string, bookshelfId: string): LocalStoryRecord {
@@ -378,7 +382,7 @@ export function dismissPendingTakeCheck(): Promise<void> {
 }
 
 /** reuseExistingDraft returns the active draft without changing its saved take. */
-export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord> {
+export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean; selectedBookshelfIds?: readonly string[] }): Promise<LocalStoryRecord> {
   return mutate(async () => {
     if (pendingTake && !stories.some((record) => record.id === pendingTake?.draftId && record.recovered)) throw new DraftExistsError();
     const previous = getActiveDraft(readerId, bookshelfId);
@@ -386,7 +390,7 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
       if (!options?.reuseExistingDraft) throw new DraftExistsError();
       return previous;
     }
-    const draft = newDraft(readerId, bookshelfId);
+    const draft = { ...newDraft(readerId, bookshelfId), ...(options?.selectedBookshelfIds !== undefined ? { selectedBookshelfIds: [...new Set(options.selectedBookshelfIds)] } : {}) };
     const replaced = stories.filter((s) => !needsCheck && s.state === 'draft' && !s.recovered &&
       s.readerId === readerId && s.bookshelfId === bookshelfId);
     await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
@@ -590,14 +594,15 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
     throw new Error('Only the assigned Reader can add this recording');
   }
   if (readerId && readerId !== draft.readerId) throw new Error('Only the Reader who recorded this Story can add it');
-  const bookshelfIds = [...new Set(options?.bookshelfIds ?? [draft.bookshelfId])];
-  const primaryId = options?.primaryBookshelfId ?? draft.bookshelfId;
+  const bookshelfIds = [...new Set(options?.bookshelfIds ?? draft.selectedBookshelfIds ?? [draft.bookshelfId])];
+  const primaryId = draft.reservedBookshelfId ?? options?.primaryBookshelfId
+    ?? (bookshelfIds.includes(draft.bookshelfId) ? draft.bookshelfId : bookshelfIds[0]);
   if (!bookshelfIds.length || !bookshelfIds.includes(primaryId)) {
     throw new Error('At least one Bookshelf must be selected');
   }
-  if (options?.bookshelfIds) {
+  {
     const targetReaderId = readerId ?? draft.readerId;
-    if (bookshelfIds.some((bookshelfId) => !readerRelationships.some((relationship) =>
+    if (bookshelfIds.some((bookshelfId) => !bookshelves.some((shelf) => shelf.id === bookshelfId && shelf.ownerId === targetReaderId) && !readerRelationships.some((relationship) =>
       relationship.personId === targetReaderId && relationship.bookshelfId === bookshelfId && relationship.status === 'active'))) {
       throw new Error('This Reader is not active on every selected Bookshelf');
     }
@@ -645,6 +650,9 @@ export function finishDraft(id: string, readerId?: string, options?: { note?: st
       const previousIds = [...new Set(existing.bookshelfIds ?? [existing.bookshelfId])];
       const requestedIds = [...new Set(options?.bookshelfIds ?? previousIds)];
       const requestedPrimaryId = options?.primaryBookshelfId ?? existing.bookshelfId;
+      if (requestedIds.some((bookshelfId) => !localBookshelfRole(bookshelfId, existing.readerId))) {
+        throw new Error('This Reader is not active on every selected Bookshelf');
+      }
       if (requestedPrimaryId === existing.bookshelfId
         && requestedIds.length === previousIds.length
         && requestedIds.every((bookshelfId) => previousIds.includes(bookshelfId))) return previousIds;
@@ -679,7 +687,7 @@ export function saveDraftBookshelfSelection(
     const draft = draftById(id);
     if (draft.readerId !== readerId) throw new Error('Only the Reader who recorded this Story can change it');
     const selectedBookshelfIds = [...new Set(bookshelfIds.filter((bookshelfId) => typeof bookshelfId === 'string'))];
-    if (JSON.stringify(draft.selectedBookshelfIds ?? []) === JSON.stringify(selectedBookshelfIds)) return;
+    if (JSON.stringify(draft.selectedBookshelfIds) === JSON.stringify(selectedBookshelfIds)) return;
     await persist(stories.map((item) => item === draft
       ? { ...item, selectedBookshelfIds, updatedAt: new Date().toISOString() }
       : item));
@@ -703,12 +711,17 @@ export function saveDraftReservedBookshelf(id: string, readerId: string, bookshe
   });
 }
 
-/** Only the Reader who recorded a saved Story may change its title; Parents stay read-only. */
+function hasActiveCreatorLink(record: LocalStoryRecord): boolean {
+  return (record.bookshelfIds ?? [record.bookshelfId]).some((id) =>
+    !!localBookshelfRole(id, record.readerId));
+}
+
+/** Only an active recorder may change their own Story, including a Parent recording as a Reader. */
 export async function updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void> {
   if (!canEditStoryTitle(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its title.');
   await mutate(async () => {
     const record = stories.find((item) => item.id === story.id && item.state === 'finished');
-    if (!record || record.readerId !== story.readerId || !canEditStoryTitle(record, viewer)) {
+    if (!record || record.readerId !== story.readerId || !canEditStoryTitle(record, viewer) || !hasActiveCreatorLink(record)) {
       throw new Error('Story unavailable to this Reader');
     }
     const nextTitle = sanitizeStoryTitle(title);
@@ -718,12 +731,12 @@ export async function updateStoryTitle(story: StoryTitleTarget, title: string | 
   });
 }
 
-/** Only the Reader who recorded a saved Story may change its local note; Parents stay read-only. */
+/** The active recorder owns the local note; other viewers remain read-only. */
 export async function updateStoryNote(story: StoryDetailsTarget, note: string, viewer: StoryViewer): Promise<void> {
   if (!canEditStoryDetails(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its note.');
   await mutate(async () => {
     const record = stories.find((item) => item.id === story.id && item.state === 'finished');
-    if (!record || record.readerId !== story.readerId || !canEditStoryDetails(record, viewer)) {
+    if (!record || record.readerId !== story.readerId || !canEditStoryDetails(record, viewer) || !hasActiveCreatorLink(record)) {
       throw new Error('Story unavailable to this Reader');
     }
     const nextNote = sanitizeStoryNote(note);
@@ -824,6 +837,12 @@ function localSummary(record: LocalStoryRecord): StorySummary {
   };
 }
 
+/** Resolve each local Bookshelf from fixture ownership and active relationships. */
+function localBookshelfRole(bookshelfId: string, personId: string): StoryViewer['role'] | undefined {
+  if (bookshelves.some((shelf) => shelf.id === bookshelfId && shelf.ownerId === personId)) return 'parent';
+  return readerRelationships.some((member) => member.bookshelfId === bookshelfId && member.personId === personId && member.status === 'active') ? 'reader' : undefined;
+}
+
 /** Capture records so each published snapshot remains consistent. */
 export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): LocalStoriesSnapshot {
   const repository: LocalStoryRepository = {
@@ -833,9 +852,9 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
     updateStoryTitle,
     updateStoryNote,
     listBookshelves(viewer) {
+      if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
       return fixtureStoryRepository.listBookshelves(viewer).map((bookshelf) => ({
         ...bookshelf,
-        viewerRole: viewer.role,
         storyCount: repository.listStories(bookshelf.id, viewer).length,
       }));
     },
@@ -843,19 +862,28 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
       return fixtureStoryRepository.getBookshelf(bookshelfId, viewer);
     },
     listStories(bookshelfId, viewer) {
+      if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
+      const role = localBookshelfRole(bookshelfId, viewer.id);
+      if (!role) return [];
+      const contextualViewer = { id: viewer.id, role };
       return [
-        ...fixtureStoryRepository.listStories(bookshelfId, viewer),
+        ...fixtureStoryRepository.listStories(bookshelfId, contextualViewer),
         ...records
-          .filter((s) => s.state === 'finished' && (s.bookshelfIds ?? [s.bookshelfId]).includes(bookshelfId) && isStoryVisibleToViewer(s.readerId, viewer))
+          .filter((s) => s.state === 'finished' && (s.bookshelfIds ?? [s.bookshelfId]).includes(bookshelfId) && isStoryVisibleToViewer(s.readerId, contextualViewer))
           .map(localSummary),
       ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
 
     getStory(id, viewer, bookshelfId) {
+      if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return undefined;
       const local = records.find((s) => s.id === id && s.state === 'finished');
       if (local) {
-        const onBookshelf = bookshelfId === undefined || (local.bookshelfIds ?? [local.bookshelfId]).includes(bookshelfId);
-        return onBookshelf && isStoryVisibleToViewer(local.readerId, viewer) ? localSummary(local) : undefined;
+        const visible = (local.bookshelfIds ?? [local.bookshelfId]).some((id) => {
+          if (bookshelfId && id !== bookshelfId) return false;
+          const role = localBookshelfRole(id, viewer.id);
+          return role && isStoryVisibleToViewer(local.readerId, { id: viewer.id, role });
+        });
+        return visible ? localSummary(local) : undefined;
       }
       return fixtureStoryRepository.getStory(id, viewer, bookshelfId);
     },

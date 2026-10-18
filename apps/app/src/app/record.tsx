@@ -15,6 +15,7 @@ import { BookshelfPicker } from '@/components/record/bookshelf-picker';
 import {
   canPublishToBookshelves,
   filterActiveReaderBookshelves,
+  initialBookshelfSelection,
   primaryBookshelfId,
   restoreBookshelfSelection,
   shouldShowBookshelfPicker,
@@ -42,27 +43,25 @@ import type { StoryType } from '@/domain/types';
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
   const insets = useSafeAreaInsets();
-  const { repository, hydrated, getActiveDraft, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
+  const { repository, hydrated, getActiveDraft, listRecoveredRecordings, pendingTake, pendingTakeWriteFailed, retryPendingTake, discardPendingTake, needsCheck } = useAppStories();
   const { session } = useAuth();
   const viewer = useMemo(() => resolveStoryViewer(session), [session]);
-  const reader = viewer?.role === 'reader' ? session?.identity : undefined;
-  const { bookshelfId: requestedBookshelfId, type: storyTypeParam } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType }>();
+  const reader = viewer ? session?.identity : undefined;
+  const { bookshelfId: requestedBookshelfId, type: storyTypeParam, draftId } = useLocalSearchParams<{ bookshelfId?: string | string[]; type?: StoryType; draftId?: string }>();
   const requestedParam = Array.isArray(requestedBookshelfId) ? requestedBookshelfId[0] : requestedBookshelfId;
   const requestedId = typeof requestedParam === 'string' ? requestedParam.trim() || undefined : undefined;
-  const bookshelfOptions = useMemo(() => viewer?.role === 'reader'
+  const bookshelfOptions = useMemo(() => viewer
     ? filterActiveReaderBookshelves(repository.listBookshelves(viewer))
     : [], [repository, viewer]);
   const initialChoice = resolveRecordingBookshelf(bookshelfOptions, requestedId);
-  const [pickedBookshelfId, setPickedBookshelfId] = useState<string>();
   const [bookshelfSelection, setBookshelfSelection] = useState<{ draftId: string; bookshelfIds: string[] }>();
   const selectedBookshelf = requestedId
     ? initialChoice.kind === 'selected' ? initialChoice.bookshelf : undefined
-    : pickedBookshelfId
-      ? bookshelfOptions.find((item) => item.id === pickedBookshelfId)
-      : initialChoice.kind === 'selected' ? initialChoice.bookshelf : undefined;
-  const shouldPickBookshelf = !requestedId && !selectedBookshelf && initialChoice.kind === 'pick';
+    : bookshelfOptions[0];
+  const initialBookshelfIds = initialBookshelfSelection(bookshelfOptions, requestedId);
   const unavailableBookshelf = !!requestedId && initialChoice.kind === 'unavailable';
-  const draft = reader && selectedBookshelf ? getActiveDraft(reader.id, selectedBookshelf.id) : undefined;
+  const recoveredDraft = reader && draftId ? listRecoveredRecordings().find((item) => item.id === draftId && item.readerId === reader.id) : undefined;
+  const draft = recoveredDraft ?? (reader && selectedBookshelf ? getActiveDraft(reader.id, requestedId ? selectedBookshelf.id : undefined) : undefined);
   const persistedBookshelfIds = draft
     ? bookshelfSelection?.draftId === draft.id
       ? bookshelfSelection.bookshelfIds
@@ -162,7 +161,7 @@ export default function RecordScreen() {
     <>
       <DraftReview
         source={getDraftPlaybackSource(draft.id)}
-        listenerName={selectedBookshelf?.childName}
+        listenerName={selectedBookshelfIds.length === 1 ? bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])?.childName : undefined}
         title={title}
         onChangeTitle={(value) => {
           setDraftTitle({ draftId: draft.id, value });
@@ -209,7 +208,11 @@ export default function RecordScreen() {
             : 'Your Story is saved on this phone.'}
       </ThemedText>
       <PlayerButton
-        label="Finish"
+        label={selectedBookshelfIds.length > 1
+          ? `Add to ${selectedBookshelfIds.length} Bookshelves`
+          : bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])
+            ? `Add to ${bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])!.name}`
+            : 'Add Story'}
         testID="finish-story"
         variant="onMediaPrimary"
         disabled={busy || !canPublishSelectedBookshelves || !primarySelectedBookshelfId}
@@ -278,7 +281,7 @@ export default function RecordScreen() {
         const created = await createDraft(
           reader.id,
           selectedBookshelf.id,
-          newTake ? { reuseExistingDraft: true } : undefined,
+          { reuseExistingDraft: newTake, selectedBookshelfIds: initialBookshelfIds },
         );
         await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
         setInterruptedReview(false);
@@ -304,26 +307,14 @@ export default function RecordScreen() {
           {!hydrated ? (
             <ThemedText>Opening your Bookshelves…</ThemedText>
           ) : !reader ? (
-            <ThemedText>Sign in as a Reader to record a Story.</ThemedText>
+            <ThemedText>Sign in to record a Story.</ThemedText>
           ) : unavailableBookshelf ? (
             <View style={styles.messageCard}>
               <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this Bookshelf.</ThemedText>
               <PlayerLinkButton href="/" label="Back to Your Library" />
             </View>
-          ) : shouldPickBookshelf ? (
-            <View style={styles.messageCard} testID="bookshelf-picker">
-              <ThemedText type="subtitle" accessibilityRole="header">Who is this Story for?</ThemedText>
-              {bookshelfOptions.map((bookshelf) => (
-                <PlayerButton
-                  key={bookshelf.id}
-                  label={bookshelf.name}
-                  testID={`choose-bookshelf-${bookshelf.id}`}
-                  onPress={() => setPickedBookshelfId(bookshelf.id)}
-                />
-              ))}
-            </View>
           ) : !selectedBookshelf ? (
-            <ThemedText>Your Bookshelves are getting ready.</ThemedText>
+            <ThemedText>You do not have a Bookshelf to record to yet.</ThemedText>
           ) : (
             <>
               <ThemedText type="title">Record a Story</ThemedText>
@@ -369,9 +360,10 @@ export default function RecordScreen() {
                     ref={recorderRef}
                     readerId={reader.id}
                     bookshelfId={selectedBookshelf.id}
-                    listenerName={selectedBookshelf.childName}
+                    listenerName={requestedId || bookshelfOptions.length === 1 ? selectedBookshelf.childName : undefined}
                     storyType={storyType}
                     reuseExistingDraft={newTake}
+                    initialBookshelfIds={initialBookshelfIds}
                     onBusyChange={setCameraBusy}
                     onCaptureActive={(active) => {
                       captureActiveRef.current = active;

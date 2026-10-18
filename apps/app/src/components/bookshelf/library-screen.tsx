@@ -78,7 +78,7 @@ export function LibraryScreen() {
                 ))}
               </View>
             )}
-            {viewer?.role === 'reader' && bookshelves.length > 0 && (
+            {viewer && bookshelves.length > 0 && (
               <PlayerLinkButton
                 href="/record"
                 label="Record a Story"

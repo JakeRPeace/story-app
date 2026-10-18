@@ -5,15 +5,19 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
+const withoutChecksums = records => records.map(({ mediaChecksums, ...record }) => record);
 const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
 const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
-  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
+  for (const name of ['media-sha256', 'story-backup-exclusion', 'sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
     await writeFile(join(directory, `${name}.mjs`), outputText
+      .replaceAll("'./media-sha256'", "'./media-sha256.mjs'")
+      .replaceAll("'./story-backup-exclusion'", "'./story-backup-exclusion.mjs'")
+      .replaceAll("'expo'", "'./expo.mjs'")
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
       .replaceAll("'./story-summary'", "'./story-summary.mjs'")
@@ -27,7 +31,11 @@ try {
   const familySource = await readFile(new URL('../src/fixtures/family.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'family.mjs'), ts.transpileModule(familySource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
+  }).outputText + `
+// Storage fixtures also have explicit contextual authorization.
+bookshelves.push({ id: 'bookshelf-test', childId: 'child-bitsy', ownerId: 'person-parent' });
+readerRelationships.push({ personId: 'reader-test', bookshelfId: 'bookshelf-test', status: 'active' });
+`);
   await writeFile(join(directory, 'fixtures.mjs'), `
 export const useSyncExternalStore = (_, get) => get();
 export const sampleClipByKey = { 'sample-recording': 1 };
@@ -45,6 +53,7 @@ export default {
   async removeItem(key) { values.delete(key); },
 };
 `);
+  await writeFile(join(directory, 'expo.mjs'), 'export const requireOptionalNativeModule = () => null;');
   globalThis.__DEV__ = false;
   // Exercise the native store with iOS-style overwrite and interrupted moves.
   await writeFile(join(directory, 'filesystem.mjs'), `
@@ -57,6 +66,7 @@ export const lastModifiedTimes = new Map();
 export let wrongSize = false;
 export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); modificationTimes.clear(); lastModifiedTimes.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
+export const FileMode = { ReadOnly: 'r' };
 export class File {
   constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
   get name() { return this.uri.split('/').at(-1); }
@@ -65,6 +75,7 @@ export class File {
   get modificationTime() { return modificationTimes.has(this.uri) ? modificationTimes.get(this.uri) : 1770000000000; }
   get lastModified() { return lastModifiedTimes.has(this.uri) ? lastModifiedTimes.get(this.uri) : this.modificationTime; }
   textSync() { events.push('read:' + this.name); if (readFaults.has(this.uri)) throw new Error('File unreadable'); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
+  open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
   write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
   delete() { events.push('delete:' + this.name); files.delete(this.uri); }
@@ -138,7 +149,7 @@ export class Directory {
   assert.equal(events.some(event => /delete:.*mp4/.test(event)), false);
   const record = { id: 'local-test', state: 'finished', media: null };
   await persistManifest(store, [record]);
-  assert.deepEqual(JSON.parse(files.get(manifest)).stories, [record]);
+  assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums([record]));
   await store.dismissRecoveryNotice(await store.recoveryIncident());
   assert.equal((await loadManifest(store)).recoveryNotice, false);
   // A different backup is a new incident even after dismissal.
@@ -316,7 +327,7 @@ export class Directory {
     assert.equal(kept.length, 1, `a partial segmented ${state} is kept`);
     assert.equal(kept[0].state, state);
     assert.deepEqual(kept[0].media, { kind: 'segments', relativePaths: [existingPart] });
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, JSON.parse(JSON.stringify(kept)));
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums(JSON.parse(JSON.stringify(kept))));
     assert.equal(mock.tombstones().includes(segmentedDraft.id), false);
     assert.equal(mock.tombstones().includes(existingPart), false);
     assert.equal(files.has(`document/${existingPart}`), true, 'surviving segments are never deleted');
@@ -429,7 +440,7 @@ export class Directory {
     assert.equal(restored.previousDurationMs, undefined);
     assert.equal(restored.note, draft.note);
     assert.equal(restored.title, draft.title);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, JSON.parse(JSON.stringify([restored])));
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums(JSON.parse(JSON.stringify([restored]))));
     assert.equal(mock.readPendingTake(), null);
     assert.equal(repo.useLocalStories().pendingTake, null);
     assert.equal(files.has(cachePath), false);
@@ -694,7 +705,7 @@ export class Directory {
     const mock = fresh([valid.media.relativePath], [[backupName, backupJson([invalid])]]);
     assert.deepEqual(await restoreFromNewestBackup(mock, [], now, 'bookshelf-test'), { restored: 0, carried: 1, unresolvedClips: 0, cleared: false });
     await clean(mock); await clean(mock);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [invalid]);
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums([invalid]));
     assert.ok(files.has('document/' + valid.media.relativePath));
     assert.equal(mock.sweepDisabled(), true);
   }
@@ -703,12 +714,12 @@ export class Directory {
     const mock = fresh([valid.media.relativePath], [[backupName, backupJson([oldDraft])]]);
     assert.equal((await restoreFromNewestBackup(mock, [], now, valid.bookshelfId)).restored, 1);
     const expected = { ...oldDraft, recovered: true, restoredAt: new Date(now).toISOString() };
-    assert.deepEqual(await clean(mock, false), [expected]);
+    assert.deepEqual(withoutChecksums(await clean(mock, false)), withoutChecksums([expected]));
     // Recovered drafts survive relaunch and cleanup long after restoration.
-    assert.deepEqual(await clean(mock), [expected]);
+    assert.deepEqual(withoutChecksums(await clean(mock)), withoutChecksums([expected]));
     assert.ok(files.has('document/' + valid.media.relativePath));
-    assert.deepEqual(await clean(mock, true, now + 60 * 86400000), [expected]);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [expected]);
+    assert.deepEqual(withoutChecksums(await clean(mock, true, now + 60 * 86400000)), withoutChecksums([expected]));
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums([expected]));
     assert.ok(files.has('document/' + valid.media.relativePath));
     assert.equal(mock.tombstones().includes(oldDraft.id), false);
     assert.equal(mock.tombstones().includes(valid.media.relativePath), false);
@@ -752,7 +763,7 @@ export class Directory {
     assert.deepEqual(await restoreFromNewestBackup(mock, [current], now, 'bookshelf-test'), { restored: 0, carried: 0, unresolvedClips: 0, cleared: false });
     assert.equal(mock.corruptBackupExists(), true); // An unused backup is never resolved.
     await clean(mock, false); await clean(mock);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [current]);
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums([current]));
   }
   {
     const mock = fresh([valid.media.relativePath], [], backupJson([valid]).replace('99', '1'));
@@ -769,6 +780,7 @@ export class Directory {
   await store.disableSweep('test');
   const expired = { ...valid, state: 'draft', createdAt: new Date(now - 15 * 86400000).toISOString(), updatedAt: new Date(now - 15 * 86400000).toISOString() };
   files.set('document/' + valid.media.relativePath, 'clip');
+  await store.verifyClip(valid.media.relativePath); // Hydrate trust before a direct cleanup call.
   assert.deepEqual(await cleanupManifest(store, [expired], [], now), []);
   assert.equal(files.has('document/' + valid.media.relativePath), false);
   assert.ok(store.tombstones().includes(expired.id) && store.tombstones().includes(valid.media.relativePath));
@@ -889,7 +901,7 @@ export class Directory {
     mock.protectedClipPaths = () => { throw error; };
     assert.equal((await loadManifest(mock)).protectionUnreadable, true);
     assert.deepEqual(await cleanupManifest(mock, [expired], [], now), [expired]);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [expired]);
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), [expired]);
     assert.equal(mock.listClipPaths().length, 2);
     assert.equal(events.some(event => /^(write|move|delete):manifest|^delete:.*\.mp4$/.test(event)), false);
   }
@@ -1055,8 +1067,8 @@ export class Directory {
     }
     events.length = 0;
     await next.discardPendingTake();
-    assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [draft]);
+    assert.deepEqual(withoutChecksums([next.getActiveDraft(valid.readerId, valid.bookshelfId)]), withoutChecksums([draft]));
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), [draft]);
     assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
     assert.equal(events.includes('delete:local-test-take.mp4'), false);
     assert.deepEqual(store.tombstones(), take.importPath ? [take.importPath] : []);
@@ -1381,14 +1393,14 @@ export class Directory {
     const owned = recordings.find(record => files.get('document/' + record.media.relativePath) === 'old protected take');
     assert.equal(owned.readerId, namedReader ? valid.readerId : 'unknown-reader');
     assert.equal(recordings.find(record => record !== owned).readerId, 'unknown-reader');
-    assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
+    assert.deepEqual(withoutChecksums([next.getActiveDraft(valid.readerId, valid.bookshelfId)]), withoutChecksums([draft]));
     assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
     next = await launch();
-    assert.deepEqual(new Set(next.listRecoveredRecordings()), new Set(recordings));
-    assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
+    assert.deepEqual(new Set(withoutChecksums(next.listRecoveredRecordings())), new Set(withoutChecksums(recordings)));
+    assert.deepEqual(withoutChecksums([next.getActiveDraft(valid.readerId, valid.bookshelfId)]), withoutChecksums([draft]));
     assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
     await assert.rejects(next.createDraft(valid.readerId, valid.bookshelfId), next.DraftExistsError);
-    assert.deepEqual(await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true }), draft);
+    assert.deepEqual(withoutChecksums([await next.createDraft(valid.readerId, valid.bookshelfId, { reuseExistingDraft: true })]), withoutChecksums([draft]));
     await assert.rejects(next.keepRecoveredRecording(owned.id, 'different-reader'), /Only the assigned Reader/);
     await assert.rejects(next.finishDraft(owned.id, 'different-reader'), /Only the assigned Reader/);
     // With no ordinary draft, assigned recovered recordings must not cause refusal.
@@ -1397,12 +1409,12 @@ export class Directory {
     await next.saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 1000);
     next = await launch();
     assert.equal(next.getActiveDraft(valid.readerId, valid.bookshelfId).id, created.id);
-    assert.deepEqual(new Set(next.listRecoveredRecordings()), new Set(recordings));
+    assert.deepEqual(new Set(withoutChecksums(next.listRecoveredRecordings())), new Set(withoutChecksums(recordings)));
     const realNow = Date.now;
     try {
       Date.now = () => now + 100 * 86400000;
       next = await launch();
-      assert.deepEqual(new Set(next.listRecoveredRecordings()), new Set(recordings));
+      assert.deepEqual(new Set(withoutChecksums(next.listRecoveredRecordings())), new Set(withoutChecksums(recordings)));
       for (const record of recordings) assert.ok(files.has('document/' + record.media.relativePath));
     } finally { Date.now = realNow; }
   }
@@ -1452,7 +1464,7 @@ export class Directory {
     const relaunched = await launch();
     await relaunched.recoverPendingTake(valid.bookshelfId);
     assert.equal(relaunched.listRecoveredRecordings().length, handled === 'retry' ? 2 : 1);
-    if (handled === 'retry') assert.deepEqual(relaunched.listRecoveredRecordings().find(record => record.id === first.id), first);
+    if (handled === 'retry') assert.deepEqual(withoutChecksums([relaunched.listRecoveredRecordings().find(record => record.id === first.id)]), withoutChecksums([first]));
     if (handled === 'add') assert.ok(relaunched.useLocalStories().repository.getStory(first.id, testParentViewer));
     const finalRecords = JSON.parse(files.get(manifest)).stories;
     assert.deepEqual(new Set(finalRecords.map(record => files.get('document/' + record.media.relativePath))), new Set(handled === 'discard' ? ['second'] : ['first', 'second']));
@@ -1553,7 +1565,7 @@ export class Directory {
     assert.equal(next.useLocalStories().pendingTakeWriteFailed, false);
     assert.equal(files.has('document/stories/pending-write-failed'), false);
     assert.equal(files.has(uri), false);
-    assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), draft);
+    assert.deepEqual(withoutChecksums([next.getActiveDraft(valid.readerId, valid.bookshelfId)]), withoutChecksums([draft]));
     assert.equal(files.get('document/' + valid.media.relativePath), 'clip');
     assert.equal(next.listRecoveredRecordings().length, action === 'retry' ? 1 : 0);
     if (action === 'retry') assert.equal(next.listRecoveredRecordings()[0].readerId, 'unknown-reader');
@@ -1952,7 +1964,7 @@ export class Directory {
       Date.now = () => Date.parse(restored.restoredAt) + 60 * 86400000;
       await repo.retryLoad();
       assert.deepEqual(repo.listRecoveredRecordings(), [restored]);
-      assert.deepEqual(JSON.parse(files.get(manifest)).stories, [restored]);
+      assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), withoutChecksums([restored]));
       assert.ok(files.has('document/' + valid.media.relativePath));
       assert.deepEqual(store.tombstones(), []);
     } finally {
@@ -2071,7 +2083,7 @@ export class Directory {
     assert.equal(files.has(aside), false);
     assert.equal(files.get(manifest), json);
     await repo.discardDraft(valid.id);
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, []);
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), []);
     assert.equal(files.has('document/' + valid.media.relativePath), false);
     assert.ok(files.has('document/' + orphan));
     await repo.retryLoad();
@@ -2116,7 +2128,7 @@ export class Directory {
     await repo.discardDraft(valid.id);
     assert.equal(files.has('document/' + valid.media.relativePath), false);
     assert.ok(files.has('document/' + older) && files.has('document/' + unknownPath));
-    assert.deepEqual(JSON.parse(files.get(manifest)).stories, [unknown]);
+    assert.deepEqual(withoutChecksums(JSON.parse(files.get(manifest)).stories), [unknown]);
   }
   for (const path of [tombstones, protection]) {
     const json = JSON.stringify({ version: 1, stories: [{ ...valid, state: 'draft' }] });
@@ -2150,6 +2162,7 @@ export class Directory {
     assert.deepEqual(store.protectedClipPaths(), []);
     assert.equal(store.olderRecordingsBytes(new Set([valid.media.relativePath])), 4);
   }
+  if (process.env.STORY_STORAGE_ONLY !== '1') {
   // Render the real screens and confirmation helpers with small host-component
   // stubs, then exercise their buttons against the real native repository.
   await writeFile(join(directory, 'ui-fixtures.mjs'), `
@@ -2192,17 +2205,17 @@ export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
   if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
   return { kind: 'unavailable' };
 };
-export const filterActiveReaderBookshelves = bookshelves => bookshelves.filter(shelf => shelf.viewerRole === 'reader');
+export const filterActiveReaderBookshelves = bookshelves => bookshelves.filter(shelf => shelf.recordable !== false && (shelf.viewerRole === 'reader' || shelf.viewerRole === 'parent'));
 export const initialBookshelfSelection = (bookshelves, startedId) => bookshelves.length
-  ? [bookshelves.some(shelf => shelf.id === startedId) ? startedId : bookshelves[0].id] : [];
+  ? bookshelves.some(shelf => shelf.id === startedId) ? [startedId] : bookshelves.length === 1 ? [bookshelves[0].id] : [] : [];
 export const restoreBookshelfSelection = (persisted, bookshelves, startedId, reservedId) => {
   const allowed = new Set(bookshelves.map(shelf => shelf.id));
   const selected = [...new Set((persisted ?? []).filter(id => allowed.has(id)))];
   if (reservedId && allowed.has(reservedId) && !selected.includes(reservedId)) selected.unshift(reservedId);
-  if (!selected.length) selected.push(...initialBookshelfSelection(bookshelves, startedId));
+  if (persisted === undefined && !selected.length) selected.push(...initialBookshelfSelection(bookshelves, startedId));
   return selected;
 };
-export const shouldShowBookshelfPicker = bookshelves => bookshelves.length > 1;
+export const shouldShowBookshelfPicker = bookshelves => bookshelves.length > 0;
 export const canPublishToBookshelves = (selected, shelves, reservedId) => selected.length > 0
   && selected.every(id => shelves.some(shelf => shelf.id === id)) && (!reservedId || selected.includes(reservedId));
 export const primaryBookshelfId = (selected, startedId, shelves, reservedId) => reservedId
@@ -2215,7 +2228,7 @@ export const toggleBookshelfSelection = (selected, id, shelves, reservedId) => {
   if (reservedId && allowed.has(reservedId) && !result.includes(reservedId)) result.unshift(reservedId);
   if (!allowed.has(id)) return result;
   if (id === reservedId) return result;
-  if (result.includes(id)) return result.length <= 1 ? result : result.filter(value => value !== id);
+  if (result.includes(id)) return result.filter(value => value !== id);
   return [...result, id];
 };
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
@@ -2379,8 +2392,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     uiState.readerId = 'person-aunt-sarah';
     assert.ok(button(Bookshelf(), `recovered-keep-${recovered.id}`));
 
-    // The general Record entry point picks among multiple Bookshelves, while
-    // a shelf-specific entry point and a single-shelf Reader skip the picker.
+    // Recording starts immediately; review owns recipient selection.
     renderSnapshot(recovering, 'bookshelf-bitsy');
     uiState.bookshelfId = '';
     const recordRepository = uiState.snapshot.repository;
@@ -2390,10 +2402,10 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     ];
     uiState.os = 'ios';
     let picker = Record();
-    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), true);
-    assert.equal(button(picker, 'choose-bookshelf-bookshelf-bitsy').props.label, "Bitsy's Bookshelf");
-    assert.equal(button(picker, 'choose-bookshelf-bookshelf-sample-b').props.label, "Sample Child B's Bookshelf");
-    assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), false);
+    assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
+    const generalCamera = nodes(picker).find(node => node.type === 'CameraRecorder');
+    assert.ok(generalCamera);
+    assert.deepEqual(generalCamera.props.initialBookshelfIds, []);
     uiState.bookshelfId = 'bookshelf-bitsy';
     picker = Record();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
@@ -2405,7 +2417,8 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
     delete globalThis.window;
   }
-  console.info('Local manifest integration tests passed');
+  }
+  console.info(process.env.STORY_STORAGE_ONLY === '1' ? 'Local manifest storage/recovery integration tests passed (UI suite excluded explicitly)' : 'Local manifest integration tests passed');
 } finally {
   await rm(directory, { recursive: true, force: true });
 }

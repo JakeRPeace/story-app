@@ -11,6 +11,8 @@ storage_image='supabase/storage-api:v1.74.0'
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
 container_started=false
+source "$script_dir/test-supabase-rls-common.sh"
+if [[ "${1:-}" == --list-suites ]]; then list_sql_suites; exit 0; fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo 'Docker is required for the direct-container Supabase RLS test.' >&2
@@ -129,27 +131,24 @@ fi
 for migration in "${migrations[@]}"; do
   echo "Applying $(basename "$migration")"
   docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$migration"
+  # Reapply at its position in history so later migrations retain ownership
+  # of any RPC they replace. Never replay 0010 over a newer migration.
+  if [[ "${migration##*/}" == 0010_story_insert_lockdown.sql ]]; then
+    echo 'Reapplying 0010_story_insert_lockdown.sql to verify idempotency'
+    docker exec -i "$container_name" psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$migration"
+    docker exec -i "$container_name" psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+      < "$repo_root/supabase/tests/migration-0010-idempotent.sql"
+  fi
 done
-
-echo 'Reapplying 0010_story_insert_lockdown.sql to verify idempotency'
-docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-  < "$repo_root/supabase/migrations/0010_story_insert_lockdown.sql"
-docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-  < "$repo_root/supabase/tests/migration-0010-idempotent.sql"
 
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
 docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
-# rls.sql includes storage-rls.sql inside its BEGIN/ROLLBACK transaction.
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/rls.sql
-echo 'storage-rls.sql: PASS (incl. 21-segment rejection)'
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-deletion.sql
-echo 'story-deletion.sql: PASS'
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-multishelf.sql
-echo 'story-multishelf.sql: PASS'
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-bookshelf-picker.sql
-echo 'story-bookshelf-picker.sql: PASS'
-docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 -f /tmp/family-story-rls-tests/story-title-owner.sql
-echo 'story-title-owner.sql: PASS'
+# Every current suite, including new migration checks, is discovered at run time.
+while IFS= read -r suite; do
+  docker exec "$container_name" psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+    -f "/tmp/family-story-rls-tests/${suite##*/}"
+  printf '%s: PASS\n' "${suite##*/}"
+done < <(list_sql_suites)
 
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"

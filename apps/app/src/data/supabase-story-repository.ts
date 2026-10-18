@@ -90,6 +90,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
     return (shelvesResult.data ?? []).map((row) => ({
       ...mapBookshelfRecord(row),
+      recordable: row.owner_id === viewer.id || !!membersResult.data?.some((member) =>
+        member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' && member.role === 'reader'),
       viewerRole: row.owner_id === viewer.id ? 'parent'
         : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role,
       storyCount: storyCounts.get(row.id) ?? 0,

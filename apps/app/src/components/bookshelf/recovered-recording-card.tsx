@@ -54,7 +54,7 @@ export function RecoveredRecordingCard({ record, number, signedInReaderId, busy,
           )}
         </>
       ) : signedInReaderId === record.readerId ? (
-        <PlayerButton label="Add" testID={`recovered-keep-${record.id}`} disabled={busy} onPress={onAdd} />
+        <PlayerButton label="Review" testID={`recovered-keep-${record.id}`} disabled={busy} onPress={onAdd} />
       ) : (
         <ThemedText>{`Waiting for ${readerName} to add this.`}</ThemedText>
       )}

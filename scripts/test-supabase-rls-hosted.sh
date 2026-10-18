@@ -6,7 +6,13 @@ project_ref="${SUPABASE_PROJECT_REF:-}"
 access_token="${SUPABASE_ACCESS_TOKEN:-}"
 timestamp="$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-tests_dir="$script_dir/../supabase/tests"
+source "$script_dir/test-supabase-rls-common.sh"
+mode="${1:---read-only}"
+case "$mode" in
+  --list-suites) list_sql_suites; exit 0 ;;
+  --read-only|--run-synthetic-suites) ;;
+  *) echo 'Usage: test-supabase-rls-hosted.sh [--read-only|--run-synthetic-suites|--list-suites]' >&2; exit 2 ;;
+esac
 
 if [[ -z "$project_ref" ]]; then
   echo 'Set SUPABASE_PROJECT_REF in the environment to the hosted project ref.' >&2
@@ -26,6 +32,7 @@ ORDER BY c.relname;"
 helpers_sql="SELECT n.nspname AS schema_name,
        p.proname AS function_name,
        p.prosecdef,
+       r.rolbypassrls AS owner_bypasses_rls,
        COALESCE(EXISTS (
          SELECT 1
          FROM unnest(COALESCE(p.proconfig, ARRAY[]::text[])) AS setting(value)
@@ -34,10 +41,13 @@ helpers_sql="SELECT n.nspname AS schema_name,
        ), false) AS empty_search_path
 FROM pg_proc AS p
 JOIN pg_namespace AS n ON n.oid = p.pronamespace
+JOIN pg_roles AS r ON r.oid = p.proowner
 WHERE n.nspname = 'private'
   AND p.proname IN ('is_current_user_bookshelf_member', 'can_current_user_access_story',
     'is_current_user_bookshelf_reader', 'can_read_story_media', 'can_write_story_media',
-    'can_publish_story_upload')
+    'can_publish_story_upload', 'lock_story_upload_reservation',
+    'cleanup_expired_story_uploads', 'enqueue_expired_story_uploads', 'finish_story_deletion',
+    'can_current_user_record_to_bookshelf')
   AND p.prokind = 'f'
 ORDER BY p.proname;"
 
@@ -132,7 +142,7 @@ query_management_api() {
   local payload
 
   payload="$(jq -cn --arg query "$sql" --argjson read_only "$read_only" '{query: $query, read_only: $read_only}' 2>/dev/null)" || return 1
-  printf 'Authorization: Bearer %s\n' "$access_token" | curl --silent --show-error --fail --request POST \
+  printf 'Authorization: Bearer %s\n' "$access_token" | curl --silent --show-error --fail --connect-timeout 10 --max-time 60 --request POST \
     --url "https://api.supabase.com/v1/projects/${project_ref}/database/query" \
     --header @- \
     --header 'Content-Type: application/json' \
@@ -152,49 +162,6 @@ query_rows() {
   ' <<<"$1" 2>/dev/null
 }
 
-# Expand psql's relative \ir directives for the Management API. This runs the
-# same rls.sql include of storage-rls.sql as the local suite; storage-rls.sql
-# chooses the correct ON CONFLICT target for either Storage objects index shape.
-# Drop ON_ERROR_STOP, which is a psql setting rather than SQL; the Management
-# API rejects a suite request when its SQL fails.
-inline_psql_includes() {
-  local source_path="$1"
-  local line include_path
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    case "$line" in
-      '\set ON_ERROR_STOP on')
-        continue
-        ;;
-      '\ir '*)
-        include_path="${line#* }"
-        inline_psql_includes "$(dirname -- "$source_path")/$include_path"
-        ;;
-      *)
-        printf '%s\n' "$line"
-        ;;
-    esac
-  done < "$source_path"
-}
-
-seed_path="$script_dir/../supabase/seed.sql"
-
-# Insert seed.sql after the first top-level "BEGIN;" line of a suite.
-inline_seed_after_begin() {
-  local suite_sql="$1"
-  [[ -r "$seed_path" ]] || { echo 'supabase/seed.sql is missing.' >&2; return 1; }
-  awk -v seed_path="$seed_path" '
-    !done && $0 ~ /^[[:space:]]*BEGIN;[[:space:]]*$/ {
-      print
-      while ((getline line < seed_path) > 0) print line
-      close(seed_path)
-      done = 1
-      next
-    }
-    { print }
-    END { if (!done) exit 3 }
-  ' <<<"$suite_sql" || { echo 'Suite has no opening BEGIN; for the seed.' >&2; return 1; }
-}
-
 run_sql_suite() {
   local source_path="$1"
   local pass_column="$2"
@@ -203,7 +170,9 @@ run_sql_suite() {
   sql="$(inline_psql_includes "$source_path")" || return 1
   # Hosted has no seed.sql applied: inline the synthetic seed right after the
   # suite's opening BEGIN; so it rolls back with the suite's transaction.
-  sql="$(inline_seed_after_begin "$sql")" || return 1
+  if [[ "${source_path##*/}" != migration-*.sql ]]; then
+    sql="$(inline_seed_after_begin "$sql")" || return 1
+  fi
   sql+=$'\nSELECT true AS '
   sql+="$pass_column"
   sql+=$';\n'
@@ -265,14 +234,18 @@ if [[ "$can_query" == true ]]; then
   if response="$(query_management_api "$helpers_sql")" && rows="$(query_rows "$response")"; then
     status="$(jq -r '
       def is_true: . == true or . == "true" or . == "t";
-      if type != "array" or length != 6 then false
+      if type != "array" or length != 11 then false
       else
         (map(.function_name // .proname) | sort)
           == (["can_current_user_access_story", "is_current_user_bookshelf_member", "is_current_user_bookshelf_reader",
-            "can_read_story_media", "can_write_story_media", "can_publish_story_upload"] | sort)
+            "can_read_story_media", "can_write_story_media", "can_publish_story_upload",
+            "lock_story_upload_reservation", "cleanup_expired_story_uploads",
+            "enqueue_expired_story_uploads", "finish_story_deletion",
+            "can_current_user_record_to_bookshelf"] | sort)
         and all(.[];
           (.schema_name == "private" or .nspname == "private")
           and ((if has("prosecdef") then .prosecdef else .security_definer end) | is_true)
+          and (.owner_bypasses_rls | is_true)
           and ((if has("empty_search_path") then .empty_search_path else .has_empty_search_path end) | is_true)
         )
       end
@@ -329,7 +302,10 @@ if [[ "$can_query" == true ]]; then
   rows=""
   if response="$(query_management_api "$bucket_sql" true)" && rows="$(query_rows "$response")"; then
     if jq -er --arg timestamp "$timestamp" '
-      if type == "array" and length == 1 and .[0].id == "story-media" then
+      if type == "array" and length == 1 and .[0].id == "story-media"
+        and (.[0].public == false or .[0].public == "false" or .[0].public == "f")
+        and (.[0].file_size_limit | tonumber) == 52428800
+        and .[0].allowed_mime_types == ["video/mp4"] then
         .[0] | [
           "rls-storage-bucket story-media",
           ("public=" + (.public | tostring)),
@@ -348,46 +324,47 @@ if [[ "$bucket_ok" != true ]]; then
   printf 'rls-storage-bucket story-media failed timestamp=%s\n' "$timestamp"
 fi
 
+# Read-only mode never sends fixture SQL, grants, DDL, or migration replays.
+if [[ "$mode" == --read-only ]]; then
+  metadata_ok=false
+  if [[ "$can_query" == true ]] && response="$(query_management_api "$(cat "$tests_dir/verification/hosted-metadata.sql")" true)" \
+    && rows="$(query_rows "$response")"; then
+    # The SQL produces only safe metadata. Still select allowed fields rather
+    # than printing an arbitrary response or scheduler command/header text.
+    if jq -ce 'if length == 1
+      and (.[0].migration_versions | type == "array" and length > 0 and all(.[]; type == "string" and test("^[0-9]+$")))
+      and (.[0].cleanup_cron_available | type == "boolean")
+      and (.[0].pg_net_installed | type == "boolean")
+      and (.[0].cleanup_rpc_count | type == "number")
+      and (.[0].private_helper_count | type == "number")
+      then .[0] | {
+      migration_versions, cleanup_cron_available, cleanup_job_count,
+      cleanup_active_15_minute_jobs, cleanup_header_job_count,
+      cleanup_sweep_body_job_count, pg_net_installed,
+      cleanup_rpc_count, private_helper_count
+    } else error("unexpected metadata shape") end' <<<"$rows" 2>/dev/null; then
+      metadata_ok=true
+    fi
+  fi
+  printf 'hosted-read-only metadata=%s behavior_suites=NOT_RUN timestamp=%s\n' "$metadata_ok" "$timestamp"
+  [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && "$metadata_ok" == true ]]
+  exit
+fi
+
+all_suites_ok=true
 rls_suite_ok=false
-if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/rls.sql" rls_checks_passed; then
-  rls_suite_ok=true
-  echo 'rls.sql: PASS'
-  echo 'storage-rls.sql: PASS (incl. 21-segment rejection)'
-else
-  echo 'rls.sql: FAIL' >&2
-  echo 'storage-rls.sql: FAIL' >&2
-fi
-
-story_deletion_ok=false
-if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-deletion.sql" story_deletion_checks_passed; then
-  story_deletion_ok=true
-  echo 'story-deletion.sql: PASS'
-else
-  echo 'story-deletion.sql: FAIL' >&2
-fi
-
-story_multishelf_ok=false
-if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-multishelf.sql" story_multishelf_checks_passed; then
-  story_multishelf_ok=true
-  echo 'story-multishelf.sql: PASS'
-else
-  echo 'story-multishelf.sql: FAIL' >&2
-fi
-
-story_bookshelf_picker_ok=false
-if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-bookshelf-picker.sql" story_bookshelf_picker_checks_passed; then
-  story_bookshelf_picker_ok=true
-  echo 'story-bookshelf-picker.sql: PASS'
-else
-  echo 'story-bookshelf-picker.sql: FAIL' >&2
-fi
-story_title_owner_ok=false
-if [[ "$can_query" == true ]] && run_sql_suite "$tests_dir/story-title-owner.sql" story_title_owner_checks_passed; then
-  story_title_owner_ok=true
-  echo 'story-title-owner.sql: PASS'
-else
-  echo 'story-title-owner.sql: FAIL' >&2
-fi
+while IFS= read -r suite; do
+  if [[ "$can_query" == true ]] && run_sql_suite "$suite" suite_checks_passed; then
+    printf '%s: PASS\n' "${suite##*/}"
+    if [[ "${suite##*/}" == rls.sql ]]; then
+      rls_suite_ok=true
+      echo 'storage-rls.sql: PASS (included by rls.sql)'
+    fi
+  else
+    all_suites_ok=false
+    printf '%s: FAIL\n' "${suite##*/}" >&2
+  fi
+done < <(list_sql_suites)
 
 if [[ "$rls_suite_ok" == true ]]; then
   printf 'rls-storage ok bucket=private member_read=allowed nonmember_read=denied nonowner_write=denied anon_read=denied retry=one-story timestamp=%s\n' "$timestamp"
@@ -396,8 +373,7 @@ else
 fi
 
 if [[ "$rls_ok" == true && "$helpers_ok" == true && "$grants_ok" == true && "$bucket_ok" == true && \
-  "$rls_suite_ok" == true && "$story_deletion_ok" == true && "$story_multishelf_ok" == true && \
-  "$story_bookshelf_picker_ok" == true && "$story_title_owner_ok" == true ]]; then
+  "$all_suites_ok" == true && "$rls_suite_ok" == true ]]; then
   printf 'rls-check ok timestamp=%s\n' "$timestamp"
 else
   printf 'rls-check failed timestamp=%s\n' "$timestamp"

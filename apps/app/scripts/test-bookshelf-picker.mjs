@@ -20,18 +20,24 @@ try {
     { id: 'shelf-b', name: "Wren's Bookshelf", viewerRole: 'reader' },
     { id: 'shelf-parent', name: "Sample Parent's Bookshelf", viewerRole: 'parent' },
     { id: 'shelf-unassigned', name: 'Unassigned Bookshelf' },
+    { id: 'shelf-other-parent', name: 'Other Parent Bookshelf', viewerRole: 'parent', recordable: false },
   ];
   assert.deepEqual(state.initialBookshelfSelection(shelves, 'shelf-b'), ['shelf-b'],
     'the Bookshelf the Reader started from is selected by default');
-  assert.deepEqual(state.initialBookshelfSelection(shelves, 'missing'), ['shelf-a'],
-    'an unavailable starting id falls back to the first available Bookshelf');
-  assert.deepEqual(state.filterActiveReaderBookshelves(shelves).map(shelf => shelf.id), ['shelf-a', 'shelf-b'],
-    'only Bookshelves marked as active Reader memberships are shown');
+  assert.deepEqual(state.initialBookshelfSelection(shelves, 'missing'), [],
+    'an unavailable starting id does not choose a recipient');
+  assert.deepEqual(state.filterActiveReaderBookshelves(shelves).map(shelf => shelf.id), ['shelf-a', 'shelf-b', 'shelf-parent'],
+    'active Readers and owned Parent Bookshelves are shown');
   const eligibleBookshelves = state.filterActiveReaderBookshelves(shelves);
   assert.deepEqual(state.restoreBookshelfSelection(['shelf-b', 'shelf-old'], eligibleBookshelves, 'shelf-a'), ['shelf-b'],
     'restored selection drops Bookshelves that are no longer active Reader memberships');
-  assert.deepEqual(state.restoreBookshelfSelection(['shelf-old'], eligibleBookshelves, 'shelf-a'), ['shelf-a'],
-    'restored selection falls back to the starting Bookshelf when no saved id remains eligible');
+  assert.deepEqual(state.restoreBookshelfSelection(['shelf-old'], eligibleBookshelves, 'shelf-a'), [],
+    'restored selection does not fall back to the starting Bookshelf when no saved id remains eligible');
+
+  assert.deepEqual(state.initialBookshelfSelection(eligibleBookshelves), [], 'general entry has no multiple-shelf preselection');
+  assert.deepEqual(state.initialBookshelfSelection([shelves[0]]), ['shelf-a'], 'one eligible shelf is preselected');
+  assert.deepEqual(state.restoreBookshelfSelection([], eligibleBookshelves, 'shelf-a'), [], 'an explicit empty pick is preserved');
+  assert.equal(state.canPublishToBookshelves(['shelf-b'], eligibleBookshelves, 'shelf-old'), false, 'a lost reserved shelf blocks publishing');
 
   const memberships = [
     { personId: 'reader-a', bookshelfId: 'shelf-a', status: 'active', role: 'reader' },
@@ -49,13 +55,13 @@ try {
   assert.equal(state.isActiveReaderMember('reader-a', 'shelf-a', memberships.filter(item => item.personId !== 'reader-a')), false,
     'another Reader membership cannot grant access');
 
-  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-a', eligibleBookshelves), ['shelf-a'],
-    'the final selected Bookshelf cannot be unchecked');
+  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-a', eligibleBookshelves), [],
+    'the final selection can be cleared before publishing');
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-b', eligibleBookshelves), ['shelf-a', 'shelf-b']);
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-b', eligibleBookshelves), ['shelf-a']);
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-a', eligibleBookshelves), ['shelf-b'],
     'the starting Bookshelf can be unchecked when another remains selected');
-  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-parent', eligibleBookshelves), ['shelf-a'],
+  assert.deepEqual(state.toggleBookshelfSelection(['shelf-a'], 'shelf-unassigned', eligibleBookshelves), ['shelf-a'],
     'a Bookshelf outside the Reader membership list cannot be selected');
   assert.deepEqual(state.toggleBookshelfSelection(['shelf-a', 'shelf-b'], 'shelf-a', eligibleBookshelves, 'shelf-a'), ['shelf-a', 'shelf-b'],
     'the reserved primary Bookshelf cannot be unchecked');
@@ -74,7 +80,7 @@ try {
   assert.equal(state.primaryBookshelfId(['shelf-c', 'shelf-b'], 'shelf-a', displayOrderedShelves), 'shelf-b',
     'otherwise the first selected Bookshelf in display order is primary');
   assert.equal(state.primaryBookshelfId([], 'shelf-a', displayOrderedShelves), undefined);
-  assert.equal(state.shouldShowBookshelfPicker([shelves[0]]), false, 'one Bookshelf skips the picker');
+  assert.equal(state.shouldShowBookshelfPicker([shelves[0]]), true, 'one Bookshelf still shows the picker');
   assert.equal(state.shouldShowBookshelfPicker(shelves.slice(0, 2)), true);
 
   const componentSource = await readFile(new URL('../src/components/record/bookshelf-picker.tsx', import.meta.url), 'utf8');
@@ -133,13 +139,13 @@ try {
     onToggle: id => toggled.push(id),
   });
   const lastChecked = nodes(lastTree).find(node => node.props?.testID === 'bookshelf-checkbox-shelf-a');
-  assert.equal(lastChecked.props.accessibilityState.disabled, true);
-  assert.equal(lastChecked.props['aria-disabled'], true);
-  assert.equal(lastChecked.props.accessibilityHint, 'At least one Bookshelf must stay selected.');
+  assert.equal(lastChecked.props.accessibilityState.disabled, false);
+  assert.equal(lastChecked.props['aria-disabled'], undefined);
+  assert.equal(lastChecked.props.accessibilityHint, undefined);
   assert.equal(lastChecked.props.disabled, undefined, 'the last checked box stays focusable');
   const lockedBeforePress = [...toggled];
   lastChecked.props.onPress();
-  assert.deepEqual(toggled, lockedBeforePress, 'pressing the locked box does not toggle it');
+  assert.deepEqual(toggled, [...lockedBeforePress, 'shelf-a'], 'the last choice can be cleared');
 
   const reservedTree = exports.BookshelfPicker({
     bookshelves: shelves.slice(0, 2),

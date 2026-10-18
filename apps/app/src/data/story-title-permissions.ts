@@ -17,7 +17,7 @@ export function canEditStoryDetails(
   story: Pick<StoryDetailsTarget, 'readerId'> | null | undefined,
   viewer: StoryTitleViewer | null | undefined,
 ): boolean {
-  return !!story && !!viewer && viewer.role === 'reader' && !!viewer.id && story.readerId === viewer.id;
+  return !!story && !!viewer && (viewer.role === 'reader' || viewer.role === 'parent') && !!viewer.id && story.readerId === viewer.id;
 }
 
 /** Only the Reader who created a Story may edit its optional title. */

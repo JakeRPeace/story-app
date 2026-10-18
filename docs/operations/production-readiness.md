@@ -1,0 +1,57 @@
+# Production readiness
+
+Status: **not ready for real family data**. This is an execution checklist,
+not a certification. Jake and Ali own operations (P-06); assign a primary and
+backup for each duty before production. No production credentials, migration,
+deployment, or schedule was changed by the 2026-10-17 local baseline.
+
+## Evidence register
+
+For each check, record date, source commit, environment/project, operator,
+result, and an evidence location. Evidence uses synthetic IDs and status codes;
+exclude names, notes, titles, media URLs, authentication links, and secret values.
+
+| Gate | Evidence required | Current evidence |
+|---|---|---|
+| Local app | Locked install, typecheck, strict lint, export, sweep, dev-login stripping, browser smoke | [Local baseline](../testing/local-baseline-2026-10-17.md); passed with runtime caveat. |
+| Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Not run in this checkout; Docker socket denied. Prior runs are historical, not current hosted proof. |
+| Hosted schema | Actual history/schema reconciled through 0010; reviewed dry run | Not verified. |
+| Hosted media | Authorized cross-session sample publication/playback; denied other-family access; safe retry | Not verified. |
+| Cleanup | Deployed handler, configured secret names, 15-minute sweep, retry/abandonment alert, due-time purge | Not verified. |
+| Native auth/links | Physical-device session persistence, sign-out, cold/warm callbacks; correct platform associations | Not verified; Apple Team ID/AASA remains deferred. |
+| Native media | Recovery checklist, measured recording limits, checksum work, physical-iPhone backup exclusion | Not complete. |
+| Browser/accessibility | Chrome/Safari/Firefox, keyboard, text scaling, screen readers | Chrome baseline smoke only; full matrix outstanding. |
+| Backup/restore | Plan capability and vendor windows confirmed; tombstone replay before serving restored data | Not verified; see [restore runbook](backup-restore.md). |
+| Privacy | Freya/counsel/A-08, processor terms, US region, written deletion/backup windows, request rehearsal | Not complete; see [privacy runbook](privacy-requests.md). |
+| Release/incident | Named owners, support inbox, alert routing, rollback and rotation rehearsal | Not complete; see [release runbook](release-and-incident.md). |
+
+## Synthetic hosted verification sequence
+
+1. Confirm the intended project and US region through authorized tooling.
+   Read actual migration history and compare schema before repairing history.
+   Do not assume a dated handoff's expected migration list still applies.
+2. Compare history against every checked-in migration through `0010`. In
+   particular, check 0008 deletion, 0009 multi-Bookshelf publication, and 0010
+   direct-insert lockdown/note-column removal. Review `db push --dry-run`;
+   apply only the reviewed missing migrations. Never reset a hosted database.
+3. Run the local SQL suites, then the explicit-project hosted helper. Confirm
+   it exercises Storage, deletion, multi-Bookshelf publication, picker, and
+   owner-only title checks. Synthetic fixtures must roll back.
+4. Follow [Supabase deployment instructions](../../supabase/README.md) for
+   function configuration and scheduling. Mux stays off for the Storage preview.
+   Confirm the cleanup handler rejects missing/incorrect cron credentials.
+5. Provision synthetic sessions using authorized test tooling. Hosted preview
+   uploads accept **Use sample clip** only; camera recordings stay local.
+   Publish to two active Reader Bookshelves; retry without duplicate media or
+   links. Verify the appropriate Parents can play and an unrelated account cannot.
+6. Interrupt a sample upload and retry. The local draft must survive failure;
+   finalization must precede draft disposal. Sign-out must clear remote views.
+7. Verify Reader delete, Parent unlink/restore, last-link deletion, reservation
+   expiry, and due-time cleanup with synthetic fixtures. Use local SQL tests
+   for time manipulation; never advance or mass-edit production timestamps.
+8. Record evidence and unresolved failures. Keep production's committed hosted
+   gate closed until the full register is satisfied and reviewed.
+
+The current Story cleanup tombstone queue is not by itself a disaster-recovery
+deletion ledger: completed rows are eventually purged. The restore design must
+cover deletion events newer than the backup even after queue rows expire.

@@ -14,7 +14,8 @@ export async function submitStory(
   },
 ): Promise<StoryPublishResult> {
   const bookshelfIds = [...new Set(options?.bookshelfIds ?? draft.selectedBookshelfIds ?? [draft.bookshelfId])];
-  const bookshelfId = draft.reservedBookshelfId ?? options?.primaryBookshelfId ?? draft.bookshelfId;
+  const bookshelfId = draft.reservedBookshelfId ?? options?.primaryBookshelfId
+    ?? (bookshelfIds.includes(draft.bookshelfId) ? draft.bookshelfId : bookshelfIds[0]);
   if (!bookshelfIds.length || !bookshelfIds.includes(bookshelfId)) {
     throw new Error('At least one Bookshelf must be selected');
   }

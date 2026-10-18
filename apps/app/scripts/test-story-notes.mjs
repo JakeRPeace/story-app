@@ -8,6 +8,10 @@ import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'story-notes-'));
 const originalWindow = globalThis.window;
+// These synthetic browser hosts exercise the CAS fallback; do not borrow Node's
+// process-scoped navigator.locks, which can outlive rejected fixture writes.
+const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+Object.defineProperty(globalThis, 'navigator', { configurable: true, value: undefined });
 const originalDev = globalThis.__DEV__;
 const consoles = new Map();
 const logs = [];
@@ -17,12 +21,15 @@ const testParentViewer = { id: 'person-parent', role: 'parent' };
 const readerViewerFor = record => ({ id: record.readerId, role: 'reader' });
 try {
   // Use real repositories and both stores, with only platform hosts replaced.
-  for (const name of ['sweep-policy', 'draft-expiry-notice', 'story-summary', 'story-title-permissions', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
+  for (const name of ['media-sha256', 'story-backup-exclusion', 'sweep-policy', 'draft-expiry-notice', 'story-summary', 'story-title-permissions', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository', 'story-repository']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
     const { outputText } = ts.transpileModule(source, {
       compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
     });
     await writeFile(join(directory, `${name}.mjs`), outputText
+      .replaceAll("'./media-sha256'", "'./media-sha256.mjs'")
+      .replaceAll("'./story-backup-exclusion'", "'./story-backup-exclusion.mjs'")
+      .replaceAll("'expo'", "'./expo.mjs'")
       .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
       .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
       .replaceAll("'./story-summary'", "'./story-summary.mjs'")
@@ -36,6 +43,7 @@ try {
       .replaceAll("'react'", "'./react.mjs'")
       .replaceAll("'expo-file-system'", "'./filesystem.mjs'"));
   }
+  await writeFile(join(directory, 'expo.mjs'), 'export const requireOptionalNativeModule = () => null;');
   const family = await readFile(new URL('../src/fixtures/family.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'family.mjs'), ts.transpileModule(family, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -53,6 +61,7 @@ export default {
   await writeFile(join(directory, 'filesystem.mjs'), `
 export const files = new Map(), writeFaults = new Set(), readFaults = new Set(), deleteFaults = new Set();
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
+export const FileMode = { ReadOnly: 'r' };
 export class File {
   constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
   get name() { return this.uri.split('/').at(-1); }
@@ -61,6 +70,7 @@ export class File {
   get modificationTime() { return Date.now(); }
   get lastModified() { return Date.now(); }
   textSync() { if (readFaults.has(this.uri)) throw new Error('Read failed'); if (!this.exists) throw new Error('Missing file'); return files.get(this.uri); }
+  open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
   write(text) { if (writeFaults.has(this.uri)) throw new Error('Write failed'); files.set(this.uri, text); }
   delete() { if (deleteFaults.has(this.uri)) throw new Error('Delete failed'); files.delete(this.uri); }
@@ -909,6 +919,8 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
   for (const [name, original] of consoles) console[name] = original;
   if (originalWindow === undefined) delete globalThis.window; else globalThis.window = originalWindow;
   if (originalDev === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = originalDev;
+  if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+  else delete globalThis.navigator;
   await rm(directory, { recursive: true, force: true });
 }
 console.info('Story note/title migration, owner-only detail editing, backup exclusion and review UI tests passed (native + web)');

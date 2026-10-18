@@ -11,6 +11,27 @@ BEGIN
     RAISE EXCEPTION 'Migration 0010 must remove table and column Story INSERT privileges';
   END IF;
 
+  -- Check every extant column, not only the original 0010 grant list.
+  IF EXISTS (
+    SELECT 1 FROM information_schema.columns c
+    WHERE c.table_schema = 'public' AND c.table_name = 'stories'
+      AND (pg_catalog.has_column_privilege('authenticated', 'public.stories', c.column_name, 'INSERT')
+        OR pg_catalog.has_column_privilege('anon', 'public.stories', c.column_name, 'INSERT'))
+  ) OR pg_catalog.has_table_privilege('anon', 'public.stories', 'INSERT') THEN
+    RAISE EXCEPTION 'Migration 0010 must deny all client Story INSERT privileges';
+  END IF;
+
+  IF NOT pg_catalog.has_function_privilege('authenticated',
+      'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE')
+     OR NOT pg_catalog.has_function_privilege('authenticated',
+      'public.publish_story_upload(uuid,text[],text,text)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('anon',
+      'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE')
+     OR pg_catalog.has_function_privilege('anon',
+      'public.publish_story_upload(uuid,text[],text,text)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Publish RPCs must allow authenticated execution and deny anon execution';
+  END IF;
+
   IF EXISTS (
     SELECT 1 FROM pg_catalog.pg_policies AS p
     WHERE p.schemaname = 'public' AND p.tablename = 'stories'

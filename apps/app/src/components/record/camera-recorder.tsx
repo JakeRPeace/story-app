@@ -36,13 +36,14 @@ type CameraRecorderProps = {
   listenerName?: string;
   storyType?: StoryType;
   reuseExistingDraft?: boolean;
+  initialBookshelfIds?: readonly string[];
   onBusyChange: (busy: boolean) => void;
   onCaptureActive: (active: boolean) => void;
   onSaved: (result: { interrupted: boolean }) => void;
 };
 
 export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderProps>(function CameraRecorder(
-  { readerId, bookshelfId, listenerName: listenerNameProp, storyType, reuseExistingDraft, onBusyChange, onCaptureActive, onSaved },
+  { readerId, bookshelfId, listenerName: listenerNameProp, storyType, reuseExistingDraft, initialBookshelfIds, onBusyChange, onCaptureActive, onSaved },
   forwardedRef,
 ) {
   const { needsCheck, getActiveDraft } = useLocalStories();
@@ -301,7 +302,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
       const limit = minutes * 60;
       if (minutes < 30) setStorageNote(`Your phone is almost full. You can record about ${minutes} minutes.`);
       setMaxDuration(limit);
-      draft = await createDraft(readerId, bookshelfId, reuseExistingDraft ? { reuseExistingDraft: true } : undefined);
+      draft = await createDraft(readerId, bookshelfId, { reuseExistingDraft, selectedBookshelfIds: initialBookshelfIds });
       completedDurationRef.current = 0;
       setElapsedMs(0);
       await lockCurrentOrientation();
@@ -528,7 +529,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   const remainingSeconds = Math.max(0, maxDuration - elapsedSeconds);
   const timeWarning = recording && recordingWarning(maxDuration, elapsedSeconds);
   const showSetup = !captureActive && !pendingTake;
-  const listenerName = listenerNameProp?.trim() || 'Bitsy';
+  const listenerName = listenerNameProp?.trim() || 'Your listener';
   const bookReading = storyType === 'book-reading';
   const instructions = bookReading
     ? `Hold your book however feels natural. We recommend turning your phone sideways so ${listenerName} can see both you and the pages.`
