@@ -10,6 +10,7 @@ import {
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedSampleModule } from './hosted-preview';
+import { muxUploader } from './mux-upload';
 import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
 
@@ -17,6 +18,9 @@ const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, pr
 const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key)';
 
 type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key: string | null };
+
+const MUX_STATUS_POLL_INTERVAL_MS = 2000;
+const MUX_STATUS_POLL_TIMEOUT_MS = 3 * 60 * 1000;
 
 async function readerProfileMap(client: Awaited<ReturnType<typeof getSupabaseClient>>, rows: SupabaseStoryRecord[]) {
   const userIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => !!id))];
@@ -42,8 +46,92 @@ function applyReaderProfile(summary: StorySummary, profile?: SupabaseReaderProfi
   };
 }
 
+async function waitForMuxPublication(
+  client: Awaited<ReturnType<typeof getSupabaseClient>>,
+  storyId: string,
+  requestedBookshelfIds: string[],
+): Promise<StoryPublishResult> {
+  const deadline = Date.now() + MUX_STATUS_POLL_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    try {
+      const { data, error } = await client.functions.invoke('mux-upload-status', { body: { storyId } });
+      if (error || !data || !['waiting', 'processing', 'ready', 'errored'].includes(data.status)) throw new Error();
+      if (data.status === 'errored') throw new Error();
+      if (data.status === 'ready') {
+        if (data.storyId !== storyId || !Array.isArray(data.linkedBookshelfIds) || !data.linkedBookshelfIds.length ||
+          data.linkedBookshelfIds.some((id: unknown) => typeof id !== 'string' || !requestedBookshelfIds.includes(id)) ||
+          new Set(data.linkedBookshelfIds).size !== data.linkedBookshelfIds.length) throw new Error();
+        return { storyId, linkedBookshelfIds: data.linkedBookshelfIds as string[] };
+      }
+    } catch {
+      throw new Error('Your Story is still here. Please try again.');
+    }
+    await new Promise((resolve) => setTimeout(resolve, MUX_STATUS_POLL_INTERVAL_MS));
+  }
+  throw new Error('Your Story is still here. Please try again.');
+}
+
+async function uploadWithMux(
+  client: Awaited<ReturnType<typeof getSupabaseClient>>,
+  upload: StoryMediaUpload,
+  storyId: string,
+  bookshelfIds: string[],
+  reservationBookshelfId: string,
+): Promise<StoryPublishResult> {
+  if (upload.fileCount !== 1) throw new Error('Your Story is still here. Please try again.');
+  const directUpload = await muxUploader.createUpload({
+    bookshelfId: reservationBookshelfId,
+    bookshelfIds,
+    storyId,
+    storyTitle: sanitizeStoryTitle(upload.title),
+  });
+  if (!directUpload.alreadyUploaded) {
+    const bytes = await upload.readFile(0);
+    if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
+    const response = await fetch(directUpload.url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'video/mp4' },
+      body: bytes,
+    });
+    if (!response.ok) throw new Error();
+  }
+  return waitForMuxPublication(client, storyId, bookshelfIds);
+}
+
+async function addMuxProviders(
+  client: Awaited<ReturnType<typeof getSupabaseClient>>,
+  rows: SupabaseStoryRecord[],
+): Promise<SupabaseStoryRecord[]> {
+  // Keep default Storage reads compatible until migration 0013 is deployed and
+  // the Mux preview switch is intentionally enabled.
+  if (process.env.EXPO_PUBLIC_MUX_UPLOAD !== 'on' || !rows.length) return rows;
+  const ids = [...new Set(rows.map((row) => row.id))];
+  const { data, error } = await client.from('stories').select('id, media_provider').in('id', ids);
+  if (error) throw new Error('Could not load Story media');
+  const providers = new Map((data ?? []).map((row) => [row.id, row.media_provider]));
+  return rows.map((row) => ({ ...row, media_provider: providers.get(row.id) }));
+}
+
 async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderProfile): Promise<StorySummary> {
   const summary = applyReaderProfile(mapStoryRecord(row), profile);
+  if (row.media_provider === 'mux') {
+    const refreshPlayback = async () => {
+      try {
+        const client = await getSupabaseClient();
+        const { data, error } = await client.functions.invoke('mux-playback-token', { body: { storyId: row.id } });
+        const source = typeof data?.source === 'string' ? new URL(data.source) : undefined;
+        const expiresAt = data?.expiresAt;
+        if (error || !source || source.protocol !== 'https:' || source.hostname !== 'stream.mux.com' ||
+          !source.pathname.endsWith('.m3u8') || !source.searchParams.has('token') ||
+          typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error();
+        return { source: source.toString(), expiresAt };
+      } catch {
+        throw new Error('Could not open this Story media');
+      }
+    };
+    const signed = await refreshPlayback();
+    return { ...summary, playbackSource: signed.source, playbackExpiresAt: signed.expiresAt, refreshPlayback };
+  }
   if (!row.media_paths?.length) return summary;
   const paths = row.media_paths;
   // Every refresh signs under the current session/RLS, never a service role.
@@ -142,8 +230,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const storyValue = (link as SupabaseStoryLinkRecord).stories;
       return Array.isArray(storyValue) ? storyValue[0] : storyValue;
     }).filter((row): row is SupabaseStoryRecord => !!row);
-    const profiles = await readerProfileMap(client, rows);
-    return rows
+    const playableRows = await addMuxProviders(client, rows);
+    const profiles = await readerProfileMap(client, playableRows);
+    return playableRows
       .map((row) => applyReaderProfile(mapStoryRecord(row), profiles.get(row.created_by ?? '')))
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   },
@@ -162,8 +251,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const linked = data as SupabaseStoryLinkRecord | null;
       const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
       if (!row) return undefined;
-      const profiles = await readerProfileMap(client, [row]);
-      return playableStory(row, profiles.get(row.created_by ?? ''));
+      const [playableRow] = await addMuxProviders(client, [row]);
+      const profiles = await readerProfileMap(client, [playableRow]);
+      return playableStory(playableRow, profiles.get(playableRow.created_by ?? ''));
     }
     const { data, error } = await client
       .from('stories')
@@ -173,8 +263,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
     if (error) throw new Error('Could not load this Story');
     if (!data) return undefined;
-    const profiles = await readerProfileMap(client, [data]);
-    return playableStory(data, profiles.get(data.created_by ?? ''));
+    const [playableRow] = await addMuxProviders(client, [data]);
+    const profiles = await readerProfileMap(client, [playableRow]);
+    return playableStory(playableRow, profiles.get(playableRow.created_by ?? ''));
   },
 
   async publishStory(upload): Promise<StoryPublishResult> {
@@ -210,14 +301,24 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         return { storyId, linkedBookshelfIds: linkedBookshelfIds as string[] };
       };
 
-      const existing = await client.from('stories').select('id').eq('id', storyId).maybeSingle();
+      const muxEnabled = process.env.EXPO_PUBLIC_MUX_UPLOAD === 'on';
+      const existing = muxEnabled
+        ? await client.from('stories').select('id, media_provider').eq('id', storyId).maybeSingle()
+        : await client.from('stories').select('id').eq('id', storyId).maybeSingle();
       if (existing.error) throw new Error();
+      if ((existing.data as { media_provider?: string } | null)?.media_provider === 'mux') {
+        return await waitForMuxPublication(client, storyId, bookshelfIds);
+      }
       // A lost finalization response retries the locked RPC to get the active
       // links for these requested shelves; it never uploads over a finished Story.
       if (existing.data) {
         const paths = Array.from({ length: upload.fileCount }, (_, index) =>
           storyMediaPath(reservationBookshelfId, storyId, index));
         return await finalize(paths);
+      }
+
+      if (muxEnabled) {
+        return await uploadWithMux(client, upload, storyId, bookshelfIds, reservationBookshelfId);
       }
 
       const paths: string[] = [];

@@ -32,10 +32,11 @@ Deno.test('Mux upload passthrough is the reservation id and failed final recheck
     calls.push({ url, method, body, publishedAtCall: published });
 
     if (url.pathname === '/auth/v1/user') return new Response(JSON.stringify({ id: readerId }));
+    if (url.pathname === '/rest/v1/rpc/prepare_mux_story_upload') return new Response(null, { status: 204 });
     if (url.pathname === '/rest/v1/story_uploads') {
-      if (url.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id') {
+      if (url.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id,mux_status') {
         return new Response(JSON.stringify([{
-          id: storyId, reader_id: readerId, mux_upload_id: null, mux_asset_id: null,
+          id: storyId, reader_id: readerId, mux_upload_id: null, mux_asset_id: null, mux_status: 'waiting',
         }]));
       }
       return new Response(JSON.stringify([{

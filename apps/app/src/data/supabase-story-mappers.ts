@@ -25,6 +25,7 @@ export type SupabaseStoryRecord = {
   prompt: string | null;
   created_at: string;
   media_paths?: string[] | null;
+  media_provider?: 'storage' | 'mux';
 };
 
 export type SupabaseStoryLinkRecord = {

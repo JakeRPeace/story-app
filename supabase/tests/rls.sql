@@ -13,7 +13,8 @@ DECLARE
     'story_uploads',
     'story_deletions',
     'profiles',
-    'children'
+    'children',
+    'mux_webhook_events'
   ];
   table_count integer;
   public_table_count integer;
@@ -52,11 +53,11 @@ BEGIN
   WHERE n.nspname = 'public'
     AND c.relkind = 'r';
 
-  IF public_table_count <> 9
-     OR table_count <> 9
-     OR enabled_count <> 9
-     OR forced_count <> 9 THEN
-    RAISE EXCEPTION 'Expected all nine public tables to have enabled and forced RLS';
+  IF public_table_count <> 10
+     OR table_count <> 10
+     OR enabled_count <> 10
+     OR forced_count <> 10 THEN
+    RAISE EXCEPTION 'Expected all ten public tables to have enabled and forced RLS';
   END IF;
 
   SELECT count(*),

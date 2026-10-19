@@ -23,8 +23,47 @@ export function hasMediaError(container: unknown): boolean {
   const video = videoIn(container);
   return (
     !!video &&
-    (video.error !== null || (video.networkState === NETWORK_NO_SOURCE && video.hasAttribute('src')))
+    (video.dataset.hlsError === 'true' || video.error !== null ||
+      (video.networkState === NETWORK_NO_SOURCE && video.hasAttribute('src')))
   );
+}
+
+/** Attach hls.js on MSE browsers; Safari can keep using its native HLS path. */
+export function attachHlsSource(container: unknown, source: unknown): () => void {
+  const video = videoIn(container);
+  if (typeof window === 'undefined' || !video || typeof source !== 'string' ||
+    !source.split('?', 1)[0].toLowerCase().endsWith('.m3u8')) return () => {};
+
+  let active = true;
+  let destroy: (() => void) | undefined;
+  void import('hls.js').then(({ default: Hls }) => {
+    if (!active || !video.isConnected) return;
+    // Safari's ManagedMediaSource implementation currently provides the best
+    // native HLS path; on Chromium/Firefox, prefer hls.js MSE support.
+    if (('ManagedMediaSource' in window && video.canPlayType('application/vnd.apple.mpegurl')) ||
+      !Hls.isSupported()) return;
+    const hls = new Hls();
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { delete video.dataset.hlsError; });
+    hls.on(Hls.Events.ERROR, (_event, data) => {
+      if (data.fatal) {
+        video.dataset.hlsError = 'true';
+        video.dispatchEvent(new Event('error'));
+      }
+    });
+    // Attach before loading so hls.js owns the media source instead of the
+    // browser's native .m3u8 handling.
+    hls.attachMedia(video);
+    hls.loadSource(source);
+    destroy = () => hls.destroy();
+  }).catch(() => {
+    // The regular media error state handles an unavailable HLS runtime.
+  });
+
+  return () => {
+    active = false;
+    delete video.dataset.hlsError;
+    destroy?.();
+  };
 }
 
 export function subscribeToMediaElement(container: unknown, onChange: () => void): () => void {

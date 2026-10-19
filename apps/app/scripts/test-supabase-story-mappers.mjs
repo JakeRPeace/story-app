@@ -6,6 +6,9 @@ import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'supabase-story-mappers-'));
+const originalMuxFlag = process.env.EXPO_PUBLIC_MUX_UPLOAD;
+const originalFetch = globalThis.fetch;
+delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
 try {
   for (const name of ['story-summary', 'story-title-permissions', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media', 'hosted-preview']) {
     const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
@@ -46,12 +49,16 @@ try {
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
     .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
-    .replaceAll("'./story-media'", "'./story-media.mjs'");
+    .replaceAll("'./story-media'", "'./story-media.mjs'")
+    .replaceAll("'./mux-upload'", "'./mux-upload.mjs'");
   await writeFile(join(directory, 'supabase-story-repository.mjs'), repositoryText);
   await writeFile(join(directory, 'supabase-client.mjs'), `
 export let activeClient;
 export function setClient(client) { activeClient = client; }
 export async function getSupabaseClient() { return activeClient; }
+`);
+  await writeFile(join(directory, 'mux-upload.mjs'), `
+export const muxUploader = { createUpload(input) { return globalThis.testMuxCreateUpload(input); } };
 `);
 
   const { mapBookshelfRecord, mapStoryLinkRecord, mapStoryRecord } = await import(
@@ -247,6 +254,8 @@ export async function getSupabaseClient() { return activeClient; }
   assert.equal(cloudStories[0].note, undefined, 'hosted mapping ignores any note-like response field');
   assert.equal(cloudStories[0].readerName, 'Sample Reader');
   assert.equal(cloudStories[0].readerAvatarKey, 'bird');
+  assert.equal(readRequests.some((request) => /media_provider/.test(request.columns)), false,
+    'default Storage reads do not require migration 0013');
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
   const upload = {
@@ -422,6 +431,10 @@ export async function getSupabaseClient() { return activeClient; }
       return {
         select() { return this; }, eq() { return this; },
         async maybeSingle() { return { data: { ...cloudBook, media_paths: mediaPaths }, error: null }; },
+        async in(_column, userIds) {
+          assert.deepEqual(userIds, ['reader-a']);
+          return { data: [{ user_id: 'reader-a', display_name: 'Sample Reader', avatar_key: 'bird' }], error: null };
+        },
       };
     },
     storage: { from(bucket) {
@@ -448,8 +461,90 @@ export async function getSupabaseClient() { return activeClient; }
   await assert.rejects(playable.refreshPlayback(), /^Error: Could not open this Story media$/,
     'retry signing rechecks current Storage access and hides vendor errors');
   await assert.rejects(supabaseStoryRepository.getStory('test-story', reader), /^Error: Could not open this Story media$/);
+
+  process.env.EXPO_PUBLIC_MUX_UPLOAD = 'on';
+  const muxCalls = [];
+  let muxStoryPublished = false;
+  const muxStory = {
+    id: 'test-mux-story', created_by: 'reader-a', story_type: 'personal', title: 'Synthetic title',
+    book_title: null, author: null, prompt: null, created_at: '2026-10-18T12:00:00.000Z', media_paths: null,
+  };
+  setClient({
+    auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
+    from(table) {
+      return {
+        select(columns) { this.columns = columns; return this; },
+        eq() { return this; },
+        async in(_column, ids) {
+          if (table === 'stories') {
+            assert.deepEqual(ids, ['test-mux-story']);
+            return { data: [{ id: 'test-mux-story', media_provider: 'mux' }], error: null };
+          }
+          assert.equal(table, 'profiles');
+          assert.deepEqual(ids, ['reader-a']);
+          return { data: [{ user_id: 'reader-a', display_name: 'Sample Reader', avatar_key: 'bird' }], error: null };
+        },
+        async maybeSingle() {
+          return { data: muxStoryPublished ? { ...muxStory, media_provider: 'mux' } : null, error: null };
+        },
+      };
+    },
+    async rpc(name) {
+      muxCalls.push(['rpc', name]);
+      assert.equal(name, 'begin_story_upload');
+      return { data: muxStory.id, error: null };
+    },
+    functions: { async invoke(name, options) {
+      muxCalls.push(['function', name, options.body]);
+      if (name === 'mux-upload-status') {
+        muxStoryPublished = true;
+        return { data: {
+          status: 'ready', storyId: muxStory.id, linkedBookshelfIds: ['test-shelf-b', 'test-shelf-c'],
+        }, error: null };
+      }
+      assert.equal(name, 'mux-playback-token');
+      return { data: {
+        source: 'https://stream.mux.com/test-playback.m3u8?token=synthetic-token',
+        expiresAt: Date.now() + 45 * 60 * 1000,
+      }, error: null };
+    } },
+  });
+  globalThis.testMuxCreateUpload = async (input) => {
+    muxCalls.push(['upload', input]);
+    return { uploadId: 'test-upload-id', url: 'https://uploads.example.com/test', alreadyUploaded: false };
+  };
+  globalThis.fetch = async (url, options) => {
+    muxCalls.push(['put', url, options]);
+    assert.equal(url, 'https://uploads.example.com/test');
+    assert.equal(options.method, 'PUT');
+    return { ok: true };
+  };
+  const muxUpload = {
+    ...upload, submissionId: 'mux-synthetic-submission', fileCount: 1, title: 'Synthetic title',
+    async readFile() { return new Uint8Array([7]).buffer; },
+  };
+  const muxPublished = await supabaseStoryRepository.publishStory(muxUpload);
+  assert.deepEqual(muxPublished, {
+    storyId: muxStory.id, linkedBookshelfIds: ['test-shelf-b', 'test-shelf-c'],
+  });
+  assert.deepEqual(muxCalls.find(([type]) => type === 'upload')[1], {
+    bookshelfId: 'test-shelf-b', bookshelfIds: ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
+    storyId: muxStory.id, storyTitle: 'Synthetic title',
+  });
+  assert.equal(muxCalls.filter(([type]) => type === 'put').length, 1);
+  assert.equal(muxCalls.filter((call) => call[0] === 'function' && call[1] === 'mux-upload-status').length, 1);
+  assert.equal(muxCalls.some((call) => call[1] === 'mux-upload-status'), true,
+    'Mux publication waits for the signed ready status before returning');
+  const muxPlayer = await supabaseStoryRepository.getStory(muxStory.id, reader);
+  assert.match(muxPlayer.playbackSource, /^https:\/\/stream\.mux\.com\/test-playback\.m3u8\?token=/);
+  assert.equal(muxPlayer.readerName, 'Sample Reader');
+  assert.ok(muxPlayer.playbackExpiresAt > Date.now());
   console.log('Supabase story mappers passed.');
 } finally {
+  if (originalMuxFlag === undefined) delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
+  else process.env.EXPO_PUBLIC_MUX_UPLOAD = originalMuxFlag;
+  globalThis.fetch = originalFetch;
+  delete globalThis.testMuxCreateUpload;
   delete globalThis.__DEV__;
   await rm(directory, { recursive: true, force: true });
 }
