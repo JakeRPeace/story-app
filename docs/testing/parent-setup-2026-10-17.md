@@ -26,8 +26,10 @@ synthetic accounts and Story metadata only. Migration
   path. Library and Story reads continue to fail closed instead of using local
   fixtures.
 - Migration 0012 adds profile/Child RLS, backfills legacy Bookshelf Child
-  records, and defines the two Parent setup RPCs. Synthetic SQL coverage and
-  app regressions are included.
+  records, and defines the two Parent setup RPCs. A narrow private helper lets
+  profile RLS resolve Parent-to-Reader visibility without exposing Reader
+  membership rows to clients. Synthetic SQL coverage and app regressions are
+  included.
 
 ## Validation
 
@@ -36,9 +38,10 @@ synthetic accounts and Story metadata only. Migration
 - Passed: focused Story mapper, Family setup, and cloud deletion regressions.
 - Passed: Expo web static export; `/child/new` is included among the exported
   routes.
-- `npm run test:sweep` reaches `test-local-manifest.mjs:2345` and stops on the
-  existing pending-write flag assertion after retry/discard. This is the same
-  outstanding failure recorded in the [recording reliability report](recording-reliability-2026-10-17.md).
+- Passed: `STORAGE_CRASH_FILTER='manifest save' npm run test:sweep`; the full
+  app sweep passed with the crash matrix narrowed to the two manifest-save
+  cases. The unfiltered `node scripts/test-storage-crash.mjs` run also passed
+  all 24,575 native/web kill points, including pending-take cleanup.
 - The SQL/RLS suites, including `supabase/tests/parent-setup.sql`, were not
   executed: `docker info` could not access the Docker daemon socket in this
   environment. No hosted database, function, or schedule was changed.

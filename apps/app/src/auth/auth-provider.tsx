@@ -1,11 +1,10 @@
 import { useContext, useState, type PropsWithChildren } from 'react';
 
 import { bookshelves, readerRelationships } from '@/fixtures/family';
-import type { Role } from '@/auth/types';
+import type { AuthContextValue, Identity, Role, Session } from '@/auth/types';
 
 import { AuthContext } from '@/auth/auth-context';
 import { SupabaseAuthProvider } from '@/auth/supabase-auth-provider';
-import type { AuthContextValue, Identity, Session } from '@/auth/types';
 import { isHostedPreviewEnabled } from '@/data/hosted-preview';
 
 const supabaseAuthSelected =

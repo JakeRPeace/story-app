@@ -41,7 +41,7 @@ assert.deepEqual(limited.bytes, ['synthetic-camera-segment-1', 'synthetic-camera
 await limited.close();
 
 const switched = await setup();
-await switched.start(); await switched.clock.advance(2000); await switched.press('switch-camera');
+await switched.start(); await switched.clock.advance(2000); await switched.press('switch-camera'); await switched.waitForCapture(2);
 assert.equal(switched.captures.length, 2, 'camera switch saves then resumes a new segment');
 assert.equal(nodes(switched.tree).find(node => node.type === 'CameraView').props.facing, 'back');
 await switched.clock.advance(1000); await switched.finish();
@@ -94,14 +94,18 @@ for (const nativePause of [false, true]) for (const event of ['background', 'per
 for (const event of ['background', 'permissionLost']) {
   const session = await setup(); await session.start();
   const release = session.holdSave(); await session.pause();
-  await session[event](); release(); await settle();
+  await session[event](); release(); await session.waitForSave();
   assert.deepEqual(session.saved, [{ interrupted: true }], `${event} during save does not hang`);
   await session.close();
 }
 
 for (const reuse of [false, true]) for (const leaveDuring of ['paused', 'recording', 'saving']) {
   const session = await setup({ route: true, reuse });
-  if (reuse) { await session.press('record-again', true); await session.answer(); }
+  if (reuse) {
+    const recordAgain = session.press('record-again', true);
+    await session.answer();
+    await recordAgain;
+  }
   await session.mountRouteCamera(); await session.start();
   await session.pause();
   if (reuse) {
@@ -126,8 +130,9 @@ for (const reuse of [false, true]) for (const leaveDuring of ['paused', 'recordi
   await session.leave(); await session.answer(); await session.answer();
   if (releaseSave) {
     assert.equal(session.dispatches.length, 0, 'leave waits for the pending segment save before discarding');
-    releaseSave(); await settle();
+    releaseSave(); await session.waitForDispatch(1);
   }
+  await session.waitForDispatch(1);
   assert.deepEqual(session.dispatches, ['GO_BACK'], 'navigation waits for durable discard');
   assert.ok(discardedPaths.every(path => !session.disk.data.has(`document/${path}`)), 'discard removes saved attempt segments');
   if (reuse) {
@@ -179,15 +184,15 @@ const multiShelfReview = await setup({
 });
 let picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
 assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [bookshelfId], 'the starting Bookshelf is pre-checked on review');
-picker.props.onToggle(secondShelf.id);
+await picker.props.onToggle(secondShelf.id);
 await settle();
 picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
-picker.props.onToggle(bookshelfId);
+await picker.props.onToggle(bookshelfId);
 await settle();
 picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
 assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [secondShelf.id],
   'the starting Bookshelf can be unchecked while another remains selected');
-picker.props.onToggle(secondShelf.id);
+await picker.props.onToggle(secondShelf.id);
 await settle();
 picker = nodes(multiShelfReview.routeTree).find(node => node.type === 'BookshelfPicker');
 assert.deepEqual(Array.from(picker.props.selectedBookshelfIds), [], 'the last selected Bookshelf can be cleared');
@@ -197,7 +202,7 @@ assert.deepEqual(
   [],
   'each picker toggle is persisted on the local draft',
 );
-picker.props.onToggle(secondShelf.id);
+await picker.props.onToggle(secondShelf.id);
 await settle();
 await multiShelfReview.press('finish-story', true);
 const publishedWithoutStart = JSON.parse(await multiShelfReview.world.store.readManifest()).stories

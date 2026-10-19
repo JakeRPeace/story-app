@@ -30,7 +30,8 @@ expects eleven helpers after 0011.
 Bookshelf creation RPC, contextual Child visibility, rejection before profile
 completion, and idempotent Story reuse by adding availability links without
 copying Story or media rows. Cross-family Bookshelf links and Stories pending
-deletion are denied. It runs after migration 0012.
+deletion are denied. It runs after migration 0012. The private-helper inventory
+expects twelve helpers after 0012.
 The [Roadmap 9 report](../../docs/testing/parent-setup-2026-10-17.md) records
 the current app checks and the unavailable local Docker SQL run.
 

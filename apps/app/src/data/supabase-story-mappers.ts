@@ -2,19 +2,17 @@ import type { BookshelfSummary, StorySummary } from './story-repository';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
+type SupabaseChildRecord = {
+  id?: string;
+  name: string | null;
+  avatar_key?: string | null;
+};
+
 export type SupabaseBookshelfRecord = {
   id: string;
   child_name: string | null;
   owner_id?: string;
-  child?: {
-    id?: string;
-    name: string | null;
-    avatar_key?: string | null;
-  } | Array<{
-    id?: string;
-    name: string | null;
-    avatar_key?: string | null;
-  }> | null;
+  child?: SupabaseChildRecord | SupabaseChildRecord[] | null;
 };
 
 export type SupabaseStoryRecord = {

@@ -20,12 +20,16 @@ try {
   await writeFile(join(directory, 'supabase-story-repository.mjs'), repository
     .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
     .replaceAll("'@/data/story-repository'", "'./story-repository.mjs'")
+    .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
     .replaceAll("'./story-media'", "'./story-media.mjs'"));
   await writeFile(join(directory, 'story-repository.mjs'), `export { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions.mjs';`);
+  await writeFile(join(directory, 'family-setup.mjs'), `export const isFamilyAvatarKey = value => ['flower', 'leaf', 'bird', 'book'].includes(value);`);
+  await writeFile(join(directory, 'story-summary.mjs'), `export const READER_FALLBACK_NAME = 'someone special';`);
   await writeFile(join(directory, 'supabase-client.mjs'), `
 export const state = { calls: 0, client: undefined };
 export async function getSupabaseClient() { state.calls++; return state.client; }

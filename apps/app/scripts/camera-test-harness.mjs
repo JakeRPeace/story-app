@@ -228,7 +228,10 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
   hosts['@/components/record/camera-recorder'] = { CameraRecorder: 'CameraRecorder' };
   let cameraKey;
   const mountCamera = props => {
-    cameraRenderer = new Renderer(CameraRecorder, props, props.ref ?? { current: null }, tree => {
+    const cameraProps = route && props.onSaved
+      ? { ...props, onSaved: result => { saved.push(normalize(result)); props.onSaved(result); } }
+      : props;
+    cameraRenderer = new Renderer(CameraRecorder, cameraProps, props.ref ?? { current: null }, tree => {
       const preview = nodes(tree).find(node => node.type === 'CameraView');
       preview.props.ref.current = camera;
       if (preview.key !== cameraKey) {
@@ -246,14 +249,54 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     async press(id, isRoute = false) {
       const button = byId(isRoute ? routeRenderer.tree : cameraRenderer.tree, id);
       assert.ok(button, `Missing button ${id}`); assert.ok(!button.props.disabled, `${id} is enabled`);
-      button.props.onPress(); await settle();
+      await button.props.onPress(); await settle();
     },
     async answer(index = 1) { const dialog = dialogs.at(-1); assert.ok(dialog); dialog[2][index].onPress(); await settle(); },
     async start() { await api.press('start-recording'); assert.equal(captures.length, 0); await clock.advance(3000); assert.equal(captures.length, 1); },
-    async pause() { await clock.advance(1000); await api.press('pause-recording'); },
-    async finish() { await api.press('stop-recording'); assert.equal(dialogs.at(-1)[0], 'Finish your Story?'); await api.answer(); },
-    background() { for (const fn of appListeners) fn('background'); return settle(); },
-    permissionLost() { nodes(cameraRenderer.tree).find(node => node.type === 'PermissionGate').props.onPermissionLost(); return settle(); },
+    async waitForButton(id) {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (byId(cameraRenderer.tree, id)) return;
+        await new Promise(resolve => setTimeout(resolve, 2));
+      }
+      throw new Error(`Timed out waiting for button ${id}; rendered buttons: ${nodes(cameraRenderer.tree).map(node => node.props?.testID).filter(Boolean).join(', ')}; captures=${captures.length}; saved=${saved.length}; events=${events.join(', ')}`);
+    },
+    async waitForSave() {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (saved.length > 0) return;
+        await new Promise(resolve => setTimeout(resolve, 2));
+      }
+      throw new Error(`Timed out waiting for the recording save to finish; captures=${captures.length}; saved=${saved.length}; stops=${stops}; events=${events.join(', ')}`);
+    },
+    async waitForCapture(count) {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (captures.length >= count) return;
+        await new Promise(resolve => setTimeout(resolve, 2));
+      }
+      throw new Error(`Timed out waiting for ${count} captures; captures=${captures.length}; events=${events.join(', ')}`);
+    },
+    async waitForDispatch(count) {
+      for (let attempt = 0; attempt < 100; attempt++) {
+        if (dispatches.length >= count) return;
+        await new Promise(resolve => setTimeout(resolve, 2));
+      }
+      throw new Error(`Timed out waiting for ${count} navigation dispatches; dispatches=${dispatches.length}`);
+    },
+    async pause() {
+      await clock.advance(1000);
+      await api.press('pause-recording');
+      // Fallback pause saves its segment before exposing Resume. A held save
+      // intentionally leaves the test in that intermediate state.
+      if (!holdSave) await api.waitForButton('resume-recording');
+    },
+    async finish() { await api.press('stop-recording'); assert.equal(dialogs.at(-1)[0], 'Finish your Story?'); await api.answer(); await api.waitForSave(); },
+    async background() {
+      for (const fn of appListeners) fn('background');
+      if (holdSave) await settle(); else await api.waitForSave();
+    },
+    async permissionLost() {
+      nodes(cameraRenderer.tree).find(node => node.type === 'PermissionGate').props.onPermissionLost();
+      if (holdSave) await settle(); else await api.waitForSave();
+    },
     async leave() { let prevented = false; beforeRemove({ preventDefault: () => { prevented = true; }, data: { action: 'GO_BACK' } }); await settle(); assert.ok(prevented); },
     holdSave() { let resolve; const promise = new Promise(done => { resolve = done; }); holdSave = { promise }; return () => { holdSave = undefined; resolve(); }; },
     async mountRouteCamera() {

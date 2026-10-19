@@ -44,7 +44,7 @@ VALUES ('10000000-0000-4000-8000-000000000251', '00000000-0000-4000-8000-0000000
 ON CONFLICT (story_id) DO NOTHING;
 
 DO $$
-DECLARE create_definer boolean; share_definer boolean;
+DECLARE create_definer boolean; share_definer boolean; profile_reader_definer boolean;
 BEGIN
   IF NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'public.profiles'::regclass)
      OR NOT (SELECT relrowsecurity AND relforcerowsecurity FROM pg_class WHERE oid = 'public.children'::regclass) THEN
@@ -62,7 +62,9 @@ BEGIN
   IF has_function_privilege('anon', 'public.create_child_bookshelf(text,text)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.create_child_bookshelf(text,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.share_stories_with_owned_bookshelf(uuid,uuid,uuid[])', 'EXECUTE')
-     OR NOT has_function_privilege('authenticated', 'public.share_stories_with_owned_bookshelf(uuid,uuid,uuid[])', 'EXECUTE') THEN
+     OR NOT has_function_privilege('authenticated', 'public.share_stories_with_owned_bookshelf(uuid,uuid,uuid[])', 'EXECUTE')
+     OR has_function_privilege('anon', 'private.can_current_user_read_reader_profile(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'private.can_current_user_read_reader_profile(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Parent setup RPC execution grants are incorrect';
   END IF;
   SELECT p.prosecdef INTO create_definer FROM pg_proc p
@@ -71,7 +73,11 @@ BEGIN
   SELECT p.prosecdef INTO share_definer FROM pg_proc p
     JOIN pg_namespace n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public' AND p.proname = 'share_stories_with_owned_bookshelf';
+  SELECT p.prosecdef INTO profile_reader_definer FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'private' AND p.proname = 'can_current_user_read_reader_profile';
   IF NOT coalesce(create_definer, false) OR NOT coalesce(share_definer, false)
+     OR NOT coalesce(profile_reader_definer, false)
      OR NOT EXISTS (
        SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.proname = 'create_child_bookshelf'
@@ -81,8 +87,13 @@ BEGIN
        SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
        WHERE n.nspname = 'public' AND p.proname = 'share_stories_with_owned_bookshelf'
          AND coalesce(p.proconfig @> ARRAY['search_path=""'], false)
+     )
+     OR NOT EXISTS (
+       SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+       WHERE n.nspname = 'private' AND p.proname = 'can_current_user_read_reader_profile'
+         AND coalesce(p.proconfig @> ARRAY['search_path=""'], false)
      ) THEN
-    RAISE EXCEPTION 'Parent setup RPCs must be SECURITY DEFINER with an empty search_path';
+    RAISE EXCEPTION 'Parent setup functions must be SECURITY DEFINER with an empty search_path';
   END IF;
 END $$;
 

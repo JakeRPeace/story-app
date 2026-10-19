@@ -47,21 +47,37 @@ revoke all on table public.children from public, anon, authenticated;
 grant select, insert, update on table public.profiles to authenticated;
 grant select on table public.children to authenticated;
 
+-- Profile policy queries run under the caller's RLS context. Resolve the
+-- Parent-to-Reader relationship in a narrow definer helper so the profile
+-- policy does not depend on the caller being able to read Reader membership
+-- rows directly.
+create function private.can_current_user_read_reader_profile(target_user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.bookshelves b
+    join public.bookshelf_members m on m.bookshelf_id = b.id
+    where b.owner_id = auth.uid()
+      and m.user_id = target_user_id
+      and m.role = 'reader'
+      and m.status = 'active'
+  );
+$$;
+revoke all on function private.can_current_user_read_reader_profile(uuid) from public, anon;
+grant execute on function private.can_current_user_read_reader_profile(uuid) to authenticated;
+
 create policy "people read their own profile and shared Readers"
   on public.profiles
   for select
   to authenticated
   using (
     user_id = auth.uid()
-    or exists (
-      select 1
-      from public.bookshelves b
-      join public.bookshelf_members m on m.bookshelf_id = b.id
-      where b.owner_id = auth.uid()
-        and m.user_id = profiles.user_id
-        and m.role = 'reader'
-        and m.status = 'active'
-    )
+    or private.can_current_user_read_reader_profile(user_id)
   );
 
 create policy "people insert their own profile"

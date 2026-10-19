@@ -67,8 +67,8 @@ export class File {
   get name() { return this.uri.split('/').at(-1); }
   get exists() { return files.has(this.uri); }
   get size() { return Buffer.byteLength(files.get(this.uri) ?? ''); }
-  get modificationTime() { return Date.now(); }
-  get lastModified() { return Date.now(); }
+  get modificationTime() { return 1770000000000; }
+  get lastModified() { return 1770000000000; }
   textSync() { if (readFaults.has(this.uri)) throw new Error('Read failed'); if (!this.exists) throw new Error('Missing file'); return files.get(this.uri); }
   open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
@@ -551,7 +551,9 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     reset([failingRecord]);
     if (platform === 'native') files.set('document/' + failingRecord.media.relativePath, 'synthetic media');
     put(backupPath, JSON.stringify({ version: 1, stories: [failingRecord, other, unknown] }));
+    await store.clearRecoveryFlags([backupName], false);
     const failing = await launch();
+    assert.equal(failing.useLocalStories().needsCheck, false, `${platform}: delete failure fixture must start writable`);
     const originalBackup = backupText();
     fault(true);
     await assert.rejects(failing.localStoryRepository.deleteStory(base.id, readerViewerFor(base)), /Write failed/);
