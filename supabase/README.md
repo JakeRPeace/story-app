@@ -4,7 +4,7 @@ Roadmap 4's synthetic dev preview can upload the bundled sample clip to private
 Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
-the 2026-10-17 local review did not verify its current schema or deployed functions.
+the 2026-10-19 local review did not verify its current schema or deployed functions.
 Compare actual history with migrations through `0013` before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.

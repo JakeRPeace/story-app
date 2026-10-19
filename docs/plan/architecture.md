@@ -2,7 +2,7 @@
 
 ## Current app
 
-At the 2026-10-15 master snapshot (a42cdae, PR #47), the checked-in Expo Router, React Native, and TypeScript app in [apps/app](../../apps/app/) is a local-default proof of concept with a development-only Supabase scaffold. Its Bookshelf, recording, and Story Player screens use synthetic fixtures and bundled sample media, with the Watercolor Garden restyle and A-06 expiry notices; Your Library and multi-Bookshelf product flows remain unimplemented. The browser prototype remains a separate reference surface and must not be changed.
+At the 2026-10-15 master snapshot (a42cdae, PR #47), the checked-in Expo Router, React Native, and TypeScript app in [apps/app](../../apps/app/) was a local-default proof of concept with a development-only Supabase scaffold. Its Bookshelf, recording, and Story Player screens used synthetic fixtures and bundled sample media, with the Watercolor Garden restyle and A-06 expiry notices; Your Library and multi-Bookshelf product flows were not yet implemented. That is a historical snapshot; see [current state](current-state.md) for the implementation through PR #63. The browser prototype remains a separate reference surface and must not be changed.
 
 The local StoryRepository and development AuthProvider are the current implementations. They stay selectable behind their interfaces alongside the development-only Supabase providers. Local media uses app-private storage, a manifest, backup/recovery safeguards, and cautious cleanup. Decided target (Freya, 2026-10-16), implemented with Vivi's #51: Story titles are stripped from recovery backups, and a restored item shows the default title. The app has no app-level media encryption; platform file protection is an Assumption (logged) pending device verification. Recording and draft operations stay behind RecordingRepository; playback goes through the existing media adapter.
 
@@ -11,15 +11,15 @@ The local StoryRepository and development AuthProvider are the current implement
 - **Story data:** screens use StoryRepository. The contract now allows promise-returning methods (PR #44); screens still read the local repository synchronously until async screen wiring lands. The local adapter remains usable.
 - **Authentication:** screens use AuthProvider/useAuth. Local development identities are the default; a development-only Supabase magic-link provider exists behind the same seam (PR #44/#47).
 - **Recording and drafts:** camera capture stays in recording components. Local draft files and recovery remain behind RecordingRepository and the local store.
-- **Cloud API:** Supabase Auth and Postgres own accounts, memberships, Bookshelves, Stories, and Story-to-Bookshelf availability. Row-level security enforces Parent/Reader read permissions today and denies client writes; server functions for writes are planned, not built.
+- **Cloud API:** Supabase Auth and Postgres own accounts, memberships, Bookshelves, Stories, and Story-to-Bookshelf availability. Row-level security enforces Parent/Reader permissions. Controlled writes use SECURITY DEFINER RPCs and Edge Functions for publication, deletion/cleanup, Mux finalization, and playback authorization. The internal synthetic preview is implemented; hosted deployment remains unverified.
 - **Video:** Mux owns the private media asset, encoding, and playback. Server functions issue direct-upload sessions and short-lived playback authorization. Mux API secrets never ship to clients. Do not enable Mux Data analytics for child or Story views.
 - **Fallback behavior:** local adapters remain selectable behind AuthProvider and StoryRepository. A cloud auth, permission, or network error must not silently switch to local fixture data or another identity. Assumption (logged); see the assumptions log.
 
 The current code touchpoints are [StoryRepository](../../apps/app/src/data/story-repository.ts), [local StoryRepository](../../apps/app/src/data/local-story-repository.ts), [RecordingRepository](../../apps/app/src/data/recording-repository.ts), [AuthProvider](../../apps/app/src/auth/auth-provider.tsx), and [domain types](../../apps/app/src/domain/types.ts).
 
-## Next milestone: Supabase + Mux
+## Supabase + Mux milestone
 
-Draft status/review playback and optional listener notes shipped in #39. After the Watercolor Garden UI pass, app icon/splash, and Your Library navigation as needed, the next cloud milestone is Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers. This is Jake's decision (Jake, 2026-10-15, relayed by Zidane) and supersedes local-only as the next step. The local repository and local AuthProvider remain available behind their seams.
+Draft status/review playback and optional listener notes shipped in #39. Jake's 2026-10-15 decision selected Supabase email magic-link Auth and relational data plus Mux video, initially on free tiers, as the next cloud milestone after the UI and navigation work. Synthetic Auth/Storage preview and Mux finalization/playback implementations have since merged in #54 and #63. The local repository and local AuthProvider remain available behind their seams; hosted rollout and production approval are still pending.
 
 The client will use a public Supabase URL and publishable key from environment configuration. Mux API credentials, signing keys, and webhook secrets stay only in Supabase Edge Function secrets. The client never receives permanent public media URLs. The server checks Bookshelf membership before returning Story data or short-lived playback authorization.
 

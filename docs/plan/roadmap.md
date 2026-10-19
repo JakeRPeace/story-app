@@ -2,25 +2,27 @@
 
 This roadmap specifies cold-startable work. The PRD is the source of truth for product behavior and copy. Current status is in [progress](progress.md); dated choices are in [decisions](decisions.md) and the [decision register](../architecture/decision-register.md).
 
-**2026-10-17 implementation update:** master through `d1828cb` includes Library
+**2026-10-19 implementation update:** master at `1ed8689` includes Library
 navigation, optional titles, guided/segmented recording (#51), synthetic
-Supabase Storage preview (#54), cloud deletion code (#55), and multi-Bookshelf
-publication/local note editing (#59). These are no longer queued implementation
-PRs. Historical context below describes the state when each spec was written;
+Supabase Storage preview (#54), cloud deletion code (#55), multi-Bookshelf
+publication/local note editing (#59), Parent recording/setup (#61–#62), and
+Mux finalization/playback (#63). These implementation PRs are merged.
+Historical context below describes the state when each spec was written;
 acceptance criteria remain requirements, not proof that every criterion passed.
 Use [current state](current-state.md) and the reconciliation in
 [progress](progress.md) for remaining work.
 
-**Roadmap 9 update (2026-10-17):** draft [PR #62](https://github.com/ali-peace/story-app/pull/62),
-branch `codex/roadmap9-parent-setup`, stacked on PR #61, implements Parent account and
-profile setup, Child/Bookshelf creation, multi-Bookshelf Library data, and
-link-only Story reuse. The app checks and SQL limitations are recorded in the
+**Roadmap 9 update (2026-10-19):** [PR #62](https://github.com/ali-peace/story-app/pull/62)
+is merged. It implements Parent account and profile setup, Child/Bookshelf
+creation, multi-Bookshelf Library data, and link-only Story reuse. The app
+checks and SQL limitations are recorded in the
 [Parent setup report](../testing/parent-setup-2026-10-17.md). Bundled avatars
 are available; personal photo upload is outside this slice.
 
 The next milestone is verified synthetic hosted publication/playback/deletion
 and physical-device evidence, with recipient-flow gaps closed against item 16.
-Mux finalization and signed playback remain missing beyond the Storage preview.
+Mux finalization and signed playback are implemented by merged PR #63, but
+remain default-off until hosted deployment and synthetic verification.
 The current local repository remains available behind StoryRepository and
 AuthProvider. Real family media remains blocked by privacy and retention gates.
 Parent setup, invitations, book selection, and remaining sharing/notification
