@@ -269,7 +269,7 @@ const stageRequire = (name) => {
   } };
   if (name.endsWith('/signed-playback')) return { createSignedPlaybackSession };
   if (name.endsWith('/use-playable-sources')) return { usePlayableSources: sources => ({ sources, pending: false, failed: false, retry() {} }) };
-  if (name.endsWith('/media-element')) return { hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {} };
+  if (name.endsWith('/media-element')) return { attachHlsSource() { return () => {}; }, hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {} };
   if (name.endsWith('/player-buttons')) return { PlayerButton: 'PlayerButton', PlayerButtonRow: 'PlayerButtonRow' };
   if (name.endsWith('/theme')) return { FontFamily: {}, Palette: {}, Radii: {}, SpacingScale: {} };
   if (name.endsWith('/haptics')) return { hapticLightImpact() {} };

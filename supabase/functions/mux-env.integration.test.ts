@@ -49,7 +49,7 @@ async function runCase(flag: 'on' | 'off', inheritedPassthrough?: string): Promi
     MUX_UPLOAD_ENABLED: flag,
   };
   const state: {
-    reservation: { id: string; reader_id: string; bookshelf_id: string; expires_at: string; mux_upload_id: string | null; mux_asset_id: string | null } | null;
+    reservation: { id: string; reader_id: string; bookshelf_id: string; expires_at: string; mux_upload_id: string | null; mux_asset_id: string | null; mux_status: string } | null;
     muxPassthrough: string | null;
     muxAsset: { id: string; passthrough: string } | null;
     muxDeletes: string[];
@@ -62,6 +62,7 @@ async function runCase(flag: 'on' | 'off', inheritedPassthrough?: string): Promi
       expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
       mux_upload_id: null,
       mux_asset_id: null,
+      mux_status: 'waiting',
     },
     muxPassthrough: null,
     muxAsset: null,
@@ -102,21 +103,24 @@ async function runCase(flag: 'on' | 'off', inheritedPassthrough?: string): Promi
         if (!state.reservation) return jsonResponse([]);
         if (typeof patch.mux_upload_id === 'string') state.reservation.mux_upload_id = patch.mux_upload_id;
         if (typeof patch.mux_asset_id === 'string') state.reservation.mux_asset_id = patch.mux_asset_id;
+        if (typeof patch.mux_status === 'string') state.reservation.mux_status = patch.mux_status;
         return jsonResponse([{
           id: state.reservation.id,
           reader_id: state.reservation.reader_id,
           mux_upload_id: state.reservation.mux_upload_id,
           mux_asset_id: state.reservation.mux_asset_id,
+          mux_status: state.reservation.mux_status,
         }]);
       }
       const select = url.searchParams.get('select');
-      if (select === 'id,reader_id,mux_upload_id,mux_asset_id') {
+      if (select === 'id,reader_id,mux_upload_id,mux_asset_id,mux_status') {
         if (!state.reservation) return jsonResponse([]);
         return jsonResponse([{
           id: state.reservation.id,
           reader_id: state.reservation.reader_id,
           mux_upload_id: state.reservation.mux_upload_id,
           mux_asset_id: state.reservation.mux_asset_id,
+          mux_status: state.reservation.mux_status,
         }]);
       }
       if (select === 'id,reader_id,bookshelf_id,expires_at') {

@@ -19,6 +19,16 @@ sql_paths = ["./seed.sql"]
 [functions.mux-upload]
 verify_jwt = true
 
+# Mux signs the raw webhook body; the handler verifies its own signature.
+[functions.mux-webhook]
+verify_jwt = false
+
+[functions.mux-upload-status]
+verify_jwt = true
+
+[functions.mux-playback-token]
+verify_jwt = true
+
 # The handler validates user JWTs for deletes and the cron-secret header for
 # sweeps; the gateway must let both request types through.
 [functions.story-cleanup]

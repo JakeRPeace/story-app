@@ -26,7 +26,8 @@ try {
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
-    .replaceAll("'./story-media'", "'./story-media.mjs'"));
+    .replaceAll("'./story-media'", "'./story-media.mjs'")
+    .replaceAll("'./mux-upload'", "'./mux-upload.mjs'"));
   await writeFile(join(directory, 'story-repository.mjs'), `export { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions.mjs';`);
   await writeFile(join(directory, 'family-setup.mjs'), `export const isFamilyAvatarKey = value => ['flower', 'leaf', 'bird', 'book'].includes(value);`);
   await writeFile(join(directory, 'story-summary.mjs'), `export const READER_FALLBACK_NAME = 'someone special';`);
@@ -50,6 +51,7 @@ export const STORY_MEDIA_MAX_SEGMENTS = 1;
 export const STORY_MEDIA_URL_TTL_SECONDS = 1;
 export const storyMediaPath = () => '';
 `);
+  await writeFile(join(directory, 'mux-upload.mjs'), 'export const muxUploader = { async createUpload() { throw new Error("unexpected Mux request"); } };');
 
   const { canEditStoryDetails, canEditStoryTitle } = await import(pathToFileURL(join(directory, 'story-title-permissions.mjs')));
   const story = { id: 'synthetic-story', readerId: 'owning-reader' };

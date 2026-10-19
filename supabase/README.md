@@ -5,7 +5,7 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-17 local review did not verify its current schema or deployed functions.
-Compare actual history with migrations through `0012` before any rollout. See
+Compare actual history with migrations through `0013` before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
 
@@ -126,13 +126,13 @@ matching the current local draft metadata contract.
 
 Migration 0006 creates the private `story-media` bucket (`public=false`, MP4
 only, 50 MiB per object). Its id-only paths are
-`<bookshelf_id>/<server_story_id>/<ordered_index>.mp4`. An active owning Reader
-may insert/update/delete their objects; reads require active Bookshelf access
+`<bookshelf_id>/<server_story_id>/<ordered_index>.mp4`. An active Reader or
+owning Parent may insert/update/delete their objects; reads require active Bookshelf access
 and the existing Parent/own-Story visibility rule. Pending media is readable
 only by its owning Reader. Restrictive policies prevent unrelated broad Storage
 policies from opening this bucket, including for anon.
 
-One reservation per Reader/local submission keeps retries on the same server
+One reservation per active recorder/local submission keeps retries on the same server
 id and retains its single Mux upload binding. Reservations expire after 24 hours;
 expired reservations cannot accept media writes or publication. Stories contain
 1–20 ordered segments, checked by the client, publication RPC, and table constraint
@@ -154,33 +154,65 @@ synthetic clips; resumable transfer remains deferred. A-05 cloud deletion is
 implemented in migration 0008 and `functions/story-cleanup`; hosted rollout and
 operational verification remain pending.
 
-Storage is a synthetic-preview bridge. The Mux client upload-session seam and
-`functions/mux-upload` stub are separate and off by default. With missing
-credentials or the server switch off, the handler returns 501. When configured,
-it also requires the project ref from `SUPABASE_URL` to be allowlisted
-(`rpnvfmdaceodbcvysdra` only); other projects receive 403. It validates the
-caller and owning Reader reservation under RLS, requests only
-`playback_policies: ["signed"]`, sets `new_asset_settings.test: true` and a
-3600-second upload timeout, and sends only the Story UUID in passthrough.
-Creation uses the deterministic `Idempotency-Key: story-upload-<reservation_id>`.
-The server conditionally stores the unique `mux_upload_id` on the reservation
-using `SUPABASE_SERVICE_ROLE_KEY`; clients cannot insert or update Mux ids.
-`SUPABASE_SERVICE_ROLE_KEY` is an Edge Function secret set with
-`supabase secrets set SUPABASE_SERVICE_ROLE_KEY=your-service-role-key`. It is
-never shipped to the client. The Mux function uses it only to check that a
-reservation is still active and unpublished, and to conditionally save
-server-owned Mux ids.
-Retries and concurrent write conflicts fetch the stored upload from Mux rather
-than replacing it. Any returned asset id is saved as `mux_asset_id`; URLs and
-tokens are never persisted. There is no Mux Data SDK, webhook finalization, or
-playback-token issuer, so `MUX_SIGNING_*` variables are not read or required by
-this upload function. See the [Mux upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload).
+Storage remains the default provider. Mux is a separate synthetic-preview path
+that requires both `EXPO_PUBLIC_MUX_UPLOAD=on` and the server-side
+`MUX_UPLOAD_ENABLED=on`; both remain off by default. Missing credentials or an
+off server switch returns 501. The server allowlists only hosted Storytime's
+project ref, `rpnvfmdaceodbcvysdra`; another project receives 403. It validates
+the caller and its recordable reservation under RLS, requests only
+`playback_policies: ["signed"]`, uses Mux test mode with a 3600-second upload
+timeout, and sends only the Story UUID in passthrough. Creation uses
+`Idempotency-Key: story-upload-<reservation_id>`. Retries reuse the reservation;
+errored, timed-out, or cancelled uploads receive one deterministic replacement.
+The service-role key is used only by Edge Functions and never shipped to the
+app. Upload/playback URLs and signed tokens are never persisted.
 
-From the repository root, typecheck the Edge Function (including its handler)
-without starting it or reading runtime secrets:
+Migration `0013_mux_finalization.sql` adds the media provider, server-owned
+upload status, frozen target Bookshelves/title, webhook event deduplication,
+and service-only finalization/failure RPCs. It runs after migrations 0011
+(Parent recording) and 0012 (Parent setup). `functions/mux-webhook` verifies
+the raw request signature and handles signed `video.asset.ready` and
+`video.asset.errored` events. A ready asset publishes one Story only after
+passthrough, signed playback ID, duration, and current recordable Bookshelf
+access checks pass. The authenticated `functions/mux-upload-status` endpoint
+lets the uploading Parent or Reader wait for publication. The authenticated
+`functions/mux-playback-token` endpoint checks Story visibility under caller
+RLS, then signs a short-lived playback token on the server.
+
+The app's Mux path accepts only the bundled **Use sample clip** asset as one
+MP4. Camera recordings and segmented Stories remain on the device. On web, the
+Player uses `hls.js` where Media Source Extensions are needed and native HLS
+where the browser supports it. Local mocked tests do not verify hosted RLS,
+account configuration, or the browser/device matrix.
+
+Configure these as Edge Function secrets only when intentionally running the
+synthetic Mux preview:
+
+- `MUX_UPLOAD_ENABLED=on`, `MUX_TOKEN_ID`, and `MUX_TOKEN_SECRET` for upload and
+  cleanup.
+- `MUX_WEBHOOK_SIGNING_SECRET` for `mux-webhook`; configure Mux to send
+  `video.asset.ready` and `video.asset.errored` to
+  `https://rpnvfmdaceodbcvysdra.supabase.co/functions/v1/mux-webhook`.
+- `MUX_SIGNING_KEY_ID` and `MUX_SIGNING_PRIVATE_KEY` for signed playback.
+- `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to `https://story.peaces.lol`. Local
+  development can set its exact origin (for example `http://localhost:8082`)
+  in local Edge Function secrets only; the Mux upload CORS origin must match.
+- `SUPABASE_SERVICE_ROLE_KEY` for server-only database operations. Never expose
+  it through an `EXPO_PUBLIC_*` variable.
+
+No vendor keys are committed; keep both switches off by default. See the
+[Mux direct upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload),
+[webhook guide](https://www.mux.com/docs/core/listen-for-webhooks), and
+[secure playback guide](https://www.mux.com/docs/guides/secure-video-playback).
+
+From the repository root, typecheck the four Mux Edge Function entrypoints
+without starting them or reading runtime secrets:
 
 ```sh
-deno check supabase/functions/mux-upload/index.ts
+deno check supabase/functions/mux-upload/index.ts \
+  supabase/functions/mux-webhook/index.ts \
+  supabase/functions/mux-upload-status/index.ts \
+  supabase/functions/mux-playback-token/index.ts
 ```
 
 The mocked handler/client suite runs in `apps/app` with
@@ -334,18 +366,22 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0012`; do not assume only `0008` is pending. In particular, historical
+   through `0013`; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
    [CLI migration repair reference](https://supabase.com/docs/reference/cli/supabase-migration-repair).
 
-3. Deploy both Edge Functions. The cleanup handler verifies user JWTs and
-   sweep credentials itself, so its configured `verify_jwt = false` is
-   required; mux-upload keeps JWT verification enabled:
+3. Deploy the Edge Functions from this repository. The Mux webhook verifies
+   its own signature, and `story-cleanup` verifies user JWTs and sweep
+   credentials itself, so each uses `verify_jwt = false`; the other Mux
+   functions keep JWT verification enabled:
 
    ```sh
    supabase functions deploy mux-upload --project-ref "$SUPABASE_PROJECT_REF"
+   supabase functions deploy mux-webhook --project-ref "$SUPABASE_PROJECT_REF"
+   supabase functions deploy mux-upload-status --project-ref "$SUPABASE_PROJECT_REF"
+   supabase functions deploy mux-playback-token --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy story-cleanup --project-ref "$SUPABASE_PROJECT_REF"
    ```
 
@@ -354,23 +390,29 @@ voices, child names, or family content. Keep production's gate closed.
    print, or put in client env. Set them privately when authorized:
 
    ```sh
-   supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... STORY_CLEANUP_CRON_SECRET=... --project-ref "$SUPABASE_PROJECT_REF"
+   supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... \
+     MUX_WEBHOOK_SIGNING_SECRET=... MUX_SIGNING_KEY_ID=... \
+     MUX_SIGNING_PRIVATE_KEY=... STORY_CLEANUP_CRON_SECRET=... \
+     MUX_UPLOAD_ALLOWED_ORIGIN=https://story.peaces.lol \
+     --project-ref "$SUPABASE_PROJECT_REF"
    ```
 
-   Leave `MUX_UPLOAD_ENABLED` unset/off and `EXPO_PUBLIC_MUX_UPLOAD=off` for
-   this preview. Mux-upload also requires its server switch and allowlisted
+   Keep `MUX_UPLOAD_ENABLED` unset/off and `EXPO_PUBLIC_MUX_UPLOAD=off` until
+   intentionally running the synthetic Mux smoke check. Mux-upload also
+   requires its server switch and allowlisted
    project before it can create uploads. Supabase supplies
    `SUPABASE_SERVICE_ROLE_KEY` to the Edge Function runtime for conditional
    upload binding; never put it in client configuration. Missing upload
-   configuration returns 501.
+   configuration returns 501. For that smoke check only, turn on the server
+   switch and the app flag in their respective private environments, then
+   return both to off afterward.
    A Storage-only preview needs no Mux credentials. Cleanup uses Mux whenever
    both token names are set and non-empty, regardless of the upload switch. If
    a tombstone contains Mux ids without both tokens, cleanup deletes its owned
    Storage objects, records `mux_not_configured`, and retains the row. Signing
-   credentials are deferred until playback-token issuance exists.
-   `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to
-   `https://story.peaces.lol`. Webhooks, finalization, and signed Mux playback
-   still need a later implementation before enabling a product Mux flow.
+   signing-key ID/private key and webhook signing secret are described in the
+   Mux setup above. Migration 0013 and the Mux functions have not been applied
+   or verified on hosted Storytime; use only synthetic accounts/media.
 
 5. Run the hosted RLS checks with `SUPABASE_ACCESS_TOKEN` already supplied
    privately to the shell. The project ref is mandatory:
@@ -415,16 +457,24 @@ voices, child names, or family content. Keep production's gate closed.
    before the smoke check. Open a PKCE link in the browser/app that requested
    it so its code verifier is available.
 
-8. With Mux upload still off, use **Use sample clip** in a development web build.
-   The current preview rejects camera media; native camera recordings stay local.
-   Confirm one hosted Story, one link per selected Bookshelf, its private Storage objects, and preservation
+8. With Mux upload still off, use the Reader preview and **Use sample clip**
+   to add a short synthetic Story through private Storage. The preview rejects
+   camera media; native camera recordings stay local. Confirm one hosted Story,
+   one link per selected Bookshelf, its private Storage objects, and preservation
    of the draft on an interrupted upload. Open the same Bookshelf from an
    authorized Parent preview session and play the Story. Other Readers should
    see only their own Stories; a non-member or signed-out session sees none.
    Reopen the Player to renew its five-minute URLs. Record device/browser
    evidence without names, emails, media URLs, tokens, or credentials.
 
-9. Smoke-check the deletion behavior with synthetic Stories on two Bookshelves.
+9. For a separate Mux smoke check, set both Mux upload switches on only in the
+   synthetic preview environments. Add the bundled sample clip as one MP4,
+   confirm the signed `video.asset.ready` webhook finalizes exactly one Story
+   on its selected Bookshelves, then play it as an authorized Parent through the
+   signed HLS URL. Confirm an unauthorized session cannot request playback,
+   then return both switches to off. Record status codes and synthetic ids only.
+
+10. Smoke-check the deletion behavior with synthetic Stories on two Bookshelves.
    The owning active Reader's Delete action hides the Story everywhere and
    returns a `purgeAfter` 30 days after the request; use its Restore action to
    undo before a sweep claims the row. An active Parent removes the Story only
@@ -433,7 +483,7 @@ voices, child names, or family content. Keep production's gate closed.
    same 30-day purge. The inline action only schedules work; provider bytes are
    removed by the sweep after the undo window.
 
-10. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
+11. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
     `pg_net`. The `net.http_post` request must include the Vault-sourced
     `STORY_CLEANUP_CRON_SECRET` in `x-story-cleanup-cron-secret`. For example,
     replace `<PROJECT_REF>` and use the same named secret configured on the Edge
@@ -477,9 +527,10 @@ voices, child names, or family content. Keep production's gate closed.
 These are future hosted steps only; no migration, deployment, secret change, or
 scheduler setup has been run for this worktree. Keep synthetic data only.
 
-1. Wait for migration `0007` to be applied and recorded. Then apply
-   `0008_story_cloud_delete.sql` and confirm the dry run contains only 0008.
-   Do not create or edit 0007.
+1. This handoff was written for PR #55, when 0008 was the only new migration.
+   The repository now also has migrations 0009–0013; use the general hosted
+   steps above to inspect the complete pending sequence and dry-run before
+   applying any migrations. Do not create or edit 0007.
 2. Deploy `story-cleanup` with the repository's `verify_jwt = false` setting;
    the handler validates user JWTs for deletes and the cron header for sweeps.
 3. Ensure the `story-cleanup` runtime has `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
@@ -523,7 +574,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all nine public tables, exact Parent and Reader row ids,
+forced RLS on all ten public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer
@@ -577,11 +628,11 @@ results above cover the older metadata schema only.
   default, and scope reads to the caller's `auth.uid()` and active Bookshelf
   membership. Keep buckets private. Use a US region for any hosted project.
   Confirm the hosted project's region is US before creating it.
-- **Mux (default-off upload stub only):** signed playback only; no public playback
-  IDs and no Mux Data SDK. Use test assets and a 3600-second direct-upload
-  timeout. Put IDs only in Mux passthrough/metadata; never put names, titles,
-  notes, URLs, or tokens there. Upload-session creation is stubbed; webhook/finalization and
-  playback-token issuance remain deferred.
+- **Mux (default-off synthetic preview):** webhook finalization and signed
+  playback are implemented; hosted deployment and browser/device validation
+  remain pending. No public playback IDs or Mux Data SDK. Use test assets and a
+  3600-second direct-upload timeout. Put IDs only in Mux passthrough/metadata;
+  never put names, titles, notes, URLs, or tokens there.
 - **Logs and notes:** log IDs only. Never log URLs, tokens, emails, titles, or
   notes. Listener notes stay out of logs and backup/export artifacts; this
   preview stores notes only on the RLS-protected Story row.

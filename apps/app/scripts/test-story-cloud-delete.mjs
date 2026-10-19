@@ -19,7 +19,8 @@ try {
     .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
-    .replaceAll("'./story-media'", "'./story-media.mjs'");
+    .replaceAll("'./story-media'", "'./story-media.mjs'")
+    .replaceAll("'./mux-upload'", "'./mux-upload.mjs'");
   await writeFile(join(directory, 'repository.mjs'), compiled);
   const helper = await readFile(new URL('../src/data/story-title-permissions.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'story-title-permissions.mjs'), ts.transpileModule(helper, {
@@ -42,6 +43,7 @@ export const STORY_MEDIA_MAX_SEGMENTS = 1;
 export const STORY_MEDIA_URL_TTL_SECONDS = 300;
 export const storyMediaPath = () => '';
 `);
+  await writeFile(join(directory, 'mux-upload.mjs'), 'export const muxUploader = { async createUpload() { throw new Error("unexpected Mux request"); } };');
 
   const { supabaseStoryRepository } = await import(pathToFileURL(join(directory, 'repository.mjs')));
   const reader = { id: '20000000-0000-4000-8000-000000000002', role: 'reader' };

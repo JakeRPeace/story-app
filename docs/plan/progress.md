@@ -4,37 +4,33 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 ## Merged pull requests
 
-### Reconciliation at `d1828cb` — 2026-10-17
+### Reconciliation at `e4042bf` — 2026-10-18
 
-Git history confirms #48, #51–#60 are merged. The older draft/worktree notes
-below are retained as dated implementation history; their "draft" and "In
-progress" PR labels do not describe current GitHub status. A merged PR means
-code landed, not that hosted rollout, device validation, or the whole roadmap
-item is complete. See [current state](current-state.md) for the source snapshot.
+Git history confirms #48 and #51–#62 are merged. PR #63 is the current Mux
+follow-up. The older draft/worktree notes below are retained as dated history;
+their "draft" and "In progress" PR labels do not describe current GitHub
+status. A merge means code landed, not that hosted rollout, device validation,
+or the whole roadmap item is complete. See [current state](current-state.md).
 
 | Landed work | Remaining acceptance |
 |---|---|
-| #51 Library navigation, title editing, guided/segmented recording | Physical-device evidence; checksums; full Parent setup remains item 9. |
+| #51 Library navigation, title editing, guided/segmented recording | Physical-device evidence; checksums now implemented by #61; Parent cloud setup landed in #62. |
 | #53 native sample playback | Full iOS/Android camera/recovery validation, beyond the recorded Android sample result. |
-| #54 synthetic Supabase Storage preview | Actual deployed schema/function state and hosted synthetic smoke/RLS evidence need verification. Mux finalization/playback remains missing. |
+| #54 synthetic Supabase Storage preview | Hosted schema/function state and synthetic RLS/upload/playback evidence need verification. PR #63 adds Mux finalization/playback. |
 | #55 cloud delete/unlink/restore and cleanup | Hosted cleanup deployment/schedule, Recently Deleted UI, durable local undo, restore/tombstone operations evidence. |
-| #59 multi-Bookshelf publish, owner controls, local note editing, 0010 lockdown | Follow-up branch implements Parent recording and review-time recipient selection; migration 0011 still needs SQL/database validation. Notes remain manifest-backed/local only. |
+| #59 multi-Bookshelf publish, owner controls, local note editing, 0010 lockdown | PR #61 adds Parent recording and review-time recipient selection; migration 0011 needs SQL/database validation. Notes remain manifest-backed/local only. |
+| #61 Parent recording, media integrity, and iOS backup exclusion | Merged. Hosted migration 0011/database validation, native build and physical-device evidence remain. |
+| #62 Parent setup and owned Bookshelf creation | Merged. Hosted migration 0012/database validation and hosted account-flow checks remain. |
 | #48, #52, #56–#58, #60 product/plan decisions | Documentation merges do not satisfy implementation/device/privacy gates. |
 
-Local follow-up branch `codex/readiness-followups` records the
-[2026-10-17 baseline](../testing/local-baseline-2026-10-17.md), adds draft
-[operations runbooks](../operations/production-readiness.md), and implements the
-recipient-flow, local-integrity, and hosted-readiness work described in the
-dated testing reports. Focused recipient, integrity, and backup-autolinking
-suites pass; TypeScript, strict lint, web export, dev-login stripping, and hosted
-SQL runner helper checks pass. The latest manifest integration rerun stops at the pending-write
-failure flag assertion (`test-local-manifest.mjs:2345`) after retry/discard; the
-aggregate suite has not passed on this final source. The
-earlier full baseline sweep is historical evidence only. SQL execution was
-blocked by Docker socket access and hosted credentials are unavailable. Native
-Swift/device behavior is unverified. Runbooks are prepared, not rehearsed; item
-13 remains incomplete. Draft [PR #61](https://github.com/ali-peace/story-app/pull/61)
-is open for this follow-up; no hosted changes were made.
+PRs #61 and #62 landed the readiness and Parent setup implementations. Their
+[recipient report](../testing/recipient-flow-2026-10-17.md),
+[recording report](../testing/recording-reliability-2026-10-17.md),
+[hosted report](../testing/hosted-readiness-2026-10-17.md), and
+[Parent setup report](../testing/parent-setup-2026-10-17.md) preserve their
+test evidence and limits. Hosted SQL, migrations 0011/0012, production
+runbooks, and physical-device behavior still need verification. PR #63 adds
+the Mux webhook/status/playback path; its hosted deployment remains pending.
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
@@ -81,10 +77,19 @@ is open for this follow-up; no hosted changes were made.
 
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
+| Synthetic Mux finalization and playback | In progress | [PR #63](https://github.com/ali-peace/story-app/pull/63) (`codex/hosted-synthetic-flow`, rebased on `origin/master`) | Adds webhook-verified finalization, owner-scoped upload status polling, signed playback tokens, and web HLS. The preview accepts one bundled sample MP4; camera recordings and segmented Stories stay local. Migration 0013, five Edge Function deployments/secrets, hosted RLS, and a synthetic upload/playback smoke check remain. |
+
+## Historical in-progress PR notes (as of 2026-10-17)
+
+The rows in this section record the status when those branches were under review.
+PR #55 and PR #59 have since merged.
+
+| Feature/item | Status | PR/stack | Notes |
+|---|---|---|---|
 | A-05 cloud deletion, stacked on #54 | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (draft, `vivi/cloud-delete`, stacked on #54) | Migration 0008 queues Reader deletes and final-link Parent removals for 30-day retention. Cleanup removes owned Storage/Mux media; Mux uses both tokens regardless of upload switch. Sweeps require the configured cron header only, and hosted RLS covers deletion/multishelf suites. Recently Deleted and durable local undo remain follow-ups. Listed local checks pass; no hosted migration, deployment, secrets, or schedule have been applied. Zidane's hosted steps are in [supabase/README.md](../../supabase/README.md#a-05-cloud-deletion-handoff-for-zidane-stacked-on-54). |
 | Reader picks Bookshelves for a Story; Story title owner-only; scroll dead-space fix | In progress | [PR #59](https://github.com/ali-peace/story-app/pull/59) (draft, `vivi/shelf-picker`, based on master after #55/#58) | Before publishing, the Reader picks one or more of their active Reader Bookshelves (the starting Bookshelf is pre-checked; at least one stays checked; one-Bookshelf Readers see no picker). One Story is published with one link per picked Bookshelf in both providers, idempotent on retry. Migration 0009 adds `publish_story_upload_to_bookshelves` and replaces the link policy so a Reader can link only to Bookshelves where they are an active Reader, never for a Story pending deletion. Demo Reader now has three synthetic Bookshelves (local: Bitsy, Sample Child B, Wren; seed: Sample Child, Test Child B, Test Child C) and seed 0014 is a Parent-only non-member Bookshelf for denial tests. Story title editing is hidden for and rejected from anyone but the owning Reader (local, Supabase client, and RLS test `story-title-owner.sql`). Bookshelf, Library, Story Player and Record keep spacing and the bottom safe-area inset in `contentContainerStyle` so content scrolls edge to edge. Follow-up (same PR): links are created only by the SECURITY DEFINER publish RPCs, and clients have no INSERT on `story_bookshelves`. 0008 restore and unlink only update `removed_at`. Publish locks the reservation and the Story row, and refuses pending deletions, more than 20 targets, and new Bookshelves after the first publish. It returns only the Bookshelves actively linked, and the app uses that. Picker picks and the reserved Bookshelf are saved with the local draft; the reserved Bookshelf stays checked. Web a11y: aria-checked, a focusable locked box with aria-describedby, and an h2 heading. The owning Reader can edit the Story note on the Story page; notes stay on the device only. Migration 0010 (idempotent, applied twice in the Docker run) revokes client INSERT on `stories` (table and columns), drops 0006's Reader insert policy and the unused `stories.note` column, and re-creates both publish RPCs without `note`. Hosted dev already has 0009, so it needs only 0010. Local Docker RLS suite passes; nothing applied to the hosted project. |
 
-## Draft PR — Story title plan and PRD gap audit (garnet/story-title-plan)
+## Historical draft PR note — Story title plan and PRD gap audit (garnet/story-title-plan)
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
@@ -96,8 +101,9 @@ is open for this follow-up; no hosted changes were made.
 
 ## Supabase synthetic dev preview (`vivi/supabase-dev-preview`)
 
-Status: **In progress** — implementation prepared locally for Jake's preview;
-no hosted migrations, deployments, secret changes, or smoke calls were made.
+Status: **Merged in PR #54** — the hosted synthetic Storage preview is in
+master. PR #63 adds the Mux finalization/playback follow-up; no deployment of
+its migration or functions has been made.
 
 - Public URL/publishable-key configuration normalizes copied REST URLs and
   retains the legacy anon-key fallback. Development and the committed internal
@@ -112,7 +118,7 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
   signs playback URLs for 300 seconds and publishes one Story/link only after
   all objects exist. Failed uploads keep the local draft; retries reuse the
   same server reservation and skip rewriting already published media.
-- Mux remains **off**. The client interface and Edge Function stub create only
+- At PR #54, Mux remained **off**. The client interface and Edge Function stub create only
   signed-policy uploads, pass only a Story UUID to Mux, and read API/signing
   secrets only in the server runtime. Missing credentials/server enablement
   returns 501. No Data SDK, webhook finalization, or playback-token issuer is
@@ -157,9 +163,9 @@ no hosted migrations, deployments, secret changes, or smoke calls were made.
 - Untraced (Eiko): web hydration warning and a 404 after reload on hosted preview; not yet root-caused.
 - Hosted run (Zidane, at b4777c2): surfaced three issues, fixed in one follow-up head: (1) Mux test mode was ignored because `test: true` sat in `new_asset_settings`; it is now top-level next to `timeout` (tested). (2) `storage-rls.sql` upserts failed on hosted with 42P10 (hosted `storage.objects` only has a partial unique index `(bucket_id, name COLLATE "C") WHERE archived_at IS NULL`); the test now picks the ON CONFLICT target at runtime, passing on local Docker and the hosted shape. (3) Retrying `mux-upload` after the asset exists returned 502 (Mux returns no upload URL); it now returns 200 `{ uploadId, assetId }` with no URL, and the client treats that as already uploaded (tested). A-05 and remaining should-fixes stay for the next PR.
 
-## Draft PR — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
+## Historical draft PR note — Bookshelf navigation, Story titles, and guided recording (`vivi/bookshelf-nav`)
 
-Status: **In progress** — draft [PR #51](https://github.com/ali-peace/story-app/pull/51).
+Status at the time: **In progress**. [PR #51](https://github.com/ali-peace/story-app/pull/51) merged 2026-10-16.
 
 | Draft PR | Status | Branch | Notes |
 |---|---|---|---|
@@ -247,7 +253,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID and an AASA source/deployment are required before iOS Universal Links can be verified. This does not block this PR. |
 | iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
 | Async screen wiring | **Implementation MET for synthetic dev preview; live verification NOT MET** | `useAppStories` awaits RLS-backed remote reads; the internal preview selects remote providers. Migration 0006 deployment, live Storage RLS, and recording/playback smoke evidence remain outstanding. Production remains closed. |
-| Mux | **NOT MET** | Default-off upload-session seam/stub only; signed policy and id-only passthrough. Webhook/finalization and playback-token issuance remain future work. |
+| Mux finalization/playback | **Implementation in progress; hosted verification NOT MET** | [PR #63](https://github.com/ali-peace/story-app/pull/63) adds signed webhook finalization, upload status polling, playback tokens, and web HLS. The default-off preview handles one bundled sample MP4 only. Migration 0013, five Edge Function deployments/secrets, hosted RLS, and synthetic upload/playback evidence remain. |
 
 PR #47's 3-day expiry notice and day-7 reminder appear while the Bookshelf
 screen is open; there is no push notification. The hosted RLS result is met,
@@ -259,26 +265,26 @@ work is deferred and is not a prerequisite for this PR.
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
-| Roadmap 1: Your Library → Bookshelf → Story navigation | In progress | [PR #38](https://github.com/ali-peace/story-app/pull/38) (merged); [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | This branch adds a Your Library listing for accessible Bookshelves, Bookshelf routes, and Story routes; Player Back and Up Next retain the originating Bookshelf. The fixture flow remains local; Parent cloud account/setup work is tracked under Roadmap 9. |
+| Roadmap 1: Your Library → Bookshelf → Story navigation | In progress | [PR #38](https://github.com/ali-peace/story-app/pull/38), [PR #51](https://github.com/ali-peace/story-app/pull/51), and [PR #62](https://github.com/ali-peace/story-app/pull/62) (merged) | Library, Bookshelf routes, Story routes, and Parent setup are implemented. Hosted migration/account-flow verification remains. |
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47), [PR #49](https://github.com/ali-peace/story-app/pull/49), [PR #50](https://github.com/ali-peace/story-app/pull/50) (merged) | Hosted RLS and association deploy are MET; #49 added hosted auth wiring and package/EAS setup; #50 added callback fallback and grant/RLS guidance. Local remains the default outside the internal preview. The synthetic dev-preview branch adds async screens, explicit Bookshelf upload reservations, private Storage, and a default-off Mux stub. Live 0006 RLS/deployment, Mux finalization/playback, physical-device verification, and iCloud checks remain. Apple Team ID/iOS Universal Links are deferred pending an Apple Developer account and do not block this work. Use synthetic data only. |
-| Roadmap 5: Exclude saved iOS recordings from iCloud backup | Not started | — (no PR yet) | Implementation can start; keep real iOS family media blocked until a development build and physical-iPhone verification are complete. |
-| Roadmap 6: Segment recording and checksums | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | This branch adds durable recording segments and a v1/v2-to-v3 manifest migration to preserve takes across pause/camera changes. Older builds see v3 as needs-check (unreadable/newer version); downgrading carries risk. Checksums and physical-device evidence remain outstanding; preserve every unaccounted recording. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47), [PR #49](https://github.com/ali-peace/story-app/pull/49), [PR #50](https://github.com/ali-peace/story-app/pull/50), [PR #54](https://github.com/ali-peace/story-app/pull/54), [PR #61](https://github.com/ali-peace/story-app/pull/61), [PR #62](https://github.com/ali-peace/story-app/pull/62), and [PR #63](https://github.com/ali-peace/story-app/pull/63) | Synthetic Auth/Storage preview, Parent setup, and Mux finalization code are implemented. Local providers remain defaults. Hosted history through 0013, RLS, function deployment/secrets, cleanup scheduling, and Mux upload/webhook/playback smoke checks remain. Production stays closed; use synthetic data only. |
+| Roadmap 5: Exclude saved iOS recordings from iCloud backup | In progress | [PR #61](https://github.com/ali-peace/story-app/pull/61) (merged) | Native backup-exclusion code is implemented; compile the development build and verify behavior on a physical iPhone before real family media. |
+| Roadmap 6: Segment recording and checksums | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) and [PR #61](https://github.com/ali-peace/story-app/pull/61) (merged) | Durable segments and local SHA-256 checks are implemented. Physical-device evidence remains; preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
-| Roadmap 9: Parent setup and Your Library | In progress | [PR #62](https://github.com/ali-peace/story-app/pull/62) (draft, `codex/roadmap9-parent-setup`, stacked on #61) | Adds create-account/sign-in magic links, private Parent profile setup, atomic Child/Bookshelf creation, multi-Bookshelf Library data, and link-only reuse of existing Stories. Uses bundled avatars; no personal photo upload. Typecheck, strict lint, focused regressions, and web export pass. The full sweep retains the known pending-write assertion at `test-local-manifest.mjs:2345`; Docker SQL/RLS validation is unavailable. See the [Parent setup report](../testing/parent-setup-2026-10-17.md). |
+| Roadmap 9: Parent setup and Your Library | In progress | [PR #62](https://github.com/ali-peace/story-app/pull/62) (merged) | Profile setup, atomic Child/Bookshelf creation, multi-Bookshelf Library data, and link-only reuse of existing Stories are implemented. Hosted migration 0012 and account-flow verification remain. See the [Parent setup report](../testing/parent-setup-2026-10-17.md). |
 | Roadmap 10: Reader invitations and management | Not started | — (no PR yet) | Email and seven-day expiry decided (Jake, 2026-10-15); implement pending/accepted/expired/declined/cancelled states and Reader removal/re-invitation behavior. |
 | Roadmap 11: Book and prompt selection | Not started | — (no PR yet) | Open Library, US only, manual entry fallback (P-02). Search and manual entry share the same US public-domain eligibility rule. |
 | Roadmap 12: Story sharing, deletion, and notifications | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (A-05 cloud deletion, stacked on #54) | Preserve one Story across Bookshelves. PR #55 implements the cloud part of Jake's 2026-10-16 policy: cloud tombstones, owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge, and expiry processing. The P-05 confirm-then-Recently-Deleted Undo UI and the in-app-only Parent notification (decided by Jake, 2026-10-15) remain future work. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
-| Roadmap 14: Optional Story title | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds an optional title beside the post-recording note, owner-only Reader editing, and an additive local-manifest migration that continues to load older manifests. Garnet confirmed a 60-character cap after trim (2026-10-16). Native and web recovery backups strip titles; a title-free restore keeps storage absent and displays the Book title/prompt, then “Untitled Story.” Parent and non-owner views cannot edit. |
-| Roadmap 14a: Listener note editing after publish (P-10) | In progress | [PR #59](https://github.com/ali-peace/story-app/pull/59) (draft, `vivi/shelf-picker`) | Jake, 2026-10-17: owning Reader edits the note on the Story page; 280 cap; Parents read-only; local-only (note text never synced or sent; `stories.note` written as null). Recorded on master directly (docs-only rule, 2026-10-17). |
-| Roadmap 15: Guided recording flow (PRD §§9.12–9.13) | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (draft, `vivi/bookshelf-nav`) | Adds the setup tips, three-second countdown, recording indicator/timer, pause/resume, camera switch, finish and leave/discard confirmations, and safe segment-based capture. Existing draft recovery and tombstone checks remain in the sweep; physical-device validation is still needed. |
-| Roadmap 16: Recording Bookshelf picker | In progress | [PR #61](https://github.com/ali-peace/story-app/pull/61) (draft, `codex/readiness-followups`) | Implements Parent recording, immediate general entry, visible review-time multi-select for one or many shelves, saved selections, recovered-draft routing, and migration 0011. Focused tests pass; manifest recovery integration still has a pending-write flag assertion, and migration 0011 SQL remains unexecuted. |
-| docs: record P-09 recipient Bookshelf picker decision | In progress | [PR #60](https://github.com/ali-peace/story-app/pull/60) (draft, `garnet/bookshelf-picker-decision`) | Docs only: PRD §9.11/§9.14, Roadmap 16, register P-09, decisions row, recovery checklist row 26. |
-| Roadmap 17: Reader-scoped Story visibility | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) (merged) | Repository-level Reader filtering for fixture, local, and Supabase reads shipped in #50. Remaining: “Your Stories” label and Player next-Story scoping, covered by draft [PR #51](https://github.com/ali-peace/story-app/pull/51) (Roadmap 1). |
+| Roadmap 14: Optional Story title | Done | [PR #51](https://github.com/ali-peace/story-app/pull/51) (merged) | Optional title, owner-only edits, 60-character cap, and recovery-backup stripping are implemented. |
+| Roadmap 14a: Listener note editing after publish (P-10) | Done | [PR #59](https://github.com/ali-peace/story-app/pull/59) (merged) | Owning Reader edits the note on the Story page; Parents are read-only and note text stays local. |
+| Roadmap 15: Guided recording flow (PRD §§9.12–9.13) | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) (merged) | Guided, segmented recording is implemented. Physical-device validation remains. |
+| Roadmap 16: Recording Bookshelf picker | Done | [PR #51](https://github.com/ali-peace/story-app/pull/51), [PR #59](https://github.com/ali-peace/story-app/pull/59), and [PR #61](https://github.com/ali-peace/story-app/pull/61) (merged) | Reader and Parent flows select and persist recipient Bookshelves. |
+| docs: record P-09 recipient Bookshelf picker decision | Done | [PR #60](https://github.com/ali-peace/story-app/pull/60) (merged) | Records the multi-select picker behavior. |
+| Roadmap 17: Reader-scoped Story visibility | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) and [PR #51](https://github.com/ali-peace/story-app/pull/51) (merged) | Reader filtering and Player next-Story scoping are implemented. |
 | Roadmap 18: Watercolor Garden illustrations | Not started | — (no PR yet) | design-language.md: original hand-painted garden details; palette/fonts shipped in #42, illustrations not yet. Planned in PR #48. |
 | Physical-device recording-recovery checklist | Not started | [PR #18](https://github.com/ali-peace/story-app/pull/18) | PR #18 added the checklist; no complete device results are recorded yet. |
 

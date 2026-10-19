@@ -63,7 +63,8 @@ try {
     const state = {
       calls: [], created: new Map(), createdUpload: null,
       reservation: { id: input.storyId, reader_id: readerId, bookshelf_id: input.bookshelfId,
-        expires_at: new Date(Date.now() + 60_000).toISOString(), mux_upload_id: null, mux_asset_id: null, ...reservation },
+        expires_at: new Date(Date.now() + 60_000).toISOString(), mux_upload_id: null, mux_asset_id: null,
+        mux_status: 'waiting', ...reservation },
       published: false,
       upload: { id: reservation.mux_upload_id ?? 'test-upload-id', url: 'https://uploads.example.com/test-upload', ...upload },
     };
@@ -77,12 +78,21 @@ try {
         assert.equal(headers.get('apikey'), environment.SUPABASE_PUBLISHABLE_KEY);
         return json({ id: readerId });
       }
+      if (target.pathname === '/rest/v1/rpc/prepare_mux_story_upload') {
+        assert.equal(method, 'POST');
+        assert.equal(headers.get('authorization'), 'Bearer test-only-jwt');
+        assert.equal(headers.get('apikey'), environment.SUPABASE_PUBLISHABLE_KEY);
+        assert.deepEqual(JSON.parse(options.body), {
+          target_upload_id: input.storyId, target_bookshelf_ids: [input.bookshelfId], target_story_title: null,
+        });
+        return new Response(null, { status: 204 });
+      }
       if (target.pathname === '/rest/v1/story_uploads') {
         assert.equal(target.searchParams.get('id'), `eq.${input.storyId}`);
         assert.equal(target.searchParams.get('bookshelf_id'), `eq.${input.bookshelfId}`);
         assert.equal(target.searchParams.get('reader_id'), `eq.${readerId}`);
         if (method === 'GET') {
-          if (target.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id') {
+          if (target.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id,mux_status') {
             assert.equal(headers.get('authorization'), 'Bearer test-only-jwt', 'reservation access and conflict re-reads use caller RLS');
             assert.equal(headers.get('apikey'), environment.SUPABASE_PUBLISHABLE_KEY);
             return json([{ ...state.reservation }]);
@@ -98,7 +108,7 @@ try {
         assert.equal(headers.get('apikey'), environment.SUPABASE_SERVICE_ROLE_KEY);
         assert.equal(headers.get('prefer'), 'return=representation');
         const patch = JSON.parse(options.body);
-        assert.ok(Object.keys(patch).every((key) => ['mux_upload_id', 'mux_asset_id'].includes(key)), 'only vendor ids are persisted');
+        assert.ok(Object.keys(patch).every((key) => ['mux_upload_id', 'mux_asset_id', 'mux_status'].includes(key)), 'only vendor ids and state are persisted');
         const filter = target.searchParams.get('mux_upload_id');
         if ('mux_upload_id' in patch) {
           if (filter === 'is.null') {
@@ -172,15 +182,15 @@ try {
   assert.deepEqual(await result.json(), expectedUpload);
   assert.equal(result.headers.get('cache-control'), 'no-store');
   assert.equal(result.headers.get('access-control-allow-origin'), 'https://story.peaces.lol');
-  assert.equal(state.calls.length, 8);
-  assert.deepEqual(JSON.parse(state.calls.at(-1).options.body), { mux_upload_id: 'test-upload-id' });
+  assert.equal(state.calls.length, 9);
+  assert.deepEqual(JSON.parse(state.calls.at(-1).options.body), { mux_upload_id: 'test-upload-id', mux_status: 'waiting' });
   assert.equal(state.reservation.mux_upload_id, expectedUpload.uploadId);
 
   state.calls.length = 0;
   const retried = await liveHandler(request());
   assert.equal(retried.status, 201);
   assert.deepEqual(await retried.json(), expectedUpload, 'retry returns the existing Mux upload');
-  assert.equal(state.calls.length, 5);
+  assert.equal(state.calls.length, 6);
   assert.equal(state.calls.at(-1).method, 'GET');
   assert.equal(state.created.size, 1);
 
@@ -189,16 +199,16 @@ try {
   state.calls.length = 0;
   assert.equal((await liveHandler(request())).status, 201);
   assert.equal(state.reservation.mux_asset_id, 'test-asset-id');
-  assert.deepEqual(JSON.parse(state.calls.at(-1).options.body), { mux_asset_id: 'test-asset-id' });
+  assert.deepEqual(JSON.parse(state.calls.at(-1).options.body), { mux_asset_id: 'test-asset-id', mux_status: 'processing' });
   state.calls.length = 0;
   assert.equal((await liveHandler(request())).status, 201);
-  assert.equal(state.calls.length, 5, 'an unchanged asset id does not need another write');
+  assert.equal(state.calls.length, 6, 'an unchanged asset id does not need another write');
 
   const withAsset = fixture({}, { asset_id: 'test-create-asset' });
   assert.equal((await createMuxUploadHandler(environment, withAsset.fetcher)(request())).status, 201);
   assert.equal(withAsset.reservation.mux_asset_id, 'test-create-asset', 'asset ids in create responses are persisted too');
   assert.deepEqual(JSON.parse(withAsset.calls.at(-1).options.body), {
-    mux_upload_id: 'test-upload-id', mux_asset_id: 'test-create-asset',
+    mux_upload_id: 'test-upload-id', mux_asset_id: 'test-create-asset', mux_status: 'processing',
   });
 
   // Completed uploads may no longer have an upload URL. Still save their asset
@@ -230,10 +240,19 @@ try {
       JSON.parse(options.body).mux_upload_id === 'test-replacement-upload');
     assert.equal(rebind.target.searchParams.get('mux_upload_id'), 'eq.test-stale-upload');
     assert.deepEqual(JSON.parse(rebind.options.body), {
-      mux_upload_id: 'test-replacement-upload', mux_asset_id: null,
+      mux_upload_id: 'test-replacement-upload', mux_asset_id: null, mux_status: 'waiting',
     });
     assert.equal(stale.calls.filter(({ target, method }) => target.hostname === 'api.mux.com' && method === 'POST').length, 1);
   }
+
+  const erroredAsset = fixture({ mux_upload_id: 'test-stale-upload', mux_asset_id: 'test-stale-asset', mux_status: 'errored' }, {
+    status: 'asset_created', asset_id: 'test-stale-asset', url: undefined,
+  });
+  erroredAsset.createdUpload = { id: 'test-replacement-upload', url: 'https://uploads.example.com/replacement' };
+  const erroredRetry = await createMuxUploadHandler(environment, erroredAsset.fetcher)(request());
+  assert.equal(erroredRetry.status, 201, 'an errored asset can be retried even when Mux still reports its upload as asset_created');
+  assert.equal(erroredAsset.reservation.mux_upload_id, 'test-replacement-upload');
+  assert.equal(erroredAsset.reservation.mux_status, 'waiting');
 
   for (const [status, upload, expectedStatus] of [
     ['waiting', { url: 'https://uploads.example.com/test-upload' }, 201],
@@ -316,7 +335,7 @@ try {
     assert.equal((await response.json()).uploadId, 'test-winning-upload');
     assert.equal(conflict.created.size, 1);
     assert.equal(conflict.calls.filter(({ target, method }) => target.pathname === '/rest/v1/story_uploads' &&
-      method === 'GET' && target.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id').length, 2);
+      method === 'GET' && target.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id,mux_status').length, 2);
   }
 
   // Failure to persist must not return success; retry sends the same key.
@@ -401,32 +420,33 @@ try {
 export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.testInvoke } });
 `);
   const { muxUploader } = await import(pathToFileURL(join(directory, 'client.mjs')));
+  const clientInput = { ...input, bookshelfIds: [input.bookshelfId], storyTitle: 'Synthetic title' };
   globalThis.testInvoke = neverFetch;
   for (const [preview, flag] of [[true, undefined], [true, 'off'], [false, 'on']]) {
     globalThis.testPreview = preview;
     globalThis.testMuxFlag = flag;
-    await assert.rejects(muxUploader.createUpload(input), /disabled/);
+    await assert.rejects(muxUploader.createUpload(clientInput), /disabled/);
   }
   globalThis.testPreview = true;
   globalThis.testMuxFlag = 'on';
   globalThis.testInvoke = async (name, options) => {
     assert.equal(name, 'mux-upload');
-    assert.deepEqual(options.body, input);
+    assert.deepEqual(options.body, { ...clientInput, storyTitle: 'Synthetic title' });
     return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
   };
-  const readyUpload = await muxUploader.createUpload(input);
+  const readyUpload = await muxUploader.createUpload(clientInput);
   assert.deepEqual(readyUpload, {
     uploadId: 'test-upload', url: 'https://uploads.example.com/test', alreadyUploaded: false,
   });
   for (const url of ['http://uploads.example.com/test', 'ftp://uploads.example.com/test', 'not-a-url']) {
     globalThis.testInvoke = async () => ({ data: { uploadId: 'test-upload', url }, error: null });
-    await assert.rejects(muxUploader.createUpload(input), /^Error: Mux upload is unavailable$/,
+    await assert.rejects(muxUploader.createUpload(clientInput), /^Error: Mux upload is unavailable$/,
       'the client seam rejects non-HTTPS and malformed upload URLs');
   }
   globalThis.testInvoke = async () => ({
     data: { uploadId: 'test-upload', assetId: 'test-asset' }, error: null,
   });
-  const uploaded = await muxUploader.createUpload(input);
+  const uploaded = await muxUploader.createUpload(clientInput);
   assert.deepEqual(uploaded, { uploadId: 'test-upload', assetId: 'test-asset', alreadyUploaded: true });
   assert.equal('url' in uploaded, false, 'completed uploads have no URL, so callers skip the PUT');
   globalThis.testInvoke = async () => ({ error: new Error('Synthetic private upstream error') });

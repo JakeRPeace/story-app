@@ -10,6 +10,11 @@ export function hasMediaError(_container: unknown): boolean {
   return false;
 }
 
+/** HLS.js attachment is a web-only enhancement. */
+export function attachHlsSource(_container: unknown, _source: unknown): () => void {
+  return () => {};
+}
+
 /** Calls onChange when the platform media element's load state changes. */
 export function subscribeToMediaElement(_container: unknown, _onChange: () => void): () => void {
   return () => {};

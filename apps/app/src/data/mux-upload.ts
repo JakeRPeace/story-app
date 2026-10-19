@@ -2,14 +2,19 @@ import { isHostedPreviewEnabled } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 
 export interface DirectMediaUploader {
-  createUpload(input: { bookshelfId: string; storyId: string }): Promise<DirectMediaUpload>;
+  createUpload(input: {
+    bookshelfId: string;
+    bookshelfIds: string[];
+    storyId: string;
+    storyTitle?: string;
+  }): Promise<DirectMediaUpload>;
 }
 
 export type DirectMediaUpload =
   | { uploadId: string; url: string; alreadyUploaded: false }
   | { uploadId: string; assetId: string; alreadyUploaded: true };
 
-/** Upload-session seam only; Mux finalization/webhooks/playback signing are later work. */
+/** Creates or reuses a private, signed-policy Mux upload for the synthetic preview. */
 export const muxUploader: DirectMediaUploader = {
   async createUpload(input) {
     if (!isHostedPreviewEnabled() || process.env.EXPO_PUBLIC_MUX_UPLOAD !== 'on') {
@@ -17,7 +22,9 @@ export const muxUploader: DirectMediaUploader = {
     }
     try {
       const client = await getSupabaseClient();
-      const { data, error } = await client.functions.invoke('mux-upload', { body: input });
+      const { data, error } = await client.functions.invoke('mux-upload', {
+        body: { ...input, storyTitle: input.storyTitle ?? null },
+      });
       if (error || typeof data?.uploadId !== 'string') throw new Error();
       if (typeof data.url === 'string') {
         if (new URL(data.url).protocol !== 'https:') throw new Error();

@@ -16,6 +16,7 @@ import { usePlayableSources } from '@/components/player/use-playable-sources';
 import { StoryNote } from '@/components/story-note';
 import { ThemedText } from '@/components/themed-text';
 import {
+  attachHlsSource,
   hasMediaError,
   playMedia,
   reloadMedia,
@@ -160,6 +161,11 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
   useEffect(() => {
     setMediaFocusable(container, showControls);
   }, [container, showControls]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof source !== 'string') return;
+    return attachHlsSource(container, source);
+  }, [container, source, signed]);
 
   useEffect(() => {
     if (signed?.session !== signingSession || source === null) return;
