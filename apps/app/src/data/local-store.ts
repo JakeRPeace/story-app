@@ -62,7 +62,15 @@ async function verifyMediaAsync(path: string, force = false): Promise<string | u
     for (const candidate of candidates) {
       if (candidate.exists && candidate.textSync() !== actual) throw new Error('Media checksum mismatch');
       const staged = new File(`${candidate.uri}.tmp`);
-      if (staged.exists && staged.textSync() !== actual) throw new Error('Staged media checksum mismatch');
+      if (staged.exists) {
+        const stagedDigest = staged.textSync();
+        // A crash can leave a truncated checksum stage. Only a complete SHA-256
+        // value is an established baseline. Remove an incomplete stage after
+        // hashing the media; retain complete mismatches as integrity failures.
+        if (validSha256(stagedDigest)) {
+          if (stagedDigest !== actual) throw new Error('Staged media checksum mismatch');
+        } else staged.delete();
+      }
     }
     verifiedMedia.set(path, { ...after, digest: actual });
     if (failureFile(file).exists) failureFile(file).delete();

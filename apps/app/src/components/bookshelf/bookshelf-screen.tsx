@@ -242,15 +242,15 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
             {pendingTakeWriteFailed && (
               <View testID="bookshelf-pending-take-unsaved" style={styles.protectionCard}>
                 <ThemedText>{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
-                <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => void handlePending(false)} />
-                <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => handlePending(false)} />
+                <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => handlePending(true)} />
               </View>
             )}
             {pendingTakeNeedsCheck && (
               <View testID="pending-take-needs-check" style={styles.protectionCard}>
                 <ThemedText>{PENDING_TAKE_CHECK_MESSAGE}</ThemedText>
-                <PlayerButton label="Try to recover" testID="recover-pending-take" disabled={busy || !reader || !bookshelf} onPress={() => void handlePendingCheck(true)} />
-                <PlayerButton label="Dismiss" testID="dismiss-pending-check" disabled={busy} onPress={() => void handlePendingCheck(false)} />
+                <PlayerButton label="Try to recover" testID="recover-pending-take" disabled={busy || !reader || !bookshelf} onPress={() => handlePendingCheck(true)} />
+                <PlayerButton label="Dismiss" testID="dismiss-pending-check" disabled={busy} onPress={() => handlePendingCheck(false)} />
               </View>
             )}
             {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (
@@ -318,8 +318,8 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                 {readerPendingTake && !pendingTakeWriteFailed && (
                   <View style={styles.list}>
                     <ThemedText>A recording is waiting to be saved.</ThemedText>
-                    <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
-                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                    <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => handlePending(false)} />
+                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => handlePending(true)} />
                   </View>
                 )}
                 {recovered.length > 0 && (

@@ -55,6 +55,7 @@ const matrix = [
   { rule: 'A', name: 'leave', event: async ({ session }) => {
     await session.start(); await session.pause();
     await session.leave(); await session.answer(); await session.answer();
+    await session.waitForDispatch(1);
     assert.deepEqual(session.dispatches, ['GO_BACK']);
   } },
   { rule: 'A', name: 'cancel', cancelConfirmation: true, event: async ({ session }) => {
@@ -71,11 +72,13 @@ const matrix = [
   } })),
   { rule: 'B', name: 'discard re-recorded draft', event: async context => {
     await recordReplacement(context);
-    await context.session.press('discard-story', true); await context.session.answer();
+    const discard = context.session.press('discard-story', true);
+    await context.session.answer(); await discard;
   } },
   { rule: 'B', name: 'deleteStory after switched-back take', event: async context => {
     await context.session.start(); await context.session.pause();
     await context.session.leave(); await context.session.answer(); await context.session.answer();
+    await context.session.waitForDispatch(1);
     assert.deepEqual(normalize(context.session.draft.media), context.earlier.media);
     await context.world.repo.finishDraft(prior.id);
     await context.world.repo.deleteStory(prior.id, { id: prior.readerId, role: 'reader' });
@@ -100,7 +103,8 @@ const matrix = [
   { rule: 'B', name: 'discard plain draft', plain: true, event: async context => {
     await recordReplacement(context);
     context.id = context.session.draft.id;
-    await context.session.press('discard-story', true); await context.session.answer();
+    const discard = context.session.press('discard-story', true);
+    await context.session.answer(); await discard;
   } },
   ...['discard', 'delete'].map(action => ({ rule: 'B', name: `${action} during needs-check with queued releases`, event: async context => {
     await recordReplacement(context);
@@ -173,8 +177,9 @@ for (const row of matrix) for (const kind of row.kinds ?? ['file', 'segments']) 
   const session = await setup({ reuse: !row.plain, priorRecord: earlier, route: !row.finished });
   const context = { session, world: session.world, earlier, id: prior.id, killed: false };
   if (!row.plain && !row.finished) {
-    await session.press('record-again', true);
+    const recordAgain = session.press('record-again', true);
     await session.answer(row.cancelConfirmation ? 0 : 1);
+    await recordAgain;
   }
   if (!row.cancelConfirmation && !row.finished) await session.mountRouteCamera();
   const label = `${row.rule}: ${row.name}, earlier ${kind}`;

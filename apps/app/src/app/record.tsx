@@ -191,7 +191,7 @@ export default function RecordScreen() {
             );
             const optimistic = { draftId: draft.id, bookshelfIds: next };
             setBookshelfSelection(optimistic);
-            void saveDraftBookshelfSelection(draft.id, draft.readerId, next).then(() => {
+            return saveDraftBookshelfSelection(draft.id, draft.readerId, next).then(() => {
               if (!mountedRef.current) return;
               setBookshelfSelection((current) => current === optimistic ? undefined : current);
             }).catch(() => {
@@ -216,7 +216,7 @@ export default function RecordScreen() {
         testID="finish-story"
         variant="onMediaPrimary"
         disabled={busy || !canPublishSelectedBookshelves || !primarySelectedBookshelfId}
-        onPress={() => void act(async () => {
+        onPress={() => act(async () => {
           Keyboard.dismiss();
           const published = await submitDraft(draft.id, reader?.id, {
             note: note.trim() || undefined,
@@ -242,7 +242,7 @@ export default function RecordScreen() {
         label="Record Again"
         testID="record-again"
         disabled={busy || !selectedBookshelf || needsCheck}
-        onPress={() => void act(async () => {
+        onPress={() => act(async () => {
           if (!selectedBookshelf || needsCheck) return;
           if (await confirmRecordAgain() && mountedRef.current) {
             Keyboard.dismiss();
@@ -256,7 +256,7 @@ export default function RecordScreen() {
         testID="discard-story"
         variant="destructive"
         disabled={busy || needsCheck}
-        onPress={() => void act(async () => {
+        onPress={() => act(async () => {
           if (needsCheck || !await confirmDiscard() || !mountedRef.current) return;
           await discardDraft(draft.id);
           setDraftNote(undefined);

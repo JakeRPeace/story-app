@@ -463,8 +463,8 @@ function scenarios(platform) {
       },
       {
         name: 'pending take already imported cleanup',
-        seed: [
-          [manifest, json([alreadyImportedDraft])],
+        seed: () => [
+          [manifest, json([{ ...alreadyImportedDraft, updatedAt: new Date().toISOString() }])],
           [`document/${alreadyImportedPath}`, 'already-imported-video'],
           [`document/${alreadyImportedPath}.tmp`, 'stale-temporary-video'],
           ['document/stories/pending-take.json', JSON.stringify(alreadyImportedTake)],
@@ -663,8 +663,9 @@ console.info('Web cross-tab tests passed: version CAS, staging conflicts, media 
 
 let crashCount = 0;
 for (const platform of ['native', 'web']) {
-  for (const flow of scenarios(platform)) {
-    const complete = new Disk(platform, flow.seed, flow.removed, flow.discardedClips, flow.takeLifecycle);
+  for (const flow of scenarios(platform).filter(flow => !process.env.STORAGE_CRASH_FILTER || flow.name.includes(process.env.STORAGE_CRASH_FILTER))) {
+    const seed = () => typeof flow.seed === 'function' ? flow.seed() : flow.seed;
+    const complete = new Disk(platform, seed(), flow.removed, flow.discardedClips, flow.takeLifecycle);
     const initial = boot(complete);
     await flow.run(initial, complete);
     const operations = complete.count;
@@ -672,7 +673,7 @@ for (const platform of ['native', 'web']) {
     await flow.final(initial, complete);
     complete.assertBackupsNoteFree(`${platform} ${flow.name}: complete`);
     for (let nth = 1; nth <= operations; nth++) {
-      const disk = new Disk(platform, flow.seed, flow.removed, flow.discardedClips, flow.takeLifecycle);
+      const disk = new Disk(platform, seed(), flow.removed, flow.discardedClips, flow.takeLifecycle);
       const world = boot(disk);
       disk.killAt = nth;
       try { await flow.run(world, disk); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }

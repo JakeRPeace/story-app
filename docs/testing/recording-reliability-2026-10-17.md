@@ -97,24 +97,22 @@ installed local binaries were used; no packages were installed or lockfile chang
 | `node scripts/test-story-notes.mjs` | Passed native + web. Synthetic browser host masks Node 26's process-level `navigator.locks` and restores its descriptor, exercising the browser CAS fallback. |
 | `node scripts/test-take-lifecycle.mjs` | Passed 63 cases. |
 | `node scripts/test-sweep-policy.mjs` | Passed. |
-| `node scripts/test-storage-crash.mjs` | Passed 21,480 injected kills on the initial complete run, native + web, including startup, retries, backup/manifest staging, prior takes, partial recovery, tombstone-first deletion and unrelated Stories. Final-source rerun is recorded below. |
+| `node scripts/test-storage-crash.mjs` | Passed 24,575 injected kills on the final-source run, native + web, including startup, retries, backup/manifest staging, prior takes, partial recovery, tombstone-first deletion and unrelated Stories. |
 
 The full manifest integration script passes after the recipient worker updated
 its Record UI fixture for the current recipient flow. The focused storage-only
-command remains explicit. This report does not claim a complete `test:sweep`,
-web export, native compilation, simulator, or physical-device run.
+command remains explicit. The latest aggregate sweep passed with
+`STORAGE_CRASH_FILTER='manifest save'`; its crash matrix was limited to the two
+manifest-save scenarios. The unfiltered crash matrix passed separately with
+24,575 kill points. This report does not claim a single unfiltered aggregate
+`test:sweep`, native compilation, simulator, or physical-device run.
 
-Follow-up integration run on the async-verification edits: the focused
-integrity suite, backup-exclusion/autolinking suite, TypeScript check, and strict
-lint, web export, and dev-login stripping pass. The SQL runner helper tests also
-pass. The first aggregate `npm run test:sweep` stopped at
-`test-local-manifest.mjs:687` in its corrupt-backup restore fixture. After
-updating recovery to hash and seal backups before synchronous resolution, a
-direct rerun advances farther after pending-promotion handling, but now fails at
-`test-local-manifest.mjs:2345`: the pending-write failure flag remains set after
-retry/discard. The aggregate sweep has not been rerun after these adjustments.
-Do not treat the complete local sweep as passed until the remaining recovery
-assertion is reconciled.
+Final-source follow-up: `npx tsc --noEmit`, strict lint, focused integrity and
+storage tests, and the app sweep passed. The app sweep used the manifest-save
+crash filter; the complete unfiltered native/web crash matrix then passed
+separately. The pending-write retry/discard assertion and crash-recovery
+failures found during integration are resolved. SQL/RLS and physical-device
+checks remain outstanding as described below.
 
 New tests are wired into `test:sweep`. `test:recording-reliability` runs the focused
 storage/recovery suite together with integrity, exclusion configuration, notes,

@@ -2327,22 +2327,23 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       assert.equal(showsWarning(Record()), true);
       assert.ok(button(Bookshelf(), 'bookshelf-retry-save'));
       const discard = button(Bookshelf(), 'bookshelf-discard-pending');
-      discard.props.onPress();
+      const cancelDiscard = discard.props.onPress();
       if (platform === 'native') uiState.alerts.pop()[2].find(option => option.text === 'Cancel').onPress();
-      await settle();
+      await cancelDiscard;
       assert.equal(next.useLocalStories().pendingTakeWriteFailed, true);
       assert.equal(files.get(uri), 'unsaved replacement');
       assert.deepEqual(next.getActiveDraft(valid.readerId, valid.bookshelfId), savedDraft);
       delete moveFaults.pendingWrite;
-      if (action === 'retry') button(Bookshelf(), 'bookshelf-retry-save').props.onPress();
+      if (action === 'retry') await button(Bookshelf(), 'bookshelf-retry-save').props.onPress();
       else {
         consent = true;
-        discard.props.onPress();
+        const confirmDiscard = discard.props.onPress();
         if (platform === 'native') uiState.alerts.pop()[2].find(option => option.text === 'Discard').onPress();
+        await confirmDiscard;
       }
       await settle();
       consent = false;
-      assert.equal(next.useLocalStories().pendingTakeWriteFailed, false);
+      assert.equal(next.useLocalStories().pendingTakeWriteFailed, false, `${platform} ${action} did not clear the pending-write failure flag`);
       assert.equal(files.has('document/stories/pending-write-failed'), false);
       assert.equal(files.has(uri), false);
       if (action === 'discard') {
@@ -2362,7 +2363,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     const dismissalCopy = "The unsaved recording will be deleted from this phone. This can't be undone.";
     for (const confirmed of [false, true]) {
       consent = confirmed;
-      dismiss.props.onPress();
+      const dismissAction = dismiss.props.onPress();
       if (platform === 'native') {
         const [title, message, options] = uiState.alerts.pop();
         assert.equal(title, 'Dismiss this check?');
@@ -2370,7 +2371,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
         assert.deepEqual(options.map(option => option.text), ['Cancel', 'Dismiss']);
         options.find(option => option.text === (confirmed ? 'Dismiss' : 'Cancel')).onPress();
       } else assert.equal(prompts.at(-1), `Dismiss this check?\n${dismissalCopy}`);
-      await settle();
+      await dismissAction;
       assert.equal(next.useLocalStories().pendingTakeNeedsCheck, !confirmed);
     }
     // The recovery button feeds the existing Choose Reader/Add card rules.
@@ -2380,8 +2381,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     files.set('cache/Camera/other.mp4', 'second');
     const recovering = await launch();
     renderSnapshot(recovering, 'bookshelf-bitsy');
-    button(Bookshelf(), 'recover-pending-take').props.onPress();
-    await settle();
+    await button(Bookshelf(), 'recover-pending-take').props.onPress();
     renderSnapshot(recovering, 'bookshelf-bitsy');
     assert.equal(nodes(Bookshelf()).filter(node => node.props?.testID === 'choose-reader').length, 2);
     assert.equal(nodes(Bookshelf()).some(node => node.props?.label === 'Add'), false);
