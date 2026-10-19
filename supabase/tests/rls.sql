@@ -11,7 +11,9 @@ DECLARE
     'story_bookshelves',
     'recordings',
     'story_uploads',
-    'story_deletions'
+    'story_deletions',
+    'profiles',
+    'children'
   ];
   table_count integer;
   public_table_count integer;
@@ -50,11 +52,11 @@ BEGIN
   WHERE n.nspname = 'public'
     AND c.relkind = 'r';
 
-  IF public_table_count <> 7
-     OR table_count <> 7
-     OR enabled_count <> 7
-     OR forced_count <> 7 THEN
-    RAISE EXCEPTION 'Expected all seven public tables to have enabled and forced RLS';
+  IF public_table_count <> 9
+     OR table_count <> 9
+     OR enabled_count <> 9
+     OR forced_count <> 9 THEN
+    RAISE EXCEPTION 'Expected all nine public tables to have enabled and forced RLS';
   END IF;
 
   SELECT count(*),
@@ -71,7 +73,8 @@ BEGIN
              'cleanup_expired_story_uploads',
              'enqueue_expired_story_uploads',
              'finish_story_deletion',
-             'can_current_user_record_to_bookshelf'
+             'can_current_user_record_to_bookshelf',
+             'can_current_user_read_reader_profile'
            )
          )
     INTO definer_count, bypass_owner_count, expected_definer_count
@@ -81,8 +84,8 @@ BEGIN
   WHERE n.nspname = 'private'
     AND f.prosecdef;
 
-  IF definer_count <> 11
-     OR expected_definer_count <> 11
+  IF definer_count <> 12
+     OR expected_definer_count <> 12
      OR bypass_owner_count <> definer_count THEN
     RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
   END IF;
@@ -93,7 +96,9 @@ BEGIN
      OR has_table_privilege('anon', 'public.story_bookshelves', 'SELECT')
      OR has_table_privilege('anon', 'public.recordings', 'SELECT')
      OR has_table_privilege('anon', 'public.story_uploads', 'SELECT')
-     OR has_table_privilege('anon', 'public.story_deletions', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.story_deletions', 'SELECT')
+     OR has_table_privilege('anon', 'public.profiles', 'SELECT')
+     OR has_table_privilege('anon', 'public.children', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
   END IF;
 

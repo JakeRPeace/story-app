@@ -2,9 +2,17 @@ import type { BookshelfSummary, StorySummary } from './story-repository';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 
+type SupabaseChildRecord = {
+  id?: string;
+  name: string | null;
+  avatar_key?: string | null;
+};
+
 export type SupabaseBookshelfRecord = {
   id: string;
   child_name: string | null;
+  owner_id?: string;
+  child?: SupabaseChildRecord | SupabaseChildRecord[] | null;
 };
 
 export type SupabaseStoryRecord = {
@@ -29,9 +37,16 @@ function nonBlank(value: string | null | undefined): string | undefined {
 }
 
 export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSummary {
-  const childName = nonBlank(row.child_name);
+  const nestedChild = Array.isArray(row.child) ? row.child[0] : row.child;
+  const childName = nonBlank(nestedChild?.name) ?? nonBlank(row.child_name);
+  const avatarKey = nestedChild?.avatar_key;
   return {
     id: row.id,
+    ...(row.owner_id ? { ownerId: row.owner_id } : {}),
+    ...(nestedChild?.id ? { childId: nestedChild.id } : {}),
+    ...(avatarKey === 'flower' || avatarKey === 'leaf' || avatarKey === 'bird' || avatarKey === 'book'
+      ? { childAvatarKey: avatarKey }
+      : {}),
     childName,
     name: bookshelfName(childName),
   };

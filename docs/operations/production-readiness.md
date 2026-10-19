@@ -15,7 +15,7 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 |---|---|---|
 | Local app | Locked install, typecheck, strict lint, export, sweep, dev-login stripping, browser smoke | [Local baseline](../testing/local-baseline-2026-10-17.md); passed with runtime caveat. |
 | Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Not run in this checkout; Docker socket denied. Prior runs are historical, not current hosted proof. |
-| Hosted schema | Actual history/schema reconciled through 0010; reviewed dry run | Not verified. |
+| Hosted schema | Actual history/schema reconciled through 0012; reviewed dry run | Not verified. |
 | Hosted media | Authorized cross-session sample publication/playback; denied other-family access; safe retry | Not verified. |
 | Cleanup | Deployed handler, configured secret names, 15-minute sweep, retry/abandonment alert, due-time purge | Not verified. |
 | Native auth/links | Physical-device session persistence, sign-out, cold/warm callbacks; correct platform associations | Not verified; Apple Team ID/AASA remains deferred. |
@@ -30,9 +30,10 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 1. Confirm the intended project and US region through authorized tooling.
    Read actual migration history and compare schema before repairing history.
    Do not assume a dated handoff's expected migration list still applies.
-2. Compare history against every checked-in migration through `0010`. In
-   particular, check 0008 deletion, 0009 multi-Bookshelf publication, and 0010
-   direct-insert lockdown/note-column removal. Review `db push --dry-run`;
+2. Compare history against every checked-in migration through `0012`. In
+   particular, check 0008 deletion, 0009 multi-Bookshelf publication, 0010
+   direct-insert lockdown/note-column removal, 0011 Parent recording, and 0012
+   Parent setup. Review `db push --dry-run`;
    apply only the reviewed missing migrations. Never reset a hosted database.
 3. Run the local SQL suites, then the explicit-project hosted helper. Confirm
    it exercises Storage, deletion, multi-Bookshelf publication, picker, and

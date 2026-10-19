@@ -3,8 +3,8 @@
 The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
-behavior, and the recordings table's lack of client access. All seven public
-tables must enable and force RLS. `storage-rls.sql`, included by `rls.sql` and
+behavior, and the recordings table's lack of client access. All public tables
+must enable and force RLS; the current schema has nine. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
@@ -26,6 +26,15 @@ idempotent retry, nonowner Parent denial, Reader cross-creator denial, and
 preserved Reader-only title update policy. The private-helper inventory now
 expects eleven helpers after 0011.
 
+`parent-setup.sql` covers private profile reads/updates, the atomic Child and
+Bookshelf creation RPC, contextual Child visibility, rejection before profile
+completion, and idempotent Story reuse by adding availability links without
+copying Story or media rows. Cross-family Bookshelf links and Stories pending
+deletion are denied. It runs after migration 0012. The private-helper inventory
+expects twelve helpers after 0012.
+The [Roadmap 9 report](../../docs/testing/parent-setup-2026-10-17.md) records
+the current app checks and the unavailable local Docker SQL run.
+
 ## Existing local Supabase stack
 
 Use the existing-stack helper when a local Supabase stack is already running.
@@ -40,7 +49,7 @@ supabase db reset
 This helper requires Docker, the Supabase CLI, and `psql`. It discovers every
 current top-level `supabase/tests/*.sql` suite, excluding `storage-rls.sql`
 which runs through `rls.sql`. This includes deletion, multishelf, picker,
-title-owner, and migration assertions. It runs against `127.0.0.1:54322` by default; set
+title-owner, parent-setup, and migration assertions. It runs against `127.0.0.1:54322` by default; set
 `SUPABASE_TEST_DATABASE_URL` to select a different local test database. Do not
 run `supabase db reset` against a hosted project.
 
@@ -69,7 +78,8 @@ It then applies every current repository migration in filename order,
 reapplies 0010 immediately at its place in that order, and runs
 `migration-0010-idempotent.sql` before later migrations. It then applies
 `supabase/seed.sql` and discovers all top-level SQL suites, including
-`story-title-owner.sql` and any new migration validation, with `ON_ERROR_STOP`.
+`story-title-owner.sql`, `parent-setup.sql`, and any new migration validation,
+with `ON_ERROR_STOP`.
 Replaying 0010 before later migrations preserves any newer RPC replacements. The script checks that every public table has RLS enabled and
 forced, then removes its container on exit. Set
 `SUPABASE_RLS_CONTAINER_NAME` to use another container name. It refuses to

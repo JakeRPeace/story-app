@@ -20,9 +20,15 @@ try {
         .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
         .replaceAll("'expo-constants'", "'./constants.mjs'")
         .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
-        .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'"),
+        .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
+        .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'"),
     );
   }
+  const familySetupSource = await readFile(new URL('../src/domain/family-setup.ts', import.meta.url), 'utf8');
+  const familySetupModule = ts.transpileModule(familySetupSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  await writeFile(join(directory, 'family-setup.mjs'), familySetupModule.outputText);
   await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
   await writeFile(join(directory, 'sample-media.mjs'), "export const sampleClipByKey = { 'sample-recording': 101 };");
   await writeFile(join(directory, 'story-repository.mjs'), "export { canEditStoryTitle } from './story-title-permissions.mjs';");
@@ -32,11 +38,14 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText
     .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
     .replaceAll("'@/data/story-repository'", "'./story-repository.mjs'")
+    .replaceAll("'@/data/story-summary'", "'./story-summary.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
+    .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
     .replaceAll("'./story-media'", "'./story-media.mjs'");
   await writeFile(join(directory, 'supabase-story-repository.mjs'), repositoryText);
   await writeFile(join(directory, 'supabase-client.mjs'), `
@@ -54,6 +63,29 @@ export async function getSupabaseClient() { return activeClient; }
     childName: 'Test Child A',
     name: "Test Child A's Bookshelf",
   });
+  assert.deepEqual(mapBookshelfRecord({
+    id: 'shelf-parent',
+    owner_id: 'parent-a',
+    child_name: 'Legacy Name',
+    child: { id: 'child-a', name: 'Current Name', avatar_key: 'flower' },
+  }), {
+    id: 'shelf-parent',
+    ownerId: 'parent-a',
+    childId: 'child-a',
+    childAvatarKey: 'flower',
+    childName: 'Current Name',
+    name: "Current Name's Bookshelf",
+  }, 'normalized Child profile data takes precedence while legacy rows stay readable');
+  assert.deepEqual(mapBookshelfRecord({
+    id: 'shelf-bad-avatar',
+    child_name: 'Test Child',
+    child: { id: 'child-b', name: null, avatar_key: 'remote-url' },
+  }), {
+    id: 'shelf-bad-avatar',
+    childId: 'child-b',
+    childName: 'Test Child',
+    name: "Test Child's Bookshelf",
+  }, 'unknown avatars and blank normalized names fail closed to the legacy name');
   assert.deepEqual(mapBookshelfRecord({ id: 'shelf-b', child_name: '  ' }), {
     id: 'shelf-b',
     childName: undefined,
@@ -182,29 +214,39 @@ export async function getSupabaseClient() { return activeClient; }
     created_at: '2026-10-15T12:00:00.000Z',
     note: 'Synthetic private hosted Story note',
   };
-  let readRequest;
+  const readRequests = [];
   setClient({
     from(table) {
       return {
-        select(columns) { readRequest = { table, columns }; return this; },
+        select(columns) { this.request = { table, columns }; readRequests.push(this.request); return this; },
         eq(column, value) {
-          readRequest.filters = [[column, value]];
+          this.request.filters = [[column, value]];
           return this;
         },
         async is(column, value) {
-          readRequest.filters.push([column, value]);
+          this.request.filters.push([column, value]);
           return { data: [{ stories: cloudBook }], error: null };
+        },
+        async in(column, value) {
+          this.request.filters = [[column, value]];
+          return { data: [{ user_id: 'reader-a', display_name: 'Sample Reader', avatar_key: 'bird' }], error: null };
         },
       };
     },
   });
   const cloudStories = await supabaseStoryRepository.listStories('shelf-a', { id: 'parent-a', role: 'parent' });
-  assert.match(readRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
-  assert.doesNotMatch(readRequest.columns, /\bnote\b/, 'hosted Story reads never select a note column');
-  assert.deepEqual(readRequest.filters, [['bookshelf_id', 'shelf-a'], ['removed_at', null]],
+  const storyReadRequest = readRequests.find((request) => request.table === 'story_bookshelves');
+  const profileReadRequest = readRequests.find((request) => request.table === 'profiles');
+  assert.match(storyReadRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
+  assert.doesNotMatch(storyReadRequest.columns, /\bnote\b/, 'hosted Story reads never select a note column');
+  assert.deepEqual(storyReadRequest.filters, [['bookshelf_id', 'shelf-a'], ['removed_at', null]],
     'hosted Story listings exclude soft-removed Bookshelf links');
+  assert.deepEqual(profileReadRequest.filters, [['user_id', ['reader-a']]],
+    'hosted attribution loads only profiles for visible Story creators');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
   assert.equal(cloudStories[0].note, undefined, 'hosted mapping ignores any note-like response field');
+  assert.equal(cloudStories[0].readerName, 'Sample Reader');
+  assert.equal(cloudStories[0].readerAvatarKey, 'bird');
 
   const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
   const upload = {

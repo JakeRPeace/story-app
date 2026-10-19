@@ -73,6 +73,16 @@ values
   )
 on conflict (provider_id, provider) do nothing;
 
+insert into public.profiles (user_id, display_name)
+select id, btrim(raw_user_meta_data ->> 'display_name')
+from auth.users
+where id in (
+  '00000000-0000-4000-8000-000000000001',
+  '00000000-0000-4000-8000-000000000002'
+)
+  and nullif(btrim(raw_user_meta_data ->> 'display_name'), '') is not null
+on conflict (user_id) do nothing;
+
 insert into public.bookshelves (id, owner_id, child_name)
 values
   (
@@ -96,6 +106,17 @@ values
     'Test Child Elsewhere'
   )
 on conflict (id) do nothing;
+
+insert into public.children (owner_id, bookshelf_id, name)
+select owner_id, id, coalesce(nullif(btrim(child_name), ''), 'Your child')
+from public.bookshelves
+where id in (
+  '00000000-0000-4000-8000-000000000010',
+  '00000000-0000-4000-8000-000000000011',
+  '00000000-0000-4000-8000-000000000013',
+  '00000000-0000-4000-8000-000000000014'
+)
+on conflict (bookshelf_id) do nothing;
 
 insert into public.bookshelf_members (bookshelf_id, user_id, role, status)
 values
