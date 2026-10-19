@@ -4,10 +4,10 @@ Update this file with every PR. Use Done after merge, In progress while work/rev
 
 ## Merged pull requests
 
-### Reconciliation at `e4042bf` — 2026-10-18
+### Reconciliation at `1ed8689` — 2026-10-19
 
-Git history confirms #48 and #51–#62 are merged. PR #63 is the current Mux
-follow-up. The older draft/worktree notes below are retained as dated history;
+Git history confirms #48 and #51–#63 are merged. The older draft/worktree
+notes below are retained as dated history;
 their "draft" and "In progress" PR labels do not describe current GitHub
 status. A merge means code landed, not that hosted rollout, device validation,
 or the whole roadmap item is complete. See [current state](current-state.md).
@@ -16,21 +16,23 @@ or the whole roadmap item is complete. See [current state](current-state.md).
 |---|---|
 | #51 Library navigation, title editing, guided/segmented recording | Physical-device evidence; checksums now implemented by #61; Parent cloud setup landed in #62. |
 | #53 native sample playback | Full iOS/Android camera/recovery validation, beyond the recorded Android sample result. |
-| #54 synthetic Supabase Storage preview | Hosted schema/function state and synthetic RLS/upload/playback evidence need verification. PR #63 adds Mux finalization/playback. |
+| #54 synthetic Supabase Storage preview | Hosted schema/function state and synthetic RLS/upload/playback evidence need verification. PR #63 merged Mux finalization/playback. |
 | #55 cloud delete/unlink/restore and cleanup | Hosted cleanup deployment/schedule, Recently Deleted UI, durable local undo, restore/tombstone operations evidence. |
-| #59 multi-Bookshelf publish, owner controls, local note editing, 0010 lockdown | PR #61 adds Parent recording and review-time recipient selection; migration 0011 needs SQL/database validation. Notes remain manifest-backed/local only. |
+| #59 multi-Bookshelf publish, owner controls, local note editing, 0010 lockdown | PR #61 adds Parent recording and review-time recipient selection; hosted migration/database validation remains. Notes remain manifest-backed/local only. |
 | #61 Parent recording, media integrity, and iOS backup exclusion | Merged. Hosted migration 0011/database validation, native build and physical-device evidence remain. |
 | #62 Parent setup and owned Bookshelf creation | Merged. Hosted migration 0012/database validation and hosted account-flow checks remain. |
+| #63 synthetic Mux finalization and playback | Merged. Hosted migration history through 0013, function deployment/secrets, hosted RLS, and synthetic upload/playback evidence remain. |
 | #48, #52, #56–#58, #60 product/plan decisions | Documentation merges do not satisfy implementation/device/privacy gates. |
 
-PRs #61 and #62 landed the readiness and Parent setup implementations. Their
-[recipient report](../testing/recipient-flow-2026-10-17.md),
+PRs #61–#63 landed the readiness, Parent setup, and Mux preview
+implementations. Their [recipient report](../testing/recipient-flow-2026-10-17.md),
 [recording report](../testing/recording-reliability-2026-10-17.md),
 [hosted report](../testing/hosted-readiness-2026-10-17.md), and
 [Parent setup report](../testing/parent-setup-2026-10-17.md) preserve their
-test evidence and limits. Hosted SQL, migrations 0011/0012, production
-runbooks, and physical-device behavior still need verification. PR #63 adds
-the Mux webhook/status/playback path; its hosted deployment remains pending.
+test evidence and limits. Hosted SQL and migrations 0011–0013, production
+runbooks, and physical-device behavior still need verification. PR #63 passed
+the app/recovery, synthetic SQL/RLS, and browser prototype CI checks; its hosted
+deployment remains pending.
 
 | Feature/item | Status (Done / In progress / Not started / Blocked) | PR link | Notes |
 |---|---|---|---|
@@ -77,7 +79,7 @@ the Mux webhook/status/playback path; its hosted deployment remains pending.
 
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
-| Synthetic Mux finalization and playback | In progress | [PR #63](https://github.com/ali-peace/story-app/pull/63) (`codex/hosted-synthetic-flow`, rebased on `origin/master`) | Adds webhook-verified finalization, owner-scoped upload status polling, signed playback tokens, and web HLS. The preview accepts one bundled sample MP4; camera recordings and segmented Stories stay local. Migration 0013, five Edge Function deployments/secrets, hosted RLS, and a synthetic upload/playback smoke check remain. |
+| Reconcile plan after Mux merge | In progress | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)
 
@@ -101,9 +103,9 @@ PR #55 and PR #59 have since merged.
 
 ## Supabase synthetic dev preview (`vivi/supabase-dev-preview`)
 
-Status: **Merged in PR #54** — the hosted synthetic Storage preview is in
-master. PR #63 adds the Mux finalization/playback follow-up; no deployment of
-its migration or functions has been made.
+Status: **Merged in PR #54; Mux follow-up merged in PR #63** — the synthetic
+Storage and Mux preview code is in master. Hosted deployment of migration 0013
+and its functions has not been verified.
 
 - Public URL/publishable-key configuration normalizes copied REST URLs and
   retains the legacy anon-key fallback. Development and the committed internal
@@ -253,7 +255,7 @@ Do not make production or store builds (`eas build --profile production` / `eas 
 | Apple Team ID / iOS Universal Links | **NOT MET; DEFERRED** | A real Apple Team ID and an AASA source/deployment are required before iOS Universal Links can be verified. This does not block this PR. |
 | iCloud backup verification | **NOT MET** | Verify recording backup behavior, complete the Roadmap 5 native configuration/device work, and state it in the privacy copy before real media. |
 | Async screen wiring | **Implementation MET for synthetic dev preview; live verification NOT MET** | `useAppStories` awaits RLS-backed remote reads; the internal preview selects remote providers. Migration 0006 deployment, live Storage RLS, and recording/playback smoke evidence remain outstanding. Production remains closed. |
-| Mux finalization/playback | **Implementation in progress; hosted verification NOT MET** | [PR #63](https://github.com/ali-peace/story-app/pull/63) adds signed webhook finalization, upload status polling, playback tokens, and web HLS. The default-off preview handles one bundled sample MP4 only. Migration 0013, five Edge Function deployments/secrets, hosted RLS, and synthetic upload/playback evidence remain. |
+| Mux finalization/playback | **Implementation MET; hosted verification NOT MET** | [PR #63](https://github.com/ali-peace/story-app/pull/63) (merged) adds signed webhook finalization, upload status polling, playback tokens, and web HLS. The default-off preview handles one bundled sample MP4 only. Hosted migration history through 0013, five Edge Function deployments/secrets, hosted RLS, and synthetic upload/playback evidence remain. |
 
 PR #47's 3-day expiry notice and day-7 reminder appear while the Bookshelf
 screen is open; there is no push notification. The hosted RLS result is met,

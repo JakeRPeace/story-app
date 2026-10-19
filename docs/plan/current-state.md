@@ -1,12 +1,12 @@
 # Current state
 
-**Snapshot:** 2026-10-18, `origin/master` at `e4042bf` (PR #62 merge). This
+**Snapshot:** 2026-10-19, `origin/master` at `1ed8689` (PR #63 merge). This
 describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
 
 ## Merged
 
-Merged PRs on master include #2–#7 and #17–#62 (#8–#16 are issues, not PRs).
+Merged PRs on master include #2–#7 and #17–#63 (#8–#16 are issues, not PRs).
 Recent implementation beyond the previous PR #50 snapshot:
 
 - **#51:** Your Library → Bookshelf → Story navigation, optional owner-edited
@@ -24,6 +24,9 @@ Recent implementation beyond the previous PR #50 snapshot:
 - **#62:** Parent profile and Child/Bookshelf setup, plus link-only reuse of
   existing Stories across owned Bookshelves. Hosted migration/SQL verification
   remains outstanding.
+- **#63:** Mux webhook finalization, upload-status polling, signed playback
+  tokens, and web HLS for the synthetic sample-clip preview. Hosted deployment
+  and upload/playback verification remain outstanding.
 - **#48, #52, #56–#58, #60:** related product decisions and planning updates.
 
 Earlier milestones:
@@ -45,17 +48,18 @@ repository remain defaults outside the synthetic internal preview. The hosted
 Storytime Supabase project exists, but its current migration/function state has
 not been verified from this worktree. The preview accepts only the bundled
 sample clip as a single MP4; camera recordings and segmented Stories stay on
-the device. Draft PR #63 adds webhook finalization and signed Mux playback but
-has not been deployed to hosted Storytime. Migrations 0011 and 0012 in master
-cover Parent recording and setup; 0013 in PR #63 adds Mux finalization.
+the device. PR #63 has merged Mux webhook finalization and signed playback into
+master, but the hosted project's migration and function state has not been
+verified. Migrations 0011 and 0012 cover Parent recording and setup; 0013 adds
+Mux finalization. A merge does not establish hosted rollout.
 
 ## Next work
 
 Next planned work (unblocking most first):
 
-1. Review and merge PR #63, then verify hosted migration history through 0013,
-   run the SQL/RLS suites, deploy the Mux functions, configure secrets, and
-   complete a synthetic cross-session upload/playback smoke check. See the
+1. Verify hosted migration history through 0013, run the SQL/RLS suites, deploy
+   the Mux functions, configure secrets, and complete a synthetic cross-session
+   upload/playback smoke check. See the
    [Supabase handoff](../../supabase/README.md).
 2. Complete physical-device recording/recovery/auth validation, compile and
    verify iOS backup exclusion, test interrupted media promotion, and measure
@@ -72,9 +76,9 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 ## Current limits and gates
 
 - The internal preview can use Supabase; production EAS configuration keeps the
-  hosted gate closed. All current test content is synthetic. Migrations 0011
-  and 0012 are in master but were not deployed by these PRs; migration 0013 and
-  its functions remain in PR #63. A merged PR is not evidence of hosted rollout.
+  hosted gate closed. All current test content is synthetic. Migrations 0011–0013
+  are in master, but the hosted migration history and function deployments have
+  not been verified. A merged PR is not evidence of hosted rollout.
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.
 - Real iOS family recordings are blocked until the local backup-exclusion module and source-promotion handling are compiled and verified on a physical iPhone.
 - Ordinary unsent local drafts expire after 14 days from creation; the 3-day expiry warning and day-7 reminder (both decided by Jake, 2026-10-15) are implemented on the Bookshelf (PR #47). Restored and recovered drafts do not auto-expire. See the A-06 memo and PR #36 behavior notes in [progress](progress.md). The recorder requests 10 Mbps at 720p; its actual output bitrate still needs physical-device measurement.
