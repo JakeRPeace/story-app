@@ -4,7 +4,8 @@ This TypeScript app uses Expo Router. The browser prototype remains at the repos
 
 ## Start the app
 
-Install [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/), then run:
+Use Node.js 22 (matching CI and the repository's `.node-version`) and
+[pnpm](https://pnpm.io/), then run:
 
 ```sh
 pnpm install --frozen-lockfile

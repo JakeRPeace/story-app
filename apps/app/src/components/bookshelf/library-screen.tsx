@@ -10,6 +10,8 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { useAppStories } from '@/data';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
+import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
+import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const DevLoginPanel = __DEV__
@@ -21,9 +23,10 @@ const DevLoginPanel = __DEV__
 export function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { repository, loadError, retryLoad, hydrated } = useAppStories();
-  const { session, provider, status } = useAuth();
+  const { session, provider, status, authLoadError, refresh } = useAuth();
   const viewer = resolveStoryViewer(session);
   const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
+  const needsProfile = provider === 'supabase' && !!session && session.identity.profileComplete === false;
 
   return (
     <ThemedView style={styles.screen}>
@@ -44,19 +47,40 @@ export function LibraryScreen() {
               <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
             </View>
             <PreviewAccountAccess />
-            {loadError ? (
+            {authLoadError ? (
+              <View style={styles.emptyState}>
+                <ThemedText>We couldn&apos;t load your account.</ThemedText>
+                <PlayerButton label="Try again" testID="retry-account-access" onPress={() => { void refresh().catch(() => {}); }} />
+              </View>
+            ) : loadError ? (
               <View style={styles.list}>
                 <ThemedText>We couldn&apos;t open Your Library.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-library" onPress={() => void retryLoad()} />
               </View>
+            ) : needsProfile ? (
+              <ProfileSetupCard userId={session.identity.id} />
             ) : !viewer ? (
-              <ThemedText testID="library-auth-state">
-                {status === 'loading' ? 'Checking your sign-in…' : 'Sign in to see Your Library.'}
-              </ThemedText>
+              status === 'loading' ? (
+                <ThemedText testID="library-auth-state">Checking your sign-in…</ThemedText>
+              ) : provider === 'supabase' && status === 'signed-in' ? (
+                <View style={styles.emptyState}>
+                  <ThemedText type="subtitle" accessibilityRole="header">Your Library is ready for its first Bookshelf.</ThemedText>
+                  <ThemedText>Create a Bookshelf for your child and start gathering Stories.</ThemedText>
+                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" />
+                </View>
+              ) : (
+                <ThemedText testID="library-auth-state">Sign in to see Your Library.</ThemedText>
+              )
             ) : !hydrated ? (
               <ThemedText>Opening Your Library…</ThemedText>
             ) : bookshelves.length === 0 ? (
-              <ThemedText>Your Bookshelves will appear here.</ThemedText>
+              provider === 'supabase' ? (
+                <View style={styles.emptyState}>
+                  <ThemedText type="subtitle" accessibilityRole="header">Your Library is ready for its first Bookshelf.</ThemedText>
+                  <ThemedText>Create a Bookshelf for your child and start gathering Stories.</ThemedText>
+                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" />
+                </View>
+              ) : <ThemedText>Your Bookshelves will appear here.</ThemedText>
             ) : (
               <View style={styles.list}>
                 {bookshelves.map((bookshelf) => (
@@ -66,24 +90,37 @@ export function LibraryScreen() {
                       accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${(bookshelf.viewerRole ?? viewer.role) === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
                       style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
                       <ThemedView type="backgroundElement" style={styles.card}>
-                        <ThemedText type="subtitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
-                        <ThemedText themeColor="textSecondary">
-                          {(bookshelf.viewerRole ?? viewer.role) === 'parent'
-                            ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
-                            : bookshelfCount(bookshelf.storyCount)}
-                        </ThemedText>
+                        <View style={styles.cardHeading}>
+                          <FamilyAvatarMark avatarKey={bookshelf.childAvatarKey} fallbackLabel={bookshelf.childName ?? ''} />
+                          <View style={styles.cardText}>
+                            <ThemedText type="subtitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
+                            <ThemedText themeColor="textSecondary">
+                              {(bookshelf.viewerRole ?? viewer.role) === 'parent'
+                                ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
+                                : bookshelfCount(bookshelf.storyCount)}
+                            </ThemedText>
+                          </View>
+                        </View>
                       </ThemedView>
                     </Pressable>
                   </Link>
                 ))}
               </View>
             )}
-            {viewer?.role === 'reader' && bookshelves.length > 0 && (
+            {viewer && bookshelves.length > 0 && (
               <PlayerLinkButton
                 href="/record"
                 label="Record a Story"
                 testID="library-record-story"
                 variant="onMediaPrimary"
+              />
+            )}
+            {provider === 'supabase' && status === 'signed-in' && session?.identity.profileComplete && bookshelves.length > 0 && (
+              <PlayerLinkButton
+                href="/child/new"
+                label="+ Add a Child"
+                testID="library-add-child"
+                variant="onMediaSecondary"
               />
             )}
           </View>
@@ -107,6 +144,7 @@ const styles = StyleSheet.create({
   scrollContent: { alignItems: 'center', paddingHorizontal: SpacingScale.gutter, paddingVertical: SpacingScale.xxl },
   content: { width: '100%', maxWidth: 620, gap: SpacingScale.xl },
   heading: { gap: SpacingScale.xs },
+  emptyState: { gap: SpacingScale.md },
   list: { gap: SpacingScale.md },
   cardTarget: { minHeight: SpacingScale.touchTarget },
   card: {
@@ -118,6 +156,8 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.card,
     ...Shadows.tab,
   },
+  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md },
+  cardText: { flex: 1, gap: SpacingScale.xs },
   bookshelfName: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
   pressed: { opacity: 0.72 },
 });

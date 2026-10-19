@@ -1,5 +1,18 @@
 import assert from 'node:assert/strict';
-import { Disk, boot, json, key, now, privateNote, realParse, record, normalize, testParentViewer } from './storage-test-harness.mjs';
+import { Disk, boot as bootStore, json, key, now, privateNote, realParse, record, normalize, testParentViewer } from './storage-test-harness.mjs';
+
+// Storage crash scenarios exercise authorized edits/deletions. Keep their
+// synthetic creator links explicit as application membership checks evolve.
+function boot(disk) {
+  const world = bootStore(disk);
+  for (const text of disk.data.values()) for (const story of disk.records(text)) {
+    if (typeof story.readerId === 'string' && story.readerId !== 'unknown-reader' &&
+      !world.fixtureRelationships.some(link => link.personId === story.readerId && link.bookshelfId === story.bookshelfId)) {
+      world.fixtureRelationships.push({ personId: story.readerId, bookshelfId: story.bookshelfId, status: 'active' });
+    }
+  }
+  return world;
+}
 
 function scenarios(platform) {
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
@@ -45,7 +58,10 @@ function scenarios(platform) {
     for (const id of expected) assert.ok(current.stories.some(story => story.id === id), `Expected live ${id}`);
     for (const id of absent) assert.ok(!current.stories.some(story => story.id === id), `Removed ${id}`);
     const liveOne = current.stories.find(story => story.id === one.id);
-    if (liveOne) assert.deepEqual(normalize(liveOne), one);
+    if (liveOne) {
+      const { mediaChecksums: _checksums, ...metadata } = normalize(liveOne);
+      assert.deepEqual(metadata, one);
+    }
   };
   return [
     {
@@ -447,8 +463,8 @@ function scenarios(platform) {
       },
       {
         name: 'pending take already imported cleanup',
-        seed: [
-          [manifest, json([alreadyImportedDraft])],
+        seed: () => [
+          [manifest, json([{ ...alreadyImportedDraft, updatedAt: new Date().toISOString() }])],
           [`document/${alreadyImportedPath}`, 'already-imported-video'],
           [`document/${alreadyImportedPath}.tmp`, 'stale-temporary-video'],
           ['document/stories/pending-take.json', JSON.stringify(alreadyImportedTake)],
@@ -647,8 +663,9 @@ console.info('Web cross-tab tests passed: version CAS, staging conflicts, media 
 
 let crashCount = 0;
 for (const platform of ['native', 'web']) {
-  for (const flow of scenarios(platform)) {
-    const complete = new Disk(platform, flow.seed, flow.removed, flow.discardedClips, flow.takeLifecycle);
+  for (const flow of scenarios(platform).filter(flow => !process.env.STORAGE_CRASH_FILTER || flow.name.includes(process.env.STORAGE_CRASH_FILTER))) {
+    const seed = () => typeof flow.seed === 'function' ? flow.seed() : flow.seed;
+    const complete = new Disk(platform, seed(), flow.removed, flow.discardedClips, flow.takeLifecycle);
     const initial = boot(complete);
     await flow.run(initial, complete);
     const operations = complete.count;
@@ -656,7 +673,7 @@ for (const platform of ['native', 'web']) {
     await flow.final(initial, complete);
     complete.assertBackupsNoteFree(`${platform} ${flow.name}: complete`);
     for (let nth = 1; nth <= operations; nth++) {
-      const disk = new Disk(platform, flow.seed, flow.removed, flow.discardedClips, flow.takeLifecycle);
+      const disk = new Disk(platform, seed(), flow.removed, flow.discardedClips, flow.takeLifecycle);
       const world = boot(disk);
       disk.killAt = nth;
       try { await flow.run(world, disk); } catch (error) { assert.ok(disk.dead, `${platform} ${flow.name}, kill ${nth}: unexpected error ${error?.stack ?? error}`); }

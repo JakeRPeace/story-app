@@ -1,9 +1,9 @@
 import { canEditStoryTitle } from './story-title-permissions';
 import type { StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer } from '@/data/story-repository';
+import { isFamilyAvatarKey } from '@/domain/family-setup';
 import { getSupabaseClient } from '@/data/supabase-client';
 import {
   mapBookshelfRecord,
-  mapStoryLinkRecord,
   mapStoryRecord,
   type SupabaseStoryLinkRecord,
   type SupabaseStoryRecord,
@@ -11,11 +11,39 @@ import {
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedSampleModule } from './hosted-preview';
 import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
+import { READER_FALLBACK_NAME } from './story-summary';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
+const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key)';
 
-async function playableStory(row: SupabaseStoryRecord): Promise<StorySummary> {
-  const summary = mapStoryRecord(row);
+type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key: string | null };
+
+async function readerProfileMap(client: Awaited<ReturnType<typeof getSupabaseClient>>, rows: SupabaseStoryRecord[]) {
+  const userIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => !!id))];
+  if (!userIds.length) return new Map<string, SupabaseReaderProfile>();
+  try {
+    const { data, error } = await client.from('profiles')
+      .select('user_id, display_name, avatar_key')
+      .in('user_id', userIds);
+    if (error) return new Map<string, SupabaseReaderProfile>();
+    return new Map((data ?? []).map((profile: SupabaseReaderProfile) => [profile.user_id, profile]));
+  } catch {
+    return new Map<string, SupabaseReaderProfile>();
+  }
+}
+
+function applyReaderProfile(summary: StorySummary, profile?: SupabaseReaderProfile): StorySummary {
+  const readerName = profile?.display_name.trim();
+  return {
+    ...summary,
+    readerName: readerName || READER_FALLBACK_NAME,
+    readerNameMissing: !readerName,
+    ...(isFamilyAvatarKey(profile?.avatar_key) ? { readerAvatarKey: profile.avatar_key } : {}),
+  };
+}
+
+async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderProfile): Promise<StorySummary> {
+  const summary = applyReaderProfile(mapStoryRecord(row), profile);
   if (!row.media_paths?.length) return summary;
   const paths = row.media_paths;
   // Every refresh signs under the current session/RLS, never a service role.
@@ -41,7 +69,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     const client = await getSupabaseClient();
     const { data, error } = await client
       .from('bookshelves')
-      .select('id, child_name')
+      .select(BOOKSHELF_COLUMNS)
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })
       .limit(1)
@@ -55,7 +83,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     const client = await getSupabaseClient();
     const { data, error } = await client
       .from('bookshelves')
-      .select('id, child_name')
+      .select(BOOKSHELF_COLUMNS)
       .eq('id', bookshelfId)
       .maybeSingle();
 
@@ -66,7 +94,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
   async listBookshelves(viewer: StoryViewer): Promise<BookshelfSummary[]> {
     const client = await getSupabaseClient();
     const [shelvesResult, linksResult, membersResult] = await Promise.all([
-      client.from('bookshelves').select('id, child_name, owner_id').order('created_at', { ascending: true }).order('id', { ascending: true }),
+      client.from('bookshelves').select(BOOKSHELF_COLUMNS).order('created_at', { ascending: true }).order('id', { ascending: true }),
       client.from('story_bookshelves').select('bookshelf_id, stories(id, created_by)').is('removed_at', null),
       client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
@@ -90,6 +118,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
     return (shelvesResult.data ?? []).map((row) => ({
       ...mapBookshelfRecord(row),
+      recordable: row.owner_id === viewer.id || !!membersResult.data?.some((member) =>
+        member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' && member.role === 'reader'),
       viewerRole: row.owner_id === viewer.id ? 'parent'
         : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role,
       storyCount: storyCounts.get(row.id) ?? 0,
@@ -108,9 +138,13 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
     if (error) throw new Error('Could not load Stories for this Bookshelf');
 
-    return (data ?? [])
-      .map((row) => mapStoryLinkRecord(row as SupabaseStoryLinkRecord))
-      .filter((story): story is StorySummary => story !== undefined)
+    const rows = (data ?? []).map((link) => {
+      const storyValue = (link as SupabaseStoryLinkRecord).stories;
+      return Array.isArray(storyValue) ? storyValue[0] : storyValue;
+    }).filter((row): row is SupabaseStoryRecord => !!row);
+    const profiles = await readerProfileMap(client, rows);
+    return rows
+      .map((row) => applyReaderProfile(mapStoryRecord(row), profiles.get(row.created_by ?? '')))
       .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt));
   },
 
@@ -127,7 +161,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       if (error) throw new Error('Could not load this Story');
       const linked = data as SupabaseStoryLinkRecord | null;
       const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
-      return row ? playableStory(row) : undefined;
+      if (!row) return undefined;
+      const profiles = await readerProfileMap(client, [row]);
+      return playableStory(row, profiles.get(row.created_by ?? ''));
     }
     const { data, error } = await client
       .from('stories')
@@ -136,7 +172,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       .maybeSingle();
 
     if (error) throw new Error('Could not load this Story');
-    return data ? playableStory(data) : undefined;
+    if (!data) return undefined;
+    const profiles = await readerProfileMap(client, [data]);
+    return playableStory(data, profiles.get(data.created_by ?? ''));
   },
 
   async publishStory(upload): Promise<StoryPublishResult> {

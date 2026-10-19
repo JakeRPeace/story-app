@@ -3,6 +3,7 @@ import { Link } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { StoryDate } from '@/components/bookshelf/story-date';
+import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
@@ -86,10 +87,12 @@ export function ReaderAvatar({
   name,
   nameMissing,
   imageUrl,
+  avatarKey,
 }: {
   name: string;
   nameMissing: boolean;
   imageUrl?: string;
+  avatarKey?: StorySummary['readerAvatarKey'];
 }) {
   if (imageUrl) {
     return (
@@ -101,6 +104,7 @@ export function ReaderAvatar({
       />
     );
   }
+  if (avatarKey) return <FamilyAvatarMark avatarKey={avatarKey} fallbackLabel={name} size={24} />;
   const initial = readerInitial(name, nameMissing);
   return (
     <View style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
@@ -134,6 +138,7 @@ export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshe
                 name={story.readerName}
                 nameMissing={story.readerNameMissing}
                 imageUrl={story.readerImageUrl}
+                avatarKey={story.readerAvatarKey}
               />
               <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>{`Read by ${story.readerName}`}</ThemedText>
             </View>

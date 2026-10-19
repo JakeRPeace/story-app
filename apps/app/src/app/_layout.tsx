@@ -129,6 +129,7 @@ export default function RootLayout() {
           }}>
           <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false }} />
           <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
+          <Stack.Screen name="child/new" options={{ title: 'Add a Child', headerBackTitle: 'Your Library' }} />
           <Stack.Screen
             name="bookshelf/[id]"
             options={{

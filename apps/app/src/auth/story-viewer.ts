@@ -15,6 +15,7 @@ export function resolveStoryViewer(session: Session | null, bookshelfId?: string
           : Object.values(roles).includes('parent') ? 'parent' : undefined;
       return role === 'parent' || role === 'reader' ? { id: session.identity.id, role } : null;
     }
+    if (bookshelfId) return null;
     const role = session.identity.role;
     if (role !== 'parent' && role !== 'reader') return null;
     return { id: session.identity.id, role };

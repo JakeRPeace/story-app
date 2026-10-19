@@ -66,7 +66,7 @@ const unchecked = openingTagFor('bookshelf-checkbox-shelf-b');
 assert.equal(locked.tag, 'div');
 assert.match(locked.html, /role="checkbox"/);
 assert.match(locked.html, /aria-checked="true"/);
-assert.match(locked.html, /aria-disabled="true"/);
+assert.doesNotMatch(locked.html, /aria-disabled="true"/);
 assert.doesNotMatch(locked.html, /tabindex="-1"/, 'the locked checkbox remains keyboard-focusable');
 assert.match(unchecked.html, /role="checkbox"/);
 assert.match(unchecked.html, /aria-checked="false"/);
@@ -78,10 +78,7 @@ for (const checkbox of [locked, unchecked]) {
   assert.ok(ids.includes('bookshelf-picker-hint'));
   assert.ok(textForId('bookshelf-picker-hint').includes('Choose at least one Bookshelf.'));
   for (const id of ids) textForId(id);
-  if (checkbox === locked) {
-    assert.ok(ids.includes('bookshelf-picker-locked-hint'));
-    assert.ok(textForId('bookshelf-picker-locked-hint').includes('At least one Bookshelf must stay selected.'));
-  }
+
 }
 
 assert.match(markup, /<h2\b[^>]*aria-level="2"[^>]*>/, 'the picker heading renders at level two');

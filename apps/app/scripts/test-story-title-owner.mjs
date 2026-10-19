@@ -20,12 +20,16 @@ try {
   await writeFile(join(directory, 'supabase-story-repository.mjs'), repository
     .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
     .replaceAll("'@/data/story-repository'", "'./story-repository.mjs'")
+    .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
+    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
     .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
     .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
     .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
     .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
     .replaceAll("'./story-media'", "'./story-media.mjs'"));
   await writeFile(join(directory, 'story-repository.mjs'), `export { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions.mjs';`);
+  await writeFile(join(directory, 'family-setup.mjs'), `export const isFamilyAvatarKey = value => ['flower', 'leaf', 'bird', 'book'].includes(value);`);
+  await writeFile(join(directory, 'story-summary.mjs'), `export const READER_FALLBACK_NAME = 'someone special';`);
   await writeFile(join(directory, 'supabase-client.mjs'), `
 export const state = { calls: 0, client: undefined };
 export async function getSupabaseClient() { state.calls++; return state.client; }
@@ -50,6 +54,7 @@ export const storyMediaPath = () => '';
   const { canEditStoryDetails, canEditStoryTitle } = await import(pathToFileURL(join(directory, 'story-title-permissions.mjs')));
   const story = { id: 'synthetic-story', readerId: 'owning-reader' };
   const owner = { id: 'owning-reader', role: 'reader' };
+  assert.equal(canEditStoryDetails(story, { ...owner, role: 'parent' }), true, 'a Parent who recorded the Story retains creator edits');
   assert.equal(canEditStoryDetails(story, owner), true, 'the Reader who recorded the Story can edit its details');
   assert.equal(canEditStoryDetails(story, { id: 'parent', role: 'parent' }), false, 'a Parent cannot edit Story details');
   assert.equal(canEditStoryDetails(story, { id: 'other-reader', role: 'reader' }), false, 'another Reader cannot edit Story details');

@@ -12,12 +12,12 @@ export interface RecordingRepository {
   repairProtection(): Promise<void>;
   assignRecoveredRecordingReader(id: string, readerId: string): Promise<void>;
   keepRecoveredRecording(id: string, readerId: string): Promise<void>;
-  createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean }): Promise<LocalStoryRecord>;
+  createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean; selectedBookshelfIds?: readonly string[] }): Promise<LocalStoryRecord>;
   saveDraftClip(id: string, clip: { sourceUri: string } | { sampleKey: string }, durationMs: number): Promise<void>;
   saveDraftTitle(id: string, readerId: string, title: string): Promise<void>;
   finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void>;
   getDraftPlaybackSource(id: string): StorySummary['playbackSource'];
   discardDraft(id: string): Promise<void>;
-  getActiveDraft(readerId: string, bookshelfId: string): LocalStoryRecord | undefined;
+  getActiveDraft(readerId: string, bookshelfId?: string): LocalStoryRecord | undefined;
   listRecoveredRecordings(): LocalStoryRecord[];
 }

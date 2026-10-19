@@ -80,6 +80,14 @@ export class NeedsCheckError extends Error {}
   const parent = resolveStoryViewer(parentSession);
   assert.deepEqual(parent, { id: 'person-parent', role: 'parent' }, 'explicit dev Parent sign-in resolves to the Parent viewer');
   const bookshelfId = 'bookshelf-bitsy';
+  for (const repository of [fixtureStoryRepository, localStoryRepository]) {
+    for (const role of ['unknown', undefined]) {
+      const invalidViewer = { id: parent.id, role };
+      assert.equal(repository.listBookshelves(invalidViewer).length, 0);
+      assert.equal(repository.listStories(bookshelfId, invalidViewer).length, 0);
+      assert.equal(repository.getStory(family.stories[0].id, invalidViewer, bookshelfId), undefined);
+    }
+  }
 
   // Place Aunt Sarah's fixture Story between Grandma's two so next navigation
   // proves it skips another Reader's Story rather than stopping early.
@@ -193,6 +201,16 @@ export class NeedsCheckError extends Error {}
   );
   assert.equal(fixtureStoryRepository.getNextStory('bookshelf-sample-b', 'story-peter-rabbit', grandma), undefined);
   assert.equal(fixtureStoryRepository.getStory('story-velveteen-rabbit', parent, 'bookshelf-sample-b'), undefined);
+
+  family.bookshelves.find(shelf => shelf.id === 'bookshelf-wren').ownerId = grandma.id;
+  family.stories.find(story => story.id === 'story-velveteen-rabbit').bookshelfIds.push('bookshelf-wren');
+  const mixedShelves = fixtureStoryRepository.listBookshelves(grandma);
+  assert.equal(mixedShelves.find(shelf => shelf.id === 'bookshelf-wren').viewerRole, 'parent');
+  assert.equal(mixedShelves.find(shelf => shelf.id === bookshelfId).viewerRole, 'reader');
+  assert.ok(fixtureStoryRepository.getStory('story-velveteen-rabbit', grandma, 'bookshelf-wren'), 'mixed account sees all Stories on its owned shelf');
+  assert.equal(fixtureStoryRepository.getStory('story-velveteen-rabbit', { ...grandma, role: 'parent' }, bookshelfId), undefined, 'a global Parent label never overrides Reader filtering');
+  assert.equal(fixtureStoryRepository.listBookshelves({ id: 'unrelated-parent', role: 'parent' }).length, 0);
+  assert.equal(fixtureStoryRepository.listStories(bookshelfId, { id: 'unrelated-parent', role: 'parent' }).length, 0);
 
   console.log('Reader Story visibility and Bookshelf-scoped Library/recording picker tests passed.');
 } finally {

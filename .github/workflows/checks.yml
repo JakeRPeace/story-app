@@ -15,8 +15,9 @@ concurrency:
 
 jobs:
   app:
-    name: Type check + lint (apps/app)
+    name: App checks + recovery sweep (apps/app)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: apps/app
@@ -37,6 +38,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # test:sweep includes server cleanup/upload tests and must not skip them.
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+
       # Works on a fresh checkout; .expo/ and expo-env.d.ts are not required.
       - name: Type check
         run: npx tsc --noEmit
@@ -44,6 +50,32 @@ jobs:
       # eslint-config-expo flat config (eslint.config.js); any warning fails the job.
       - name: Lint
         run: npx expo lint --max-warnings 0
+
+      - name: Storage, recovery, permissions, and function tests
+        run: pnpm run test:sweep
+
+      - name: Web export
+        run: pnpm exec expo export --platform web --output-dir /tmp/story-web-export
+
+      - name: Development login absent from release bundle
+        run: pnpm run check:dev-login
+
+  sql:
+    name: Synthetic SQL authorization and deletion
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Verification helper regressions
+        run: bash scripts/test-supabase-rls-helpers.sh
+
+      # Uses a disposable local database, never the hosted project or its secrets.
+      - name: Supabase schema and RLS suites
+        run: bash scripts/test-supabase-rls-docker.sh
 
   prototype:
     name: Browser prototype check

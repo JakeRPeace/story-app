@@ -8,6 +8,7 @@
  * await reads; the local recording workflow keeps its narrower local contract.
  */
 import type { Story, StoryType } from '@/domain/types';
+import type { FamilyAvatarKey } from '@/domain/family-setup';
 import type { Role } from '@/auth/types';
 import * as fixtures from '@/fixtures/family';
 import { sampleMediaByStoryId } from '@/fixtures/sample-media';
@@ -28,8 +29,13 @@ export type StoryPlaybackSource = number | string | (number | string)[];
 /** A Bookshelf resolved for display. */
 export type BookshelfSummary = {
   id: string;
-  /** Hosted contextual role; local fixtures retain their existing viewer rule. */
+  ownerId?: string;
+  childId?: string;
+  childAvatarKey?: 'flower' | 'leaf' | 'bird' | 'book';
+  /** Contextual role resolved from ownership or active membership. */
   viewerRole?: Role;
+  /** False for non-owning Parent memberships, which cannot record. */
+  recordable?: boolean;
   /** Undefined when the child's name is missing. */
   childName?: string;
   /** e.g. "Bitsy's Bookshelf", or "Your Bookshelf" without a child name. */
@@ -61,6 +67,7 @@ export type StorySummary = {
   /** True when readerName is the fallback, so UI never has to match on its text. */
   readerNameMissing: boolean;
   readerImageUrl?: string;
+  readerAvatarKey?: FamilyAvatarKey;
   /** ISO 8601 timestamp. */
   createdAt: string;
   /** Undefined when the Story has nothing playable; the Player shows its error state. */
@@ -170,13 +177,17 @@ function accessibleBookshelfIds(): string[] {
   return fixtures.bookshelves.map((bookshelf) => bookshelf.id);
 }
 
-function viewerCanAccessBookshelf(bookshelfId: string, viewer: StoryViewer): boolean {
+export function fixtureBookshelfRole(bookshelfId: string, personId: string): Role | undefined {
   const bookshelf = fixtures.bookshelves.find((item) => item.id === bookshelfId);
-  if (!bookshelf) return false;
-  if (viewer.role === 'parent') return bookshelf.ownerId === viewer.id;
-  if (viewer.role === 'reader') return fixtures.readerRelationships.some((relationship) =>
-    relationship.bookshelfId === bookshelfId && relationship.personId === viewer.id && relationship.status === 'active');
-  return false;
+  if (!bookshelf) return undefined;
+  if (bookshelf.ownerId === personId) return 'parent';
+  return fixtures.readerRelationships.some((relationship) =>
+    relationship.bookshelfId === bookshelfId && relationship.personId === personId && relationship.status === 'active') ? 'reader' : undefined;
+}
+
+function viewerCanAccessBookshelf(bookshelfId: string, viewer: StoryViewer): boolean {
+  if (viewer?.role !== 'parent' && viewer?.role !== 'reader') return false;
+  return !!fixtureBookshelfRole(bookshelfId, viewer.id);
 }
 
 function toSummary(story: Story): StorySummary {
@@ -216,19 +227,19 @@ export const fixtureStoryRepository: LocalStoryRepository = {
     if (!bookshelf || (viewer && !viewerCanAccessBookshelf(bookshelfId, viewer))) return undefined;
     const child = fixtures.children.find((c) => c.id === bookshelf.childId);
     const childName = child?.name.trim() || undefined;
-    return { id: bookshelf.id, childName, name: bookshelfName(childName) };
+    return { id: bookshelf.id, childName, name: bookshelfName(childName), ...(viewer ? { viewerRole: fixtureBookshelfRole(bookshelfId, viewer.id) } : {}) };
   },
 
   listBookshelves(viewer) {
     return fixtures.bookshelves
       .filter((bookshelf) => viewerCanAccessBookshelf(bookshelf.id, viewer))
       .map((bookshelf) => {
-        const summary = fixtureStoryRepository.getBookshelf(bookshelf.id)!;
+        const summary = fixtureStoryRepository.getBookshelf(bookshelf.id, viewer)!;
         const result: BookshelfSummary = {
           ...summary,
           storyCount: fixtureStoryRepository.listStories(bookshelf.id, viewer).length,
         };
-        if (viewer.role === 'parent') {
+        if (summary.viewerRole === 'parent') {
           result.readerCount = fixtures.readerRelationships.filter((relationship) =>
             relationship.bookshelfId === bookshelf.id && relationship.status === 'active').length;
         }
@@ -237,8 +248,11 @@ export const fixtureStoryRepository: LocalStoryRepository = {
   },
 
   listStories(bookshelfId, viewer) {
+    if (viewer?.role !== 'parent' && viewer?.role !== 'reader') return [];
+    const role = fixtureBookshelfRole(bookshelfId, viewer.id);
+    if (!role) return [];
     return fixtures.stories
-      .filter((story) => isStoryVisible(story, [bookshelfId], viewer))
+      .filter((story) => isStoryVisible(story, [bookshelfId], { id: viewer.id, role }))
       .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
       .map(toSummary);
   },
@@ -248,7 +262,7 @@ export const fixtureStoryRepository: LocalStoryRepository = {
     const visibleBookshelves = bookshelfId
       ? viewerCanAccessBookshelf(bookshelfId, viewer) ? [bookshelfId] : []
       : fixtureStoryRepository.listBookshelves(viewer).map((item) => item.id);
-    return story && isStoryVisible(story, visibleBookshelves, viewer) ? toSummary(story) : undefined;
+    return story && visibleBookshelves.some((id) => isStoryVisible(story, [id], { id: viewer.id, role: fixtureBookshelfRole(id, viewer.id)! })) ? toSummary(story) : undefined;
   },
 
   async updateStoryTitle() {

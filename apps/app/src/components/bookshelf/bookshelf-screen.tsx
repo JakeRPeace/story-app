@@ -5,7 +5,7 @@ import * as ReactNative from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
-import { confirmDiscard, confirmDismissPendingCheck, confirmKeepRecovered, confirmStartFresh } from '@/components/confirm';
+import { confirmDiscard, confirmDismissPendingCheck, confirmStartFresh } from '@/components/confirm';
 import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { RecoveredRecordingCard } from '@/components/bookshelf/recovered-recording-card';
@@ -20,7 +20,6 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import {
   discardDraft,
   assignRecoveredRecordingReader,
-  submitRecoveredRecording,
   NeedsCheckError,
   PENDING_TAKE_CHECK_MESSAGE,
   PENDING_TAKE_UNSAVED_MESSAGE,
@@ -56,7 +55,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
   const { session, provider: authProvider, status: authStatus } = useAuth();
   const viewer = resolveStoryViewer(session, bookshelfId);
-  const reader = viewer?.role === 'reader' ? session?.identity : undefined;
+  const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
   const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
@@ -74,7 +73,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
 
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const draft = reader && bookshelf ? getActiveDraft(reader.id, bookshelf.id) : undefined;
-  const recovered = reader ? listRecoveredRecordings() : [];
+  const recovered = reader ? listRecoveredRecordings().filter((record) => record.readerId === reader.id || record.readerId === 'unknown-reader') : [];
   const olderSize = olderRecordingsBytes >= 1e9 ? `${(olderRecordingsBytes / 1e9).toFixed(1)} GB` : `${Math.round(olderRecordingsBytes / 1e6)} MB`;
   const draftId = draft?.id;
 
@@ -150,14 +149,12 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
     setBusy(true);
     setError(false);
     try {
-      if (discard ? await confirmDiscard() : await confirmKeepRecovered()) {
+      if (!discard || await confirmDiscard()) {
         if (discard) {
           await discardDraft(id);
           hapticLightImpact();
         } else {
-          await submitRecoveredRecording(id, reader.id);
-          await retryLoad();
-          hapticSuccess();
+          router.push({ pathname: '/record', params: { draftId: id } });
         }
       }
     } catch (error) { setError(!(error instanceof NeedsCheckError)); }
@@ -245,15 +242,15 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
             {pendingTakeWriteFailed && (
               <View testID="bookshelf-pending-take-unsaved" style={styles.protectionCard}>
                 <ThemedText>{PENDING_TAKE_UNSAVED_MESSAGE}</ThemedText>
-                <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => void handlePending(false)} />
-                <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy || needsCheck || !bookshelf} onPress={() => handlePending(false)} />
+                <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => handlePending(true)} />
               </View>
             )}
             {pendingTakeNeedsCheck && (
               <View testID="pending-take-needs-check" style={styles.protectionCard}>
                 <ThemedText>{PENDING_TAKE_CHECK_MESSAGE}</ThemedText>
-                <PlayerButton label="Try to recover" testID="recover-pending-take" disabled={busy || !reader || !bookshelf} onPress={() => void handlePendingCheck(true)} />
-                <PlayerButton label="Dismiss" testID="dismiss-pending-check" disabled={busy} onPress={() => void handlePendingCheck(false)} />
+                <PlayerButton label="Try to recover" testID="recover-pending-take" disabled={busy || !reader || !bookshelf} onPress={() => handlePendingCheck(true)} />
+                <PlayerButton label="Dismiss" testID="dismiss-pending-check" disabled={busy} onPress={() => handlePendingCheck(false)} />
               </View>
             )}
             {!needsCheck && recoveryPending && !recoveryNotice && !showRecovery && (
@@ -311,7 +308,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                 {reader && stories.length > 0 && (
                   <PlayerLinkButton
                     href={{ pathname: '/record', params: { bookshelfId: bookshelf.id } }}
-                    label="Record a Story"
+                    label={viewer.role === 'parent' ? '+ Add a Story' : 'Record a Story'}
                     testID="record-story"
                     variant="onMediaPrimary"
                     disabled={!!pendingTake || pendingTakeWriteFailed}
@@ -321,8 +318,8 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                 {readerPendingTake && !pendingTakeWriteFailed && (
                   <View style={styles.list}>
                     <ThemedText>A recording is waiting to be saved.</ThemedText>
-                    <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => void handlePending(false)} />
-                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => void handlePending(true)} />
+                    <PlayerButton label="Try saving again" testID="bookshelf-retry-save" disabled={busy} onPress={() => handlePending(false)} />
+                    <PlayerButton label="Discard" testID="bookshelf-discard-pending" variant="destructive" disabled={busy || needsCheck} onPress={() => handlePending(true)} />
                   </View>
                 )}
                 {recovered.length > 0 && (
@@ -420,7 +417,10 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                   <EmptyBookshelf
                     bookshelfName={bookshelf.name}
                     childName={bookshelf.childName}
-                    isReader={!!reader}
+                    isReader={viewer.role === 'reader'}
+                    onAddStory={reader && !pendingTake && !pendingTakeWriteFailed
+                      ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })
+                      : undefined}
                     onRecordStory={
                       reader && !pendingTake && !pendingTakeWriteFailed
                         ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })
@@ -429,7 +429,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
                   />
                 ) : (
                   <View style={styles.list}>
-                    {reader && (
+                    {viewer.role === 'reader' && (
                       <ThemedText type="subtitle" accessibilityRole="header">
                         Your Stories
                       </ThemedText>

@@ -10,6 +10,8 @@ This plan records the current app, decisions, progress, and concrete work specs.
 - [Decisions](decisions.md) — dated choices and logged assumptions.
 - [Roadmap](roadmap.md) — full work items, including behavior specs and exact verification commands.
 - [Open questions](open-questions.md) — the remaining decisions for Jake.
+- [Local baseline](../testing/local-baseline-2026-10-17.md) — checks against master through PR #59, including environment limitations.
+- [Production readiness](../operations/production-readiness.md) — deployment evidence and draft operational runbooks; gates remain open.
 - [Starting prompt](starting-prompt.md) — an optional prompt for roadmap item 1.
 
 ## Develop the app
