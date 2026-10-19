@@ -485,7 +485,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
           return { data: [{ user_id: 'reader-a', display_name: 'Sample Reader', avatar_key: 'bird' }], error: null };
         },
         async maybeSingle() {
-          return { data: muxStoryPublished ? { id: muxStory.id, media_provider: 'mux' } : null, error: null };
+          return { data: muxStoryPublished ? { ...muxStory, media_provider: 'mux' } : null, error: null };
         },
       };
     },

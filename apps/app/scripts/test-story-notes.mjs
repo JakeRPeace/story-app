@@ -188,7 +188,7 @@ export const assignRecoveredRecordingReader = (...args) => ui.repo.assignRecover
 export const keepRecoveredRecording = (...args) => ui.repo.keepRecoveredRecording(...args);
 export const submitRecoveredRecording = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await ui.repo.finishDraft(...args) });
 export const getDraftPlaybackSource = (...args) => ui.repo.getDraftPlaybackSource(...args);
-export const hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
+export const attachHlsSource = () => () => {}, hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
 export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};
 export const consumeAutoplay = () => false, requestAutoplay = () => {};
 export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800, BookshelfMaxWidth = 800;
