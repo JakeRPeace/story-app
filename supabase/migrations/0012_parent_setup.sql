@@ -109,7 +109,7 @@ set search_path = ''
 as $$
 declare
   caller_id uuid := auth.uid();
-  clean_name text := btrim(coalesce(target_child_name, ''));
+  clean_name text := regexp_replace(btrim(coalesce(target_child_name, '')), '[[:space:]]+', ' ', 'g');
   new_bookshelf_id uuid;
   new_child_id uuid;
 begin
