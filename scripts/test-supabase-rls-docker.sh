@@ -5,8 +5,9 @@ container_name="${SUPABASE_RLS_CONTAINER_NAME:-family-story-rls-pg}"
 postgres_port=54322
 postgres_password='local-test-only-password'
 jwt_secret='family-story-test-only-jwt-secret-2026-10-15'
-postgres_image='public.ecr.aws/supabase/postgres:17.11.0.004'
-gotrue_image='public.ecr.aws/supabase/gotrue:v2.197.0'
+# Use Supabase's public GHCR images to avoid ECR pull throttling on shared CI runners.
+postgres_image='ghcr.io/supabase/postgres:17.11.0.004'
+gotrue_image='ghcr.io/supabase/gotrue:v2.197.0'
 storage_image='supabase/storage-api:v1.74.0'
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 repo_root="$(cd -- "$script_dir/.." && pwd)"
