@@ -14,5 +14,5 @@ Highlight inconsistencies between roadmap, progress, code and current PR state. 
 
 Use only repository code, public configuration, synthetic test evidence, and permitted read-only GitHub metadata. Never read secret values, real family media, or production personal data. Do not access live services by default; report hosted/device/privacy gates as unverified unless current authorized evidence exists. Do not execute scripts or install dependencies for a status-only check. List appropriate checks as recommendations instead.
 
-Return the report to the requesting user or parent agent. Updates to the canonical progress tracker require a separate explicit request.
+Return the report to Zidane, the coordinator; keep the user-facing conversation with Zidane. Updates to the canonical progress tracker require a separate explicit request.
 """
