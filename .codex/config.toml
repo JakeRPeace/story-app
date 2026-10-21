@@ -1,0 +1,3 @@
+[agents.moguo]
+description = "Moguo (Final Fantasy IX): read-only audit of Family Story plans, implementation evidence, and remaining acceptance."
+config_file = "agents/moguo.toml"
