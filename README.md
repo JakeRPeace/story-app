@@ -59,6 +59,18 @@ pnpm web
 
 Android emulator use requires Android Studio, the Android SDK, and a configured emulator. An Android phone can open the development server in Expo Go. For iOS, use Expo Go on a physical iPhone; running the iOS Simulator or building iOS locally requires macOS and Xcode. Web runs in a modern browser.
 
+### Check the Expo app
+
+Run these checks from `apps/app/` after installing dependencies:
+
+```sh
+pnpm lint
+pnpm exec tsc --noEmit
+pnpm test:sweep
+```
+
+These run linting, TypeScript type checking, and the app's regression test scripts.
+
 ## What the prototype includes
 
 - Book search and manual book entry
