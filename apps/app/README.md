@@ -16,6 +16,9 @@ Use `pnpm web` to start the web target, `pnpm android` with Android Studio, the 
 
 Routes are in `src/app/`.
 
+For the runtime map, repository boundary, and recording-to-publication flow,
+see the [app architecture guide](../../docs/architecture/app-runtime.md).
+
 On web, Supabase auth uses the browser's `localStorage` through AsyncStorage.
 Page scripts running on the same origin can read that session, so browser
 storage does not provide the same protection as native SecureStore.
