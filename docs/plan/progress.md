@@ -1,9 +1,9 @@
 # Progress tracker
 
-## Status tracker subagent — PR #69
+## Moguo status tracker subagent — PR #69
 
 - **Status:** In progress — [draft PR #69](https://github.com/ali-peace/story-app/pull/69); not merged or runtime-validated.
-- **Result:** Adds the on-demand, read-only `status_tracker` custom Codex agent and [usage guide](../development/status-tracker.md). Reports implementation evidence, remaining acceptance, blockers, and tracker drift; does not modify canonical plans.
+- **Result:** Adds the on-demand, read-only `moguo` custom Codex agent and [usage guide](../development/status-tracker.md). Uses the Final Fantasy IX naming convention now required for all repository subagents in AGENTS.md. Reports implementation evidence, remaining acceptance, blockers, and tracker drift; does not modify canonical plans.
 - **Validation:** TOML syntax parsed successfully. A separate read-only subagent inspected plans, current PR state, and relevant source at master `9e2c86fb3dc23e447e8618e4b81b052c64e0a5c1` on 2026-10-21. No app tests or live hosted/device checks run.
 - **Remaining:** Fresh-session custom-agent loading and review. Cloud clone/run is blocked by the environment proxy connection. No schedule is installed.
 - **Audit findings:** #66–#68 are merged; Roadmap 18 still says pending review/merge. Invitation screens remain preview-only; hosted migrations/functions and physical-device acceptance remain unverified. Production-readiness guidance through 0012 conflicts with current migration requirements through 0013. Reconciliation is follow-up work; this entry does not mark those gates complete.
