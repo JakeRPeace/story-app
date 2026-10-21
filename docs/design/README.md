@@ -11,7 +11,7 @@ This is the entry point for the product, interaction, and visual design work sto
 | [Design values (JSON)](design-tokens.json) | Machine-readable values grouped by selected direction, current app theme, and legacy prototype reference. |
 | [Decision register](../architecture/decision-register.md) and [project plan](../plan/README.md) | Product and implementation decisions, project constraints, and current work. |
 
-When references disagree, follow the PRD for product behavior and copy, the decision register for decided product constraints, and the design-language spec for visual direction. The current app theme implements the Watercolor Garden palette and fonts (PR #42); original garden illustrations are not yet in the app (Roadmap 18).
+When references disagree, follow the PRD for product behavior and copy, the decision register for decided product constraints, and the design-language spec for visual direction. The current app theme implements the Watercolor Garden palette and fonts (PR #42); the initial original vector illustrations are in [`GardenArtwork`](../../apps/app/src/components/garden/garden-artwork.tsx) (Roadmap 18).
 
 ## Design assets and explorations
 
@@ -25,6 +25,7 @@ When references disagree, follow the PRD for product behavior and copy, the deci
 | [Chair fabric reference](../../assets/design/references/chair-fabric-reference.jpeg) | Earlier user-provided visual inspiration, preserved as design history. |
 | [Family Story logo](../../assets/brand/story-app-logo.png) | Existing brand asset. |
 | [Current Expo theme](../../apps/app/src/constants/theme.ts) and [web font setup](../../apps/app/src/global.css) | Values currently applied in the app. These implement the Watercolor Garden palette and fonts (PR #42). |
+| [Original garden illustrations](../../apps/app/src/components/garden/garden-artwork.tsx) | Reusable vector artwork for the Bookshelf, recording setup, Story covers, and empty states (Roadmap 18). |
 | [Live browser prototype](https://family-story-bitsy-prototype.aliciarpeace.chatgpt.site/) | Published preview of the earlier interactive prototype. |
 
 ## Selected direction

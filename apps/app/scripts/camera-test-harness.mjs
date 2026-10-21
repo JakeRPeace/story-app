@@ -207,6 +207,8 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton' },
     '@/components/record/draft-review': { DraftReview: 'DraftReview' },
     '@/components/record/bookshelf-picker': { BookshelfPicker: 'BookshelfPicker' },
+    '@/components/record/story-selection': { StorySelection: 'StorySelection' },
+    '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
     '@/components/themed-text': { ThemedText: 'ThemedText' },
     './permission-gate': { PermissionGate: 'PermissionGate' },
   };
@@ -306,7 +308,11 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     kill() { cameraRenderer.kill(); routeRenderer?.kill(); disk.dead = true; },
     async close() { cameraRenderer?.unmount(); routeRenderer?.unmount(); await settle(); },
   };
-  if (route) routeRenderer = new Renderer(load('app/record.tsx').default);
+  if (route) {
+    routeRenderer = new Renderer(load('app/record.tsx').default);
+    const storySelection = nodes(routeRenderer.tree).find(node => node.type === 'StorySelection');
+    if (storySelection) storySelection.props.onContinue({ type: 'personal' });
+  }
   else mountCamera({ readerId, bookshelfId, reuseExistingDraft: reuse, onBusyChange() {}, onCaptureActive() {}, onSaved: result => saved.push(normalize(result)) });
   await settle();
   return api;

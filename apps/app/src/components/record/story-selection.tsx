@@ -1,0 +1,537 @@
+import { Image } from 'expo-image';
+import { useState } from 'react';
+import { Pressable, StyleSheet, TextInput, View } from 'react-native';
+
+import { GardenArtwork } from '@/components/garden/garden-artwork';
+import { PlayerButton } from '@/components/player/player-buttons';
+import { ThemedText } from '@/components/themed-text';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { books as curatedBooks } from '@/fixtures/family';
+import type { Book, StoryType } from '@/domain/types';
+
+const PERSONAL_STORY_PROMPTS = [
+  'A favorite memory with Bitsy',
+  'Something that made you smile today',
+  'A story about when you were little',
+  'A message for a hard day',
+] as const;
+
+export type RecordingSelection = {
+  type: StoryType;
+  book?: {
+    title: string;
+    author?: string;
+    coverUrl?: string;
+    source: 'curated' | 'manual';
+  };
+  prompt?: string;
+};
+
+type SelectionStep = 'type' | 'book' | 'manual-book' | 'personal';
+
+export function StorySelection({
+  initialType,
+  onContinue,
+}: {
+  initialType?: StoryType;
+  onContinue: (selection: RecordingSelection) => void;
+}) {
+  const [step, setStep] = useState<SelectionStep>(initialType === 'book-reading'
+    ? 'book'
+    : initialType === 'personal' ? 'personal' : 'type');
+  const [search, setSearch] = useState('');
+  const [selectedBookId, setSelectedBookId] = useState<string>();
+  const [manualTitle, setManualTitle] = useState('');
+  const [manualAuthor, setManualAuthor] = useState('');
+  const [manualPublicDomainConfirmed, setManualPublicDomainConfirmed] = useState(false);
+  const [selectedPrompt, setSelectedPrompt] = useState<string>();
+
+  const normalizedSearch = search.trim().toLocaleLowerCase();
+  const matchingBooks = curatedBooks.filter((book) => book.publicDomain === true
+    && (!normalizedSearch || `${book.title} ${book.author ?? ''}`.toLocaleLowerCase().includes(normalizedSearch)));
+  const selectedBook = curatedBooks.find((book) => book.id === selectedBookId && book.publicDomain === true);
+  const normalizedManualTitle = manualTitle.trim();
+  const canContinueManualBook = normalizedManualTitle.length > 0 && manualPublicDomainConfirmed;
+
+  function chooseType(type: StoryType) {
+    if (type === 'book-reading') {
+      setSelectedBookId(undefined);
+      setSearch('');
+      setStep('book');
+    } else {
+      setSelectedPrompt(undefined);
+      setStep('personal');
+    }
+  }
+
+  function continueWithManualBook() {
+    if (!canContinueManualBook) return;
+    onContinue({
+      type: 'book-reading',
+      book: {
+        title: normalizedManualTitle,
+        ...(manualAuthor.trim() ? { author: manualAuthor.trim() } : {}),
+        source: 'manual',
+      },
+    });
+  }
+
+  function continueWithSelectedBook() {
+    if (!selectedBook) return;
+    onContinue({
+      type: 'book-reading',
+      book: {
+        title: selectedBook.title,
+        ...(selectedBook.author ? { author: selectedBook.author } : {}),
+        ...(selectedBook.coverUrl ? { coverUrl: selectedBook.coverUrl } : {}),
+        source: 'curated',
+      },
+    });
+  }
+
+  return (
+    <View style={styles.container} testID="record-story-selection">
+      {step === 'type' && (
+        <>
+          <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
+            What would you like to share?
+          </ThemedText>
+          <ThemedText>Choose the kind of Story you would like to make.</ThemedText>
+          <View style={styles.choices}>
+            <Pressable
+              testID="choose-book-reading"
+              accessibilityRole="button"
+              accessibilityLabel="Read a Book. Record yourself reading a public-domain book."
+              onPress={() => chooseType('book-reading')}
+              style={({ pressed }) => [styles.typeChoice, pressed && styles.pressed]}>
+              <ThemedText type="subtitle" accessibilityRole="header">Read a Book</ThemedText>
+              <ThemedText>Record yourself reading a public-domain book.</ThemedText>
+            </Pressable>
+            <Pressable
+              testID="choose-personal-story"
+              accessibilityRole="button"
+              accessibilityLabel="Tell a Story. Share a personal memory, family story, or message for the child."
+              onPress={() => chooseType('personal')}
+              style={({ pressed }) => [styles.typeChoice, pressed && styles.pressed]}>
+              <ThemedText type="subtitle" accessibilityRole="header">Tell a Story</ThemedText>
+              <ThemedText>Share a personal memory, family story, or message for the child.</ThemedText>
+            </Pressable>
+          </View>
+        </>
+      )}
+
+      {step === 'book' && (
+        <>
+          <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
+            Find your book
+          </ThemedText>
+          <ThemedText>Search the public-domain books available in this app.</ThemedText>
+          <TextInput
+            testID="public-domain-book-search"
+            accessibilityLabel="Search public-domain books by title or author"
+            accessibilityRole="search"
+            value={search}
+            onChangeText={(value) => {
+              setSearch(value);
+              setSelectedBookId(undefined);
+            }}
+            placeholder="Search by title or author"
+            placeholderTextColor={Palette.muted}
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            enterKeyHint="search"
+            style={styles.input}
+          />
+          <View style={styles.bookList} accessibilityRole="radiogroup" accessibilityLabel="Available public-domain books">
+            {matchingBooks.length > 0 ? matchingBooks.map((book) => (
+              <BookResult
+                key={book.id}
+                book={book}
+                selected={book.id === selectedBookId}
+                onPress={() => setSelectedBookId(book.id)}
+              />
+            )) : (
+              <ThemedText testID="book-search-empty">
+                No matching books in the public-domain collection.
+              </ThemedText>
+            )}
+          </View>
+          <View style={styles.manualPrompt}>
+            <ThemedText type="smallBold">Can&apos;t find your public-domain book?</ThemedText>
+            <PlayerButton
+              label="Enter it manually"
+              testID="open-manual-book-entry"
+              variant="tertiary"
+              onPress={() => setStep('manual-book')}
+            />
+          </View>
+          <View style={styles.actions}>
+            <PlayerButton label="Back" variant="tertiary" onPress={() => setStep('type')} />
+            <PlayerButton
+              label="Continue"
+              testID="continue-book-selection"
+              variant="onMediaPrimary"
+              disabled={!selectedBook}
+              onPress={continueWithSelectedBook}
+            />
+          </View>
+          <SelectionDataNotice />
+        </>
+      )}
+
+      {step === 'manual-book' && (
+        <>
+          <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
+            What book are you reading?
+          </ThemedText>
+          <TextInput
+            testID="manual-book-title"
+            accessibilityLabel="Book title (required)"
+            value={manualTitle}
+            onChangeText={setManualTitle}
+            placeholder="Book title"
+            placeholderTextColor={Palette.muted}
+            autoCapitalize="words"
+            returnKeyType="next"
+            style={styles.input}
+          />
+          <TextInput
+            testID="manual-book-author"
+            accessibilityLabel="Author (optional)"
+            value={manualAuthor}
+            onChangeText={setManualAuthor}
+            placeholder="Author (optional)"
+            placeholderTextColor={Palette.muted}
+            autoCapitalize="words"
+            returnKeyType="done"
+            style={styles.input}
+          />
+          {!normalizedManualTitle && <ThemedText type="small" themeColor="textSecondary">A book title is required.</ThemedText>}
+          <Pressable
+            testID="manual-book-public-domain-confirmation"
+            accessibilityRole="checkbox"
+            accessibilityLabel="I believe this book is in the public domain"
+            accessibilityHint="Required to continue with a manually entered book."
+            accessibilityState={{ checked: manualPublicDomainConfirmed }}
+            onPress={() => setManualPublicDomainConfirmed((confirmed) => !confirmed)}
+            style={({ pressed }) => [styles.confirmation, pressed && styles.pressed]}>
+            <View style={[styles.checkbox, manualPublicDomainConfirmed && styles.checkboxChecked]}>
+              {manualPublicDomainConfirmed && <ThemedText style={styles.checkmark}>✓</ThemedText>}
+            </View>
+            <ThemedText style={styles.confirmationText}>I believe this book is in the public domain</ThemedText>
+          </Pressable>
+          {!manualPublicDomainConfirmed && (
+            <ThemedText type="small" themeColor="textSecondary">Please confirm before continuing.</ThemedText>
+          )}
+          <View style={styles.actions}>
+            <PlayerButton label="Back to book search" variant="tertiary" onPress={() => setStep('book')} />
+            <PlayerButton
+              label="Continue"
+              testID="continue-manual-book"
+              variant="onMediaPrimary"
+              disabled={!canContinueManualBook}
+              onPress={continueWithManualBook}
+            />
+          </View>
+          <SelectionDataNotice />
+        </>
+      )}
+
+      {step === 'personal' && (
+        <>
+          <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
+            What story would you like to tell?
+          </ThemedText>
+          <ThemedText>Choose an optional prompt, or continue with your own story.</ThemedText>
+          <View style={styles.promptList} accessibilityRole="radiogroup" accessibilityLabel="Optional personal story prompt">
+            <PromptChoice
+              prompt="No prompt — I'll tell my own story."
+              selected={selectedPrompt === undefined}
+              onPress={() => setSelectedPrompt(undefined)}
+            />
+            {PERSONAL_STORY_PROMPTS.map((prompt) => (
+              <PromptChoice
+                key={prompt}
+                prompt={prompt}
+                selected={selectedPrompt === prompt}
+                onPress={() => setSelectedPrompt(prompt)}
+              />
+            ))}
+          </View>
+          <ThemedText type="small" themeColor="textSecondary">A Story title is optional and can be added after recording.</ThemedText>
+          <View style={styles.actions}>
+            <PlayerButton label="Back" variant="tertiary" onPress={() => setStep('type')} />
+            <PlayerButton
+              label="Continue"
+              testID="continue-personal-selection"
+              variant="onMediaPrimary"
+              onPress={() => onContinue({ type: 'personal', ...(selectedPrompt ? { prompt: selectedPrompt } : {}) })}
+            />
+          </View>
+          <SelectionDataNotice />
+        </>
+      )}
+
+    </View>
+  );
+}
+
+function SelectionDataNotice() {
+  return (
+    <ThemedText type="small" themeColor="textSecondary" testID="selection-data-notice">
+      Your Story type, book, and prompt guide this recording, but aren&apos;t saved to the Story yet.
+    </ThemedText>
+  );
+}
+
+function BookResult({ book, selected, onPress }: { book: Book; selected: boolean; onPress: () => void }) {
+  const author = book.author?.trim() || 'Author not listed';
+  return (
+    <Pressable
+      testID={`book-result-${book.id}`}
+      accessibilityRole="radio"
+      accessibilityLabel={`${book.title}, ${author}`}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.bookResult, selected && styles.selectedOption, pressed && styles.pressed]}>
+      <BookCover title={book.title} coverUrl={book.coverUrl} />
+      <View style={styles.bookMetadata}>
+        <ThemedText type="subtitle">{book.title}</ThemedText>
+        <ThemedText type="small" themeColor="textSecondary">{author}</ThemedText>
+      </View>
+      <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {selected && <View style={styles.radioDot} />}
+      </View>
+    </Pressable>
+  );
+}
+
+function PromptChoice({ prompt, selected, onPress }: { prompt: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={prompt}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      style={({ pressed }) => [styles.promptChoice, selected && styles.selectedOption, pressed && styles.pressed]}>
+      <ThemedText style={styles.promptText}>{prompt}</ThemedText>
+      <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        {selected && <View style={styles.radioDot} />}
+      </View>
+    </Pressable>
+  );
+}
+
+function BookCover({ title, coverUrl }: { title: string; coverUrl?: string }) {
+  if (coverUrl) {
+    return (
+      <Image
+        source={{ uri: coverUrl }}
+        style={styles.bookCover}
+        contentFit="cover"
+        accessibilityIgnoresInvertColors
+        accessible={false}
+      />
+    );
+  }
+
+  return (
+    <View style={[styles.bookCover, styles.bookCoverFallback]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <GardenArtwork variant="book-cover" style={styles.bookCoverArt} />
+      <ThemedText style={styles.bookInitial}>{coverInitial(title)}</ThemedText>
+      <View style={styles.bookBadge}>
+        <ThemedText type="smallBold" style={styles.bookBadgeText}>Book</ThemedText>
+      </View>
+    </View>
+  );
+}
+
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+const NEUTRAL_COVER_GLYPH = '📖';
+
+function coverInitial(title: string): string {
+  const trimmed = title.trim();
+  const withoutArticle = trimmed.replace(/^(the|an|a)\s+/i, '');
+  const match = withoutArticle.match(LETTER_OR_DIGIT) ?? trimmed.match(LETTER_OR_DIGIT);
+  return match ? match[0].toUpperCase() : NEUTRAL_COVER_GLYPH;
+}
+
+const styles = StyleSheet.create({
+  container: {
+    gap: SpacingScale.lg,
+  },
+  choices: {
+    gap: SpacingScale.md,
+  },
+  typeChoice: {
+    minHeight: 92,
+    justifyContent: 'center',
+    gap: SpacingScale.xs,
+    padding: SpacingScale.lg,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.xl,
+    backgroundColor: Palette.card,
+    ...Shadows.choice,
+  },
+  bookList: {
+    gap: SpacingScale.sm,
+  },
+  bookResult: {
+    minHeight: 88,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.md,
+    padding: SpacingScale.sm,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+  },
+  selectedOption: {
+    borderColor: Palette.sageButton,
+    borderWidth: 2,
+    backgroundColor: Palette.green,
+  },
+  bookMetadata: {
+    flex: 1,
+    gap: SpacingScale.xs,
+  },
+  bookCover: {
+    width: 52,
+    height: 68,
+    borderRadius: Radii.sm,
+    overflow: 'hidden',
+    backgroundColor: Palette.thumbBook,
+  },
+  bookCoverFallback: {
+    position: 'relative',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+  },
+  bookCoverArt: {
+    ...StyleSheet.absoluteFill,
+  },
+  bookInitial: {
+    color: Palette.thumbBookInk,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 28,
+    lineHeight: 32,
+  },
+  bookBadge: {
+    position: 'absolute',
+    right: 2,
+    bottom: 2,
+    paddingHorizontal: 3,
+    paddingVertical: 1,
+    borderRadius: Radii.sm,
+    backgroundColor: Palette.card,
+  },
+  bookBadgeText: {
+    color: Palette.thumbBookInk,
+    fontSize: 10,
+    lineHeight: 12,
+  },
+  manualPrompt: {
+    alignItems: 'flex-start',
+    gap: SpacingScale.xs,
+    padding: SpacingScale.md,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+  },
+  actions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
+  },
+  promptList: {
+    gap: SpacingScale.sm,
+  },
+  promptChoice: {
+    minHeight: SpacingScale.touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SpacingScale.md,
+    paddingHorizontal: SpacingScale.md,
+    paddingVertical: SpacingScale.sm,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+  },
+  promptText: {
+    flex: 1,
+  },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: Radii.pill,
+    borderWidth: 2,
+    borderColor: Palette.muted,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  radioSelected: {
+    borderColor: Palette.sageButton,
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.sageButton,
+  },
+  input: {
+    minHeight: SpacingScale.touchTarget,
+    paddingHorizontal: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+    color: Palette.ink,
+    fontFamily: FontFamily.body,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  confirmation: {
+    minHeight: SpacingScale.touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.md,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.card,
+  },
+  checkbox: {
+    width: 24,
+    height: 24,
+    borderWidth: 2,
+    borderColor: Palette.muted,
+    borderRadius: Radii.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    borderColor: Palette.sageButton,
+    backgroundColor: Palette.sageButton,
+  },
+  checkmark: {
+    color: Palette.white,
+    fontFamily: FontFamily.bodyBold,
+  },
+  confirmationText: {
+    flex: 1,
+  },
+  pressed: {
+    opacity: 0.72,
+  },
+});

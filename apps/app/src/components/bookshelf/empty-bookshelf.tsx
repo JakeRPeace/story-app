@@ -1,5 +1,6 @@
 import { Pressable, StyleSheet } from 'react-native';
 
+import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
@@ -31,6 +32,7 @@ export function EmptyBookshelf({
   if (isReader) {
     return (
       <ThemedView type="backgroundElement" style={styles.container}>
+        <GardenArtwork variant="storybook" style={styles.artwork} />
         <ThemedText type="default" accessibilityRole="header" style={[styles.heading, styles.centered]}>
           A Story from you would make this Bookshelf even more special. ❤️
         </ThemedText>
@@ -58,6 +60,7 @@ export function EmptyBookshelf({
 
   return (
     <ThemedView type="backgroundElement" style={styles.container}>
+      <GardenArtwork variant="storybook" style={styles.artwork} />
       <ThemedText type="default" style={styles.heading}>
         {`${bookshelfName} is waiting for its first Story. ❤️`}
       </ThemedText>
@@ -124,6 +127,11 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 15 * 1.65,
     textAlign: 'center',
+  },
+  artwork: {
+    width: 164,
+    height: 92,
+    marginBottom: -SpacingScale.xs,
   },
   button: {
     paddingVertical: 15,

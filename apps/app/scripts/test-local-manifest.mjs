@@ -2173,10 +2173,15 @@ const AsyncStorage = {
   async setItem(key, value) { reminderValues.set(key, value); },
 };
 export default AsyncStorage;
-export const uiState = { snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [] };
+export const uiState = { snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [], recordingSelection: undefined, hookIndex: 0 };
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
-export const useState = value => [value, () => {}], useRef = value => ({ current: value });
+export const useState = value => {
+  const index = uiState.hookIndex++;
+  return index === 3
+    ? [uiState.recordingSelection, next => { uiState.recordingSelection = next; }]
+    : [value, () => {}];
+}, useRef = value => ({ current: value });
 export const useMemo = factory => factory();
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
 export const useHeaderHeight = () => 64;
@@ -2244,6 +2249,7 @@ export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', PlayerButton 
 export const BookshelfPicker = 'BookshelfPicker';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', StoryCard = 'StoryCard';
 export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder', DraftReview = 'DraftReview';
+export const StorySelection = props => ({ type: 'StorySelection', props });
 export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlaybackSource(...args);
 export const createDraft = (...args) => uiState.repo.createDraft(...args);
 export const saveDraftClip = (...args) => uiState.repo.saveDraftClip(...args);
@@ -2294,6 +2300,11 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     const { BookshelfScreen: BookshelfComponent } = await compileScreen('components/bookshelf/bookshelf-screen.tsx', `ui-bookshelf-${platform}.mjs`, platform);
     const Bookshelf = () => BookshelfComponent({ bookshelfId: uiState.bookshelfId || valid.bookshelfId });
     const { default: Record } = await compileScreen('app/record.tsx', `ui-record-${platform}.mjs`, platform);
+    uiState.recordingSelection = undefined;
+    const renderRecord = () => {
+      uiState.hookIndex = 0;
+      return Record();
+    };
     uiState.os = platform === 'web' ? 'web' : 'ios';
     let consent = false;
     const prompts = [];
@@ -2303,7 +2314,11 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       const browser = await launch();
       renderSnapshot(browser);
       globalThis.__DEV__ = true;
-      const webScreen = Record();
+      const selectionScreen = renderRecord();
+      const selection = nodes(selectionScreen).find(node => node.type === 'StorySelection');
+      assert.ok(selection, 'web shows story setup before recording');
+      selection.props.onContinue({ type: 'personal' });
+      const webScreen = renderRecord();
       const webNodes = nodes(webScreen);
       const phoneOnlyMessageIndex = webNodes.findIndex(node => node.props?.children === 'Recording works in the phone app.');
       const sampleButtonIndex = webNodes.findIndex(node => node.props?.testID === 'use-sample-clip');
@@ -2324,7 +2339,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       await assert.rejects(next.rememberPendingRecording(valid.id, uri, pending.durationMs));
       renderSnapshot(next);
       assert.equal(showsWarning(Bookshelf()), true);
-      assert.equal(showsWarning(Record()), true);
+      assert.equal(showsWarning(renderRecord()), true);
       assert.ok(button(Bookshelf(), 'bookshelf-retry-save'));
       const discard = button(Bookshelf(), 'bookshelf-discard-pending');
       const cancelDiscard = discard.props.onPress();
@@ -2352,7 +2367,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       } else assert.equal(files.get('document/' + next.getActiveDraft(valid.readerId, valid.bookshelfId).media.relativePath), 'unsaved replacement');
       renderSnapshot(next);
       assert.equal(showsWarning(Bookshelf()), false);
-      assert.equal(showsWarning(Record()), false);
+      assert.equal(showsWarning(renderRecord()), false);
     }
     fresh();
     files.set(uri, 'young unmarked take');
@@ -2392,7 +2407,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     uiState.readerId = 'person-aunt-sarah';
     assert.ok(button(Bookshelf(), `recovered-keep-${recovered.id}`));
 
-    // Recording starts immediately; review owns recipient selection.
+    // Story type and optional details precede recording; review owns recipient selection.
     renderSnapshot(recovering, 'bookshelf-bitsy');
     uiState.bookshelfId = '';
     const recordRepository = uiState.snapshot.repository;
@@ -2401,18 +2416,23 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       { id: 'bookshelf-sample-b', name: "Sample Child B's Bookshelf", childName: 'Sample Child B', viewerRole: 'reader' },
     ];
     uiState.os = 'ios';
-    let picker = Record();
+    uiState.recordingSelection = undefined;
+    const storySetup = renderRecord();
+    const selection = nodes(storySetup).find(node => node.type === 'StorySelection');
+    assert.ok(selection, 'Reader chooses Story details before recording');
+    selection.props.onContinue({ type: 'personal' });
+    let picker = renderRecord();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
     const generalCamera = nodes(picker).find(node => node.type === 'CameraRecorder');
     assert.ok(generalCamera);
     assert.deepEqual(generalCamera.props.initialBookshelfIds, []);
     uiState.bookshelfId = 'bookshelf-bitsy';
-    picker = Record();
+    picker = renderRecord();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
     assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
     uiState.bookshelfId = '';
     recordRepository.listBookshelves = () => [{ id: 'bookshelf-bitsy', name: "Bitsy's Bookshelf", childName: 'Bitsy', viewerRole: 'reader' }];
-    picker = Record();
+    picker = renderRecord();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
     assert.equal(nodes(picker).some(node => node.type === 'CameraRecorder'), true);
     delete globalThis.window;

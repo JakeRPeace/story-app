@@ -194,7 +194,7 @@ export const consumeAutoplay = () => false, requestAutoplay = () => {};
 export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800, BookshelfMaxWidth = 800;
 export const ActivityIndicator = 'ActivityIndicator', View = 'View', Text = 'Text', TextInput = 'TextInput', Pressable = 'Pressable', ScrollView = 'ScrollView';
 export const SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView', VideoView = 'VideoView';
-export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', CameraRecorder = 'CameraRecorder';
+export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', CameraRecorder = 'CameraRecorder', StorySelection = 'StorySelection';
 export const BookshelfPicker = 'BookshelfPicker';
 export const PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton', PlayerButtonRow = 'PlayerButtonRow';
 export const ReaderAvatar = 'ReaderAvatar', StoryDate = 'StoryDate';

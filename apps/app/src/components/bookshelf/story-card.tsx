@@ -3,6 +3,7 @@ import { Link } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { StoryDate } from '@/components/bookshelf/story-date';
+import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -52,12 +53,20 @@ export function StoryCover({ story }: { story: StorySummary }) {
 
   return (
     <View style={[styles.cover, styles.fallback, { backgroundColor: fallback.background }]}>
-      <ThemedText style={[styles.fallbackGlyph, { color: fallback.foreground }]}>
-        {story.type === 'personal' ? '❤️' : coverInitial(story.title)}
-      </ThemedText>
-      <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]} maxFontSizeMultiplier={1.3}>
-        {fallback.badge}
-      </ThemedText>
+      <GardenArtwork
+        variant={story.type === 'personal' ? 'personal-cover' : 'book-cover'}
+        style={styles.fallbackArt}
+      />
+      {story.type === 'book-reading' && (
+        <ThemedText style={[styles.fallbackGlyph, { color: fallback.foreground }]}>
+          {coverInitial(story.title)}
+        </ThemedText>
+      )}
+      <View style={styles.fallbackBadgeBackground}>
+        <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]} maxFontSizeMultiplier={1.3}>
+          {fallback.badge}
+        </ThemedText>
+      </View>
     </View>
   );
 }
@@ -175,12 +184,20 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
   },
   fallback: {
+    position: 'relative',
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
     alignItems: 'center',
     justifyContent: 'center',
     gap: SpacingScale.xs / 2,
     padding: SpacingScale.xs,
   },
+  fallbackArt: {
+    ...StyleSheet.absoluteFill,
+  },
   fallbackGlyph: {
+    zIndex: 1,
     fontSize: 28,
     lineHeight: 34,
     fontFamily: FontFamily.displaySemiBold,
@@ -190,6 +207,17 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     fontFamily: FontFamily.bodySemiBold,
     textAlign: 'center',
+  },
+  fallbackBadgeBackground: {
+    zIndex: 1,
+    position: 'absolute',
+    left: 4,
+    right: 4,
+    bottom: 4,
+    alignItems: 'center',
+    paddingHorizontal: 4,
+    borderRadius: 6,
+    backgroundColor: Palette.card,
   },
   details: {
     flex: 1,
