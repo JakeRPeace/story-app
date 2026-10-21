@@ -1,11 +1,18 @@
 # Progress tracker
 
+## Zidane and the FFIX team — PR #70
+
+- **Status:** In progress — [draft PR #70](https://github.com/ali-peace/story-app/pull/70).
+- **Result:** Root guidance makes Zidane the user's coordinator and authorizes delegation/internal exchanges. Adds Vivi, Eiko, Beatrix and Freya role files, a Zidane coordinator definition and a team guide. Corrects Moguo to the current standalone agent schema and clarifies inherited permissions.
+- **Validation:** All seven TOML files parsed; six unique names, required role fields and matching filenames checked. All ten configuration/guidance files read back successfully from the branch. Eiko completed an independent read-only configuration review at `c20f3f3f037e815a48285bb08cb0b7e7cb0495fb`: Ready for this scope. Her optional consistency suggestion was applied: Moguo reports to Zidane.
+- **Remaining:** Fresh-session automatic custom-role discovery and PR review/merge. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
+
 ## Moguo status tracker subagent — PR #69
 
-- **Status:** In progress — [draft PR #69](https://github.com/ali-peace/story-app/pull/69); not merged or runtime-validated.
+- **Status:** Done (merged) — [PR #69](https://github.com/ali-peace/story-app/pull/69), merged 2026-10-21 at `d8b95da7797b22731d6e15cf74f462fe75777bd5`. Runtime discovery remains unverified; schema corrections are proposed in PR #70.
 - **Result:** Adds the on-demand, read-only `moguo` custom Codex agent and [usage guide](../development/status-tracker.md). Uses the Final Fantasy IX naming convention now required for all repository subagents in AGENTS.md. Reports implementation evidence, remaining acceptance, blockers, and tracker drift; does not modify canonical plans.
 - **Validation:** TOML syntax parsed successfully. A separate read-only subagent inspected plans, current PR state, and relevant source at master `9e2c86fb3dc23e447e8618e4b81b052c64e0a5c1` on 2026-10-21. No app tests or live hosted/device checks run.
-- **Remaining:** Fresh-session custom-agent loading and review. Cloud clone/run is blocked by the environment proxy connection. No schedule is installed.
+- **Remaining:** Fresh-session custom-agent loading; follow-up configuration and team review in PR #70. Cloud clone/run was blocked by the environment proxy connection during initial setup. No schedule is installed.
 - **Audit findings:** #66–#68 are merged; Roadmap 18 still says pending review/merge. Invitation screens remain preview-only; hosted migrations/functions and physical-device acceptance remain unverified. Production-readiness guidance through 0012 conflicts with current migration requirements through 0013. Reconciliation is follow-up work; this entry does not mark those gates complete.
 
 Update this file with every PR. Use Done after merge, In progress while work/review is active, Not started for queued work, and Blocked only when a named dependency prevents progress. The PR and roadmap tables are the project's current progress view.

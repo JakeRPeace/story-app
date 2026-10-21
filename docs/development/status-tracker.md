@@ -1,6 +1,6 @@
 # Moguo — repository status tracker
 
-Moguo, named after the Final Fantasy IX moogle, is the `moguo` Codex subagent that checks the plans against implementation and verification evidence. Its role is registered in [the project config](../../.codex/config.toml), with instructions in [the agent config](../../.codex/agents/moguo.toml).
+Moguo, named after the Final Fantasy IX moogle, is the `moguo` Codex subagent that checks the plans against implementation and verification evidence. Its standalone role and instructions are defined in [the agent config](../../.codex/agents/moguo.toml); [project settings](../../.codex/config.toml) enable agent tools. [Zidane](agent-team.md) coordinates its work.
 
 ## Run a check
 
@@ -24,6 +24,6 @@ A merged implementation is separate from passing checks, deployed backend state,
 
 ## Permissions and output
 
-The agent returns a report in chat. It does not edit the plan, post comments, create issues, deploy, install dependencies, execute scripts, or inspect secrets or family data. Read-only filesystem sandboxing is configured; the instructions also prohibit writes through connected tools.
+The agent returns a report in chat. It does not edit the plan, post comments, create issues, deploy, install dependencies, execute scripts, or inspect secrets or family data. The role instructions prohibit writes, including through connected tools. Runtime permissions are inherited from the parent; this role does not establish an independent read-only sandbox.
 
 The canonical tracker remains [progress.md](../plan/progress.md). Ask separately if you want a report saved or tracker changes proposed in a PR. Provide a previous report or base commit when you want a change summary.
