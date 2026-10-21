@@ -93,6 +93,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 
 ## Product and design references
 
+- [Documentation index](docs/README.md)
 - [Design archive, visual direction, and tokens](docs/design/README.md)
 - [MVP product requirements](docs/design/product-requirements.md)
 - [Selected Watercolor Garden visual direction](docs/design/design-language.md)
@@ -102,6 +103,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 - [Implementation tracking guide](docs/implementation-tracking.md)
 - [18-screen UX reference](dist/assets/design/ux-reference.png)
 - [Prototype check script](scripts/prototype-check.cjs)
+- [Browser prototype maintenance notes](docs/development/browser-prototype.md)
 
 <p align="center">
   <a href="dist/assets/design/ux-reference.png">

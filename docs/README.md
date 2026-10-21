@@ -1,0 +1,50 @@
+# Documentation index
+
+Use this page to find the current project guidance. The repository contains both current implementation and product references, so use the authority notes below when documents cover the same topic.
+
+## Start here
+
+- [Repository README](../README.md) — project overview, local run instructions, and prototype/app boundaries.
+- [Project plan](plan/README.md) — planning workflow, current-state links, roadmap, and verification guidance.
+- [Design archive](design/README.md) — product and visual sources of truth, plus historical design assets.
+
+## Product and design
+
+- [MVP product requirements](design/product-requirements.md) — journeys, roles, behavior, copy, accessibility, and scope.
+- [Watercolor Garden design language](design/design-language.md) — selected visual direction and implementation guidance.
+- [Design values](design/design-tokens.json) — values and source labels for the selected direction, current app theme, and legacy prototype.
+- [Legacy product requirements](product-requirements.md) — earlier requirements reference; check the design archive's current PRD first.
+
+## Architecture and decisions
+
+- [Decision register](architecture/decision-register.md) — concise index of decisions and their records.
+- [Platform recommendation](architecture/platform-recommendation.md) — platform and architecture recommendation.
+- [Project architecture](plan/architecture.md) — current local seams and intended hosted direction.
+- [Expo app runtime map](architecture/app-runtime.md) — app startup, repository boundary, recording flow, and platform storage responsibilities.
+- [Supabase Edge Function contracts](architecture/edge-functions.md) — endpoint callers, authorization, request shapes, and responses.
+- [Decision records](decisions/) — dated records for backend choice, recording recovery, region/storage, and backend pricing.
+- [Plan decisions](plan/decisions.md) — project-level decisions and assumptions.
+
+## Operations and readiness
+
+- [Production readiness](operations/production-readiness.md) — hosted-project gates and deployment readiness checklist.
+- [Release and incident procedures](operations/release-and-incident.md) — release, rollback, and incident handling.
+- [Backup and restore](operations/backup-restore.md) — backup scope and recovery steps.
+- [Privacy requests](operations/privacy-requests.md) — handling access and deletion requests.
+- [Supabase setup and hosted preview](../supabase/README.md) — environment setup, backend behavior, deployment, and privacy constraints.
+- [Association links](../web/links/README.md) — Cloudflare Pages deployment and auth callback hosting.
+
+## Implementation and verification
+
+- [Implementation tracking](implementation-tracking.md) — where PR and roadmap status is recorded.
+- [Roadmap](plan/roadmap.md) — work items, acceptance criteria, and item-specific checks.
+- [Current state](plan/current-state.md) and [progress](plan/progress.md) — implementation inventory, merged work, blockers, and roadmap status.
+- [Open questions](plan/open-questions.md) — decisions that still need product input.
+- [Testing notes](testing/) — dated local, hosted, flow, and reliability evidence. Treat each report as a snapshot for its stated date and commit, not as a claim about current hosted state.
+- [Supabase test guide](../supabase/tests/README.md) — database and row-level security test paths.
+- [Browser prototype check](../scripts/prototype-check.cjs) — structural check for the preserved root prototype.
+- [Browser prototype maintenance](development/browser-prototype.md) — file map, editing workflow, and check coverage.
+
+## Authority and freshness
+
+For product behavior and user-facing copy, follow the [MVP product requirements](design/product-requirements.md) and applicable decision records. For visual implementation, follow the [design language](design/design-language.md). For hosted state, verify the live project; dated test reports and deployment notes are historical evidence only. The root browser prototype and its UX reference are earlier flow explorations, not the selected visual specification.

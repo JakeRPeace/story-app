@@ -2,7 +2,7 @@ This is an Expo/React Native mobile application. Prioritize mobile-first pattern
 
 ## Family Story UI/UX references
 
-Before changing user-facing screens, read [`../../docs/design/README.md`](../../docs/design/README.md), [`../../docs/design/product-requirements.md`](../../docs/design/product-requirements.md), and [`../../docs/design/design-language.md`](../../docs/design/design-language.md). The selected Watercolor Garden direction has not yet been fully applied; use [`../../docs/design/design-tokens.json`](../../docs/design/design-tokens.json) to distinguish selected values from the older palette currently in `src/constants/theme.ts`.
+Before changing user-facing screens, read [`../../docs/design/README.md`](../../docs/design/README.md), [`../../docs/design/product-requirements.md`](../../docs/design/product-requirements.md), and [`../../docs/design/design-language.md`](../../docs/design/design-language.md). The Expo app applies the Watercolor Garden palette and fonts; original garden illustrations are still pending. Use [`../../docs/design/design-tokens.json`](../../docs/design/design-tokens.json) with its source labels, and check the design archive for available assets before creating new ones.
 
 ## Expo has changed — do not trust your training data
 
@@ -14,15 +14,15 @@ Expo ships breaking changes every SDK release. APIs you remember are likely rena
 
 ## Commands
 
-Use `bunx` instead of `npx` if the project uses bun (`bun.lock` present).
+This repository uses pnpm (`pnpm-lock.yaml`). Run Expo commands through the local project CLI with `pnpm exec`; use `pnpm dlx` for one-off CLIs such as EAS.
 
 ```bash
-npx expo install <package>  # ALWAYS use instead of npm/yarn/pnpm/bun add — resolves SDK-compatible versions
-npx expo start              # start the dev server
-npx expo lint               # lint
-npx tsc --noEmit            # typecheck
-npx expo-doctor             # diagnose dependency and config issues
-npx expo install --fix      # fix incompatible package versions
+pnpm exec expo install <package>  # resolves an Expo SDK-compatible version
+pnpm start                       # start the dev server
+pnpm lint                        # lint
+pnpm exec tsc --noEmit            # typecheck
+pnpm dlx expo-doctor              # diagnose dependency and config issues
+pnpm exec expo install --fix      # fix incompatible package versions
 ```
 
 Run lint and typecheck before declaring any task done.
@@ -35,11 +35,11 @@ Run lint and typecheck before declaring any task done.
 
 ## Building with EAS
 
-Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `bunx eas-cli <command>` in Bun projects, or `npx eas-cli@latest <command>` otherwise; substitute that for bare `eas` in docs examples.
+Use EAS to build, sign, and submit the app in the cloud (`eas build`, `eas submit`) and to ship over-the-air updates (`eas update`) — no local Xcode or Android Studio required. Run EAS CLI as `pnpm dlx eas-cli <command>`; substitute that for bare `eas` in docs examples.
 Docs: https://docs.expo.dev/eas/index.md
 
 ## Rules
 
 - If `ios/` and `android/` directories do not exist, they are generated (Continuous Native Generation). Never create or edit them by hand — configure native behavior in `app.json` and config plugins.
-- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `npx expo run:ios|android` locally, or `eas build --profile development`.
+- Expo Go only includes its bundled native modules. After adding a library with native code, the app needs a development build: `pnpm exec expo run:ios` or `pnpm exec expo run:android` locally, or `pnpm dlx eas-cli build --profile development`.
 - Prefer recommended Expo modules over third-party libraries, and check your available skills before adding dependencies. Docs: https://docs.expo.dev/versions/latest/index.md

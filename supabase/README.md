@@ -6,7 +6,8 @@ from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
 Compare actual history with migrations through `0013` before any rollout. See
-[the readiness checklist](../docs/operations/production-readiness.md).
+[the readiness checklist](../docs/operations/production-readiness.md) and the
+[Edge Function contract map](../docs/architecture/edge-functions.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
 
 ## App configuration
