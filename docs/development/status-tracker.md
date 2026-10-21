@@ -1,12 +1,12 @@
-# Repository status tracker
+# Moguo — repository status tracker
 
-The `status_tracker` Codex subagent checks the plans against implementation and verification evidence. Its role is registered in [the project config](../../.codex/config.toml), with instructions in [the agent config](../../.codex/agents/status-tracker.toml).
+Moguo, named after the Final Fantasy IX moogle, is the `moguo` Codex subagent that checks the plans against implementation and verification evidence. Its role is registered in [the project config](../../.codex/config.toml), with instructions in [the agent config](../../.codex/agents/moguo.toml).
 
 ## Run a check
 
 In a Codex session that supports custom agents and loads this trusted repository's project configuration, ask:
 
-> Use the status_tracker subagent to check every roadmap item against master and report what is done, pending, blocked, or unverified. Include evidence and the next three actions.
+> Use the moguo subagent to check every roadmap item against master and report what is done, pending, blocked, or unverified. Include evidence and the next three actions.
 
 Start a new session after merging the configuration if the current session has already loaded its agents. This does not install a scheduled bot or automatically run on pushes. It runs on request.
 
