@@ -12,6 +12,7 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import { CameraRecorder, type CameraRecorderHandle } from '@/components/record/camera-recorder';
 import { DraftReview } from '@/components/record/draft-review';
 import { BookshelfPicker } from '@/components/record/bookshelf-picker';
+import { StorySelection, type RecordingSelection } from '@/components/record/story-selection';
 import {
   canPublishToBookshelves,
   filterActiveReaderBookshelves,
@@ -88,6 +89,7 @@ export default function RecordScreen() {
   const navigation = useNavigation();
   const [draftNote, setDraftNote] = useState<{ draftId: string; value: string }>();
   const [draftTitle, setDraftTitle] = useState<{ draftId: string; value: string }>();
+  const [recordingSelection, setRecordingSelection] = useState<RecordingSelection>();
   const note = draftNote && draftNote.draftId === draft?.id ? draftNote.value : draft?.note ?? '';
   const title = draftTitle && draftTitle.draftId === draft?.id ? draftTitle.value : draft?.title ?? '';
   const [busy, setBusy] = useState(false);
@@ -101,7 +103,9 @@ export default function RecordScreen() {
   const captureActiveRef = useRef(false);
   const allowRemovalRef = useRef(false);
   const promptOpenRef = useRef(false);
-  const storyType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
+  const routeStoryType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
+  const storyType = recordingSelection?.type ?? routeStoryType;
+  const showStorySelection = !draft && !readerPendingTake && !pendingTakeWriteFailed && !newTake && !recordingSelection;
 
   useEffect(() => {
     if (!reader || !draft || persistedBookshelfIds === undefined) return;
@@ -343,8 +347,15 @@ export default function RecordScreen() {
                 <ThemedText>Your recording is waiting on the Bookshelf.</ThemedText>
               ) : draft?.media && !newTake && !cameraBusy ? (
                 review
+              ) : showStorySelection ? (
+                <StorySelection
+                  key={`${requestedId ?? ''}:${routeStoryType ?? 'choose-type'}`}
+                  initialType={routeStoryType}
+                  onContinue={setRecordingSelection}
+                />
               ) : Platform.OS === 'web' ? (
                 <>
+                  {recordingSelection && <RecordingContext selection={recordingSelection} />}
                   <ThemedText>Recording works in the phone app.</ThemedText>
                   {sampleClipButton}
                 </>
@@ -356,6 +367,7 @@ export default function RecordScreen() {
                       <PlayerButton label="Keep last take" disabled={busy || cameraBusy} onPress={() => setNewTake(false)} />
                     </>
                   )}
+                  {recordingSelection && <RecordingContext selection={recordingSelection} />}
                   <CameraRecorder
                     ref={recorderRef}
                     readerId={reader.id}
@@ -398,4 +410,28 @@ const styles = StyleSheet.create({
     borderRadius: SpacingScale.md,
     backgroundColor: Palette.card,
   },
+  recordingContext: {
+    gap: SpacingScale.xs,
+    padding: SpacingScale.md,
+    borderWidth: 1,
+    borderColor: Palette.cardBorder,
+    borderRadius: SpacingScale.md,
+    backgroundColor: Palette.card,
+  },
 });
+
+function RecordingContext({ selection }: { selection: RecordingSelection }) {
+  const label = selection.type === 'book-reading'
+    ? 'Book choice'
+    : selection.prompt ? 'Story prompt' : 'Your own story';
+  const value = selection.type === 'book-reading'
+    ? `${selection.book?.title ?? 'Book'}${selection.book?.author ? ` — ${selection.book.author}` : ''}`
+    : selection.prompt ?? 'No prompt selected';
+
+  return (
+    <View style={styles.recordingContext} testID="recording-selection-context">
+      <ThemedText type="smallBold">{label}</ThemedText>
+      <ThemedText>{value}</ThemedText>
+    </View>
+  );
+}

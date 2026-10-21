@@ -1,7 +1,7 @@
 # Family Story — Watercolor Garden design language
 
 **Decision:** Jake selected option A, “Watercolor Garden,” on 2026-10-15.
-**Status:** Direction selected; palette and fonts implemented in PR #42. Original illustrations remain (Roadmap 18).
+**Status:** Direction selected; palette and fonts implemented in PR #42. The initial original vector illustrations are implemented in `apps/app/src/components/garden/garden-artwork.tsx`; see Roadmap 18 for rollout status.
 **Copy rule:** The PRD is the source of truth. If a mockup differs, use the PRD and P-07 terminology.
 
 ## Sources and references

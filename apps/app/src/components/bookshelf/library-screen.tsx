@@ -10,6 +10,7 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { useAppStories } from '@/data';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
+import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -64,6 +65,7 @@ export function LibraryScreen() {
                 <ThemedText testID="library-auth-state">Checking your sign-in…</ThemedText>
               ) : provider === 'supabase' && status === 'signed-in' ? (
                 <View style={styles.emptyState}>
+                  <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
                   <ThemedText type="subtitle" accessibilityRole="header">Your Library is ready for its first Bookshelf.</ThemedText>
                   <ThemedText>Create a Bookshelf for your child and start gathering Stories.</ThemedText>
                   <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" />
@@ -76,11 +78,17 @@ export function LibraryScreen() {
             ) : bookshelves.length === 0 ? (
               provider === 'supabase' ? (
                 <View style={styles.emptyState}>
+                  <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
                   <ThemedText type="subtitle" accessibilityRole="header">Your Library is ready for its first Bookshelf.</ThemedText>
                   <ThemedText>Create a Bookshelf for your child and start gathering Stories.</ThemedText>
                   <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" />
                 </View>
-              ) : <ThemedText>Your Bookshelves will appear here.</ThemedText>
+              ) : (
+                <View style={styles.emptyState}>
+                  <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
+                  <ThemedText>Your Bookshelves will appear here.</ThemedText>
+                </View>
+              )
             ) : (
               <View style={styles.list}>
                 {bookshelves.map((bookshelf) => (
@@ -145,6 +153,7 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 620, gap: SpacingScale.xl },
   heading: { gap: SpacingScale.xs },
   emptyState: { gap: SpacingScale.md },
+  emptyArtwork: { width: 164, height: 92, alignSelf: 'center' },
   list: { gap: SpacingScale.md },
   cardTarget: { minHeight: SpacingScale.touchTarget },
   card: {

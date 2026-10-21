@@ -305,6 +305,15 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
             ) : bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
+                {viewer.role === 'parent' && (
+                  <PlayerLinkButton
+                    href={{ pathname: '/bookshelf/[id]/readers', params: { id: bookshelf.id } }}
+                    label="Readers"
+                    accessibilityHint="View and preview Reader invitation states for this Bookshelf"
+                    testID="bookshelf-readers"
+                    variant="onMediaSecondary"
+                  />
+                )}
                 {reader && stories.length > 0 && (
                   <PlayerLinkButton
                     href={{ pathname: '/record', params: { bookshelfId: bookshelf.id } }}

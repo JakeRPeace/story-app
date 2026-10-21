@@ -5,6 +5,7 @@ import { File, Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
 import { confirmDiscard, confirmFinishStory } from '@/components/confirm';
+import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
@@ -541,6 +542,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         {showSetup && (
           <View style={styles.setupCard}>
             <ThemedText type="subtitle" accessibilityRole="header">Ready for story time?</ThemedText>
+            <GardenArtwork variant="reading-nook" style={styles.setupArtwork} />
             <ThemedText>{instructions}</ThemedText>
             <PlayerButton
               label="Switch camera"
@@ -662,6 +664,13 @@ const styles = StyleSheet.create({
     borderColor: Palette.cardBorder,
     borderRadius: Radii.xl,
     backgroundColor: Palette.card,
+  },
+  setupArtwork: {
+    width: '100%',
+    maxWidth: 258,
+    height: 126,
+    alignSelf: 'center',
+    marginVertical: -SpacingScale.xs,
   },
   tipsList: { gap: SpacingScale.sm, padding: SpacingScale.md, backgroundColor: Palette.green, borderRadius: Radii.lg },
   tipNotice: { gap: SpacingScale.xs, padding: SpacingScale.md, backgroundColor: Palette.notice, borderRadius: Radii.md },
