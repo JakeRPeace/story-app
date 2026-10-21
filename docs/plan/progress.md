@@ -80,7 +80,7 @@ deployment remains pending.
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
 | Reconcile plan after Mux merge | In progress | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
-| Repository documentation coverage | In progress | — | Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Draft PR being prepared. |
+| Repository documentation coverage | In progress | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)
 
