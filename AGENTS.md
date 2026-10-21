@@ -2,6 +2,11 @@
 
 These instructions apply across the repository. Directories may contain their own `AGENTS.md` with more specific guidance. The [documentation index](docs/README.md) maps the project references and identifies their authority.
 
+## Subagent names
+
+- Name every subagent after a Final Fantasy IX character, including temporary delegated agents and reusable custom agents. Use the lowercase character name as the agent identifier and configuration filename; describe its job separately.
+- Preserve established character assignments: Eiko (QA), Beatrix (code review), Freya (privacy), and Moguo (plan/status tracking). Choose an unused Final Fantasy IX character for a new role.
+
 ## UI/UX work
 
 - Start with [`docs/design/README.md`](docs/design/README.md) before changing or documenting user-facing screens.
