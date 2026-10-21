@@ -8,6 +8,7 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
 
 | Function | Caller and authorization | Request | Successful response |
 |---|---|---|---|
+| `reader-invitations` | Signed-in Parent; caller is verified with Auth, ownership is checked in RLS/RPCs, and service-role operations are server-only. Gateway JWT verification is on. | `{ "action": "list", "bookshelfId": "<UUID>" }`, `send` with email/display name/Bookshelf IDs, or `cancel`, `resend`, `remove`, `accept`, or `decline` with the relevant invitation/Reader IDs or invitation token. | `{ "readers": [...] }` for list; `{ "ok": true, ... }` for mutations. Invitation tokens and email-provider credentials stay server-side. |
 | `mux-upload` | Signed-in app session; server checks the active reservation and Bookshelf access. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>", "bookshelfId": "<UUID>", "bookshelfIds"?: ["<UUID>"], "storyTitle"?: "..." }` | `{ "uploadId": "...", "assetId": "..." }` |
 | `mux-upload-status` | Signed-in uploading Reader; status is scoped to the caller. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>" }` | `{ "status": "waiting" | "processing" | "errored" }`, or when ready `{ "status": "ready", "storyId": "...", "linkedBookshelfIds": ["..."] }` |
 | `mux-playback-token` | Signed-in user with Story visibility through RLS. Gateway JWT verification is on. | `{ "storyId": "<UUID>" }` | `{ "source": "<short-lived signed HLS URL>", "expiresAt": "<ISO timestamp>" }` |
@@ -21,6 +22,17 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
   required server credentials are configured, and the request targets the
   allowlisted hosted preview project. Keep both switches off outside a synthetic
   preview exercise.
+- `reader-invitations` is authenticated and Parent-scoped. Invitation links
+  carry a random capability token; only its hash is used for membership checks,
+  and resend tokens are encrypted at rest with a server-only key while staged.
+  The callback removes the token from its route/history after capture. A valid,
+  confirmed account email must match the invited address before accepting or
+  declining. Do not log request bodies or auth/invitation URLs.
+- Reader invitations are not ready for hosted use until the migration is
+  reviewed/applied, the function is deployed, Resend and Supabase Auth SMTP are
+  configured, and callback URLs match the exact allowed origin. See
+  [`supabase/README.md`](../../supabase/README.md); no email is sent by local
+  code review.
 - The webhook verifies Mux's signature before processing. `mux-webhook` and
   `story-cleanup` deliberately set `verify_jwt = false`; their handlers enforce
   their own event-signature, user-token, or scheduler-secret checks.

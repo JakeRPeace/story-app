@@ -42,7 +42,7 @@ const DevLoginPanel = __DEV__
   : null;
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
-export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
+export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string; readerId?: string }) {
   const insets = useSafeAreaInsets();
   const { repository: storyRepository, hydrated, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useAppStories();
   const [showRecovery, setShowRecovery] = useState(false);
@@ -57,7 +57,8 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
   const viewer = resolveStoryViewer(session, bookshelfId);
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
-  const stories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
+  const allStories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
+  const stories = readerId && viewer?.role === 'parent' ? allStories.filter((story) => story.readerId === readerId) : allStories;
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
 
@@ -305,6 +306,7 @@ export function BookshelfScreen({ bookshelfId }: { bookshelfId: string }) {
             ) : bookshelf ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
+                {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
                 {viewer.role === 'parent' && (
                   <PlayerLinkButton
                     href={{ pathname: '/bookshelf/[id]/readers', params: { id: bookshelf.id } }}

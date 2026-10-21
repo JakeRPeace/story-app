@@ -2,15 +2,22 @@
 
 This roadmap specifies cold-startable work. The PRD is the source of truth for product behavior and copy. Current status is in [progress](progress.md); dated choices are in [decisions](decisions.md) and the [decision register](../architecture/decision-register.md).
 
-**2026-10-19 implementation update:** master at `1ed8689` includes Library
-navigation, optional titles, guided/segmented recording (#51), synthetic
+**2026-10-21 implementation update:** `origin/master` at `bb19274` includes
+Library navigation, optional titles, guided/segmented recording (#51), synthetic
 Supabase Storage preview (#54), cloud deletion code (#55), multi-Bookshelf
-publication/local note editing (#59), Parent recording/setup (#61–#62), and
-Mux finalization/playback (#63). These implementation PRs are merged.
-Historical context below describes the state when each spec was written;
-acceptance criteria remain requirements, not proof that every criterion passed.
-Use [current state](current-state.md) and the reconciliation in
-[progress](progress.md) for remaining work.
+publication/local note editing (#59), Parent recording/setup (#61–#62), Mux
+finalization/playback (#63), and preview-only invitation/story-selection screens
+plus bundled Watercolor Garden SVG art (#66). PRs #64–#70 are merged; #65 and
+#67–#70 are tooling/documentation/team-guidance work. Historical context below
+describes the state when each spec was written; acceptance criteria remain
+requirements, not proof that every criterion passed. Use [current state](current-state.md)
+and the reconciliation in [progress](progress.md) for remaining work.
+
+**Roadmap 10 working-tree update (2026-10-21):** A local implementation now
+covers invitation persistence and lifecycle, Reader management, and acceptance
+UI. Eiko, Beatrix, and Freya completed read-only reviews; SQL validation, hosted
+configuration, automated invitation coverage, and email/acceptance verification
+remain open. See [progress](progress.md).
 
 **Roadmap 9 update (2026-10-19):** [PR #62](https://github.com/ali-peace/story-app/pull/62)
 is merged. It implements Parent account and profile setup, Child/Bookshelf
@@ -830,6 +837,11 @@ PRD §§9.4 and 10.2: on a Bookshelf, a Reader sees only the Stories they record
 ### Context
 
 design-language.md calls for original hand-painted garden details. PR #42 shipped the palette, fonts, and card shapes but no illustrations.
+
+**Status update (2026-10-21):** PR #66 merged original bundled SVG art for the
+Bookshelf header, missing-cover Story tiles, recording setup, and empty states.
+Implementation is landed; visual acceptance on supported phone and browser
+configurations remains unverified.
 
 ### Acceptance criteria
 

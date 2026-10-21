@@ -15,7 +15,7 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 |---|---|---|
 | Local app | Locked install, typecheck, strict lint, export, sweep, dev-login stripping, browser smoke | [Local baseline](../testing/local-baseline-2026-10-17.md); passed with runtime caveat. |
 | Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Not run in this checkout; Docker socket denied. Prior runs are historical, not current hosted proof. |
-| Hosted schema | Actual history/schema reconciled through 0012; reviewed dry run | Not verified. |
+| Hosted schema | Actual history/schema reconciled through 0013 and the working-tree Reader invitation migration; reviewed dry run | Not verified. |
 | Hosted media | Authorized cross-session sample publication/playback; denied other-family access; safe retry | Not verified. |
 | Cleanup | Deployed handler, configured secret names, 15-minute sweep, retry/abandonment alert, due-time purge | Not verified. |
 | Native auth/links | Physical-device session persistence, sign-out, cold/warm callbacks; correct platform associations | Not verified; Apple Team ID/AASA remains deferred. |
@@ -30,16 +30,18 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 1. Confirm the intended project and US region through authorized tooling.
    Read actual migration history and compare schema before repairing history.
    Do not assume a dated handoff's expected migration list still applies.
-2. Compare history against every checked-in migration through `0012`. In
+2. Compare history against every migration through `0013` and
+   `20261021190126_reader_invitations.sql` when that implementation is merged. In
    particular, check 0008 deletion, 0009 multi-Bookshelf publication, 0010
-   direct-insert lockdown/note-column removal, 0011 Parent recording, and 0012
-   Parent setup. Review `db push --dry-run`;
+   direct-insert lockdown/note-column removal, 0011 Parent recording, 0012
+   Parent setup, and 0013 Mux finalization. Review `db push --dry-run`;
    apply only the reviewed missing migrations. Never reset a hosted database.
 3. Run the local SQL suites, then the explicit-project hosted helper. Confirm
    it exercises Storage, deletion, multi-Bookshelf publication, picker, and
    owner-only title checks. Synthetic fixtures must roll back.
 4. Follow [Supabase deployment instructions](../../supabase/README.md) for
-   function configuration and scheduling. Mux stays off for the Storage preview.
+   function configuration and scheduling. Keep production closed and Mux
+   disabled until the synthetic hosted checks and privacy gates are met.
    Confirm the cleanup handler rejects missing/incorrect cron credentials.
 5. Provision synthetic sessions using authorized test tooling. Hosted preview
    uploads accept **Use sample clip** only; camera recordings stay local.

@@ -5,7 +5,8 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with migrations through `0013` before any rollout. See
+Compare actual history with migrations through `0013` and the dated Reader
+invitation migration before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
@@ -206,6 +207,41 @@ No vendor keys are committed; keep both switches off by default. See the
 [webhook guide](https://www.mux.com/docs/core/listen-for-webhooks), and
 [secure playback guide](https://www.mux.com/docs/guides/secure-video-playback).
 
+## Reader invitation preview
+
+The working tree adds `20261021190126_reader_invitations.sql` and the
+authenticated `reader-invitations` Edge Function. This flow remains unavailable
+until the migration is reviewed/applied and the function is deployed. Keep it
+synthetic-only; do not use real family contact details or media before the
+privacy and production gates are met.
+
+The Parent invitation email is sent by Resend. Supabase Auth sends the separate
+sign-in link, so configure a verified Auth SMTP provider and the exact
+`https://story.peaces.lol/auth/callback` redirect. Configure these names as
+Edge Function secrets only, never as app environment variables:
+
+- `READER_INVITATION_RESEND_API_KEY`
+- `READER_INVITATION_EMAIL_FROM` (verified sender)
+- `READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback`
+- `READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol`
+- `READER_INVITATION_TOKEN_ENCRYPTION_KEY` (stable random 32-byte key encoded
+  as 64 hexadecimal characters; keep it stable so staged resends can be retried)
+- `SUPABASE_SERVICE_ROLE_KEY` is supplied by the Supabase Edge Function runtime.
+
+The function fails closed if the HTTPS callback origin differs from the
+configured allowed origin. The database stores only invitation token hashes;
+staged resend tokens are encrypted in the private invitation table and cleared
+when promoted, declined, cancelled, accepted, or definitively rejected. Never
+rotate the encryption key while a resend is staged. The invitee must sign in
+with a confirmed email matching the invitation address, then explicitly accept
+or decline. A token is removed from the app route/history after capture.
+
+Before hosted rollout, run the reviewed SQL/RLS validation and exercise send,
+retryable provider failures, concurrent resend/cancel, expiry, wrong-email
+rejection, accept, decline, removal, and re-invitation with synthetic accounts.
+No hosted migration, function, SMTP, Resend, or email delivery has been verified
+by the local implementation review.
+
 From the repository root, typecheck the four Mux Edge Function entrypoints
 without starting them or reading runtime secrets:
 
@@ -384,9 +420,10 @@ voices, child names, or family content. Keep production's gate closed.
    supabase functions deploy mux-upload-status --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy mux-playback-token --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy story-cleanup --project-ref "$SUPABASE_PROJECT_REF"
+   supabase functions deploy reader-invitations --project-ref "$SUPABASE_PROJECT_REF"
    ```
 
-4. Mux and sweep secret setup is an operator step.
+4. Mux, sweep, and Reader invitation secret setup is an operator step.
    These are secret **names and placeholders only**, never values to commit,
    print, or put in client env. Set them privately when authorized:
 
@@ -394,6 +431,11 @@ voices, child names, or family content. Keep production's gate closed.
    supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... \
      MUX_WEBHOOK_SIGNING_SECRET=... MUX_SIGNING_KEY_ID=... \
      MUX_SIGNING_PRIVATE_KEY=... STORY_CLEANUP_CRON_SECRET=... \
+     READER_INVITATION_RESEND_API_KEY=... \
+     READER_INVITATION_EMAIL_FROM=... \
+     READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback \
+     READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol \
+     READER_INVITATION_TOKEN_ENCRYPTION_KEY=... \
      MUX_UPLOAD_ALLOWED_ORIGIN=https://story.peaces.lol \
      --project-ref "$SUPABASE_PROJECT_REF"
    ```
