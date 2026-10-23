@@ -1,12 +1,12 @@
 #!/bin/sh
-# Enabled by core.hooksPath=scripts/git-hooks, which pnpm install in apps/app
-# sets automatically (see apps/app/scripts/install-git-hooks.cjs), or by hand
-# with git config core.hooksPath scripts/git-hooks. Refuses either side of any
-# ref matching (^|/)entire(/|$), case-insensitively, including deletions;
-# cleanup needs git push --no-verify with owner approval or the GitHub UI.
-# After checks, this chains to the clone's own .git/hooks/pre-push. Other hooks
-# chain through _chain.sh. --no-verify bypasses this, so CI's scheduled remote
-# check is the backstop.
+# Enabled by core.hooksPath=<git-common-dir>/family-story-hooks. The package
+# installer copies wrappers to that stable common-dir path and sets the config;
+# run node apps/app/scripts/install-git-hooks.cjs from the repo root to install
+# manually. Refuses either side of any ref matching (^|/)entire(/|$), without
+# regard to case, including deletions; cleanup needs git push --no-verify with
+# owner approval or the GitHub UI. After checks, this chains to the clone's own
+# .git/hooks/pre-push. Other hooks chain through _chain.sh. --no-verify bypasses
+# this, so CI's scheduled remote check is the backstop.
 
 if ! tmp=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX" 2>/dev/null); then
   cat >/dev/null
