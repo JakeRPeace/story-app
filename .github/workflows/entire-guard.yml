@@ -1,0 +1,20 @@
+name: Entire guard
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  no-entire-session-data:
+    name: No Entire session data
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Existing refs/entire/checkpoints/* refs on origin are not inspected, so they never fail this check.
+      - name: Check for Entire session data
+        run: bash scripts/check-entire-session-data.sh "origin/${{ github.base_ref }}" HEAD

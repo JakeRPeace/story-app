@@ -1,5 +1,12 @@
 # Progress tracker
 
+## Entire session capture lockdown — PR #TBD
+
+- **Status:** In progress — draft PR #TBD.
+- **Result:** Entire hooks in `.codex/hooks.json` are opt-in behind `ENTIRE_CAPTURE=1` via `scripts/entire-hook.sh` and fail closed; PostToolUse capture narrowed to `apply_patch`. `.entire/settings.json` sets `strategy_options.push_sessions: false`, PII redaction (email, phone, address) and `telemetry: false`; a shared rule pack redacts GitHub, JWT/Supabase, sk- and Mux token shapes. AGENTS.md bans environment dumps and media in Codex. A versioned pre-push hook rejects `refs/entire/*` and an `Entire guard` CI job fails PRs that add Entire session data.
+- **Validation:** TBD.
+- **Remaining:** Name redaction has no regex/PII setting in Entire (the OpenAI Privacy Filter `private_person` category runs only at push time on the branch backend, so it is not enabled). The 8 existing `refs/entire/checkpoints/*` refs on origin are untouched pending Jake's decision. Freya to re-review.
+
 ## Zidane and the FFIX team — PR #70
 
 - **Status:** In progress — [draft PR #70](https://github.com/ali-peace/story-app/pull/70).

@@ -17,6 +17,13 @@ These instructions apply across the repository. Directories may contain their ow
 - Name every subagent after a Final Fantasy IX character, including temporary delegated agents and reusable custom agents. Use the lowercase character name as the agent identifier and configuration filename; describe its job separately.
 - Preserve established character assignments: Zidane (coordination), Vivi (implementation), Eiko (QA), Beatrix (code review), Freya (privacy), and Moguo (plan/status tracking). Choose an unused Final Fantasy IX character for a new role.
 
+## Codex privacy rules
+
+- Codex never runs `env`, `printenv`, `set`, `export -p`, `declare -x`, or any command that prints or dumps environment variables (including reading `/proc/*/environ`).
+- No media goes into Codex: no recordings, videos, audio, photos or screenshots, and no real family data.
+- Entire session capture is opt-in. The `.codex/hooks.json` hooks do nothing unless `ENTIRE_CAPTURE=1` is set and `entire` is installed; PostToolUse captures only `apply_patch` file edits. `.entire/settings.json` keeps session push off, PII redaction on and telemetry off; shared redaction rules live in `.entire/redactors/`.
+- Never push `refs/entire/*`. Enable the versioned pre-push guard in your own clone with `git config core.hooksPath scripts/git-hooks`; CI (`Entire guard`) fails a PR that adds Entire session data.
+
 ## UI/UX work
 
 - Start with [`docs/design/README.md`](docs/design/README.md) before changing or documenting user-facing screens.
