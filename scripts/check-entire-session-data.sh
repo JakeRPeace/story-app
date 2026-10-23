@@ -16,6 +16,9 @@ flagged_paths=()
 is_entire_session_data() {
   local path=$1
   local rest
+  local basename_lower
+
+  basename_lower=$(printf '%s' "${path##*/}" | tr '[:upper:]' '[:lower:]')
 
   if [[ "$path" == .entire/* ]]; then
     case "$path" in
@@ -33,7 +36,7 @@ is_entire_session_data() {
     return 0
   fi
 
-  case "${path##*/}" in
+  case "$basename_lower" in
     full.jsonl|transcript.jsonl)
       return 0
       ;;
@@ -42,12 +45,12 @@ is_entire_session_data() {
   if [[ "$path" =~ (^|/)[0-9a-f]{2}/[0-9a-f]{10,}/(.*)$ ]] ||
      [[ "$path" =~ (^|/)[0-9A-Za-z]{2}/[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}/(.*)$ ]]; then
     rest=${BASH_REMATCH[2]}
-    case "${path##*/}" in
+    case "$basename_lower" in
       full.jsonl|transcript.jsonl|prompt.txt|metadata.json|checkpoint.json|context.md|content_hash.txt)
         return 0
         ;;
     esac
-    if [[ "${path##*/}" == *.jsonl ]]; then
+    if [[ "$basename_lower" == *.jsonl ]]; then
       return 0
     fi
     if [[ "$rest" =~ (^|/)assets(/|$) ]]; then
