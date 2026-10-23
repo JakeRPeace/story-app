@@ -43,7 +43,7 @@ try {
   assert.equal(declineFailureMapsToExpiredInvitation('INVITATION_UNAVAILABLE', ''), true, 'maps unavailable invitation codes to expiry');
   assert.equal(declineFailureMapsToExpiredInvitation(undefined, 'This invitation link has expired.'), true, 'maps an expired-link message to expiry');
   assert.equal(declineFailureMapsToExpiredInvitation(undefined, 'The invitation could not be declined.'), false, 'leaves unrelated decline errors generic');
-  assert.equal(shouldClearPendingInvitation('EMAIL_MISMATCH'), false, 'keeps a recoverable invitation after a wrong-email result');
+  assert.equal(shouldClearPendingInvitation('EMAIL_MISMATCH'), true, 'clears the stored token after a wrong-email result (sendSignInLink re-saves it)');
   assert.equal(shouldClearPendingInvitation('accepted'), true, 'clears after successful acceptance');
   assert.equal(shouldClearPendingInvitation('declined'), true, 'clears after successful decline');
   assert.equal(shouldClearPendingInvitation('INVITATION_UNAVAILABLE'), true, 'clears after an unavailable invitation result');

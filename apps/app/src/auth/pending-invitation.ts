@@ -33,8 +33,10 @@ export function declineFailureMapsToExpiredInvitation(code: unknown, message: un
     (typeof message === 'string' && /\bexpired\b/i.test(message));
 }
 
+// EMAIL_MISMATCH clears only the stored copy: the in-memory token still powers
+// "Use the invited email", and sendSignInLink re-saves it for the new account.
 export function shouldClearPendingInvitation(result: unknown): boolean {
-  return result === 'accepted' || result === 'declined' || result === 'INVITATION_UNAVAILABLE';
+  return result === 'accepted' || result === 'declined' || result === 'INVITATION_UNAVAILABLE' || result === 'EMAIL_MISMATCH';
 }
 
 export async function savePendingInvitation(
