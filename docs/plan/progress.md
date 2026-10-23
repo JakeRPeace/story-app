@@ -1,31 +1,128 @@
 # Progress tracker
 
+## Reader invitations and roadmap doc reconciliation — PR #71
+
+- **Status:** In progress — [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, not merged).
+- **Result:** Reader invitation persistence/lifecycle (`0014_reader_invitations.sql`,
+  renamed from a timestamped name to the sequential scheme), authenticated
+  reader-invitations Edge Function using Resend for invitation email, Reader
+  management and acceptance UI; SQL and Edge Function tests; docs reconciliation.
+  Migration 0014 also fixes the ambiguous `expires_at` reference in
+  `create_reader_invitation` and requires an active Parent membership on every
+  requested Bookshelf. The migration is unmerged and has not been applied to a
+  hosted database. A resend rotates the active token only after delivery and
+  finalization. A `not_sent` result, including provider 429, discards the staged
+  link and leaves the old link usable. If delivery succeeds but finalization
+  fails, finalization is retried once and the staged link is kept; both links
+  work, and a later resend reuses the same staged link.
+- **Validation (local, 2026-10-23, synthetic data only, nothing run against hosted Supabase):**
+  - `scripts/test-supabase-rls-docker.sh`: migrations 0001–0014 applied; all 10
+    SQL suites passed (migration-0010-idempotent, parent-setup,
+    reader-invitations, recipient-parent-recording, rls including Storage,
+    story-bookshelf-picker, story-deletion, story-multishelf,
+    story-parent-recording, story-title-owner); all 12 public tables have RLS
+    enabled and forced. `reader-invitations.sql` was auto-discovered, ran in a
+    transaction with `ROLLBACK`, and passed with 28 PASS notices. Four new
+    checks cover rejecting a discarded resend token while the original still
+    accepts; keeping both original and staged tokens usable during a staged
+    resend; preventing a reused resend stage from being discarded; and restoring
+    expired status when discarding a resend of an expired invitation. It covers the
+    create/accept/decline/cancel/resend (stage, finalize, discard)/remove
+    lifecycle for the right actor. Only an active Parent on every requested
+    Bookshelf can invite; Reader, cross-family Parent, removed Parent, anon,
+    and direct RPC attempts are denied. Acceptance grants exactly the selected
+    Bookshelves; wrong-email, expired, and cancelled tokens are rejected, and
+    accepted-token retry is idempotent only for the same Reader. Invitation
+    rows are unreadable by authenticated users and anon; client INSERT/UPDATE/
+    DELETE on both tables are denied without changing rows; Parents list only
+    their own Readers.
+  - `reader-invitations/handler.test.ts` has 26 Deno tests using mocked
+    Resend/Supabase and an injected fetcher. Global fetch is blocked and
+    asserted unused; captured console output must not contain the raw token,
+    email, or display name; RPCs receive only the token's SHA-256 hash. Tests
+    cover send success, missing/failed auth (401), non-owner denial (403, no
+    email), uncertain/rejected Resend cancellation, resend success/failure/
+    rejection, network failure, HTTP 500, discard failure, reused stage,
+    expired and declined originals, and finalize failure twice, finalize failure
+    followed by success, and committed-on-reread; accept/decline/cancel/remove
+    outcomes, disallowed origin (403), and unconfigured email (501). `deno check`
+    passed on every Supabase Function TypeScript file; `deno test` passed
+    (61 passed, 0 failed). CI now
+    type-checks every function in the apps/app checks job.
+  - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
+    `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
+- **Remaining:** hosted migration/function deployment and secrets, Auth SMTP
+  and Resend configuration, end-to-end email delivery and acceptance,
+  physical-device checks. Resend is a new data processor; Freya's privacy
+  review is pending. Real invitation addresses stay blocked until that review,
+  invitation retention/erasure decisions and processor terms are complete.
+
+### Privacy/QA follow-ups (second commit on draft PR #71)
+
+- Invitation recipients use a fail-closed exact-address/domain allowlist checked
+  before create and on resend; blocked recipients receive 403 with no PII in
+  logs. Hosted preview uses `*@resend.dev` plus named team test inboxes
+  (configured privately); local accept-flow testing uses the Supabase mail
+  catcher.
+- The project-ref guard is configurable and fails closed when unset; `local`
+  enables only the documented local Supabase URLs. The token-encryption key is
+  passed through `index.ts`; staged ciphertext uses AES-GCM bound to the
+  invitation id.
+- Invitation tokens travel in URL fragments and stay in memory plus one-hour
+  pending storage across sign-in; accept/decline sends them only in the request
+  body; the callback strips the token from the address bar without adding a
+  history entry. Hosted Auth email confirmation is a launch requirement; the
+  hosted allowlist already has the plain web callback, and the native callback
+  is needed only before native sign-in is tested against hosted.
+- SQL definer RPCs return `RL429`/HTTP 429 at the 0014 defaults: Parent 10/hour
+  and 30/day, recipient 3/day across Parents and create/cancel loops, Bookshelf
+  10/day, invitation 5 resend stages/day with a 60-second cooldown and 3 sends
+  per staged link. Resend uses the isolated sender and `Idempotency-Key` header;
+  a provider 429 discards the staged link while the old link remains usable.
+  Provider choice remains open with Jake.
+- Management operations require active Parent membership; Reader listings show
+  current account email, Parent roles are retained on accept, and invitation
+  greetings do not reveal names or addresses. Expired staged links clear on
+  access.
+- QA coverage includes rate-limit loops, mixed shelf requests, active-Parent
+  authorization/acceptance, expired-stage cleanup, and removed-Reader Story
+  access. `EXPO_PUBLIC_READERS=on` enables the screens; it is off by default.
+- Local validation (2026-10-23, synthetic data only, nothing against hosted):
+  all 10 SQL suites passed with migrations 0001–0014 (reader-invitations: 39
+  PASS notices); `deno check` passed; `deno test` 81 passed, 0 failed (46 in
+  reader-invitations: handler 40, email-sender 3, index 3); `tsc`, strict lint,
+  `pnpm test:sweep` (Node 22), web export, `check:dev-login`, RLS helper and
+  prototype checks passed. On a local preview web export against a mock API,
+  `/auth/callback#token=…` settles at `/auth/callback` with no extra history
+  entry, showing the sign-in prompt when signed out and Accept/Decline when
+  signed in.
+
 ## Zidane and the FFIX team — PR #70
 
-- **Status:** In progress — [draft PR #70](https://github.com/ali-peace/story-app/pull/70).
+- **Status:** Done (merged) — [PR #70](https://github.com/ali-peace/story-app/pull/70), merged 2026-10-21 at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730`.
 - **Result:** Root guidance makes Zidane the user's coordinator and authorizes delegation/internal exchanges. Adds Vivi, Eiko, Beatrix and Freya role files, a Zidane coordinator definition and a team guide. Corrects Moguo to the current standalone agent schema and clarifies inherited permissions.
 - **Validation:** All seven TOML files parsed; six unique names, required role fields and matching filenames checked. All ten configuration/guidance files read back successfully from the branch. Eiko completed an independent read-only configuration review at `c20f3f3f037e815a48285bb08cb0b7e7cb0495fb`: Ready for this scope. Her optional consistency suggestion was applied: Moguo reports to Zidane.
-- **Remaining:** Fresh-session automatic custom-role discovery and PR review/merge. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
+- **Remaining:** Fresh-session automatic custom-role discovery is unverified. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
 
 ## Moguo status tracker subagent — PR #69
 
-- **Status:** Done (merged) — [PR #69](https://github.com/ali-peace/story-app/pull/69), merged 2026-10-21 at `d8b95da7797b22731d6e15cf74f462fe75777bd5`. Runtime discovery remains unverified; schema corrections are proposed in PR #70.
+- **Status:** Done (merged) — [PR #69](https://github.com/ali-peace/story-app/pull/69), merged 2026-10-21 at `d8b95da7797b22731d6e15cf74f462fe75777bd5`. Runtime discovery remains unverified; schema corrections landed in PR #70.
 - **Result:** Adds the on-demand, read-only `moguo` custom Codex agent and [usage guide](../development/status-tracker.md). Uses the Final Fantasy IX naming convention now required for all repository subagents in AGENTS.md. Reports implementation evidence, remaining acceptance, blockers, and tracker drift; does not modify canonical plans.
 - **Validation:** TOML syntax parsed successfully. A separate read-only subagent inspected plans, current PR state, and relevant source at master `9e2c86fb3dc23e447e8618e4b81b052c64e0a5c1` on 2026-10-21. No app tests or live hosted/device checks run.
-- **Remaining:** Fresh-session custom-agent loading; follow-up configuration and team review in PR #70. Cloud clone/run was blocked by the environment proxy connection during initial setup. No schedule is installed.
-- **Audit findings:** #66–#68 are merged; Roadmap 18 still says pending review/merge. Invitation screens remain preview-only; hosted migrations/functions and physical-device acceptance remain unverified. Production-readiness guidance through 0012 conflicts with current migration requirements through 0013. Reconciliation is follow-up work; this entry does not mark those gates complete.
+- **Remaining:** Fresh-session custom-agent loading remains unverified after PR #70. Cloud clone/run was blocked by the environment proxy connection during initial setup. No schedule is installed.
+- **Audit findings:** #66–#70 are merged. Invitation screens remain preview-only; hosted migrations/functions and physical-device acceptance remain unverified. The production-readiness migration checklist has been updated through 0013. This entry does not mark hosted or device gates complete.
 
 Update this file with every PR. Use Done after merge, In progress while work/review is active, Not started for queued work, and Blocked only when a named dependency prevents progress. The PR and roadmap tables are the project's current progress view.
 
 ## Merged pull requests
 
-### Reconciliation at `1ed8689` — 2026-10-19
+### Reconciliation at `bb19274` — 2026-10-21
 
-Git history confirms #48 and #51–#63 are merged. The older draft/worktree
-notes below are retained as dated history;
-their "draft" and "In progress" PR labels do not describe current GitHub
-status. A merge means code landed, not that hosted rollout, device validation,
-or the whole roadmap item is complete. See [current state](current-state.md).
+Git history confirms #48, #51–#70 are merged (including #64–#68); older
+draft/worktree notes below are retained as dated history, and their "draft" and
+"In progress" labels do not describe current PR status. A merge means code
+landed, not that hosted rollout, device validation, or the whole roadmap item
+is complete. See [current state](current-state.md).
 
 | Landed work | Remaining acceptance |
 |---|---|
@@ -37,10 +134,19 @@ or the whole roadmap item is complete. See [current state](current-state.md).
 | #61 Parent recording, media integrity, and iOS backup exclusion | Merged. Hosted migration 0011/database validation, native build and physical-device evidence remain. |
 | #62 Parent setup and owned Bookshelf creation | Merged. Hosted migration 0012/database validation and hosted account-flow checks remain. |
 | #63 synthetic Mux finalization and playback | Merged. Hosted migration history through 0013, function deployment/secrets, hosted RLS, and synthetic upload/playback evidence remain. |
+| #64 plan after Mux merge | Documentation update landed; later roadmap and status changes are recorded below. |
+| #65 Entire hooks portability | POSIX shell follow-up landed; tooling only. |
+| #66 Reader/story selection and Garden UI | Preview-only Reader invitation and curated book-selection UI landed; invitation lifecycle, Open Library eligibility, and metadata persistence remain. Original bundled Garden artwork landed; visual device/browser evidence remains. |
+| #67 documentation coverage | Documentation index and runtime/function/prototype guides landed. |
+| #68 Expo validation guidance | Documentation-only command guidance landed. |
+| #69 Moguo status tracker | Read-only status agent and usage guide landed; runtime discovery remains unverified. |
+| #70 Zidane and FFIX team | Team guidance and specialist role configuration landed; automatic custom-role discovery remains unverified. |
 | #48, #52, #56–#58, #60 product/plan decisions | Documentation merges do not satisfy implementation/device/privacy gates. |
 
 PRs #61–#63 landed the readiness, Parent setup, and Mux preview
-implementations. Their [recipient report](../testing/recipient-flow-2026-10-17.md),
+implementations; PR #66 added preview-only invitation screens, curated
+story-selection screens, and bundled Garden artwork, without completing the
+invitation or Open Library milestones. See the [recipient report](../testing/recipient-flow-2026-10-17.md),
 [recording report](../testing/recording-reliability-2026-10-17.md),
 [hosted report](../testing/hosted-readiness-2026-10-17.md), and
 [Parent setup report](../testing/parent-setup-2026-10-17.md) preserve their
@@ -89,13 +195,6 @@ deployment remains pending.
 | #45 Hosted Supabase follow-up | Done | [PR #45](https://github.com/ali-peace/story-app/pull/45) | Merged 2026-10-15. Added synthetic RLS visibility/write-denial coverage, callback validation, draft expiry cleanup, pending-take recovery, and recording-size budget. |
 | #49 chore(hosted): Storytime wiring, package IDs, EAS, App Links | Done | [PR #49](https://github.com/ali-peace/story-app/pull/49) | Merged 2026-10-15 at `8f9cc5d`. `com.alipeace.familystory` package ID, EAS profiles, SecureStore migration cleanup, hosted RLS script, App Links on story.peaces.lol. |
 | #50 Reader-scoped Story lists + #49 nits | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) | Merged 2026-10-15 at `2aecc2e`. Reader ownership filtering in fixture, local, and Supabase reads; signed-out remote screens fail closed; callback fallback; grant/RLS guidance. |
-
-## In-progress pull requests
-
-| Feature/item | Status | PR/stack | Notes |
-|---|---|---|---|
-| Reconcile plan after Mux merge | In progress | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
-| Repository documentation coverage | In progress | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)
 
@@ -287,13 +386,13 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 2: UI pass — Watercolor Garden tokens, fonts, and screen restyle | Done | [PR #42](https://github.com/ali-peace/story-app/pull/42) (merged) | Watercolor Garden tokens, Cormorant/Lora fonts, and screen restyle landed. Icon/splash moved to Roadmap 2b. |
 | Roadmap 2b: App icon and splash (Jake option 1) | Done | [PR #43](https://github.com/ali-peace/story-app/pull/43) (merged) | Added Jake's book-with-blossoms mark; splash/adaptive paper uses `#faf6eb`. |
 | Roadmap 3: Draft status and review playback | Done | [PR #39](https://github.com/ali-peace/story-app/pull/39) (merged) | Local draft review playback and optional listener note shipped; PRD requirement recorded. |
-| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47), [PR #49](https://github.com/ali-peace/story-app/pull/49), [PR #50](https://github.com/ali-peace/story-app/pull/50), [PR #54](https://github.com/ali-peace/story-app/pull/54), [PR #61](https://github.com/ali-peace/story-app/pull/61), [PR #62](https://github.com/ali-peace/story-app/pull/62), and [PR #63](https://github.com/ali-peace/story-app/pull/63) | Synthetic Auth/Storage preview, Parent setup, and Mux finalization code are implemented. Local providers remain defaults. Hosted history through 0013, RLS, function deployment/secrets, cleanup scheduling, and Mux upload/webhook/playback smoke checks remain. Production stays closed; use synthetic data only. |
+| Roadmap 4: Hosted Supabase readiness | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47), [PR #49](https://github.com/ali-peace/story-app/pull/49), [PR #50](https://github.com/ali-peace/story-app/pull/50), [PR #54](https://github.com/ali-peace/story-app/pull/54), [PR #61](https://github.com/ali-peace/story-app/pull/61), [PR #62](https://github.com/ali-peace/story-app/pull/62), [PR #63](https://github.com/ali-peace/story-app/pull/63), and [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged) | Synthetic Auth/Storage preview, Parent setup, and Mux finalization code are implemented. Draft PR #71 adds migration 0014 and the Reader invitation function. Local providers remain defaults. Hosted history through 0013 and migration 0014, RLS, function deployment/secrets, cleanup scheduling, and Mux upload/webhook/playback smoke checks remain unverified. Production stays closed; use synthetic data only. |
 | Roadmap 5: Exclude saved iOS recordings from iCloud backup | In progress | [PR #61](https://github.com/ali-peace/story-app/pull/61) (merged) | Native backup-exclusion code is implemented; compile the development build and verify behavior on a physical iPhone before real family media. |
 | Roadmap 6: Segment recording and checksums | In progress | [PR #51](https://github.com/ali-peace/story-app/pull/51) and [PR #61](https://github.com/ali-peace/story-app/pull/61) (merged) | Durable segments and local SHA-256 checks are implemented. Physical-device evidence remains; preserve every unaccounted recording. |
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
 | Roadmap 9: Parent setup and Your Library | In progress | [PR #62](https://github.com/ali-peace/story-app/pull/62) (merged) | Profile setup, atomic Child/Bookshelf creation, multi-Bookshelf Library data, and link-only reuse of existing Stories are implemented. Hosted migration 0012 and account-flow verification remain. See the [Parent setup report](../testing/parent-setup-2026-10-17.md). |
-| Roadmap 10: Reader invitations and management | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) | Added Parent-only Readers and invitation preview screens with active/pending/expired states, form validation, and multi-Bookshelf selection. Email delivery, persistent invitation state, cancel/resend mutations, and Reader removal remain deferred to the data/service work. |
+| Roadmap 10: Reader invitations and management | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) added the preview UI | Draft PR #71 implements persistent per-Bookshelf invitations, seven-day expiry, email delivery through Resend, confirmed-email acceptance/decline, cancel/resend, Reader removal/re-invitation, story counts and filtered Story viewing, Select All, and unavailable/error states. SQL and Edge Function tests added in #71. Hosted configuration, email delivery, and end-to-end acceptance remain open. |
 | Roadmap 11: Book and prompt selection | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) | Added story-type, curated in-app book search, manual public-domain confirmation, and optional personal prompt selection before recording. The Open Library US catalog and saving/publishing the selected metadata remain deferred; current choices are session-only. |
 | Roadmap 12: Story sharing, deletion, and notifications | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (A-05 cloud deletion, stacked on #54) | Preserve one Story across Bookshelves. PR #55 implements the cloud part of Jake's 2026-10-16 policy: cloud tombstones, owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge, and expiry processing. The P-05 confirm-then-Recently-Deleted Undo UI and the in-app-only Parent notification (decided by Jake, 2026-10-15) remain future work. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
@@ -303,7 +402,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 16: Recording Bookshelf picker | Done | [PR #51](https://github.com/ali-peace/story-app/pull/51), [PR #59](https://github.com/ali-peace/story-app/pull/59), and [PR #61](https://github.com/ali-peace/story-app/pull/61) (merged) | Reader and Parent flows select and persist recipient Bookshelves. |
 | docs: record P-09 recipient Bookshelf picker decision | Done | [PR #60](https://github.com/ali-peace/story-app/pull/60) (merged) | Records the multi-select picker behavior. |
 | Roadmap 17: Reader-scoped Story visibility | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) and [PR #51](https://github.com/ali-peace/story-app/pull/51) (merged) | Reader filtering and Player next-Story scoping are implemented. |
-| Roadmap 18: Watercolor Garden illustrations | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) | Added original bundled SVG artwork to the Bookshelf header, missing-cover Story tiles, recording setup, and empty states. Palette/fonts shipped in #42; implementation is pending review and merge. |
+| Roadmap 18: Watercolor Garden illustrations | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) (merged) | Implementation merged in PR #66; visual acceptance on supported phone/browser sizes remains unverified. |
 | Physical-device recording-recovery checklist | Not started | [PR #18](https://github.com/ali-peace/story-app/pull/18) | PR #18 added the checklist; no complete device results are recorded yet. |
 
 ## Blocked gates and remaining nits
@@ -314,8 +413,8 @@ work is deferred and is not a prerequisite for this PR.
 | Use real family media in Supabase/Mux | Blocked | — | Requires Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, signed processor terms, written region/deletion/backup windows, and a restore plan that reapplies tombstones. |
 | A-05 production deletion and retention | Blocked | — | Legal review with A-08 remains required. P-05 confirm-then-Recently-Deleted Undo is decided. |
 | A-07 supported OS/browser/accessibility promise | Not started | — | Baseline decided (iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1). Evidence still needed on Roadmap 8. |
-| P-01 invitation flow | Not started | — | Email and seven-day expiry decided (Jake, 2026-10-15); resend/cancel token behavior and invited-account matching are Assumption (logged). |
-| P-02 public-domain book search | Not started | — | Open Library, US only, manual entry fallback (decided). Implement with the shared eligibility rule. |
+| P-01 invitation flow | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) (preview UI) | Email and seven-day expiry decided (Jake, 2026-10-15). Draft PR #71 covers persistence, delivery integration, explicit acceptance/decline, cancellation/resend, removal and re-invitation. Validation is recorded in the PR #71 section above. Hosted setup, provider delivery, and end-to-end acceptance remain unverified. Resend/cancel token behavior and invited-account matching are Assumption (logged). |
+| P-02 public-domain book search | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) (merged UI preview) | Curated fixture search and manual self-attestation exist; Open Library US eligibility and persisted/published metadata remain. |
 | P-03 Parent notification delivery | Not started | — | In-app-only delivery decided (Jake, 2026-10-15); Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
 | P-05 global Story deletion controls | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |
 | P-06 production operations | Not started | — | Jake and Ali own operations; EAS; Supabase built-in backups; family email inbox for privacy requests (decided). Runbooks still required. |

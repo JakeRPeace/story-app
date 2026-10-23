@@ -1,13 +1,23 @@
 # Current state
 
-**Snapshot:** 2026-10-19, `origin/master` at `1ed8689` (PR #63 merge). This
-describes checked-in implementation, not proof of hosted deployment. See the
+**Snapshot:** 2026-10-22, `origin/master` at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730` (PR #70 merge; no later merges).
+
+This describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
+
+**Open draft PR #71 (2026-10-22):** Reader invitations (migration 0014,
+reader-invitations Edge Function, Readers management/acceptance UI) are in open
+draft PR #71, not on master. Local validation results for draft PR #71 are
+recorded in [progress](progress.md).
+Hosted deployment, provider configuration (Resend, Auth SMTP), email delivery
+and hosted acceptance remain unverified. Resend is a new data processor; Freya's
+privacy review is pending. Real invitation addresses stay blocked until that
+review, invitation retention/erasure decisions and processor terms are complete.
 
 ## Merged
 
-Merged PRs on master include #2–#7 and #17–#63 (#8–#16 are issues, not PRs).
-Recent implementation beyond the previous PR #50 snapshot:
+Merged PRs on master include #2–#7 and #17–#70 (#8–#16 are issues, not PRs).
+Recent implementation beyond the previous PR #63 snapshot:
 
 - **#51:** Your Library → Bookshelf → Story navigation, optional owner-edited
   titles, guided recording, and durable recording segments.
@@ -27,6 +37,13 @@ Recent implementation beyond the previous PR #50 snapshot:
 - **#63:** Mux webhook finalization, upload-status polling, signed playback
   tokens, and web HLS for the synthetic sample-clip preview. Hosted deployment
   and upload/playback verification remain outstanding.
+- **#64:** plan reconciliation after the Mux code merge; hosted and device gates remain.
+- **#65:** POSIX shell compatibility for Entire hooks; tooling only.
+- **#66:** Parent Readers/invitation preview screens, curated book/prompt
+  selection UI, and bundled Watercolor Garden illustrations. Invitations are
+  not persisted or sent; book selection is fixture-backed and session-only.
+- **#67–#68:** documentation coverage and Expo validation command guidance.
+- **#69–#70:** read-only Moguo status tracking and Zidane/FFIX team guidance.
 - **#48, #52, #56–#58, #60:** related product decisions and planning updates.
 
 Earlier milestones:
@@ -50,8 +67,9 @@ not been verified from this worktree. The preview accepts only the bundled
 sample clip as a single MP4; camera recordings and segmented Stories stay on
 the device. PR #63 has merged Mux webhook finalization and signed playback into
 master, but the hosted project's migration and function state has not been
-verified. Migrations 0011 and 0012 cover Parent recording and setup; 0013 adds
-Mux finalization. A merge does not establish hosted rollout.
+verified. Migrations 0011–0013 are on master: 0011 Parent recording, 0012
+Parent setup, and 0013 Mux finalization. A merge does not establish hosted
+rollout.
 
 ## Next work
 
@@ -65,9 +83,13 @@ Next planned work (unblocking most first):
    verify iOS backup exclusion, test interrupted media promotion, and measure
    recording limits. Checksums are implemented; device evidence is still
    required.
-3. Build Reader invitations/management (10), Book/Personal Story selection
-   (11), and remaining sharing/deletion/notification journeys (12), including
-   Recently Deleted and durable local undo.
+3. Finish Reader invitations/management (10): draft PR #71 is open and
+   unmerged; complete review and database validation, then configure and verify
+   hosted email delivery and acceptance. Complete Open Library
+   public-domain eligibility and persist Book/Personal Story selection (11),
+   then finish remaining sharing,
+   deletion/recovery and notification journeys (12), including Recently
+   Deleted and durable local undo.
 4. Rehearse production runbooks, backup/restore and privacy operations, and
    complete real-data approvals (13) before opening any production gate.
 
@@ -77,8 +99,9 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 
 - The internal preview can use Supabase; production EAS configuration keeps the
   hosted gate closed. All current test content is synthetic. Migrations 0011–0013
-  are in master, but the hosted migration history and function deployments have
-  not been verified. A merged PR is not evidence of hosted rollout.
+  are on master; `0014_reader_invitations.sql` is in draft PR #71.
+  Hosted migration history and function deployments have not been verified. A
+  merged PR is not evidence of hosted rollout.
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.
 - Real iOS family recordings are blocked until the local backup-exclusion module and source-promotion handling are compiled and verified on a physical iPhone.
 - Ordinary unsent local drafts expire after 14 days from creation; the 3-day expiry warning and day-7 reminder (both decided by Jake, 2026-10-15) are implemented on the Bookshelf (PR #47). Restored and recovered drafts do not auto-expire. See the A-06 memo and PR #36 behavior notes in [progress](progress.md). The recorder requests 10 Mbps at 720p; its actual output bitrate still needs physical-device measurement.
@@ -87,5 +110,6 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
   compilation and physical-device verification remain open.
 - The recording and recovery paths still need physical iOS and Android validation. The [recording recovery checklist](../testing/recording-recovery-spike.md) remains the evidence guide.
 - A-07 baseline is decided (iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1). Native playback, Safari, keyboard, and screen-reader evidence are still needed.
+- Roadmap 18's original SVG artwork landed in PR #66. Visual acceptance at supported phone/browser sizes remains unverified.
 
 The PRD remains the product behavior and copy source ([docs/design/product-requirements.md](../design/product-requirements.md)). Architecture choices and pending gates are in the [decision register](../architecture/decision-register.md).

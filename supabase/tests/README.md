@@ -4,7 +4,7 @@ The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
 behavior, and the recordings table's lack of client access. All public tables
-must enable and force RLS; the current schema has nine. `storage-rls.sql`, included by `rls.sql` and
+must enable and force RLS; the current schema has twelve. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
@@ -25,6 +25,16 @@ covers 0011 owner reservation/media/publication, multiple owned shelves,
 idempotent retry, nonowner Parent denial, Reader cross-creator denial, and
 preserved Reader-only title update policy. The private-helper inventory now
 expects eleven helpers after 0011.
+
+`reader-invitations.sql` checks invitation lifecycle and active Parent
+authorization, Bookshelf-scoped acceptance, token rejection and retry
+idempotency, resend staging/finalization/discard behavior (including token
+acceptance while staged, reused-stage protection, and expired-state restoration),
+invitation-row privacy, denied client writes, and Parent-scoped Reader listing.
+It also covers rate-limit loops, active-Parent checks, mixed own/foreign
+Bookshelf requests, acceptance on a shelf where the invitee is already a
+Parent, expired staged-link cleanup, and confirming that a removed Reader loses
+Story access. It runs in a transaction and rolls back its fixtures.
 
 `parent-setup.sql` covers private profile reads/updates, the atomic Child and
 Bookshelf creation RPC, contextual Child visibility, rejection before profile
