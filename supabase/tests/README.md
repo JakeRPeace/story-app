@@ -26,6 +26,11 @@ idempotent retry, nonowner Parent denial, Reader cross-creator denial, and
 preserved Reader-only title update policy. The private-helper inventory now
 expects eleven helpers after 0011.
 
+`reader-invitations.sql` checks invitation lifecycle and active Parent
+authorization, Bookshelf-scoped acceptance, token rejection and retry
+idempotency, invitation-row privacy, denied client writes, and Parent-scoped
+Reader listing. It runs in a transaction and rolls back its fixtures.
+
 `parent-setup.sql` covers private profile reads/updates, the atomic Child and
 Bookshelf creation RPC, contextual Child visibility, rejection before profile
 completion, and idempotent Story reuse by adding availability links without

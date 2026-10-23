@@ -59,7 +59,9 @@ export function createReaderInvitationsHandler(
 
     const authorization = request.headers.get('authorization');
     if (!authorization?.startsWith('Bearer ')) return reply(401, { error: 'Sign in to manage Reader access' });
-    const callerClient = createClient(url, publicKey, { global: { headers: { Authorization: authorization } } });
+    const callerClient = createClient(url, publicKey, {
+      global: { fetch: fetcher, headers: { Authorization: authorization } },
+    });
     const { data: authData, error: authError } = await callerClient.auth.getUser();
     const user = authData.user;
     if (authError || !user?.id || !uuidPattern.test(user.id)) return reply(401, { error: 'Sign in to manage Reader access' });
@@ -109,7 +111,7 @@ export function createReaderInvitationsHandler(
           const token = newInvitationToken();
           const tokenHash = await hashToken(token);
           const link = createInvitationLink(env, token);
-          const service = createClient(url, serviceKey);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { data: invitationRows, error } = await service.rpc('create_reader_invitation', {
             caller_id: user.id,
             target_email: email,
@@ -172,7 +174,7 @@ export function createReaderInvitationsHandler(
           if (typeof body.invitationId !== 'string' || !uuidPattern.test(body.invitationId)) {
             return reply(400, { error: 'Invitation unavailable' });
           }
-          const service = createClient(url, serviceKey);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { data: invitationRows, error: readError } = await service.from('reader_invitations')
             .select('id,created_by,email,display_name,status,staged_token_hash,staged_token_ciphertext,staged_expires_at')
             .eq('id', body.invitationId).eq('created_by', user.id).maybeSingle();
@@ -289,7 +291,7 @@ export function createReaderInvitationsHandler(
           if (typeof body.invitationId !== 'string' || !uuidPattern.test(body.invitationId)) {
             return reply(400, { error: 'Invitation unavailable' });
           }
-          const service = createClient(url, serviceKey);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { error } = await service.rpc('cancel_reader_invitation', {
             caller_id: user.id,
             target_invitation_id: body.invitationId,
@@ -301,7 +303,7 @@ export function createReaderInvitationsHandler(
             typeof body.readerId !== 'string' || !uuidPattern.test(body.readerId)) {
             return reply(400, { error: 'Reader unavailable' });
           }
-          const service = createClient(url, serviceKey);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { error } = await service.rpc('remove_bookshelf_reader', {
             caller_id: user.id,
             target_bookshelf_id: body.bookshelfId,
@@ -313,7 +315,7 @@ export function createReaderInvitationsHandler(
           const token = typeof body.token === 'string' ? body.token : '';
           if (!/^[0-9a-f]{64}$/.test(token)) return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
           if (!user.email || !user.email_confirmed_at) return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited, confirmed email address.' });
-          const service = createClient(url, serviceKey);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const tokenHash = await hashToken(token);
           const { data: invite, error: inviteError } = await service.from('reader_invitations')
             .select('email,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
@@ -341,7 +343,7 @@ export function createReaderInvitationsHandler(
           if (!/^[0-9a-f]{64}$/.test(token) || !user.email || !user.email_confirmed_at) {
             return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited, confirmed email address.' });
           }
-          const service = createClient(url, serviceKey);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { error } = await service.rpc('decline_reader_invitation', {
             target_token_hash: await hashToken(token),
             caller_id: user.id,

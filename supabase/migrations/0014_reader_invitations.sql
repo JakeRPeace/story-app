@@ -159,13 +159,17 @@ begin
   from unnest(target_bookshelf_ids) as x(id);
   if requested_count <> cardinality(target_bookshelf_ids)
      or exists (select 1 from unnest(target_bookshelf_ids) as x(id) where x.id is null)
-     or (select count(*) from public.bookshelves b
-         where b.id = any(target_bookshelf_ids) and b.owner_id = caller_id) <> requested_count then
+     or (select count(distinct b.id)
+         from public.bookshelves b
+         join public.bookshelf_members m on m.bookshelf_id = b.id
+         where b.id = any(target_bookshelf_ids) and b.owner_id = caller_id
+           and m.user_id = caller_id and m.role = 'parent' and m.status = 'active') <> requested_count then
     raise exception 'Invitation details unavailable' using errcode = '42501';
   end if;
-  update public.reader_invitations
+  update public.reader_invitations i
   set status = 'expired'
-  where created_by = caller_id and email = target_email and status = 'pending' and expires_at <= now();
+  where i.created_by = caller_id and i.email = target_email
+    and i.status = 'pending' and i.expires_at <= now();
   if exists (
     select 1 from public.bookshelves b
     join public.bookshelf_members m on m.bookshelf_id = b.id
@@ -184,9 +188,9 @@ begin
     raise exception 'A pending invitation already exists for this email. Resend it or wait for it to expire before creating another.' using errcode = '23505';
   end if;
 
-  insert into public.reader_invitations (created_by, email, display_name, token_hash, expires_at)
+  insert into public.reader_invitations as i (created_by, email, display_name, token_hash, expires_at)
   values (caller_id, target_email, nullif(btrim(target_display_name), ''), target_token_hash, expiry)
-  returning id into new_id;
+  returning i.id into new_id;
   insert into public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   select new_id, x.id from unnest(target_bookshelf_ids) as x(id);
   return query select new_id, expiry;
@@ -209,7 +213,7 @@ begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  select * into invite from public.reader_invitations i
+  select i.* into invite from public.reader_invitations i
   where i.id = target_invitation_id and i.created_by = caller_id
     and i.status in ('pending', 'expired', 'declined')
     and exists (select 1 from public.reader_invitation_bookshelves ib
@@ -218,8 +222,8 @@ begin
   for update;
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
   if invite.staged_token_hash is not null and invite.staged_expires_at > now() then
-    update public.reader_invitations set staged_send_count = coalesce(staged_send_count, 1) + 1
-    where id = invite.id;
+    update public.reader_invitations i set staged_send_count = coalesce(i.staged_send_count, 1) + 1
+    where i.id = invite.id;
     return query select invite.email, invite.display_name, invite.staged_token_hash,
       invite.staged_token_ciphertext, invite.staged_expires_at, true;
     return;
@@ -227,12 +231,12 @@ begin
   if target_token_hash !~ '^[0-9a-f]{64}$' or target_token_ciphertext is null then
     raise exception 'Invitation unavailable' using errcode = '22023';
   end if;
-  update public.reader_invitations set staged_token_hash = target_token_hash,
+  update public.reader_invitations i set staged_token_hash = target_token_hash,
     staged_token_ciphertext = target_token_ciphertext, staged_expires_at = now() + interval '7 days',
     staged_previous_status = coalesce(invite.staged_previous_status, invite.status), staged_send_count = 1, status = 'pending'
-  where id = invite.id;
-  update public.reader_invitation_bookshelves set status = 'pending'
-  where invitation_id = invite.id and status in ('declined', 'cancelled');
+  where i.id = invite.id;
+  update public.reader_invitation_bookshelves ib set status = 'pending'
+  where ib.invitation_id = invite.id and ib.status in ('declined', 'cancelled');
   return query select invite.email, invite.display_name, target_token_hash,
     target_token_ciphertext, now() + interval '7 days', false;
 end;
@@ -249,7 +253,7 @@ begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  select * into invite from public.reader_invitations i
+  select i.* into invite from public.reader_invitations i
   where i.id = target_invitation_id and i.created_by = caller_id for update;
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
   if invite.status in ('cancelled', 'declined') then
@@ -259,10 +263,10 @@ begin
     if target_token_hash is distinct from invite.staged_token_hash then
       raise exception 'Invitation unavailable' using errcode = '42501';
     end if;
-    update public.reader_invitations set token_hash = staged_token_hash,
-      expires_at = greatest(expires_at, coalesce(staged_expires_at, expires_at)),
+    update public.reader_invitations i set token_hash = i.staged_token_hash,
+      expires_at = greatest(i.expires_at, coalesce(i.staged_expires_at, i.expires_at)),
       staged_token_ciphertext = null, staged_previous_status = null, staged_send_count = null
-    where id = invite.id;
+    where i.id = invite.id;
     return greatest(invite.expires_at, coalesce(invite.staged_expires_at, invite.expires_at));
   end if;
   if invite.status = 'pending' and invite.token_hash = target_token_hash then
@@ -274,12 +278,12 @@ begin
        where ib.invitation_id = invite.id and b.owner_id = caller_id) then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  update public.reader_invitations set status = 'pending', token_hash = staged_token_hash,
-    expires_at = staged_expires_at, staged_token_hash = null, staged_token_ciphertext = null,
-    staged_expires_at = null, staged_previous_status = null, staged_send_count = null, cancelled_at = null where id = invite.id;
-  update public.reader_invitation_bookshelves
+  update public.reader_invitations i set status = 'pending', token_hash = i.staged_token_hash,
+    expires_at = i.staged_expires_at, staged_token_hash = null, staged_token_ciphertext = null,
+    staged_expires_at = null, staged_previous_status = null, staged_send_count = null, cancelled_at = null where i.id = invite.id;
+  update public.reader_invitation_bookshelves ib
   set status = 'pending', reader_id = null
-  where invitation_id = target_invitation_id and status <> 'active';
+  where ib.invitation_id = target_invitation_id and ib.status <> 'active';
   return invite.staged_expires_at;
 end;
 $$;
@@ -294,16 +298,17 @@ begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  update public.reader_invitations set status = coalesce(staged_previous_status, 'pending'),
+  update public.reader_invitations i set status = coalesce(i.staged_previous_status, 'pending'),
     staged_token_hash = null, staged_token_ciphertext = null, staged_expires_at = null,
     staged_previous_status = null, staged_send_count = null
-  where id = target_invitation_id and created_by = caller_id and staged_token_hash = target_token_hash
-    and status <> 'accepted' and staged_send_count = 1;
+  where i.id = target_invitation_id and i.created_by = caller_id and i.staged_token_hash = target_token_hash
+    and i.status <> 'accepted' and i.staged_send_count = 1;
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
-  update public.reader_invitation_bookshelves set status = 'declined'
-  where invitation_id = target_invitation_id and (select i.status from public.reader_invitations i where i.id = target_invitation_id) = 'declined';
-  update public.reader_invitation_bookshelves set status = 'pending'
-  where invitation_id = target_invitation_id and status = 'cancelled';
+  update public.reader_invitation_bookshelves ib set status = 'declined'
+  where ib.invitation_id = target_invitation_id
+    and (select i.status from public.reader_invitations i where i.id = target_invitation_id) = 'declined';
+  update public.reader_invitation_bookshelves ib set status = 'pending'
+  where ib.invitation_id = target_invitation_id and ib.status = 'cancelled';
 end;
 $$;
 
@@ -329,9 +334,9 @@ begin
       where ib.invitation_id = i.id and b.owner_id = caller_id
     );
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
-  update public.reader_invitation_bookshelves
+  update public.reader_invitation_bookshelves ib
   set status = 'cancelled'
-  where invitation_id = target_invitation_id and status = 'pending';
+  where ib.invitation_id = target_invitation_id and ib.status = 'pending';
 end;
 $$;
 
@@ -347,7 +352,7 @@ begin
   if coalesce(auth.jwt() ->> 'role', '') <> 'service_role' then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  select * into invite from public.reader_invitations i
+  select i.* into invite from public.reader_invitations i
   where (i.token_hash = target_token_hash or i.staged_token_hash = target_token_hash)
     and i.status = 'pending'
   for update;
@@ -360,11 +365,11 @@ begin
        and lower(u.email) = lower(btrim(invite.email)) and u.email_confirmed_at is not null) then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  update public.reader_invitations set status = 'declined', staged_token_hash = null,
+  update public.reader_invitations i set status = 'declined', staged_token_hash = null,
     staged_token_ciphertext = null, staged_expires_at = null, staged_previous_status = null,
-    staged_send_count = null where id = invite.id;
-  update public.reader_invitation_bookshelves set status = 'declined'
-  where invitation_id = invite.id and status = 'pending';
+    staged_send_count = null where i.id = invite.id;
+  update public.reader_invitation_bookshelves ib set status = 'declined'
+  where ib.invitation_id = invite.id and ib.status = 'pending';
 end;
 $$;
 
@@ -384,10 +389,10 @@ begin
   ) then
     raise exception 'Reader unavailable' using errcode = '42501';
   end if;
-  update public.bookshelf_members
+  update public.bookshelf_members m
   set status = 'removed'
-  where bookshelf_id = target_bookshelf_id and user_id = target_reader_id
-    and role = 'reader' and status = 'active';
+  where m.bookshelf_id = target_bookshelf_id and m.user_id = target_reader_id
+    and m.role = 'reader' and m.status = 'active';
   if not found then raise exception 'Reader unavailable' using errcode = '42501'; end if;
   update public.reader_invitation_bookshelves ib
   set status = 'removed'
@@ -417,7 +422,7 @@ begin
   if caller_id is null or target_token_hash !~ '^[0-9a-f]{64}$' then
     raise exception 'Invitation unavailable' using errcode = '42501';
   end if;
-  select * into invite from public.reader_invitations i
+  select i.* into invite from public.reader_invitations i
   where (i.token_hash = target_token_hash or i.staged_token_hash = target_token_hash)
     and (i.status = 'pending' or (i.status = 'accepted' and i.accepted_by = caller_id))
   for update;
@@ -435,7 +440,7 @@ begin
   end if;
   if invite.status = 'accepted' then return 0; end if;
 
-  insert into public.bookshelf_members (bookshelf_id, user_id, role, status)
+  insert into public.bookshelf_members as existing_member (bookshelf_id, user_id, role, status)
   select ib.bookshelf_id, caller_id, 'reader', 'active'
   from public.reader_invitation_bookshelves ib
   join public.bookshelves b on b.id = ib.bookshelf_id
@@ -443,18 +448,18 @@ begin
     and b.owner_id = invite.created_by
   on conflict (bookshelf_id, user_id) do update
     set role = 'reader', status = 'active'
-    where bookshelf_members.role = 'reader'
-      and bookshelf_members.status in ('pending', 'removed', 'declined', 'expired');
+    where existing_member.role = 'reader'
+      and existing_member.status in ('pending', 'removed', 'declined', 'expired');
   get diagnostics accepted_count = row_count;
   if accepted_count = 0 then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
 
-  update public.reader_invitation_bookshelves
+  update public.reader_invitation_bookshelves ib
   set status = 'active', reader_id = caller_id
-  where invitation_id = invite.id and status = 'pending';
-  update public.reader_invitations
+  where ib.invitation_id = invite.id and ib.status = 'pending';
+  update public.reader_invitations i
   set status = 'accepted', accepted_by = caller_id, accepted_at = now(), staged_token_ciphertext = null,
     staged_previous_status = null, staged_send_count = null
-  where id = invite.id;
+  where i.id = invite.id;
   return accepted_count;
 end;
 $$;

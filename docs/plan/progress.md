@@ -6,18 +6,45 @@
 - **Result:** Reader invitation persistence/lifecycle (`0014_reader_invitations.sql`,
   renamed from a timestamped name to the sequential scheme), authenticated
   reader-invitations Edge Function using Resend for invitation email, Reader
-  management and acceptance UI; docs reconciliation.
-- **Validation (local, 2026-10-22, synthetic data only, nothing run against hosted Supabase):**
-  - `scripts/test-supabase-rls-docker.sh` (Supabase Postgres 17.11.0.004, GoTrue v2.197.0, Storage v1.74.0 containers): migrations 0001–0014 applied in order (0010 reapplied for idempotency); all SQL suites passed: migration-0010-idempotent, parent-setup, recipient-parent-recording, rls (including Storage; 12 public tables listed, all with RLS enabled and forced), story-bookshelf-picker, story-deletion, story-multishelf, story-parent-recording, story-title-owner. `scripts/test-supabase-rls-helpers.sh` passed.
-  - `deno check` on every `supabase/functions` TypeScript file passed after a type-only fix in `reader-invitations/handler.ts`; `deno test` passed (35 passed, 0 failed).
-  - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint` (zero warnings) and `pnpm test:sweep` passed; `node scripts/prototype-check.cjs` passed.
-  - The suites contain no invitation-specific SQL or function tests yet; hosted deployment, Resend/Auth SMTP configuration and email delivery were not exercised.
+  management and acceptance UI; SQL and Edge Function tests; docs reconciliation.
+  Migration 0014 also fixes the ambiguous `expires_at` reference in
+  `create_reader_invitation` and requires an active Parent membership on every
+  requested Bookshelf. The migration is unmerged and has not been applied to a
+  hosted database.
+- **Validation (local, 2026-10-23, synthetic data only, nothing run against hosted Supabase):**
+  - `scripts/test-supabase-rls-docker.sh`: migrations 0001–0014 applied; all 10
+    SQL suites passed (migration-0010-idempotent, parent-setup,
+    reader-invitations, recipient-parent-recording, rls including Storage,
+    story-bookshelf-picker, story-deletion, story-multishelf,
+    story-parent-recording, story-title-owner); all 12 public tables have RLS
+    enabled and forced. `reader-invitations.sql` was auto-discovered, ran in a
+    transaction with `ROLLBACK`, and passed with 24 PASS notices. It covers the
+    create/accept/decline/cancel/resend (stage, finalize, discard)/remove
+    lifecycle for the right actor. Only an active Parent on every requested
+    Bookshelf can invite; Reader, cross-family Parent, removed Parent, anon,
+    and direct RPC attempts are denied. Acceptance grants exactly the selected
+    Bookshelves; wrong-email, expired, and cancelled tokens are rejected, and
+    accepted-token retry is idempotent only for the same Reader. Invitation
+    rows are unreadable by authenticated users and anon; client INSERT/UPDATE/
+    DELETE on both tables are denied without changing rows; Parents list only
+    their own Readers.
+  - `reader-invitations/handler.test.ts` passed 17 Deno tests using mocked
+    Resend/Supabase and an injected fetcher. Global fetch is blocked and
+    asserted unused; captured console output must not contain the raw token,
+    email, or display name; RPCs receive only the token's SHA-256 hash. Tests
+    cover send success, missing/failed auth (401), non-owner denial (403, no
+    email), uncertain/rejected Resend cancellation, resend success/failure/
+    rejection, accept/decline/cancel/remove outcomes, disallowed origin (403),
+    and unconfigured email (501). `deno check` passed on every Supabase
+    Function TypeScript file; `deno test` passed (52 passed, 0 failed). CI now
+    type-checks every function in the apps/app checks job.
+  - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
+    `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
 - **Remaining:** hosted migration/function deployment and secrets, Auth SMTP
   and Resend configuration, end-to-end email delivery and acceptance,
-  invitation-specific automated tests, physical-device checks. Resend is a new
-  data processor; Freya's privacy review is pending. Real invitation addresses
-  stay blocked until that review, invitation retention/erasure decisions and
-  processor terms are complete.
+  physical-device checks. Resend is a new data processor; Freya's privacy
+  review is pending. Real invitation addresses stay blocked until that review,
+  invitation retention/erasure decisions and processor terms are complete.
 
 ## Zidane and the FFIX team — PR #70
 
@@ -314,7 +341,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
 | Roadmap 9: Parent setup and Your Library | In progress | [PR #62](https://github.com/ali-peace/story-app/pull/62) (merged) | Profile setup, atomic Child/Bookshelf creation, multi-Bookshelf Library data, and link-only reuse of existing Stories are implemented. Hosted migration 0012 and account-flow verification remain. See the [Parent setup report](../testing/parent-setup-2026-10-17.md). |
-| Roadmap 10: Reader invitations and management | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) added the preview UI | Draft PR #71 implements persistent per-Bookshelf invitations, seven-day expiry, email delivery through Resend, confirmed-email acceptance/decline, cancel/resend, Reader removal/re-invitation, story counts and filtered Story viewing, Select All, and unavailable/error states. Hosted configuration, invitation-specific automated coverage, email delivery, and end-to-end acceptance remain open. |
+| Roadmap 10: Reader invitations and management | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) added the preview UI | Draft PR #71 implements persistent per-Bookshelf invitations, seven-day expiry, email delivery through Resend, confirmed-email acceptance/decline, cancel/resend, Reader removal/re-invitation, story counts and filtered Story viewing, Select All, and unavailable/error states. SQL and Edge Function tests added in #71. Hosted configuration, email delivery, and end-to-end acceptance remain open. |
 | Roadmap 11: Book and prompt selection | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) | Added story-type, curated in-app book search, manual public-domain confirmation, and optional personal prompt selection before recording. The Open Library US catalog and saving/publishing the selected metadata remain deferred; current choices are session-only. |
 | Roadmap 12: Story sharing, deletion, and notifications | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (A-05 cloud deletion, stacked on #54) | Preserve one Story across Bookshelves. PR #55 implements the cloud part of Jake's 2026-10-16 policy: cloud tombstones, owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge, and expiry processing. The P-05 confirm-then-Recently-Deleted Undo UI and the in-app-only Parent notification (decided by Jake, 2026-10-15) remain future work. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
@@ -335,7 +362,7 @@ work is deferred and is not a prerequisite for this PR.
 | Use real family media in Supabase/Mux | Blocked | — | Requires Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, signed processor terms, written region/deletion/backup windows, and a restore plan that reapplies tombstones. |
 | A-05 production deletion and retention | Blocked | — | Legal review with A-08 remains required. P-05 confirm-then-Recently-Deleted Undo is decided. |
 | A-07 supported OS/browser/accessibility promise | Not started | — | Baseline decided (iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1). Evidence still needed on Roadmap 8. |
-| P-01 invitation flow | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) (preview UI) | Email and seven-day expiry decided (Jake, 2026-10-15). Draft PR #71 covers persistence, delivery integration, explicit acceptance/decline, cancellation/resend, removal and re-invitation. Validation is recorded in the PR #71 section above. Invitation-specific automated coverage, hosted setup, provider delivery, and end-to-end acceptance remain unverified. Resend/cancel token behavior and invited-account matching are Assumption (logged). |
+| P-01 invitation flow | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) (preview UI) | Email and seven-day expiry decided (Jake, 2026-10-15). Draft PR #71 covers persistence, delivery integration, explicit acceptance/decline, cancellation/resend, removal and re-invitation. Validation is recorded in the PR #71 section above. Hosted setup, provider delivery, and end-to-end acceptance remain unverified. Resend/cancel token behavior and invited-account matching are Assumption (logged). |
 | P-02 public-domain book search | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) (merged UI preview) | Curated fixture search and manual self-attestation exist; Open Library US eligibility and persisted/published metadata remain. |
 | P-03 Parent notification delivery | Not started | — | In-app-only delivery decided (Jake, 2026-10-15); Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
 | P-05 global Story deletion controls | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |

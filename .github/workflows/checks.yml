@@ -43,6 +43,10 @@ jobs:
         with:
           deno-version: v2.x
 
+      - name: Edge function type check
+        working-directory: .
+        run: find supabase/functions -name '*.ts' -print0 | xargs -0 deno check
+
       # Works on a fresh checkout; .expo/ and expo-env.d.ts are not required.
       - name: Type check
         run: npx tsc --noEmit
