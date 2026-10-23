@@ -4,7 +4,7 @@
 
 - **Status:** In progress — [draft PR #72](https://github.com/ali-peace/story-app/pull/72).
 - **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA, with Garnet's copy review optional; records the docs-only rule and Jake's confirmed scope (2026-10-23), Codex safety block, GitHub account note, Luna subagent model and decision entry.
-- **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba`.
+- **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba` and again at `5f0f6df`.
 - **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges. Fresh-session automatic role discovery remains unverified.
 
 ## Zidane and the FFIX team — PR #70
@@ -102,7 +102,7 @@ deployment remains pending.
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
 | Reconcile plan after Mux merge | Done | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Merged 2026-10-19 at `ae9ffe8`. Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
-| Repository documentation coverage | Done | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Merged 2026-10-21 at `9e2c86f`. Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
+| Repository documentation coverage | Done | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Merged Oct 20, 10:09 PM ET (Oct 21 UTC) at `9e2c86f`. Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
 | Agent team review and merge flow | In progress | [draft PR #72](https://github.com/ali-peace/story-app/pull/72) | Parallel same-SHA review, docs-only scope and Codex safety rules. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)

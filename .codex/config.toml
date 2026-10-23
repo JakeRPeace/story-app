@@ -5,6 +5,22 @@ enabled = true
 max_concurrent_threads_per_session = 6
 default_subagent_model = "gpt-6-luna"
 
-# These secrets must never reach Codex shells.
+# Secret-shaped variables must never reach Codex shells. Keyed filters (current form;
+# do not mix with the legacy `exclude` array). ignore_default_excludes = false also
+# applies Codex's built-in KEY/SECRET/TOKEN exclusions first.
 [shell_environment_policy]
-exclude = ["GITHUB_TOKEN", "GH_TOKEN", "MUX_*", "*SUPABASE*SERVICE*", "*SUPABASE*SECRET*"]
+ignore_default_excludes = false
+
+[shell_environment_policy.filters]
+"GITHUB_TOKEN" = "exclude"
+"GH_TOKEN" = "exclude"
+"MUX_*" = "exclude"
+"RESEND_*" = "exclude"
+"EXPO_TOKEN" = "exclude"
+"PGPASSWORD" = "exclude"
+"POSTGRES_PASSWORD" = "exclude"
+"*SUPABASE*" = "exclude"
+"*SECRET*" = "exclude"
+"*TOKEN*" = "exclude"
+"*PASSWORD*" = "exclude"
+"*KEY*" = "exclude"

@@ -35,17 +35,18 @@ Vivi opens code PRs as drafts with `gh pr create --draft`. Zidane updates `docs/
 
 ### Docs-only changes
 
-Jake decided on 2026-10-17 (relayed by Zidane) that the authoring agent (Garnet, or whoever wrote the docs) commits eligible docs-only changes straight to master after running the Luna docs check itself, with no PR. Garnet landed P-10 that way at `9a1af34`. Docs-only changes skip code review. This is the only exception to the rule that agents never push to master; code, config and changes outside the docs-only scope go through a draft PR.
+Jake decided on 2026-10-17 (relayed by Zidane) that the authoring agent (Garnet, or whoever wrote the docs) commits eligible docs-only changes straight to master after running the Luna docs check itself, with no PR. Garnet landed P-10 that way at `9a1af34`, before the 2026-10-23 scope. Docs-only changes skip code review. This is the only exception to the rule that agents never push to master; code, config and changes outside the docs-only scope go through a draft PR.
 
-The author runs `codex exec -s read-only` on `gpt-6-luna` to review the diff for accuracy against the PRD (`docs/design/product-requirements.md`), the decision register and the repository, and to check for secrets or real family data. Passing means there are no blocking findings. If it fails, fix the problem and rerun the check; if it cannot be fixed, open a draft PR instead. The author records the docs-check commit SHA as a row in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repository). Updates to `docs/plan/progress.md` ride along in the code PR they describe.
+The author runs `codex exec -s read-only` on `gpt-6-luna` to review the diff for accuracy against the PRD (`docs/design/product-requirements.md`), the decision register and the repository, and to check for secrets or real family data. Passing means there are no blocking findings. If it fails, fix the problem and rerun the check; if it cannot be fixed, open a draft PR instead. The author records the docs-check commit SHA as a row in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repository).
 
 > **Docs-only scope (decided — Jake confirmed, 2026-10-23, relayed by Zidane)**
 >
 > Agent-permission and privacy docs still go through a PR; other docs go straight to master.
 >
 > - **Straight to master (docs-only):** every other documentation file. The authoring agent pushes it after its own Luna docs check and logs the check SHA.
-> - **Always a draft PR reviewed by Freya:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `.codex/**`, `supabase/README.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md`, and the decision index `docs/plan/decisions.md`.
-> - **Never docs-only (security-relevant config):** `.github/**`, `apps/app/app.json`, `apps/app/eas.json`, package.json files and lockfiles, `.env.example` files (such as `apps/app/.env.example`), and `.gitignore`. Code, migrations, scripts and `dist/` are never docs-only.
+> - **Always a draft PR reviewed by Freya:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `docs/development/status-tracker.md`, `.codex/**`, `supabase/README.md`, `docs/README.md`, `docs/plan/README.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md` and `docs/plan/decisions.md`. Always-PR docs PRs follow the normal PR flow (Freya, Beatrix and Eiko clear the same SHA, Zidane marks ready, Jake merges).
+> - **Never docs-only (security-relevant config):** `.github/**`, `.entire/**`, `apps/app/app.json`, `apps/app/eas.json`, package.json files and lockfiles, every `.env*` file (such as `apps/app/.env.example`) and every `.gitignore`. Code, migrations, scripts and `dist/` are never docs-only.
+> - **`docs/plan/progress.md`:** not on the always-PR list; when it describes a code PR it rides in that PR; otherwise, including updates made after a merge, it goes docs-only to master.
 
 ### Codex model
 
@@ -53,10 +54,15 @@ Codex uses `gpt-6-luna`. `.codex/config.toml` sets `model = "gpt-6-luna"` and, u
 
 ### Codex safety
 
-- Codex never gets the GitHub token. Codex prompts and sessions never get secret values: no GitHub token, Supabase service-role key, Mux secret or access tokens. Launch with `env -u GITHUB_TOKEN` and without `MUX_*` or Supabase keys in the environment; `.codex/config.toml` also sets `[shell_environment_policy]` to exclude them.
+- Codex never gets the GitHub token. Codex prompts and sessions never get secret values: no GitHub token, Supabase service-role key, Mux secret or access tokens. Launch with `env -u GITHUB_TOKEN -u GH_TOKEN` and without `MUX_*` or Supabase keys in the environment. `.codex/config.toml` sets `[shell_environment_policy]` with `ignore_default_excludes = false` (Codex's built-in exclusion of names containing `KEY`, `SECRET` or `TOKEN`) and keyed `filters` that exclude `GITHUB_TOKEN`, `GH_TOKEN`, `MUX_*`, `RESEND_*`, `EXPO_TOKEN`, `PGPASSWORD`, `POSTGRES_PASSWORD`, `*SUPABASE*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and `*KEY*` (case-insensitive). That policy applies only when the project is trusted.
 - Synthetic data only; no real family data.
 - Reviewers' Codex runs are read-only: launch with `codex exec -s read-only`, because the sandbox mode is otherwise inherited from the parent session.
 - Codex never merges, pushes, or posts as Jake.
+- Never run or paste `env`, `printenv`, `gh auth token` or any secret value.
+
+### Eiko's lean checks
+
+Lean app checks from `apps/app`: `npx tsc --noEmit`, `pnpm lint`, `pnpm run test:sweep`, `pnpm run check:dev-login`, and `pnpm exec expo export --platform web`. From the repository root: `node scripts/prototype-check.cjs`. Run `bash scripts/test-supabase-rls-helpers.sh` and `bash scripts/test-supabase-rls-docker.sh` (the local Docker suite) only when SQL or migrations change; never run the hosted script. Smoke check at 390x844 (portrait) and 844x390 (landscape). Run the full seven-size viewport pass only for layout or player changes.
 
 ### GitHub account
 
