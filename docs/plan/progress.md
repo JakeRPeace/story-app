@@ -1,5 +1,12 @@
 # Progress tracker
 
+## Agent team review and merge flow — PR (pending)
+
+- **Status:** In progress — draft PR (number to be added).
+- **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA before Zidane marks Vivi's draft PR ready and Jake merges; adds Garnet's docs and copy role and the direct-to-master path for docs-only changes. Sets `gpt-6-luna` as the project default with gated `gpt-6.1-sol` escalation.
+- **Validation:** TOML files parse; `git diff --check` clean. No app tests needed for this configuration/documentation change.
+- **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges. Fresh-session automatic role discovery remains unverified.
+
 ## Zidane and the FFIX team — PR #70
 
 - **Status:** In progress — [draft PR #70](https://github.com/ali-peace/story-app/pull/70).
