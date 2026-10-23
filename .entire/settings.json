@@ -14,7 +14,8 @@
       "email": true,
       "phone": true,
       "address": true
-    }
+    },
+    "externalize_images": false
   },
   "telemetry": false
 }

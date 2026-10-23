@@ -1,6 +1,10 @@
 #!/bin/sh
 # Capture is opt-in: ENTIRE_CAPTURE must be exactly 1 and entire must be installed.
-# Fail closed by swallowing hook input and output on every failure, while always exiting 0.
+# `.entire/settings.json` must be readable and keep push_sessions false; the
+# shared `.entire/redactors/family-story-secrets.yaml` must be readable. If
+# `.entire/settings.local.json` exists, it must be readable and set neither
+# strategy_options nor redaction. Fail closed by swallowing hook input and
+# output on every failure, while always exiting 0.
 
 if [ "${ENTIRE_CAPTURE:-}" != "1" ]; then
   cat >/dev/null
@@ -21,6 +25,41 @@ case "$event" in
     exit 0
     ;;
 esac
+
+if ! root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." 2>/dev/null && pwd -P); then
+  cat >/dev/null
+  exit 0
+fi
+if [ -z "$root" ]; then
+  cat >/dev/null
+  exit 0
+fi
+
+settings="$root/.entire/settings.json"
+if [ ! -f "$settings" ] || [ ! -r "$settings" ] || ! grep -Eq '"push_sessions"[[:space:]]*:[[:space:]]*false' "$settings" 2>/dev/null; then
+  cat >/dev/null
+  exit 0
+fi
+
+rules="$root/.entire/redactors/family-story-secrets.yaml"
+if [ ! -f "$rules" ] || [ ! -r "$rules" ]; then
+  cat >/dev/null
+  exit 0
+fi
+
+local_settings="$root/.entire/settings.local.json"
+if [ -e "$local_settings" ]; then
+  if [ ! -r "$local_settings" ]; then
+    cat >/dev/null
+    exit 0
+  fi
+  grep -Eq '"(strategy_options|redaction)"' "$local_settings" 2>/dev/null
+  grep_status=$?
+  if [ "$grep_status" -eq 0 ] || [ "$grep_status" -gt 1 ]; then
+    cat >/dev/null
+    exit 0
+  fi
+fi
 
 in=$(mktemp "${TMPDIR:-/tmp}/entire-hook.XXXXXX" 2>/dev/null) || {
   cat >/dev/null
