@@ -13,9 +13,12 @@ type InvitationRow = {
   email: string;
   display_name: string | null;
   status: string;
+  expires_at: string;
+  token_hash: string;
   staged_token_hash?: string | null;
   staged_token_ciphertext?: string | null;
   staged_expires_at?: string | null;
+  staged_previous_status?: string | null;
 };
 
 const allowedProjectRefs = ['rpnvfmdaceodbcvysdra'];
@@ -176,7 +179,7 @@ export function createReaderInvitationsHandler(
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { data: invitationRows, error: readError } = await service.from('reader_invitations')
-            .select('id,created_by,email,display_name,status,staged_token_hash,staged_token_ciphertext,staged_expires_at')
+            .select('id,created_by,email,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status')
             .eq('id', body.invitationId).eq('created_by', user.id).maybeSingle();
           const invitation = invitationRows as InvitationRow | null;
           if (readError || !invitation || !['pending', 'expired', 'declined'].includes(invitation.status)) {
@@ -226,66 +229,130 @@ export function createReaderInvitationsHandler(
           }
           const delivery = await sendInvitationEmail(env, fetcher, invitation.email, link, invitation.display_name || invitation.email);
           if (delivery !== 'sent') {
-            if (delivery === 'rejected' && !reusedStage) {
-              await service.rpc('discard_staged_reader_invitation_resend', {
+            let discardSucceeded = false;
+            if (!reusedStage) {
+              try {
+                const { error: discardError } = await service.rpc('discard_staged_reader_invitation_resend', {
+                  caller_id: user.id,
+                  target_invitation_id: invitation.id,
+                  target_token_hash: tokenHash,
+                });
+                discardSucceeded = !discardError;
+              } catch {
+                discardSucceeded = false;
+              }
+            }
+            let latest: {
+              status?: string;
+              expires_at?: string;
+              token_hash?: string;
+              staged_token_hash?: string | null;
+              staged_expires_at?: string | null;
+              staged_previous_status?: string | null;
+            } | null = null;
+            let latestError = true;
+            try {
+              const result = await service.from('reader_invitations')
+                .select('status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
+                .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
+              latest = result.data;
+              latestError = !!result.error;
+            } catch {
+              latestError = true;
+            }
+            const restoredDeclined = discardSucceeded && invitation.status === 'declined' && latest?.status === 'declined';
+            if (!latestError && latest && (latest.status === 'cancelled' || latest.status === 'declined') && !restoredDeclined) {
+              return reply(409, { error: `The invitation was ${latest.status} while the email was being processed. Its link is no longer valid.` });
+            }
+            const now = Date.now();
+            const stagedLinkValid = !latestError && latest?.status === 'pending' && latest.staged_token_hash === tokenHash &&
+              !!latest.staged_expires_at && new Date(latest.staged_expires_at).getTime() > now;
+            const originalLinkValid = !latestError && latest?.status === 'pending' && latest.token_hash === invitation.token_hash &&
+              new Date(latest.expires_at ?? '').getTime() > now &&
+              (!latest.staged_token_hash || latest.staged_previous_status === 'pending');
+            if (originalLinkValid) {
+              let message = 'Couldn\'t resend the email. The earlier invite link still works.';
+              if (delivery === 'uncertain' && discardSucceeded) {
+                message += ' If this email does arrive, its link won\'t work.';
+              } else if (!reusedStage && !discardSucceeded && stagedLinkValid) {
+                message += ' If this email does arrive, its link will also work.';
+              }
+              return reply(502, { error: message });
+            }
+            if (reusedStage && stagedLinkValid) {
+              return reply(502, { error: 'Couldn\'t resend the email. The invite link from the earlier resend still works.' });
+            }
+            if (stagedLinkValid) {
+              return reply(502, { error: 'Couldn\'t resend the email. The link from this resend still works; try again from Readers to resend it.' });
+            }
+            const earlierExpired = invitation.status === 'expired' || latest?.status === 'expired' ||
+              new Date(invitation.expires_at).getTime() <= now ||
+              (!!latest?.expires_at && new Date(latest.expires_at).getTime() <= now);
+            if (!latestError && latest && (earlierExpired || restoredDeclined)) {
+              const reason = restoredDeclined
+                ? 'The earlier invite was declined'
+                : 'The earlier invite had expired';
+              return reply(502, { error: `Couldn't resend the email. ${reason}, so its link can't be used. Try again later.` });
+            }
+            return reply(502, { error: 'Couldn\'t resend the email, and we couldn\'t confirm which invite link works. Check Readers before retrying.' });
+          }
+          const finalizeResend = async () => {
+            try {
+              return await service.rpc('finalize_reader_invitation_resend', {
                 caller_id: user.id,
                 target_invitation_id: invitation.id,
                 target_token_hash: tokenHash,
               });
+            } catch {
+              return { data: null, error: true };
             }
-            const { data: latest, error: latestError } = await service.from('reader_invitations')
-              .select('status,expires_at,token_hash,staged_token_hash,staged_expires_at')
-              .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
-            if (!latestError && (latest?.status === 'cancelled' || latest?.status === 'declined')) {
-              return reply(409, { error: `The invitation was ${latest.status} while the email was being processed. Its link is no longer valid.` });
+          };
+          let finalized = await finalizeResend();
+          if (finalized.error || !finalized.data) finalized = await finalizeResend();
+          if (finalized.error || !finalized.data) {
+            let latest: {
+              status?: string;
+              accepted_by?: string | null;
+              expires_at?: string;
+              token_hash?: string;
+              staged_token_hash?: string | null;
+              staged_expires_at?: string | null;
+              staged_previous_status?: string | null;
+            } | null = null;
+            let latestError = true;
+            try {
+              const result = await service.from('reader_invitations')
+                .select('status,accepted_by,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
+                .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
+              latest = result.data;
+              latestError = !!result.error;
+            } catch {
+              latestError = true;
             }
-            const now = Date.now();
-            const candidateLinkValid = latest?.status === 'pending' && latest.staged_token_hash === tokenHash &&
-              !!latest.staged_expires_at && new Date(latest.staged_expires_at).getTime() > now;
-            const currentLinkValid = latest?.status === 'pending' && latest.token_hash === tokenHash &&
-              new Date(latest.expires_at).getTime() > now;
-            if (delivery === 'uncertain') {
-              if (candidateLinkValid) {
-                return reply(502, { error: 'We couldn’t confirm whether the email was delivered. The same invitation link is saved; retry from Readers to resend it.' });
-              }
-              if (currentLinkValid) {
-                return reply(502, { error: 'We couldn’t confirm whether the email was delivered. The invitation link is still valid; check Readers before retrying.' });
-              }
-              return reply(502, { error: 'We couldn’t confirm whether the email was delivered or whether its link is still valid. Check Readers before retrying.' });
-            }
-            if (candidateLinkValid) {
-              return reply(502, { error: 'The email provider rejected this attempt. The saved invitation link remains available; retry from Readers to use the same link.' });
-            }
-            if (currentLinkValid) {
-              return reply(502, { error: 'The email provider rejected the invitation. The existing link remains valid; try again later.' });
-            }
-            return reply(502, { error: 'The email provider rejected the invitation and there is no active link. You can retry from Readers.' });
-          }
-          const { data: expiresAt, error } = await service.rpc('finalize_reader_invitation_resend', {
-            caller_id: user.id,
-            target_invitation_id: invitation.id,
-            target_token_hash: tokenHash,
-          });
-          if (error || !expiresAt) {
-            const { data: latest, error: latestError } = await service.from('reader_invitations')
-              .select('status,accepted_by,expires_at,token_hash,staged_token_hash,staged_expires_at')
-              .eq('id', invitation.id).eq('created_by', user.id).maybeSingle();
             if (!latestError && latest?.status === 'accepted' && latest.accepted_by) {
               return reply(200, { ok: true, expiresAt: latest.expires_at });
             }
-            if (!latestError && (latest?.status === 'cancelled' || latest?.status === 'declined')) {
+            if (!latestError && latest && (latest.status === 'cancelled' || latest.status === 'declined')) {
               return reply(409, { error: `The email was sent, but this invitation was ${latest.status} before the resend finished. Its link was invalidated.` });
             }
             const now = Date.now();
-            const currentLinkValid = latest?.status === 'pending' && latest.token_hash === tokenHash &&
-              new Date(latest.expires_at).getTime() > now;
+            const finalizedLinkValid = latest?.status === 'pending' && latest.token_hash === tokenHash &&
+              new Date(latest.expires_at ?? '').getTime() > now;
             const stagedLinkValid = latest?.status === 'pending' && latest.staged_token_hash === tokenHash &&
-              !!latest.staged_expires_at && new Date(latest.staged_expires_at).getTime() > now;
-            if (currentLinkValid) return reply(200, { ok: true, expiresAt: latest.expires_at });
-            if (stagedLinkValid) return reply(502, { error: 'The email was sent and its link is still valid. The resend is still being saved; retry from Readers if needed.' });
-            return reply(502, { error: 'The email was sent, but we could not confirm whether its link is still valid. Check Readers before retrying.' });
+              !!latest.staged_expires_at && new Date(latest.staged_expires_at ?? '').getTime() > now;
+            if (finalizedLinkValid && latest) return reply(200, { ok: true, expiresAt: latest.expires_at });
+            if (stagedLinkValid) {
+              const earlierLinkValid = !!latest && invitation.status === 'pending' && latest.status === 'pending' &&
+                latest.token_hash === invitation.token_hash &&
+                new Date(invitation.expires_at).getTime() > now &&
+                new Date(latest.expires_at ?? '').getTime() > now &&
+                (!latest.staged_token_hash || latest.staged_previous_status === 'pending');
+              const earlierLinkClause = earlierLinkValid ? ' The earlier invite link also still works.' : '';
+              return reply(502, { error: `The email was sent and its link works, but we couldn\'t finish updating the invite.${earlierLinkClause} Resending from Readers reuses the same link and finishes the update.` });
+            }
+            return reply(502, { error: 'The email was sent, but we couldn\'t confirm whether its link works. Check Readers before retrying.' });
           }
-          return reply(200, { ok: true, expiresAt });
+          return reply(200, { ok: true, expiresAt: finalized.data });
         }
         case 'cancel': {
           if (typeof body.invitationId !== 'string' || !uuidPattern.test(body.invitationId)) {

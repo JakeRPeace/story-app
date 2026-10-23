@@ -28,8 +28,10 @@ expects eleven helpers after 0011.
 
 `reader-invitations.sql` checks invitation lifecycle and active Parent
 authorization, Bookshelf-scoped acceptance, token rejection and retry
-idempotency, invitation-row privacy, denied client writes, and Parent-scoped
-Reader listing. It runs in a transaction and rolls back its fixtures.
+idempotency, resend staging/finalization/discard behavior (including token
+acceptance while staged, reused-stage protection, and expired-state restoration),
+invitation-row privacy, denied client writes, and Parent-scoped Reader listing.
+It runs in a transaction and rolls back its fixtures.
 
 `parent-setup.sql` covers private profile reads/updates, the atomic Child and
 Bookshelf creation RPC, contextual Child visibility, rejection before profile

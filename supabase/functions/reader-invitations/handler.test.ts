@@ -31,19 +31,36 @@ const baseEnvironment = {
 
 type RpcCall = { name: string; args: Record<string, unknown> };
 type CapturedCall = { url: string; method: string; body?: string };
+type FakeInvitationState = {
+  status: string;
+  expires_at: string;
+  token_hash: string;
+  staged_token_hash: string | null;
+  staged_token_ciphertext: string | null;
+  staged_expires_at: string | null;
+  staged_previous_status: string | null;
+  accepted_by: string | null;
+};
 type FakeOptions = {
   action: string;
   authStatus?: number;
   ownsBookshelf?: boolean;
   resendStatus?: number;
+  resendNetworkError?: boolean;
   invitationEmail?: string;
   failedRpcs?: string[];
+  failedRpcAttempts?: Record<string, number>;
+  initialInvitationState?: Partial<FakeInvitationState>;
+  initialStagedSendCount?: number;
+  commitOnFinalizeFailure?: boolean;
 };
 type FakeApi = {
   fetcher: typeof fetch;
   calls: CapturedCall[];
   rpcCalls: RpcCall[];
   resendCalls: Array<{ body: Record<string, unknown>; rawBody: string }>;
+  invitationReadStates: FakeInvitationState[];
+  invitationState: FakeInvitationState;
   unexpectedUrls: string[];
   globalFetchCalls: string[];
 };
@@ -72,11 +89,23 @@ function makeFakeApi(options: FakeOptions): FakeApi {
   const calls: CapturedCall[] = [];
   const rpcCalls: RpcCall[] = [];
   const resendCalls: Array<{ body: Record<string, unknown>; rawBody: string }> = [];
+  const invitationReadStates: FakeInvitationState[] = [];
   const unexpectedUrls: string[] = [];
   const globalFetchCalls: string[] = [];
   let createdTokenHash: string | null = null;
-  let stagedArgs: Record<string, unknown> | null = null;
-  let discardedStage = false;
+  const invitationState: FakeInvitationState = {
+    status: options.initialInvitationState?.status ?? 'pending',
+    expires_at: options.initialInvitationState?.expires_at ?? invitationExpiry,
+    token_hash: options.initialInvitationState?.token_hash ?? 'f'.repeat(64),
+    staged_token_hash: options.initialInvitationState?.staged_token_hash ?? null,
+    staged_token_ciphertext: options.initialInvitationState?.staged_token_ciphertext ?? null,
+    staged_expires_at: options.initialInvitationState?.staged_expires_at ?? null,
+    staged_previous_status: options.initialInvitationState?.staged_previous_status ?? null,
+    accepted_by: options.initialInvitationState?.accepted_by ?? null,
+  };
+  let stagedSendCount = options.initialStagedSendCount ?? (invitationState.staged_token_hash ? 1 : 0);
+  let finalizeAttempts = 0;
+  const remainingFailures = new Map(Object.entries(options.failedRpcAttempts ?? {}));
   const callerId = options.action === 'accept' || options.action === 'decline' ? readerId : parentId;
   const callerEmail = options.action === 'accept' || options.action === 'decline'
     ? inviteeEmail
@@ -109,7 +138,14 @@ function makeFakeApi(options: FakeOptions): FakeApi {
       const name = url.pathname.slice('/rest/v1/rpc/'.length);
       const args = JSON.parse(rawBody || '{}') as Record<string, unknown>;
       rpcCalls.push({ name, args });
-      if (options.failedRpcs?.includes(name)) {
+      if (name === 'finalize_reader_invitation_resend') finalizeAttempts += 1;
+      const failureCount = Number(remainingFailures.get(name) ?? 0);
+      const alwaysFail = options.failedRpcs?.includes(name) === true;
+      if (alwaysFail || failureCount > 0) {
+        if (failureCount > 0) remainingFailures.set(name, failureCount - 1);
+        if (name === 'finalize_reader_invitation_resend' && finalizeAttempts === 1 && options.commitOnFinalizeFailure) {
+          commitFinalizedInvitation();
+        }
         return jsonResponse({ code: '42501', message: 'Synthetic RPC denial' }, 400);
       }
       if (name === 'create_reader_invitation') {
@@ -117,22 +153,49 @@ function makeFakeApi(options: FakeOptions): FakeApi {
         return jsonResponse([{ invitation_id: invitationId, expires_at: invitationExpiry }]);
       }
       if (name === 'stage_reader_invitation_resend') {
-        stagedArgs = args;
-        discardedStage = false;
+        if (invitationState.staged_token_hash && invitationState.staged_token_ciphertext &&
+          invitationState.staged_expires_at && new Date(invitationState.staged_expires_at).getTime() > Date.now()) {
+          stagedSendCount += 1;
+          return jsonResponse([{
+            email: inviteeEmail,
+            display_name: displayName,
+            staged_token_hash: invitationState.staged_token_hash,
+            staged_token_ciphertext: invitationState.staged_token_ciphertext,
+            staged_expires_at: invitationState.staged_expires_at,
+            reused: true,
+          }]);
+        }
+        invitationState.staged_token_hash = String(args.target_token_hash);
+        invitationState.staged_token_ciphertext = String(args.target_token_ciphertext);
+        invitationState.staged_expires_at = invitationExpiry;
+        invitationState.staged_previous_status = invitationState.status;
+        invitationState.status = 'pending';
+        stagedSendCount = 1;
         return jsonResponse([{
           email: inviteeEmail,
           display_name: displayName,
-          staged_token_hash: args.target_token_hash,
-          staged_token_ciphertext: args.target_token_ciphertext,
-          staged_expires_at: invitationExpiry,
+          staged_token_hash: invitationState.staged_token_hash,
+          staged_token_ciphertext: invitationState.staged_token_ciphertext,
+          staged_expires_at: invitationState.staged_expires_at,
           reused: false,
         }]);
       }
       if (name === 'discard_staged_reader_invitation_resend') {
-        discardedStage = true;
+        if (invitationState.staged_token_hash !== args.target_token_hash || stagedSendCount !== 1) {
+          return jsonResponse({ code: '42501', message: 'Synthetic RPC denial' }, 400);
+        }
+        invitationState.status = invitationState.staged_previous_status ?? 'pending';
+        invitationState.staged_token_hash = null;
+        invitationState.staged_token_ciphertext = null;
+        invitationState.staged_expires_at = null;
+        invitationState.staged_previous_status = null;
+        stagedSendCount = 0;
         return new Response(null, { status: 204 });
       }
-      if (name === 'finalize_reader_invitation_resend') return jsonResponse(invitationExpiry);
+      if (name === 'finalize_reader_invitation_resend') {
+        if (invitationState.token_hash !== args.target_token_hash) commitFinalizedInvitation();
+        return jsonResponse(invitationState.expires_at);
+      }
       if (name === 'list_bookshelf_readers') return jsonResponse([]);
       if ([
         'cancel_reader_invitation', 'decline_reader_invitation', 'remove_bookshelf_reader',
@@ -146,15 +209,14 @@ function makeFakeApi(options: FakeOptions): FakeApi {
     if (url.origin === supabaseUrl && url.pathname === '/rest/v1/reader_invitations' && method === 'GET') {
       const selected = url.searchParams.get('select') ?? '';
       if (options.action === 'resend' && selected.includes('created_by')) {
+        const snapshot = { ...invitationState };
+        invitationReadStates.push(snapshot);
         return jsonResponse({
           id: invitationId,
           created_by: parentId,
           email: inviteeEmail,
           display_name: displayName,
-          status: 'pending',
-          staged_token_hash: null,
-          staged_token_ciphertext: null,
-          staged_expires_at: null,
+          ...snapshot,
         });
       }
       if (options.action === 'accept') {
@@ -183,23 +245,15 @@ function makeFakeApi(options: FakeOptions): FakeApi {
         });
       }
       if (options.action === 'resend') {
-        const originalHash = 'f'.repeat(64);
-        return jsonResponse(discardedStage
-          ? {
-            status: 'pending', expires_at: invitationExpiry, token_hash: originalHash,
-            staged_token_hash: null, staged_expires_at: null,
-          }
-          : {
-            status: 'pending', expires_at: invitationExpiry, token_hash: originalHash,
-            staged_token_hash: stagedArgs?.target_token_hash,
-            staged_expires_at: invitationExpiry,
-          });
+        invitationReadStates.push({ ...invitationState });
+        return jsonResponse({ ...invitationState });
       }
       return jsonResponse(null);
     }
 
     if (url.origin === 'https://api.resend.com' && url.pathname === '/emails' && method === 'POST') {
       resendCalls.push({ body: JSON.parse(rawBody || '{}'), rawBody });
+      if (options.resendNetworkError) throw new Error('Synthetic Resend network failure');
       return jsonResponse({ id: 'synthetic-email-id' }, options.resendStatus ?? 200);
     }
 
@@ -207,7 +261,20 @@ function makeFakeApi(options: FakeOptions): FakeApi {
     throw new Error('Unexpected synthetic request to ' + url.toString());
   };
 
-  return { fetcher, calls, rpcCalls, resendCalls, unexpectedUrls, globalFetchCalls };
+  function commitFinalizedInvitation() {
+    if (invitationState.staged_token_hash) {
+      invitationState.token_hash = invitationState.staged_token_hash;
+      invitationState.expires_at = invitationState.staged_expires_at ?? invitationState.expires_at;
+      invitationState.staged_token_hash = null;
+      invitationState.staged_token_ciphertext = null;
+      invitationState.staged_expires_at = null;
+      invitationState.staged_previous_status = null;
+      invitationState.status = 'pending';
+      stagedSendCount = 0;
+    }
+  }
+
+  return { fetcher, calls, rpcCalls, resendCalls, invitationReadStates, invitationState, unexpectedUrls, globalFetchCalls };
 }
 
 async function runHandler(
@@ -308,13 +375,73 @@ async function assertTokenNotLeaked(result: InvocationResult, token: string) {
   for (const call of result.rpcCalls) {
     for (const [key, value] of Object.entries(call.args)) {
       if (key === 'target_token_hash') {
-        assertEquals(value, tokenHash, 'Only the SHA-256 token hash may appear as the token RPC argument');
+        if (call.name === 'stage_reader_invitation_resend' && value !== tokenHash) {
+          assert(/^[0-9a-f]{64}$/.test(String(value)), 'A raced stage may supply a separate SHA-256 token hash');
+          assert(value !== token, 'The stage RPC must never receive the raw invitation token');
+        } else {
+          assertEquals(value, tokenHash, 'Only the SHA-256 token hash may appear as the token RPC argument');
+        }
       } else {
         const serialized = JSON.stringify(value);
         assert(!serialized.includes(token), `Raw token leaked in ${call.name}.${key}`);
       }
     }
   }
+}
+
+async function encryptFixtureToken(token: string): Promise<string> {
+  const keyBytes = Uint8Array.from('a'.repeat(64).match(/../g)!.map((byte) => Number.parseInt(byte, 16)));
+  const key = await crypto.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt']);
+  const iv = new Uint8Array(12).fill(42);
+  const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token));
+  const toHex = (bytes: Uint8Array) => [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${toHex(iv)}.${toHex(new Uint8Array(ciphertext))}`;
+}
+
+async function assertResendFailure(result: InvocationResult, expectedError: string, token: string) {
+  assertEquals(result.status, 502);
+  assertEquals(result.responseBody, JSON.stringify({ error: expectedError }));
+  assert(!result.responseBody.toLowerCase().includes('no active link'));
+  await assertResendResponsePrivacy(result, token);
+}
+
+async function assertResendResponsePrivacy(result: InvocationResult, token: string) {
+  assert(!result.responseBody.toLowerCase().includes('no active link'));
+  assert(!result.responseBody.includes(token));
+  assert(!result.responseBody.includes(inviteeEmail));
+  assert(!result.responseBody.includes(displayName));
+  assert(!result.logs.join('\n').includes(token));
+  assert(!result.logs.join('\n').includes(inviteeEmail));
+  assert(!result.logs.join('\n').includes(displayName));
+  for (const call of result.rpcCalls) {
+    const serialized = JSON.stringify(call.args);
+    assert(!serialized.includes(token), `Raw token leaked in ${call.name} RPC args`);
+    assert(!serialized.includes(inviteeEmail), `Invitee email leaked in ${call.name} RPC args`);
+    assert(!serialized.includes(displayName), `Display name leaked in ${call.name} RPC args`);
+  }
+  await assertTokenNotLeaked(result, token);
+}
+
+function resendRpcNames(result: InvocationResult): string[] {
+  return result.rpcCalls.map((call) => call.name);
+}
+
+async function assertDiscardUsesTokenHash(result: InvocationResult, token: string) {
+  const discard = result.rpcCalls.find((call) => call.name === 'discard_staged_reader_invitation_resend');
+  assert(discard, 'Expected the new staged token to be discarded');
+  assertEquals(discard.args.target_token_hash, await hashToken(token));
+}
+
+function latestInvitationRead(result: InvocationResult): FakeInvitationState {
+  assertEquals(result.invitationReadStates.length, 2, 'Expected the initial read and post-failure re-read');
+  return result.invitationReadStates[result.invitationReadStates.length - 1];
+}
+
+function assertOriginalInviteStillWorks(result: InvocationResult) {
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'pending');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assert(new Date(latest.expires_at).getTime() > Date.now(), 'The original invitation must remain unexpired');
 }
 
 Deno.test('Reader invitation send creates a hashed token and delivers through the injected fetcher', async () => {
@@ -400,25 +527,211 @@ Deno.test('Reader invitation resend stages, sends, and finalizes the replacement
   await assertTokenNotLeaked(result, token);
 });
 
-Deno.test('Reader invitation resend retains its staged link after an uncertain provider failure', async () => {
-  const result = await runHandler({ action: 'resend', invitationId },
-    { action: 'resend', resendStatus: 500 }, { authorization: 'Bearer synthetic-user-jwt' });
-  assertEquals(result.status, 502);
-  const token = invitationTokenFromResend(result);
-  assert(result.rpcCalls.some((call) => call.name === 'stage_reader_invitation_resend'));
-  assert(!result.rpcCalls.some((call) => call.name === 'discard_staged_reader_invitation_resend'));
-  assert(!result.rpcCalls.some((call) => call.name === 'finalize_reader_invitation_resend'));
-  await assertTokenNotLeaked(result, token);
-});
-
-Deno.test('Reader invitation resend discards a new stage after provider rejection', async () => {
+Deno.test('Reader invitation resend rejection discards the new stage and keeps the original link', async () => {
   const result = await runHandler({ action: 'resend', invitationId },
     { action: 'resend', resendStatus: 422 }, { authorization: 'Bearer synthetic-user-jwt' });
-  assertEquals(result.status, 502);
   const token = invitationTokenFromResend(result);
-  assert(result.rpcCalls.some((call) => call.name === 'discard_staged_reader_invitation_resend'));
-  assert(!result.rpcCalls.some((call) => call.name === 'finalize_reader_invitation_resend'));
-  await assertTokenNotLeaked(result, token);
+  await assertResendFailure(result, 'Couldn\'t resend the email. The earlier invite link still works.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
+  await assertDiscardUsesTokenHash(result, token);
+  assertOriginalInviteStillWorks(result);
+  assertEquals(latestInvitationRead(result).staged_token_hash, null);
+});
+
+Deno.test('Reader invitation resend network failure discards the new stage and says its link will not work', async () => {
+  const result = await runHandler({ action: 'resend', invitationId },
+    { action: 'resend', resendNetworkError: true }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'Couldn\'t resend the email. The earlier invite link still works. If this email does arrive, its link won\'t work.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
+  await assertDiscardUsesTokenHash(result, token);
+  assertOriginalInviteStillWorks(result);
+  assertEquals(latestInvitationRead(result).staged_token_hash, null);
+});
+
+Deno.test('Reader invitation resend 500 failure discards the new stage and says its link will not work', async () => {
+  const result = await runHandler({ action: 'resend', invitationId },
+    { action: 'resend', resendStatus: 500 }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'Couldn\'t resend the email. The earlier invite link still works. If this email does arrive, its link won\'t work.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
+  await assertDiscardUsesTokenHash(result, token);
+  assertOriginalInviteStillWorks(result);
+  assertEquals(latestInvitationRead(result).staged_token_hash, null);
+});
+
+Deno.test('Reader invitation resend rejection reports both links when discarding the new stage fails', async () => {
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', resendStatus: 422,
+    failedRpcAttempts: { discard_staged_reader_invitation_resend: 1 },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'Couldn\'t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
+  await assertDiscardUsesTokenHash(result, token);
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'pending');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assertEquals(latest.staged_token_hash, await hashToken(token));
+  assert(new Date(latest.staged_expires_at ?? '').getTime() > Date.now());
+});
+
+Deno.test('Reader invitation resend reused-stage rejection preserves the earlier resend link', async () => {
+  const token = 'e'.repeat(64);
+  const tokenHash = await hashToken(token);
+  const originalExpiredAt = new Date(Date.now() - 60_000).toISOString();
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', resendStatus: 422,
+    initialInvitationState: {
+      status: 'pending',
+      expires_at: originalExpiredAt,
+      token_hash: 'f'.repeat(64),
+      staged_token_hash: tokenHash,
+      staged_token_ciphertext: await encryptFixtureToken(token),
+      staged_expires_at: invitationExpiry,
+      staged_previous_status: 'expired',
+    },
+    initialStagedSendCount: 1,
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const deliveredToken = invitationTokenFromResend(result);
+  assertEquals(deliveredToken, token);
+  await assertResendFailure(result, 'Couldn\'t resend the email. The invite link from the earlier resend still works.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend']);
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'pending');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assert(new Date(latest.expires_at).getTime() < Date.now());
+  assertEquals(latest.staged_token_hash, tokenHash);
+  assert(new Date(latest.staged_expires_at ?? '').getTime() > Date.now());
+  assertEquals(latest.staged_previous_status, 'expired');
+});
+
+Deno.test('Reader invitation resend rejection restores an expired invitation', async () => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', resendStatus: 422,
+    initialInvitationState: { status: 'expired', expires_at: expiredAt, token_hash: 'f'.repeat(64) },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'Couldn\'t resend the email. The earlier invite had expired, so its link can\'t be used. Try again later.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
+  await assertDiscardUsesTokenHash(result, token);
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'expired');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assert(new Date(latest.expires_at).getTime() < Date.now());
+  assertEquals(latest.staged_token_hash, null);
+});
+
+Deno.test('Reader invitation resend rejection restores a declined invitation', async () => {
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', resendStatus: 422,
+    initialInvitationState: { status: 'declined', token_hash: 'f'.repeat(64) },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'Couldn\'t resend the email. The earlier invite was declined, so its link can\'t be used. Try again later.', token);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
+  await assertDiscardUsesTokenHash(result, token);
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'declined');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assertEquals(latest.staged_token_hash, null);
+});
+
+Deno.test('Reader invitation resend finalize failure twice keeps both valid links and does not discard', async () => {
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', failedRpcAttempts: { finalize_reader_invitation_resend: 2 },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'The email was sent and its link works, but we couldn\'t finish updating the invite. The earlier invite link also still works. Resending from Readers reuses the same link and finishes the update.', token);
+  assertEquals(resendRpcNames(result), [
+    'stage_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+  ]);
+  const stagedHash = await hashToken(token);
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'pending');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assert(new Date(latest.expires_at).getTime() > Date.now());
+  assertEquals(latest.staged_token_hash, stagedHash);
+  assert(new Date(latest.staged_expires_at ?? '').getTime() > Date.now());
+  assertEquals(latest.staged_previous_status, 'pending');
+  assertEquals(result.invitationState.staged_token_hash, stagedHash);
+  assert(!result.rpcCalls.some((call) => call.name === 'discard_staged_reader_invitation_resend'));
+});
+
+Deno.test('Reader invitation resend finalize failure does not claim an expired earlier link still works', async () => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+    initialInvitationState: { status: 'expired', expires_at: expiredAt, token_hash: 'f'.repeat(64) },
+    failedRpcAttempts: { finalize_reader_invitation_resend: 2 },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  await assertResendFailure(result,
+    'The email was sent and its link works, but we couldn\'t finish updating the invite. Resending from Readers reuses the same link and finishes the update.', token);
+  assertEquals(resendRpcNames(result), [
+    'stage_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+  ]);
+  const latest = latestInvitationRead(result);
+  assertEquals(latest.status, 'pending');
+  assertEquals(latest.token_hash, 'f'.repeat(64));
+  assert(new Date(latest.expires_at).getTime() < Date.now());
+  assertEquals(latest.staged_token_hash, await hashToken(token));
+  assert(new Date(latest.staged_expires_at ?? '').getTime() > Date.now());
+  assertEquals(latest.staged_previous_status, 'expired');
+  assert(!result.rpcCalls.some((call) => call.name === 'discard_staged_reader_invitation_resend'));
+});
+
+Deno.test('Reader invitation resend finalize retry succeeds after one failure', async () => {
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', failedRpcAttempts: { finalize_reader_invitation_resend: 1 },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  assertEquals(result.status, 200);
+  assertEquals(parsedBody(result), { ok: true, expiresAt: invitationExpiry });
+  assertEquals(resendRpcNames(result), [
+    'stage_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+  ]);
+  assertEquals(result.invitationState.token_hash, await hashToken(token));
+  assertEquals(result.invitationState.staged_token_hash, null);
+  assert(!result.rpcCalls.some((call) => call.name === 'discard_staged_reader_invitation_resend'));
+  await assertResendResponsePrivacy(result, token);
+});
+
+Deno.test('Reader invitation resend finalize retry accepts a committed staged hash after two failures', async () => {
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+    failedRpcAttempts: { finalize_reader_invitation_resend: 2 },
+    commitOnFinalizeFailure: true,
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const token = invitationTokenFromResend(result);
+  assertEquals(result.status, 200);
+  assertEquals(parsedBody(result), { ok: true, expiresAt: invitationExpiry });
+  assertEquals(resendRpcNames(result), [
+    'stage_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+    'finalize_reader_invitation_resend',
+  ]);
+  const stagedHash = await hashToken(token);
+  assertEquals(result.invitationState.token_hash, stagedHash);
+  assertEquals(result.invitationState.status, 'pending');
+  assertEquals(result.invitationState.staged_token_hash, null);
+  assert(!result.rpcCalls.some((call) => call.name === 'discard_staged_reader_invitation_resend'));
+  assertEquals(result.invitationReadStates.length, 2);
+  assertEquals(result.invitationReadStates[1].token_hash, stagedHash);
+  await assertResendResponsePrivacy(result, token);
 });
 
 Deno.test('Reader invitation accept succeeds with a hashed token', async () => {

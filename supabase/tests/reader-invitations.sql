@@ -19,7 +19,11 @@ VALUES
   ('00000000-0000-4000-8000-00000000070b', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'cancelled-reader@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Cancelled Reader"}', now(), now()),
   ('00000000-0000-4000-8000-00000000070c', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'remove-reader@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Removed Reader"}', now(), now()),
   ('00000000-0000-4000-8000-00000000070d', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'resend-reader@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Resend Reader"}', now(), now()),
-  ('00000000-0000-4000-8000-00000000070e', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'discard-reader@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Discard Reader"}', now(), now())
+  ('00000000-0000-4000-8000-00000000070e', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'discard-reader@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Discard Reader"}', now(), now()),
+  ('00000000-0000-4000-8000-00000000070f', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'discarded-resend@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Discarded Resend Reader"}', now(), now()),
+  ('00000000-0000-4000-8000-000000000713', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'staged-original@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Staged Original Reader"}', now(), now()),
+  ('00000000-0000-4000-8000-000000000714', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'staged-token@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Staged Token Reader"}', now(), now()),
+  ('00000000-0000-4000-8000-000000000715', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'expired-resend@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Expired Resend Reader"}', now(), now())
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.bookshelves (id, owner_id, child_name)
@@ -313,6 +317,182 @@ BEGIN
     encode(sha256(convert_to('synthetic-discard-old-token', 'UTF8')), 'hex'),
     '00000000-0000-4000-8000-00000000070e', 'discard-reader@example.com');
   RAISE NOTICE 'PASS resend rotates token after finalize and discard preserves the old token';
+END $$;
+
+DO $$
+DECLARE
+  v_invitation_id uuid;
+  v_denied boolean := false;
+  v_affected integer;
+  v_original_hash text := encode(sha256(convert_to('synthetic-discard-safety-original', 'UTF8')), 'hex');
+  v_discarded_hash text := encode(sha256(convert_to('synthetic-discard-safety-staged', 'UTF8')), 'hex');
+BEGIN
+  SELECT cr.invitation_id INTO v_invitation_id
+  FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
+    'discarded-resend@example.com', 'Synthetic Discarded Resend Reader', ARRAY['00000000-0000-4000-8000-000000000711'::uuid],
+    v_original_hash) AS cr;
+  PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+    v_discarded_hash, 'synthetic-discard-safety-ciphertext');
+  PERFORM public.discard_staged_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+    v_discarded_hash);
+
+  BEGIN
+    PERFORM public.accept_reader_invitation(v_discarded_hash,
+      '00000000-0000-4000-8000-00000000070f', 'discarded-resend@example.com');
+  EXCEPTION WHEN SQLSTATE '42501' THEN v_denied := true;
+  END;
+  IF NOT v_denied OR EXISTS (SELECT 1 FROM public.bookshelf_members
+      WHERE user_id = '00000000-0000-4000-8000-00000000070f') THEN
+    RAISE EXCEPTION 'A discarded resend token must be rejected without creating membership';
+  END IF;
+
+  v_affected := public.accept_reader_invitation(v_original_hash,
+    '00000000-0000-4000-8000-00000000070f', 'discarded-resend@example.com');
+  IF v_affected <> 1
+     OR (SELECT count(*) FROM public.bookshelf_members
+       WHERE user_id = '00000000-0000-4000-8000-00000000070f') <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.bookshelf_members
+       WHERE user_id = '00000000-0000-4000-8000-00000000070f'
+         AND bookshelf_id = '00000000-0000-4000-8000-000000000711'
+         AND role = 'reader' AND status = 'active') THEN
+    RAISE EXCEPTION 'The original token must accept and create exactly the selected membership';
+  END IF;
+  RAISE NOTICE 'PASS discarded resend token is rejected and the original token still accepts';
+END $$;
+
+DO $$
+DECLARE
+  v_original_invitation uuid;
+  v_staged_invitation uuid;
+  v_affected integer;
+  v_original_hash text := encode(sha256(convert_to('synthetic-while-staged-original', 'UTF8')), 'hex');
+  v_original_invite_staged_hash text := encode(sha256(convert_to('synthetic-while-staged-original-next', 'UTF8')), 'hex');
+  v_second_original_hash text := encode(sha256(convert_to('synthetic-while-staged-second-original', 'UTF8')), 'hex');
+  v_staged_hash text := encode(sha256(convert_to('synthetic-while-staged-usable', 'UTF8')), 'hex');
+BEGIN
+  SELECT cr.invitation_id INTO v_original_invitation
+  FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
+    'staged-original@example.com', 'Synthetic Staged Original Reader', ARRAY['00000000-0000-4000-8000-000000000712'::uuid],
+    v_original_hash) AS cr;
+  PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_original_invitation,
+    v_original_invite_staged_hash, 'synthetic-original-stage-ciphertext');
+  IF (SELECT token_hash FROM public.reader_invitations WHERE id = v_original_invitation) <> v_original_hash
+     OR (SELECT staged_token_hash FROM public.reader_invitations WHERE id = v_original_invitation) <> v_original_invite_staged_hash THEN
+    RAISE EXCEPTION 'Staging must preserve the original token hash until finalize';
+  END IF;
+  v_affected := public.accept_reader_invitation(v_original_hash,
+    '00000000-0000-4000-8000-000000000713', 'staged-original@example.com');
+  IF v_affected <> 1
+     OR (SELECT count(*) FROM public.bookshelf_members
+       WHERE user_id = '00000000-0000-4000-8000-000000000713') <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.bookshelf_members
+       WHERE user_id = '00000000-0000-4000-8000-000000000713'
+         AND bookshelf_id = '00000000-0000-4000-8000-000000000712'
+         AND role = 'reader' AND status = 'active') THEN
+    RAISE EXCEPTION 'The original pending token must remain usable while a resend is staged';
+  END IF;
+
+  SELECT cr.invitation_id INTO v_staged_invitation
+  FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
+    'staged-token@example.com', 'Synthetic Staged Token Reader', ARRAY['00000000-0000-4000-8000-000000000711'::uuid],
+    v_second_original_hash) AS cr;
+  PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_staged_invitation,
+    v_staged_hash, 'synthetic-staged-token-ciphertext');
+  v_affected := public.accept_reader_invitation(v_staged_hash,
+    '00000000-0000-4000-8000-000000000714', 'staged-token@example.com');
+  IF v_affected <> 1
+     OR (SELECT count(*) FROM public.bookshelf_members
+       WHERE user_id = '00000000-0000-4000-8000-000000000714') <> 1
+     OR NOT EXISTS (SELECT 1 FROM public.bookshelf_members
+       WHERE user_id = '00000000-0000-4000-8000-000000000714'
+         AND bookshelf_id = '00000000-0000-4000-8000-000000000711'
+         AND role = 'reader' AND status = 'active') THEN
+    RAISE EXCEPTION 'The staged pending token must be usable before finalize';
+  END IF;
+  RAISE NOTICE 'PASS while a resend is staged the original and staged tokens both stay usable';
+END $$;
+
+DO $$
+DECLARE
+  v_invitation_id uuid;
+  v_first_hash text := encode(sha256(convert_to('synthetic-reused-stage-first', 'UTF8')), 'hex');
+  v_second_hash text := encode(sha256(convert_to('synthetic-reused-stage-second', 'UTF8')), 'hex');
+  v_returned_hash text;
+  v_reused boolean;
+  v_denied boolean := false;
+BEGIN
+  SELECT cr.invitation_id INTO v_invitation_id
+  FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
+    'reused-stage@example.com', 'Synthetic Reused Stage Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
+    encode(sha256(convert_to('synthetic-reused-stage-original', 'UTF8')), 'hex')) AS cr;
+  PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+    v_first_hash, 'synthetic-reused-stage-first-ciphertext');
+  SELECT staged_token_hash, reused INTO v_returned_hash, v_reused
+  FROM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+    v_second_hash, 'synthetic-reused-stage-second-ciphertext');
+  IF NOT v_reused OR v_returned_hash <> v_first_hash
+     OR (SELECT staged_send_count FROM public.reader_invitations WHERE id = v_invitation_id) <> 2 THEN
+    RAISE EXCEPTION 'The second resend stage must reuse the first token and increment its send count';
+  END IF;
+
+  BEGIN
+    PERFORM public.discard_staged_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+      v_first_hash);
+  EXCEPTION WHEN SQLSTATE '42501' THEN v_denied := true;
+  END;
+  IF NOT v_denied
+     OR (SELECT staged_token_hash FROM public.reader_invitations WHERE id = v_invitation_id) <> v_first_hash
+     OR (SELECT staged_send_count FROM public.reader_invitations WHERE id = v_invitation_id) <> 2 THEN
+    RAISE EXCEPTION 'A reused staged token must not be discarded';
+  END IF;
+  RAISE NOTICE 'PASS a reused resend stage cannot be discarded';
+END $$;
+
+DO $$
+DECLARE v_invitation_id uuid;
+BEGIN
+  SELECT cr.invitation_id INTO v_invitation_id
+  FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
+    'expired-resend@example.com', 'Synthetic Expired Resend Reader', ARRAY['00000000-0000-4000-8000-000000000712'::uuid],
+    encode(sha256(convert_to('synthetic-expired-resend-original', 'UTF8')), 'hex')) AS cr;
+END $$;
+
+RESET ROLE;
+UPDATE public.reader_invitations
+SET status = 'expired', expires_at = now() - interval '1 minute'
+WHERE created_by = '00000000-0000-4000-8000-000000000701' AND email = 'expired-resend@example.com';
+SET LOCAL ROLE service_role;
+SET LOCAL request.jwt.claims = '{"role":"service_role"}';
+
+DO $$
+DECLARE
+  v_invitation_id uuid;
+  v_original_hash text := encode(sha256(convert_to('synthetic-expired-resend-original', 'UTF8')), 'hex');
+  v_staged_hash text := encode(sha256(convert_to('synthetic-expired-resend-staged', 'UTF8')), 'hex');
+  v_denied boolean := false;
+BEGIN
+  SELECT id INTO v_invitation_id FROM public.reader_invitations
+  WHERE created_by = '00000000-0000-4000-8000-000000000701' AND email = 'expired-resend@example.com';
+  PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+    v_staged_hash, 'synthetic-expired-resend-ciphertext');
+  PERFORM public.discard_staged_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
+    v_staged_hash);
+  IF (SELECT status FROM public.reader_invitations WHERE id = v_invitation_id) <> 'expired'
+     OR (SELECT expires_at FROM public.reader_invitations WHERE id = v_invitation_id) >= now()
+     OR (SELECT token_hash FROM public.reader_invitations WHERE id = v_invitation_id) <> v_original_hash
+     OR (SELECT staged_token_hash FROM public.reader_invitations WHERE id = v_invitation_id) IS NOT NULL THEN
+    RAISE EXCEPTION 'Discarding a resend must restore the expired invitation state and original hash';
+  END IF;
+  BEGIN
+    PERFORM public.accept_reader_invitation(v_original_hash,
+      '00000000-0000-4000-8000-000000000715', 'expired-resend@example.com');
+  EXCEPTION WHEN SQLSTATE '42501' THEN v_denied := true;
+  END;
+  IF NOT v_denied OR EXISTS (SELECT 1 FROM public.bookshelf_members
+      WHERE user_id = '00000000-0000-4000-8000-000000000715') THEN
+    RAISE EXCEPTION 'The restored expired invitation token must remain rejected';
+  END IF;
+  RAISE NOTICE 'PASS discarding a resend of an expired invitation restores expired';
 END $$;
 
 DO $$

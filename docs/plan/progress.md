@@ -10,7 +10,12 @@
   Migration 0014 also fixes the ambiguous `expires_at` reference in
   `create_reader_invitation` and requires an active Parent membership on every
   requested Bookshelf. The migration is unmerged and has not been applied to a
-  hosted database.
+  hosted database. Resend rotates the token only after Resend accepts the email
+  and finalize runs; on Resend rejection or network failure, the staged token is
+  discarded and the handler returns 502, “Couldn't resend the email. The earlier
+  invite link still works.” (a possibly delivered new email's link will not
+  work); if Resend accepts but finalize fails, finalize is retried once and the
+  staged link is kept (both links work; resending reuses the same link).
 - **Validation (local, 2026-10-23, synthetic data only, nothing run against hosted Supabase):**
   - `scripts/test-supabase-rls-docker.sh`: migrations 0001–0014 applied; all 10
     SQL suites passed (migration-0010-idempotent, parent-setup,
@@ -18,7 +23,11 @@
     story-bookshelf-picker, story-deletion, story-multishelf,
     story-parent-recording, story-title-owner); all 12 public tables have RLS
     enabled and forced. `reader-invitations.sql` was auto-discovered, ran in a
-    transaction with `ROLLBACK`, and passed with 24 PASS notices. It covers the
+    transaction with `ROLLBACK`, and passed with 28 PASS notices. Four new
+    checks cover rejecting a discarded resend token while the original still
+    accepts; keeping both original and staged tokens usable during a staged
+    resend; preventing a reused resend stage from being discarded; and restoring
+    expired status when discarding a resend of an expired invitation. It covers the
     create/accept/decline/cancel/resend (stage, finalize, discard)/remove
     lifecycle for the right actor. Only an active Parent on every requested
     Bookshelf can invite; Reader, cross-family Parent, removed Parent, anon,
@@ -28,15 +37,18 @@
     rows are unreadable by authenticated users and anon; client INSERT/UPDATE/
     DELETE on both tables are denied without changing rows; Parents list only
     their own Readers.
-  - `reader-invitations/handler.test.ts` passed 17 Deno tests using mocked
+  - `reader-invitations/handler.test.ts` has 26 Deno tests using mocked
     Resend/Supabase and an injected fetcher. Global fetch is blocked and
     asserted unused; captured console output must not contain the raw token,
     email, or display name; RPCs receive only the token's SHA-256 hash. Tests
     cover send success, missing/failed auth (401), non-owner denial (403, no
     email), uncertain/rejected Resend cancellation, resend success/failure/
-    rejection, accept/decline/cancel/remove outcomes, disallowed origin (403),
-    and unconfigured email (501). `deno check` passed on every Supabase
-    Function TypeScript file; `deno test` passed (52 passed, 0 failed). CI now
+    rejection, network failure, HTTP 500, discard failure, reused stage,
+    expired and declined originals, and finalize failure twice, finalize failure
+    followed by success, and committed-on-reread; accept/decline/cancel/remove
+    outcomes, disallowed origin (403), and unconfigured email (501). `deno check`
+    passed on every Supabase Function TypeScript file; `deno test` passed
+    (61 passed, 0 failed). CI now
     type-checks every function in the apps/app checks job.
   - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
     `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
