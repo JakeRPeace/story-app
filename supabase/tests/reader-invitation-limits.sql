@@ -38,12 +38,12 @@ DECLARE
   denied boolean;
   failure_message text;
 BEGIN
-  normalized_a := public.reader_invitation_recipient_key('Synthetic.Reader+tag@gmail.com');
-  normalized_b := public.reader_invitation_recipient_key('syntheticreader@googlemail.com');
-  IF normalized_a <> 'syntheticreader@gmail.com' OR normalized_a <> normalized_b
+  normalized_a := public.reader_invitation_recipient_key('Synthetic.Reader+tag@example.com');
+  normalized_b := public.reader_invitation_recipient_key('synthetic.reader@example.com');
+  IF normalized_a <> 'synthetic.reader@example.com' OR normalized_a <> normalized_b
      OR public.reader_invitation_recipient_key('Synthetic.Parent+tag@example.com') <> 'synthetic.parent@example.com'
      OR public.reader_invitation_recipient_key('synthetic.parent@example.com') = 'syntheticparent@example.com' THEN
-    RAISE EXCEPTION 'Recipient normalization must fold Gmail aliases and plus tags while keeping other-domain dots';
+    RAISE EXCEPTION 'Recipient normalization must fold plus tags while keeping other-domain dots';
   END IF;
 
   SELECT cr.invitation_id INTO invite_a
@@ -96,7 +96,7 @@ BEGIN
   IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_daily' THEN
     RAISE EXCEPTION 'Create and resend events across Parents must count toward recipient daily limits';
   END IF;
-  RAISE NOTICE 'PASS recipient aliases and cross-Parent hourly and daily send budgets';
+  RAISE NOTICE 'PASS plus-tag aliases and cross-Parent hourly and daily send budgets';
 END $$;
 
 DO $$

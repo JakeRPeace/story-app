@@ -5,6 +5,7 @@ import { ThemedText } from '@/components/themed-text';
 import type { ReaderInvitation } from '@/data/reader-invitation-repository';
 import { Palette } from '@/constants/theme';
 
+import { isReaderActionErrorForCard, shouldShowReaderEmptyState } from './readers-helpers';
 import {
   ReaderAccessMessage,
   ReaderActionButton,
@@ -50,6 +51,7 @@ export function ReadersScreen({
 }) {
   const [removalTarget, setRemovalTarget] = useState<ReaderInvitation | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ReaderInvitation | null>(null);
+  const [actionErrorCardId, setActionErrorCardId] = useState<string>();
   if (access !== 'parent') {
     return (
       <ReadersPage>
@@ -61,6 +63,11 @@ export function ReadersScreen({
 
   const active = readers.filter((reader) => reader.status === 'active');
   const invitations = readers.filter((reader) => reader.status !== 'active');
+
+  function runReaderAction(reader: ReaderInvitation, action: (reader: ReaderInvitation) => void) {
+    setActionErrorCardId(reader.id);
+    action(reader);
+  }
 
   if (!available) {
     return (
@@ -78,10 +85,10 @@ export function ReadersScreen({
     <ReadersPage>
       <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
 
-      {error && (
+      {error && canRetryListLoad && (
         <View style={ui.section}>
           <ReaderNotice tone="error">{error}</ReaderNotice>
-          {canRetryListLoad && <ReaderActionButton label="Try Again" variant="outline" onPress={onRetry} disabled={loading} />}
+          <ReaderActionButton label="Try Again" variant="outline" onPress={onRetry} disabled={loading} />
         </View>
       )}
       {successMessage && <ReaderNotice>{successMessage}</ReaderNotice>}
@@ -105,6 +112,9 @@ export function ReadersScreen({
             <ReaderSectionHeading>Active Readers</ReaderSectionHeading>
             {active.length ? active.map((reader) => (
               <ReaderCard key={reader.id}>
+                {error && isReaderActionErrorForCard(reader.id, actionErrorCardId, canRetryListLoad) && (
+                  <ReaderNotice tone="error">{error}</ReaderNotice>
+                )}
                 <ReaderStatus reader={reader} />
                 <ThemedText themeColor="textSecondary">{reader.storyCount ?? 0} {reader.storyCount === 1 ? 'Story' : 'Stories'}</ThemedText>
                 <ReaderActionButton label="View Stories" variant="outline" onPress={() => onViewStories(reader)} accessibilityHint={`View Stories added by ${reader.displayName || reader.email} to this Bookshelf`} testID={`view-reader-stories-${reader.id}`} />
@@ -124,24 +134,27 @@ export function ReadersScreen({
                       <ReaderActionButton label="Keep Reader" variant="outline" onPress={() => setRemovalTarget(null)} />
                       <ReaderActionButton label="Remove Reader" variant="destructive" onPress={() => {
                         setRemovalTarget(null);
-                        onRemove(reader);
+                        runReaderAction(reader, onRemove);
                       }} />
                     </View>
                   </View>
                 )}
               </ReaderCard>
-            )) : (
+            )) : shouldShowReaderEmptyState(active.length > 0, canRetryListLoad) ? (
               <ReaderCard>
                 <ThemedText type="smallBold" style={{ color: Palette.leaf }}>No Readers yet</ThemedText>
                 <ThemedText>Invite someone special to add their own Stories.</ThemedText>
               </ReaderCard>
-            )}
+            ) : null}
           </View>
 
           <View style={ui.section}>
             <ReaderSectionHeading>Invitations</ReaderSectionHeading>
             {invitations.length ? invitations.map((invitation) => (
               <ReaderCard key={invitation.id}>
+                {error && isReaderActionErrorForCard(invitation.id, actionErrorCardId, canRetryListLoad) && (
+                  <ReaderNotice tone="error">{error}</ReaderNotice>
+                )}
                 <ReaderStatus reader={invitation} />
                 {invitation.expiresAt && invitation.status === 'pending' && (
                   <ThemedText themeColor="textSecondary">
@@ -160,7 +173,7 @@ export function ReadersScreen({
                       <ReaderActionButton
                         label="Resend invitation"
                         variant="outline"
-                        onPress={() => onResend(invitation)}
+                        onPress={() => runReaderAction(invitation, onResend)}
                         testID={`resend-invitation-${invitation.id}`}
                       />
                     </>
@@ -169,7 +182,7 @@ export function ReadersScreen({
                     <ReaderActionButton
                       label={invitation.status === 'removed' ? 'Invite again' : 'Send a new invitation'}
                       variant="outline"
-                      onPress={() => onResend(invitation)}
+                      onPress={() => runReaderAction(invitation, onResend)}
                       testID={`resend-invitation-${invitation.id}`}
                     />
                   )}
@@ -183,17 +196,17 @@ export function ReadersScreen({
                       <ReaderActionButton label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
                       <ReaderActionButton label="Confirm cancel" variant="destructive" onPress={() => {
                         setCancelTarget(null);
-                        onCancel(invitation);
+                        runReaderAction(invitation, onCancel);
                       }} />
                     </View>
                   </View>
                 )}
               </ReaderCard>
-            )) : (
+            )) : shouldShowReaderEmptyState(invitations.length > 0, canRetryListLoad) ? (
               <ReaderCard>
                 <ThemedText>No pending invitations.</ThemedText>
               </ReaderCard>
-            )}
+            ) : null}
           </View>
         </>
       )}

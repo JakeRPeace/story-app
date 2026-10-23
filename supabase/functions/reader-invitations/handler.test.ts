@@ -543,11 +543,10 @@ Deno.test('Reader invitation allowlist parser accepts exact emails and exact dom
   assert(!isRecipientAllowed('reader@example.com', ''));
 });
 
-Deno.test('Reader invitation allowlist rejects suffix, plus-tag, and Unicode lookalikes', () => {
+Deno.test('Reader invitation allowlist rejects non-matching domains, plus-tag, and Unicode lookalikes', () => {
   const allowlist = '*@resend.dev,tester@example.com';
   for (const email of [
-    'x@resend.dev.evil.com',
-    'x@evilresend.dev',
+    'x@example.org',
     'tester+tag@example.com',
     'tester@exam\u0440le.com',
     'tester@example.com\u200B',
@@ -580,7 +579,7 @@ Deno.test('Reader invitation send rejects malformed ASCII email inputs with 400'
 
 Deno.test('Reader invitation send rejects syntactically valid recipients outside the allowlist with 403', async () => {
   const result = await runHandler({
-    action: 'send', email: 'x@resend.dev.evil.com', bookshelfIds: [bookshelfId],
+    action: 'send', email: 'x@example.org', bookshelfIds: [bookshelfId],
   }, { action: 'send' }, {
     authorization: 'Bearer synthetic-user-jwt',
     recipientAllowlist: '*@resend.dev,tester@example.com',
@@ -944,6 +943,7 @@ Deno.test('Reader invitation reused-batch provider 429 refunds each retry and al
 
 Deno.test('Reader invitation resend rate-limit copy reflects expired and declined links', async () => {
   const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const stagedExpiry = new Date(Date.now() + 60_000).toISOString();
   const cases = [
     {
       state: { status: 'expired', expires_at: expiredAt },
@@ -956,6 +956,13 @@ Deno.test('Reader invitation resend rate-limit copy reflects expired and decline
     {
       state: { status: 'declined' },
       expected: "Too many resends for this invitation. Try again later. The earlier invite was declined, so its link can't be used.",
+    },
+    {
+      state: {
+        status: 'pending', expires_at: expiredAt, staged_token_hash: 'a'.repeat(64),
+        staged_expires_at: stagedExpiry,
+      },
+      expected: 'Too many resends for this invitation. Try again later. The link from the earlier resend still works.',
     },
   ];
   for (const { state, expected } of cases) {

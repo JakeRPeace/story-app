@@ -5,9 +5,9 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with every migration through `0013_mux_finalization.sql`
-on master, plus `0014_reader_invitations.sql` in [draft PR #71](https://github.com/ali-peace/story-app/pull/71)
-once merged, before any rollout. See
+Compare actual history with every migration through `0014_reader_invitations.sql`
+on master, plus `0015_reader_invitation_limits.sql` in open draft PR #TBD,
+before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
@@ -217,11 +217,11 @@ No vendor keys are committed; keep both switches off by default. See the
 
 ## Reader invitation preview
 
-[Draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open,
-unmerged) adds `0014_reader_invitations.sql` and the authenticated
-`reader-invitations` Edge Function. This flow remains unavailable until the
-migration is applied and the function is deployed. Use synthetic recipients and
-data only.
+Reader invitation persistence and the authenticated `reader-invitations` Edge
+Function landed in merged PR #71. The hardening in draft PR #TBD adds migration
+0015 and updates the function. The hosted flow remains unavailable until
+migration 0015 is applied and the hardened function is deployed. Use synthetic
+recipients and data only.
 
 Configure these names as Edge Function settings/secrets only, never as app
 environment variables:
@@ -266,8 +266,9 @@ was reused with a different payload) or `concurrent_idempotent_requests` (the
 same key is still in progress), so it is uncertain: the batch is neither
 discarded nor released, and the handler uses its “couldn't confirm” response.
 Definite provider 4xx responses, including 429, count as `not_sent`: a new
-batch is discarded and a reused retry is released. Resend remains the provider;
-the provider integration is isolated to `email-sender.ts`.
+resend batch is discarded and a reused retry is released. Resend is the current
+implementation; Jake's provider choice remains pending. The provider integration
+is isolated to `email-sender.ts`.
 
 The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` is read by `readReaderInvitationEnv`
 and passed through `index.ts`; an index-level test enforces that passthrough.
@@ -703,7 +704,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all twelve public tables, exact Parent and Reader row ids,
+forced RLS on all thirteen public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer

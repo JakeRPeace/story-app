@@ -1,6 +1,6 @@
 const PENDING_INVITATION_KEY = 'family-story.pending-invitation';
 const PENDING_INVITATION_TTL_MS = 60 * 60 * 1000;
-const CALLBACK_SENSITIVE_PARAMS = ['code', 'token_hash', 'type', 'invitation'];
+const CALLBACK_SENSITIVE_PARAMS = ['code', 'token_hash', 'type', 'invitation', 'token'];
 
 export type PendingInvitationStorage = {
   getItem(key: string): string | null | Promise<string | null>;
@@ -31,6 +31,10 @@ export function cleanCallbackUrl(href: string): string {
 export function declineFailureMapsToExpiredInvitation(code: unknown, message: unknown): boolean {
   return code === 'INVITATION_UNAVAILABLE' ||
     (typeof message === 'string' && /\bexpired\b/i.test(message));
+}
+
+export function shouldClearPendingInvitation(result: unknown): boolean {
+  return result === 'accepted' || result === 'declined' || result === 'INVITATION_UNAVAILABLE';
 }
 
 export async function savePendingInvitation(

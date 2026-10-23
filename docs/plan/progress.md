@@ -1,5 +1,23 @@
 # Progress tracker
 
+## Reader invitation hardening before real recipients — draft PR #TBD
+
+- **Status:** In progress, draft.
+- **Result:**
+  - Migration 0015 adds rolling limits, a send ledger, cooldowns, recipient
+    normalization, provider-failure refunds, and retention purge logic.
+  - The handler adds stable idempotency, 429 handling and honest copy, email
+    normalization, allowlist enforcement, and uncertain 409 handling.
+  - The app fixes callback/token handling, notices, and the Readers feature flag.
+  - Docs record recipient gates, provider status, and operations.
+- **Validation:** pending.
+- **Remaining:** Before real recipients, configure the server allowlist; deploy
+  and verify this branch's rate limits; complete A-08 processor sign-off (the
+  Resend entry is with Garnet); and obtain counsel sign-off. Provider choice
+  remains pending with Jake. The purge schedule is not enabled, and 30-day
+  retention is pending Garnet's A-08. TODO: "PRD copy (§9.7, §10.4, 'already
+  waiting' copy) is out of scope here — TODO follow-up".
+
 ## Agent team review and merge flow — PR #72
 
 - **Status:** In progress — [draft PR #72](https://github.com/ali-peace/story-app/pull/72).
@@ -16,12 +34,12 @@
   management and acceptance UI; SQL and Edge Function tests; docs reconciliation.
   Migration 0014 also fixes the ambiguous `expires_at` reference in
   `create_reader_invitation` and requires an active Parent membership on every
-  requested Bookshelf. The migration is unmerged and has not been applied to a
-  hosted database. A resend rotates the active token only after delivery and
-  finalization. A `not_sent` result, including provider 429, discards the staged
-  link and leaves the old link usable. If delivery succeeds but finalization
-  fails, finalization is retried once and the staged link is kept; both links
-  work, and a later resend reuses the same staged link.
+  requested Bookshelf. The migration is on master; hosted migration and function
+  rollout have not been verified. A resend rotates the active token only after
+  delivery and finalization. A `not_sent` result, including provider 429,
+  discards the staged link and leaves the old link usable. If delivery succeeds
+  but finalization fails, finalization is retried once and the staged link is
+  kept; both links work, and a later resend reuses the same staged link.
 - **Validation (local, 2026-10-23, synthetic data only, nothing run against hosted Supabase):**
   - `scripts/test-supabase-rls-docker.sh`: migrations 0001–0014 applied; all 10
     SQL suites passed (migration-0010-idempotent, parent-setup,
@@ -58,11 +76,9 @@
     type-checks every function in the apps/app checks job.
   - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
     `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
-- **Remaining:** hosted migration/function deployment and secrets, Auth SMTP
-  and Resend configuration, end-to-end email delivery and acceptance,
-  physical-device checks. Resend is a new data processor; Freya's privacy
-  review is pending. Real invitation addresses stay blocked until that review,
-  invitation retention/erasure decisions and processor terms are complete.
+- **Remaining:** Reader invitations are on master; complete the four gates in
+  [current state](current-state.md) before real recipients, and review the open
+  draft PR #TBD for reader invitation hardening.
 
 ### Privacy/QA follow-ups (second commit on draft PR #71)
 

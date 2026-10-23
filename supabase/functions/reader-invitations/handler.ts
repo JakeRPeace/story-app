@@ -69,14 +69,24 @@ function invitationCurrentLinkIsValid(invitation: Pick<InvitationRow, 'status' |
   return invitation.status === 'pending' && new Date(invitation.expires_at).getTime() > now;
 }
 
-function invitationLinkStatusCopy(invitation: Pick<InvitationRow, 'status' | 'expires_at'>, now = Date.now()): string {
+function invitationLinkStatusCopy(
+  invitation: Pick<InvitationRow, 'status' | 'expires_at' | 'staged_token_hash' | 'staged_expires_at'>,
+  now = Date.now(),
+): string {
+  if (invitation.staged_token_hash && invitation.staged_expires_at &&
+    new Date(invitation.staged_expires_at).getTime() > now) {
+    return 'The link from the earlier resend still works.';
+  }
   if (invitation.status === 'declined') return "The earlier invite was declined, so its link can't be used.";
   return invitationCurrentLinkIsValid(invitation, now)
     ? 'The earlier invite link still works.'
     : 'The earlier invite link has expired.';
 }
 
-function resendRateLimitCopy(invitation: Pick<InvitationRow, 'status' | 'expires_at'>, message = ''): string {
+function resendRateLimitCopy(
+  invitation: Pick<InvitationRow, 'status' | 'expires_at' | 'staged_token_hash' | 'staged_expires_at'>,
+  message = '',
+): string {
   const prefix = message.includes('cooldown')
     ? 'Please wait a minute before resending this invitation.'
     : /recipient|hourly|daily/i.test(message)
