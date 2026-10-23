@@ -682,6 +682,22 @@ Deno.test('Reader invitation greetings use Hello without the email when display 
   }
 });
 
+Deno.test('Reader invitation greetings stay plain Hello even when a display name is set', async () => {
+  const sent = await runHandler({ action: 'send', email: inviteeEmail, displayName, bookshelfIds: [bookshelfId] },
+    { action: 'send' }, { authorization: 'Bearer synthetic-user-jwt' });
+  const resent = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend', invitationDisplayName: displayName,
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  for (const result of [sent, resent]) {
+    assertEquals(result.status, 200);
+    const payload = result.resendCalls[0].body;
+    assert(String(payload.html).startsWith('<p>Hello,</p>'));
+    assert(String(payload.text).startsWith('Hello,\n'));
+    assert(!String(payload.html).includes(displayName));
+    assert(!String(payload.text).includes(displayName));
+  }
+});
+
 Deno.test('Reader invitation resend stages, sends, and finalizes the replacement token', async () => {
   const result = await runHandler({ action: 'resend', invitationId },
     { action: 'resend' }, { authorization: 'Bearer synthetic-user-jwt' });

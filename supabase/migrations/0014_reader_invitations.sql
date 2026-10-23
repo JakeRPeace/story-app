@@ -645,8 +645,7 @@ begin
   end if;
   update public.reader_invitation_bookshelves ib
   set status = 'removed'
-  from public.reader_invitations i
-  where ib.invitation_id = i.id and ib.bookshelf_id = target_bookshelf_id
+  where ib.bookshelf_id = target_bookshelf_id
     and ib.reader_id = target_reader_id and ib.status = 'active';
   return true;
 end;

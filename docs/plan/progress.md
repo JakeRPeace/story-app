@@ -89,8 +89,8 @@
   access. `EXPO_PUBLIC_READERS=on` enables the screens; it is off by default.
 - Local validation (2026-10-23, synthetic data only, nothing against hosted):
   all 10 SQL suites passed with migrations 0001–0014 (reader-invitations: 39
-  PASS notices); `deno check` passed; `deno test` 80 passed, 0 failed (45 in
-  reader-invitations: handler 39, email-sender 3, index 3); `tsc`, strict lint,
+  PASS notices); `deno check` passed; `deno test` 81 passed, 0 failed (46 in
+  reader-invitations: handler 40, email-sender 3, index 3); `tsc`, strict lint,
   `pnpm test:sweep` (Node 22), web export, `check:dev-login`, RLS helper and
   prototype checks passed. On a local preview web export against a mock API,
   `/auth/callback#token=…` settles at `/auth/callback` with no extra history

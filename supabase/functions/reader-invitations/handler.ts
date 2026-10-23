@@ -184,8 +184,8 @@ export function createReaderInvitationsHandler(
           const delivery = await sendInvitationEmail({
             to: email,
             subject: 'You’re invited to read a Story',
-            html: invitationEmailHtml(link, displayName),
-            text: invitationEmailText(link, displayName),
+            html: invitationEmailHtml(link),
+            text: invitationEmailText(link),
             idempotencyKey: `reader-invitation/${invitation.invitation_id}/send`,
           }, {
             apiKey: env.READER_INVITATION_RESEND_API_KEY,
@@ -310,8 +310,8 @@ export function createReaderInvitationsHandler(
           const delivery = await sendInvitationEmail({
             to: invitation.email,
             subject: 'You’re invited to read a Story',
-            html: invitationEmailHtml(link, invitation.display_name?.trim() || ''),
-            text: invitationEmailText(link, invitation.display_name?.trim() || ''),
+            html: invitationEmailHtml(link),
+            text: invitationEmailText(link),
             idempotencyKey: `reader-invitation/${invitation.id}/${stagedEpoch}-${stagedSendCount}`,
           }, {
             apiKey: env.READER_INVITATION_RESEND_API_KEY,
@@ -609,14 +609,14 @@ function createInvitationLink(env: ReaderInvitationEnv, invitationToken: string)
   return callback.toString();
 }
 
-function invitationEmailHtml(link: string, greeting: string): string {
-  const escapedGreeting = greeting ? ` ${escapeHtml(greeting)}` : '';
+// The greeting is always a plain "Hello": no display name or email address goes to the email provider.
+function invitationEmailHtml(link: string): string {
   const escapedLink = escapeHtml(link);
-  return `<p>Hello${escapedGreeting},</p><p>You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.</p><p><a href="${escapedLink}">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>`;
+  return `<p>Hello,</p><p>You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.</p><p><a href="${escapedLink}">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>`;
 }
 
-function invitationEmailText(link: string, greeting: string): string {
-  return `Hello${greeting ? ` ${greeting}` : ''},\n\nYou’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.\n\nAccept invitation: ${link}\n\nIf you weren’t expecting this email, you can ignore it.`;
+function invitationEmailText(link: string): string {
+  return `Hello,\n\nYou’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.\n\nAccept invitation: ${link}\n\nIf you weren’t expecting this email, you can ignore it.`;
 }
 
 function escapeHtml(value: string): string {
