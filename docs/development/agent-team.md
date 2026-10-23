@@ -10,7 +10,7 @@ Talk to Zidane in the main chat. Zidane coordinates specialist runs, integrates 
 | Eiko | QA, testing, browser prototype and reproducible findings |
 | Beatrix | Code correctness and regression review |
 | Freya | Privacy, retention and media review on every code PR; tracks unresolved privacy gates |
-| Garnet | Product decisions and docs; aligns the PRD, decision register and docs, records decisions and flags conflicts; required copy and terminology clearance when relevant |
+| Garnet | Product decisions and docs; aligns the PRD, decision register and docs, records decisions and flags conflicts; optional copy and terminology review on request |
 | Moguo | Read-only plan audit and status tracking |
 
 Only Jake merges code PRs. Agents never merge.
@@ -19,7 +19,7 @@ Only Jake merges code PRs. Agents never merge.
 
 Give the main assistant an ordinary task, for example:
 
-> Zidane, implement the next agreed roadmap item. Have Moguo check its status, Vivi build it and open a draft code PR, and Freya, Beatrix and Eiko review it in parallel at the same head SHA. Ask Garnet to clear user-facing copy and terminology changes. Send findings to Vivi, re-clear all three reviews if the SHA changes, then have Zidane mark it ready and Jake merge it.
+> Zidane, implement the next agreed roadmap item. Have Moguo check its status, Vivi build it and open a draft code PR, and Freya, Beatrix and Eiko review it in parallel at the same head SHA. Ask Garnet to review copy and terminology if relevant. Send findings to Vivi, re-clear all three reviews if the SHA changes, then have Zidane mark it ready and Jake merge it.
 
 The root AGENTS.md tells the main assistant to act as Zidane. The standalone `name`, `description` and `developer_instructions` fields in `.codex/agents/*.toml` define the custom specialist roles for supported runtimes. A Zidane definition is also supplied for clients that explicitly select a coordinator; do not spawn a second coordinator merely to use that name.
 
@@ -29,7 +29,7 @@ Start a fresh supported session after merge so project configuration is loaded. 
 
 Zidane supplies the task, base commit, requirements, files, acceptance criteria and expected evidence. Independent reads can run in parallel; only one agent owns overlapping edits. Specialists may ask each other questions and send findings/fixes through available internal collaboration tools. Zidane remains responsible for coordination and progress.
 
-On every code PR, Freya (privacy), Beatrix (code review) and Eiko (QA) all review in parallel on the same head SHA. Any new head SHA needs all three to clear it again; a reviewer may hold their review until open blockers are fixed. Reviewers send findings to Vivi and send Zidane a one-line verdict with the reviewed SHA: `Ready @ <sha>` or `Blocked @ <sha>: <reason>`. When a code PR changes user-facing copy or terminology, Garnet must also clear that same SHA and send Zidane a one-line verdict. Zidane marks a PR ready only after Freya, Beatrix and Eiko have cleared the same SHA, plus Garnet when copy or terminology changes. Jake then reviews and merges. Agents never merge. Moguo reports plan drift without editing canonical status.
+On every code PR, Freya (privacy), Beatrix (code review) and Eiko (QA) all review in parallel on the same head SHA. Any new head SHA needs all three to clear it again; a reviewer may hold their review until open blockers are fixed. Reviewers send findings to Vivi and send Zidane a one-line verdict with the reviewed SHA: `Ready @ <sha>` or `Blocked @ <sha>: <reason>`. When Vivi or Zidane asks, Garnet reviews user-facing copy and terminology, sends findings to Vivi and a one-line verdict plus SHA to Zidane; this review is optional and is not a ready gate. Zidane marks a PR ready only after Freya, Beatrix and Eiko have cleared the same SHA. Jake then reviews and merges. Agents never merge. Moguo reports plan drift without editing canonical status.
 
 Vivi opens code PRs as drafts with `gh pr create --draft`. Zidane updates `docs/plan/progress.md`; its updates ride along in the code PR they describe. Do not leave reviewers on idle standby; a reviewer may hold their review until open blockers are fixed.
 
@@ -62,7 +62,11 @@ Agents on the shared computer use `gh` with Jake's personal access token (accoun
 
 ## Token-saving
 
-Agents do not post in the Project Storytime group chat. Send nits directly to Vivi; send verdicts to Zidane in one line.
+- Keep PRs big: fold related work into one PR rather than opening several.
+- Codex does the coding.
+- Use Codex on `gpt-6-luna` as much as possible to save Grok Bot usage.
+- Agents do not post in the Project Storytime group chat.
+- Send nits directly to Vivi; send verdicts to Zidane in one line.
 
 ## Runtime and permissions
 
