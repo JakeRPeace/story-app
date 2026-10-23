@@ -33,7 +33,8 @@ is_entire_session_data() {
     return 0
   fi
 
-  if [[ "$path" =~ (^|/)[0-9a-f]{2}/[0-9a-f]{10,}/(.*)$ ]]; then
+  if [[ "$path" =~ (^|/)[0-9a-f]{2}/[0-9a-f]{10,}/(.*)$ ]] ||
+     [[ "$path" =~ (^|/)[0-9A-Z]{2}/[0-9A-HJKMNP-TV-Z]{26}/(.*)$ ]]; then
     rest=${BASH_REMATCH[2]}
     case "${path##*/}" in
       full.jsonl|transcript.jsonl|prompt.txt|metadata.json|checkpoint.json|context.md|content_hash.txt)

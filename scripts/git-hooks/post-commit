@@ -1,0 +1,3 @@
+#!/bin/sh
+# Chain the existing clone hook.
+exec sh "$(dirname -- "$0")/_chain.sh" post-commit "$@"

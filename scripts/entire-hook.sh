@@ -2,9 +2,9 @@
 # Capture is opt-in: ENTIRE_CAPTURE must be exactly 1 and entire must be installed.
 # `.entire/settings.json` must be readable and keep push_sessions false; the
 # shared `.entire/redactors/family-story-secrets.yaml` must be readable. If
-# `.entire/settings.local.json` exists, it must be readable and set neither
-# strategy_options nor redaction. Fail closed by swallowing hook input and
-# output on every failure, while always exiting 0.
+# `.entire/settings.local.json` exists, it must be readable and set none of
+# strategy_options, redaction, or checkpoints. Fail closed by swallowing hook
+# input and output on every failure, while always exiting 0.
 
 if [ "${ENTIRE_CAPTURE:-}" != "1" ]; then
   cat >/dev/null
@@ -53,7 +53,7 @@ if [ -e "$local_settings" ]; then
     cat >/dev/null
     exit 0
   fi
-  grep -Eq '"(strategy_options|redaction)"' "$local_settings" 2>/dev/null
+  grep -Eq '"(strategy_options|redaction|checkpoints)"' "$local_settings" 2>/dev/null
   grep_status=$?
   if [ "$grep_status" -eq 0 ] || [ "$grep_status" -gt 1 ]; then
     cat >/dev/null

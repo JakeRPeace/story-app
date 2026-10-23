@@ -33,6 +33,15 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Codex hooks pin entire-hook.sh
+        shell: bash
+        run: |
+          want=$(git rev-parse HEAD:scripts/entire-hook.sh)
+          n=$( (grep -o "$want" .codex/hooks.json || true) | wc -l )
+          if [ "$n" -ne 7 ]; then
+            echo "Expected .codex/hooks.json to pin scripts/entire-hook.sh in all 7 commands; found $n." >&2
+            exit 1
+          fi
       # Checks every commit's file paths. It cannot see refs; the remote-refs job covers those.
       - name: Check for Entire session data
         env:
