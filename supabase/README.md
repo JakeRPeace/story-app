@@ -234,7 +234,7 @@ environment variables:
   `*@domain` patterns; domain matching is exact and case-insensitive)
 - `READER_INVITATION_ALLOWED_PROJECT_REFS` (comma-separated project refs)
 - `READER_INVITATION_TOKEN_ENCRYPTION_KEY` (stable random 32-byte key encoded
-  as 64 hexadecimal characters)
+  as 64 hexadecimal characters or base64)
 - `SUPABASE_SERVICE_ROLE_KEY` is supplied by the Supabase Edge Function runtime.
 
 The recipient allowlist is checked before an invitation row is created and
@@ -245,6 +245,8 @@ RECIPIENT_NOT_ALLOWED`; logs must not contain PII. For the hosted preview, use
 rejects `example.com` addresses. For local accept-flow testing, use the local
 Supabase mail catcher (Inbucket/Mailpit web UI, CLI default
 `http://127.0.0.1:54324`) instead of real email.
+Real test-inbox addresses live only in the server
+`READER_INVITATION_RECIPIENT_ALLOWLIST` setting, never in the repo, docs or tests.
 
 `READER_INVITATION_ALLOWED_PROJECT_REFS` replaces the hard-coded project-ref
 guard. It accepts comma-separated refs and fails closed when unset. Set it to
@@ -256,10 +258,16 @@ The Parent's invitation message is sent through
 `supabase/functions/reader-invitations/email-sender.ts`; Supabase Auth handles
 the separate sign-in email. The sender interface returns `sent`, `not_sent`,
 or `uncertain`, and sends the `Idempotency-Key`
-`reader-invitation/<invitationId>/<attempt>`. A provider 429 counts as
-`not_sent`: on resend the staged link is discarded and the old link continues
-to work. The provider decision remains open with Jake; changing providers is
-isolated to `email-sender.ts`.
+`reader-invitation/<invitationId>/<stagedCreatedAtEpochMs>` for resends; the
+staged batch creation time alone identifies the key. Creates use
+`reader-invitation/<invitationId>/send`. An exact duplicate returns Resend's
+original 2xx response. Resend 409 means `invalid_idempotent_request` (the key
+was reused with a different payload) or `concurrent_idempotent_requests` (the
+same key is still in progress), so it is uncertain: the batch is neither
+discarded nor released, and the handler uses its “couldn't confirm” response.
+Definite provider 4xx responses, including 429, count as `not_sent`: a new
+batch is discarded and a reused retry is released. Resend remains the provider;
+the provider integration is isolated to `email-sender.ts`.
 
 The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` is read by `readReaderInvitationEnv`
 and passed through `index.ts`; an index-level test enforces that passthrough.
@@ -285,15 +293,20 @@ Run the function tests with
 test reads the function source files to check the environment passthrough.
 `pnpm run test:sweep` passes that scoped permission automatically.
 
-SQL definer RPCs enforce rate limits and return SQLSTATE `RL429`, which the
-function maps to HTTP 429. Defaults are adjustable in migration 0014:
+SQL definer RPCs enforce rolling send limits and return SQLSTATE `RL429`, which
+the function maps to HTTP 429. Defaults are defined in migration 0015:
 
-- Per Parent: 10 invitations per hour and 30 per 24 hours.
-- Per recipient address: 3 per 24 hours across all Parents and across
-  create/cancel loops.
-- Per Bookshelf: 10 per 24 hours.
-- Per invitation: 5 resend stages per 24 hours, at least 60 seconds between
-  new stages, and at most 3 sends per staged link.
+- Per Parent: 10 sends per hour and 30 per 24 hours, counting creates and
+  resends in rolling windows.
+- Per recipient address: 2 sends per hour and 3 per 24 hours across all Parents
+  and invitations, counting creates and resends in rolling windows. Normalization
+  lowercases, strips `+tag` for every domain, and strips dots for `gmail.com`
+  and `googlemail.com` only; other providers' dot aliases are not merged.
+- Per Bookshelf: 10 invitations per 24 hours.
+- Per invitation: a 60-second cooldown between sends, at most 3 attempts per
+  staged batch, and 5 new batches per 24 hours.
+- Definite provider 4xx responses, including 429, refund a reused retry. Resend
+  409 is uncertain and neither discards nor releases the batch.
 
 Resend, cancel, remove, and list operations require an active Parent
 membership, not merely `owner_id`. `list_bookshelf_readers` returns the

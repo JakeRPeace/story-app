@@ -156,9 +156,8 @@ These last commands are future hosted writes/fixture tests and were **not** run.
 The explicit suite mode uses synthetic seed rows within rollback transactions;
 metadata-only `migration-*.sql` assertions receive no seed. It never replays
 migration SQL. Current hosted/default mode performs read-only database queries
-only. Keep `MUX_UPLOAD_ENABLED` off or unset; any value other than `on` disables
-Mux upload creation. Preserve the production build gate; this plan does not
-require deploying/enabling Mux uploads.
+only. Preserve `MUX_UPLOAD_ENABLED=false` and the production build gate; this
+plan does not require deploying/enabling Mux uploads.
 
 Privately provision `STORY_CLEANUP_CRON_SECRET` for the function and the matching
 scheduler credential. Apply the documented scheduler SQL only after reviewing

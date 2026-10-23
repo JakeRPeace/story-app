@@ -111,6 +111,7 @@ Deno.test('Reader invitation environment reaches resend handler settings', async
     assert(!responseText.includes('Secure invitation retry is not configured'));
     assertEquals(rpcCalls, ['stage_reader_invitation_resend', 'finalize_reader_invitation_resend']);
     assert(providerKeys[0]?.startsWith(`reader-invitation/${invitationId}/`));
+    assert(/^reader-invitation\/[^/]+\/\d+$/.test(providerKeys[0] ?? ''));
     assertEquals(blockedGlobalFetches, []);
   } finally {
     globalThis.fetch = originalFetch;

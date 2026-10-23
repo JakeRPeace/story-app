@@ -53,14 +53,19 @@ type FakeOptions = {
   authStatus?: number;
   ownsBookshelf?: boolean;
   resendStatus?: number;
+  resendStatuses?: number[];
   resendNetworkError?: boolean;
   invitationEmail?: string;
   invitationDisplayName?: string | null;
   failedRpcs?: string[];
   failedRpcAttempts?: Record<string, number>;
   rpcErrorCodes?: Record<string, string>;
+  rpcErrorMessages?: Record<string, string>;
   initialInvitationState?: Partial<FakeInvitationState>;
   initialStagedSendCount?: number;
+  initialStagedCreatedAt?: string;
+  invalidStagedCreatedAt?: boolean;
+  handlerRepeatCount?: number;
   commitOnFinalizeFailure?: boolean;
 };
 type FakeApi = {
@@ -77,6 +82,7 @@ type InvocationResult = FakeApi & {
   status: number;
   responseBody: string;
   logs: string[];
+  invocationResults: Array<{ status: number; responseBody: string }>;
 };
 
 // Global fetch and console are shared by Deno tests, so serialize their temporary replacements.
@@ -113,7 +119,8 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
     accepted_by: options.initialInvitationState?.accepted_by ?? null,
   };
   let stagedSendCount = options.initialStagedSendCount ?? (invitationState.staged_token_hash ? 1 : 0);
-  let stagedCreatedAt = new Date(Date.now() - 120_000).toISOString();
+  let stagedCreatedAt = options.initialStagedCreatedAt ?? new Date(Date.now() - 120_000).toISOString();
+  let resendResponseIndex = 0;
   let finalizeAttempts = 0;
   const remainingFailures = new Map(Object.entries(options.failedRpcAttempts ?? {}));
   const callerId = options.action === 'accept' || options.action === 'decline' ? readerId : parentId;
@@ -159,7 +166,8 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
         }
         return jsonResponse({
           code: rpcErrorCode ?? '42501',
-          message: rpcErrorCode === 'RL429' ? 'reader invitation rate limit: synthetic' : 'Synthetic RPC denial',
+          message: options.rpcErrorMessages?.[name] ??
+            (rpcErrorCode === 'RL429' ? 'reader invitation rate limit: synthetic' : 'Synthetic RPC denial'),
         }, 400);
       }
       if (name === 'create_reader_invitation') {
@@ -177,7 +185,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
             staged_token_ciphertext: invitationState.staged_token_ciphertext,
             staged_expires_at: invitationState.staged_expires_at,
             reused: true,
-            staged_created_at: stagedCreatedAt,
+            staged_created_at: options.invalidStagedCreatedAt ? null : stagedCreatedAt,
             staged_send_count: stagedSendCount,
           }]);
         }
@@ -195,7 +203,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
           staged_token_ciphertext: invitationState.staged_token_ciphertext,
           staged_expires_at: invitationState.staged_expires_at,
           reused: false,
-          staged_created_at: stagedCreatedAt,
+          staged_created_at: options.invalidStagedCreatedAt ? null : stagedCreatedAt,
           staged_send_count: stagedSendCount,
         }]);
       }
@@ -211,6 +219,13 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
         stagedCreatedAt = '';
         stagedSendCount = 0;
         return new Response(null, { status: 204 });
+      }
+      if (name === 'release_reader_invitation_send') {
+        if (invitationState.staged_token_hash === args.target_token_hash && stagedSendCount > 1) {
+          stagedSendCount -= 1;
+          return jsonResponse(true);
+        }
+        return jsonResponse(false);
       }
       if (name === 'finalize_reader_invitation_resend') {
         if (invitationState.token_hash !== args.target_token_hash) commitFinalizedInvitation();
@@ -278,7 +293,8 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
         idempotencyKey: new Headers(init.headers).get('Idempotency-Key'),
       });
       if (options.resendNetworkError) throw new Error('Synthetic Resend network failure');
-      return jsonResponse({ id: 'synthetic-email-id' }, options.resendStatus ?? 200);
+      const resendStatus = options.resendStatuses?.[resendResponseIndex++] ?? options.resendStatus ?? 200;
+      return jsonResponse({ id: 'synthetic-email-id' }, resendStatus);
     }
 
     unexpectedUrls.push(url.toString());
@@ -368,11 +384,18 @@ async function runHandler(
       const headers = new Headers({ 'content-type': 'application/json' });
       if (configuration.authorization !== undefined) headers.set('authorization', configuration.authorization);
       if (configuration.origin !== undefined) headers.set('origin', configuration.origin);
-      const request = new Request('https://edge.example.test/reader-invitations', {
-        method: 'POST', headers, body: JSON.stringify(body),
-      });
-      const response = await createReaderInvitationsHandler(env, fake.fetcher)(request);
-      const responseBody = await response.text();
+      const handler = createReaderInvitationsHandler(env, fake.fetcher);
+      const invocationResults: Array<{ status: number; responseBody: string }> = [];
+      for (let index = 0; index < (options.handlerRepeatCount ?? 1); index += 1) {
+        const request = new Request('https://edge.example.test/reader-invitations', {
+          method: 'POST', headers, body: JSON.stringify(body),
+        });
+        const response = await handler(request);
+        invocationResults.push({ status: response.status, responseBody: await response.text() });
+      }
+      const finalResult = invocationResults[invocationResults.length - 1];
+      assert(finalResult, 'Expected at least one handler invocation');
+      const { status, responseBody } = finalResult;
 
       assertEquals(fake.globalFetchCalls, [], 'The injected fetcher must handle every outbound request');
       assertEquals(fake.unexpectedUrls, [], 'Only the fake Supabase and Resend endpoints are allowed');
@@ -385,7 +408,7 @@ async function runHandler(
       assert(!responseBody.includes(inviteeEmail), 'Response bodies must not contain the invitee email');
       assert(!responseBody.includes(displayName), 'Response bodies must not contain the display name');
 
-      return { ...fake, status: response.status, responseBody, logs };
+      return { ...fake, status, responseBody, logs, invocationResults };
     } finally {
       globalThis.fetch = originalFetch;
       for (const method of methods) {
@@ -518,6 +541,54 @@ Deno.test('Reader invitation allowlist parser accepts exact emails and exact dom
   assert(!isRecipientAllowed('reader@example.com', '*@'));
   assert(!isRecipientAllowed('reader@example..com', 'reader@example..com'));
   assert(!isRecipientAllowed('reader@example.com', ''));
+});
+
+Deno.test('Reader invitation allowlist rejects suffix, plus-tag, and Unicode lookalikes', () => {
+  const allowlist = '*@resend.dev,tester@example.com';
+  for (const email of [
+    'x@resend.dev.evil.com',
+    'x@evilresend.dev',
+    'tester+tag@example.com',
+    'tester@exam\u0440le.com',
+    'tester@example.com\u200B',
+    'te\u200Bster@example.com',
+    'ｔester@example.com',
+  ]) {
+    assert(!isRecipientAllowed(email, allowlist));
+  }
+  assert(isRecipientAllowed('delivered@resend.dev', allowlist));
+  assert(isRecipientAllowed('Tester@Example.com', allowlist));
+  assertEquals(parseRecipientAllowlist('*@resend.dev,tester@example.com,ｔester@example.com,tester@exam\u0440le.com'), [
+    { kind: 'domain', value: 'resend.dev' },
+    { kind: 'email', value: 'tester@example.com' },
+  ]);
+});
+
+Deno.test('Reader invitation send rejects malformed ASCII email inputs with 400', async () => {
+  for (const email of ['evil.com,x@resend.dev', 'a\"b@example.com', '<x@example.com>', 'x y@example.com']) {
+    const result = await runHandler({ action: 'send', email, bookshelfIds: [bookshelfId] },
+      { action: 'send' }, {
+        authorization: 'Bearer synthetic-user-jwt',
+        recipientAllowlist: '*@resend.dev,tester@example.com',
+      });
+    assertEquals(result.status, 400);
+    assertEquals(result.rpcCalls, []);
+    assertEquals(result.resendCalls, []);
+    assertEquals(result.calls.map((call) => new URL(call.url).pathname), ['/auth/v1/user']);
+  }
+});
+
+Deno.test('Reader invitation send rejects syntactically valid recipients outside the allowlist with 403', async () => {
+  const result = await runHandler({
+    action: 'send', email: 'x@resend.dev.evil.com', bookshelfIds: [bookshelfId],
+  }, { action: 'send' }, {
+    authorization: 'Bearer synthetic-user-jwt',
+    recipientAllowlist: '*@resend.dev,tester@example.com',
+  });
+  assertEquals(result.status, 403);
+  assertEquals(parsedBody(result).code, 'RECIPIENT_NOT_ALLOWED');
+  assertEquals(result.rpcCalls, []);
+  assertEquals(result.resendCalls, []);
 });
 
 Deno.test('Reader invitation send blocks recipients when the allowlist is unset or empty', async () => {
@@ -713,9 +784,23 @@ Deno.test('Reader invitation resend stages, sends, and finalizes the replacement
   assert(!String(stage.args.target_token_ciphertext).includes(token));
   assertEquals(finalize.args.target_token_hash, await hashToken(token));
   assertEquals(result.rpcCalls.filter((call) => call.name === 'finalize_reader_invitation_resend').length, 1);
-  assert(/^reader-invitation\/[^/]+\/\d+-1$/.test(result.resendCalls[0].idempotencyKey ?? ''),
-    'A resend must send an idempotency key for the staged attempt');
+  assert(/^reader-invitation\/[^/]+\/\d+$/.test(result.resendCalls[0].idempotencyKey ?? ''),
+    'A resend key must use only the staged batch creation epoch');
   await assertTokenNotLeaked(result, token);
+});
+
+Deno.test('Reader invitation resend preparation error does not claim an expired link still works', async () => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+    invalidStagedCreatedAt: true,
+    initialInvitationState: { status: 'expired', expires_at: expiredAt },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.status, 502);
+  assertEquals(parsedBody(result), {
+    error: 'The resend could not be prepared safely. The earlier invite link has expired.',
+  });
+  assertEquals(result.resendCalls, []);
 });
 
 Deno.test('Reader invitation project ref guard accepts configured hosted and local URLs only', async () => {
@@ -784,6 +869,124 @@ Deno.test('Reader invitation resend stage rate limit maps RL429 to 429 without s
   });
   assertEquals(result.rpcCalls.map((call) => call.name), ['stage_reader_invitation_resend']);
   assertEquals(result.resendCalls, []);
+});
+
+Deno.test('Reader invitation resend 409 stays uncertain and reuses one key per batch', async () => {
+  const token = 'e'.repeat(64);
+  const tokenHash = await hashToken(token);
+  const batchCreatedAt = '2026-10-22T12:00:00.000Z';
+  const reused = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+    resendStatuses: [409, 409],
+    handlerRepeatCount: 2,
+    initialInvitationState: {
+      status: 'pending',
+      token_hash: 'f'.repeat(64),
+      staged_token_hash: tokenHash,
+      staged_token_ciphertext: await encryptFixtureToken(token),
+      staged_expires_at: invitationExpiry,
+      staged_previous_status: 'pending',
+    },
+    initialStagedSendCount: 1,
+    initialStagedCreatedAt: batchCreatedAt,
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  const expectedError = "Couldn't resend the email, and we couldn't confirm which invite link works. Check Readers before retrying.";
+  assertEquals(reused.invocationResults.map((result) => result.status), [502, 502]);
+  assertEquals(parsedBody(reused), { error: expectedError });
+  assertEquals(reused.rpcCalls.map((call) => call.name), [
+    'stage_reader_invitation_resend',
+    'stage_reader_invitation_resend',
+  ]);
+  const batchKey = 'reader-invitation/' + invitationId + '/' + Date.parse(batchCreatedAt);
+  assertEquals(reused.resendCalls.map((call) => call.idempotencyKey), [batchKey, batchKey]);
+  assert(/^reader-invitation\/[^/]+\/\d+$/.test(batchKey));
+
+  const newBatch = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(newBatch.status, 200);
+  assert(/^reader-invitation\/[^/]+\/\d+$/.test(newBatch.resendCalls[0].idempotencyKey ?? ''));
+  assert(newBatch.resendCalls[0].idempotencyKey !== batchKey, 'A new stage must receive a different batch key');
+});
+
+Deno.test('Reader invitation reused-batch provider 429 refunds each retry and allows another resend', async () => {
+  const token = 'd'.repeat(64);
+  const tokenHash = await hashToken(token);
+  const result = await runHandler({ action: 'resend', invitationId }, {
+    action: 'resend',
+    resendStatuses: [429, 429, 429, 200],
+    handlerRepeatCount: 4,
+    initialInvitationState: {
+      status: 'pending',
+      token_hash: 'f'.repeat(64),
+      staged_token_hash: tokenHash,
+      staged_token_ciphertext: await encryptFixtureToken(token),
+      staged_expires_at: invitationExpiry,
+      staged_previous_status: 'pending',
+    },
+    initialStagedSendCount: 1,
+    initialStagedCreatedAt: '2026-10-22T12:00:00.000Z',
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.invocationResults.map((invocation) => invocation.status), [502, 502, 502, 200]);
+  assertEquals(result.status, 200);
+  const releases = result.rpcCalls.filter((call) => call.name === 'release_reader_invitation_send');
+  assertEquals(releases.length, 3);
+  for (const release of releases) {
+    assertEquals(release.args.caller_id, parentId);
+    assertEquals(release.args.target_invitation_id, invitationId);
+    assertEquals(release.args.target_token_hash, tokenHash);
+  }
+  assertEquals(result.rpcCalls.filter((call) => call.name === 'discard_staged_reader_invitation_resend'), []);
+  assertEquals(result.resendCalls.length, 4);
+  assert(result.resendCalls.every((call) => call.idempotencyKey === result.resendCalls[0].idempotencyKey));
+  assertEquals(result.rpcCalls.filter((call) => call.name === 'finalize_reader_invitation_resend').length, 1);
+});
+
+Deno.test('Reader invitation resend rate-limit copy reflects expired and declined links', async () => {
+  const expiredAt = new Date(Date.now() - 60_000).toISOString();
+  const cases = [
+    {
+      state: { status: 'expired', expires_at: expiredAt },
+      expected: 'Too many resends for this invitation. Try again later. The earlier invite link has expired.',
+    },
+    {
+      state: { status: 'pending', expires_at: expiredAt },
+      expected: 'Too many resends for this invitation. Try again later. The earlier invite link has expired.',
+    },
+    {
+      state: { status: 'declined' },
+      expected: "Too many resends for this invitation. Try again later. The earlier invite was declined, so its link can't be used.",
+    },
+  ];
+  for (const { state, expected } of cases) {
+    const result = await runHandler({ action: 'resend', invitationId }, {
+      action: 'resend',
+      rpcErrorCodes: { stage_reader_invitation_resend: 'RL429' },
+      rpcErrorMessages: { stage_reader_invitation_resend: 'reader invitation rate limit: resend' },
+      initialInvitationState: state,
+    }, { authorization: 'Bearer synthetic-user-jwt' });
+    assertEquals(result.status, 429);
+    assertEquals(parsedBody(result), { code: 'RATE_LIMITED', error: expected });
+  }
+});
+
+Deno.test('Reader invitation resend rate-limit copy maps cooldown and rolling budgets', async () => {
+  const cases = [
+    ['cooldown', 'Please wait a minute before resending this invitation. The earlier invite link still works.'],
+    ['recipient_hourly', 'Too many invitations sent recently. The earlier invite link still works.'],
+    ['recipient_daily', 'Too many invitations sent recently. The earlier invite link still works.'],
+    ['hourly', 'Too many invitations sent recently. The earlier invite link still works.'],
+    ['daily', 'Too many invitations sent recently. The earlier invite link still works.'],
+  ] as const;
+  for (const [limit, expected] of cases) {
+    const result = await runHandler({ action: 'resend', invitationId }, {
+      action: 'resend',
+      rpcErrorCodes: { stage_reader_invitation_resend: 'RL429' },
+      rpcErrorMessages: { stage_reader_invitation_resend: 'reader invitation rate limit: ' + limit },
+    }, { authorization: 'Bearer synthetic-user-jwt' });
+    assertEquals(result.status, 429);
+    assertEquals(parsedBody(result), { code: 'RATE_LIMITED', error: expected });
+  }
 });
 
 Deno.test('Reader invitation resend rejection discards the new stage and keeps the original link', async () => {
@@ -868,7 +1071,9 @@ Deno.test('Reader invitation resend reused-stage rejection preserves the earlier
   const deliveredToken = invitationTokenFromResend(result);
   assertEquals(deliveredToken, token);
   await assertResendFailure(result, 'Couldn\'t resend the email. The invite link from the earlier resend still works.', token);
-  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend']);
+  assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'release_reader_invitation_send']);
+  const release = result.rpcCalls.find((call) => call.name === 'release_reader_invitation_send');
+  assertEquals(release?.args.target_token_hash, tokenHash);
   const latest = latestInvitationRead(result);
   assertEquals(latest.status, 'pending');
   assertEquals(latest.token_hash, 'f'.repeat(64));
