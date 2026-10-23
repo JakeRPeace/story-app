@@ -2,9 +2,9 @@
 
 ## Agent team review and merge flow — PR #72
 
-- **Status:** In progress — [draft PR #72](https://github.com/ali-peace/story-app/pull/72).
+- **Status:** Done (merged) — [PR #72](https://github.com/ali-peace/story-app/pull/72), merged 2026-10-23 at `66fafa9`.
 - **Result:** Records the original same-SHA reviewer flow, with Garnet's copy review optional; the original rule requiring Freya on every code PR is superseded by the follow-up below. Also records the docs-only rule and Jake's confirmed scope (2026-10-23), Codex safety block, GitHub account note, Luna subagent model and decision entry.
-- **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba` and again at `5f0f6df`.
+- **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba`, `5f0f6df` and the final head `6551cc9`.
 - **Remaining:** Review clearance was pending at the recorded PR #72 stage; the follow-up below updates the required reviewers by PR scope. Fresh-session automatic role discovery remains unverified.
 
 ## Reader invitations and roadmap doc reconciliation — PR #71
@@ -228,7 +228,7 @@ deployment remains pending.
 |---|---|---|---|
 | Reconcile plan after Mux merge | Done | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Merged 2026-10-19 at `ae9ffe8`. Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
 | Repository documentation coverage | Done | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Merged Oct 20, 10:09 PM ET (Oct 21 UTC) at `9e2c86f`. Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
-| Agent team review and merge flow | In progress | [draft PR #72](https://github.com/ali-peace/story-app/pull/72) | Parallel same-SHA review, docs-only scope and Codex safety rules. |
+| Agent team review and merge flow | Done | [PR #72](https://github.com/ali-peace/story-app/pull/72) | Merged 2026-10-23 at `66fafa9`. Parallel same-SHA review, docs-only scope and Codex safety rules; reviewer scope later narrowed by PR #74. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)
 
