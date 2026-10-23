@@ -405,8 +405,8 @@ function toHex(bytes: Uint8Array): string {
   return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-function fromHex(value: string): Uint8Array {
-  const output = new Uint8Array(value.length / 2);
+function fromHex(value: string): Uint8Array<ArrayBuffer> {
+  const output = new Uint8Array(new ArrayBuffer(value.length / 2));
   for (let index = 0; index < output.length; index += 1) output[index] = Number.parseInt(value.slice(index * 2, index * 2 + 2), 16);
   return output;
 }

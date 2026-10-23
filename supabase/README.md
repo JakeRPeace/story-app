@@ -5,8 +5,9 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with migrations through `0013` and the dated Reader
-invitation migration before any rollout. See
+Compare actual history with every migration through `0013_mux_finalization.sql`
+on master, plus `0014_reader_invitations.sql` in [draft PR #71](https://github.com/ali-peace/story-app/pull/71)
+once merged, before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
@@ -209,9 +210,10 @@ No vendor keys are committed; keep both switches off by default. See the
 
 ## Reader invitation preview
 
-The working tree adds `20261021190126_reader_invitations.sql` and the
-authenticated `reader-invitations` Edge Function. This flow remains unavailable
-until the migration is reviewed/applied and the function is deployed. Keep it
+[Draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open,
+unmerged) adds `0014_reader_invitations.sql` and the authenticated
+`reader-invitations` Edge Function. This flow remains unavailable until the
+migration is reviewed/applied and the function is deployed. Keep it
 synthetic-only; do not use real family contact details or media before the
 privacy and production gates are met.
 
@@ -617,7 +619,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all ten public tables, exact Parent and Reader row ids,
+forced RLS on all twelve public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer

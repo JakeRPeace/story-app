@@ -14,8 +14,8 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 | Gate | Evidence required | Current evidence |
 |---|---|---|
 | Local app | Locked install, typecheck, strict lint, export, sweep, dev-login stripping, browser smoke | [Local baseline](../testing/local-baseline-2026-10-17.md); passed with runtime caveat. |
-| Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Not run in this checkout; Docker socket denied. Prior runs are historical, not current hosted proof. |
-| Hosted schema | Actual history/schema reconciled through 0013 and the working-tree Reader invitation migration; reviewed dry run | Not verified. |
+| Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Local Docker run on draft PR #71 branch (2026-10-22): migrations 0001–0014 applied in order and all SQL suites passed. Not hosted proof. |
+| Hosted schema | Actual history/schema reconciled through `0013_mux_finalization.sql` on master, plus `0014_reader_invitations.sql` (Reader invitations, draft PR #71) once merged; reviewed dry run | Not verified. |
 | Hosted media | Authorized cross-session sample publication/playback; denied other-family access; safe retry | Not verified. |
 | Cleanup | Deployed handler, configured secret names, 15-minute sweep, retry/abandonment alert, due-time purge | Not verified. |
 | Native auth/links | Physical-device session persistence, sign-out, cold/warm callbacks; correct platform associations | Not verified; Apple Team ID/AASA remains deferred. |
@@ -30,12 +30,13 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 1. Confirm the intended project and US region through authorized tooling.
    Read actual migration history and compare schema before repairing history.
    Do not assume a dated handoff's expected migration list still applies.
-2. Compare history against every migration through `0013` and
-   `20261021190126_reader_invitations.sql` when that implementation is merged. In
-   particular, check 0008 deletion, 0009 multi-Bookshelf publication, 0010
-   direct-insert lockdown/note-column removal, 0011 Parent recording, 0012
-   Parent setup, and 0013 Mux finalization. Review `db push --dry-run`;
-   apply only the reviewed missing migrations. Never reset a hosted database.
+2. Compare history against every migration through `0013_mux_finalization.sql`
+   on master, plus `0014_reader_invitations.sql` (Reader invitations, draft PR
+   #71) once merged. In particular, check 0008 deletion, 0009 multi-Bookshelf
+   publication, 0010 direct-insert lockdown/note-column removal, 0011 Parent
+   recording, 0012 Parent setup, and 0013 Mux finalization. Review
+   `db push --dry-run`; apply only the reviewed missing migrations. Never reset
+   a hosted database.
 3. Run the local SQL suites, then the explicit-project hosted helper. Confirm
    it exercises Storage, deletion, multi-Bookshelf publication, picker, and
    owner-only title checks. Synthetic fixtures must roll back.

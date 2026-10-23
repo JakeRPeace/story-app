@@ -4,7 +4,7 @@ The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
 behavior, and the recordings table's lack of client access. All public tables
-must enable and force RLS; the current schema has nine. `storage-rls.sql`, included by `rls.sql` and
+must enable and force RLS; the current schema has twelve. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's

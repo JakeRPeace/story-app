@@ -13,11 +13,10 @@ describes the state when each spec was written; acceptance criteria remain
 requirements, not proof that every criterion passed. Use [current state](current-state.md)
 and the reconciliation in [progress](progress.md) for remaining work.
 
-**Roadmap 10 working-tree update (2026-10-21):** A local implementation now
-covers invitation persistence and lifecycle, Reader management, and acceptance
-UI. Eiko, Beatrix, and Freya completed read-only reviews; SQL validation, hosted
-configuration, automated invitation coverage, and email/acceptance verification
-remain open. See [progress](progress.md).
+**Roadmap 10 update (2026-10-22):** Draft PR #71 (open) implements invitation
+persistence and lifecycle (migration 0014), Reader management, and acceptance
+UI. Hosted configuration, invitation-specific automated coverage, and
+email/acceptance verification remain open. See [progress](progress.md).
 
 **Roadmap 9 update (2026-10-19):** [PR #62](https://github.com/ali-peace/story-app/pull/62)
 is merged. It implements Parent account and profile setup, Child/Bookshelf
@@ -838,10 +837,10 @@ PRD §§9.4 and 10.2: on a Bookshelf, a Reader sees only the Stories they record
 
 design-language.md calls for original hand-painted garden details. PR #42 shipped the palette, fonts, and card shapes but no illustrations.
 
-**Status update (2026-10-21):** PR #66 merged original bundled SVG art for the
-Bookshelf header, missing-cover Story tiles, recording setup, and empty states.
-Implementation is landed; visual acceptance on supported phone and browser
-configurations remains unverified.
+**Status (2026-10-22):** Implemented and merged in PR #66 (original bundled SVG
+art in the Bookshelf header, missing-cover Story tiles, recording setup, and
+empty states). Visual acceptance on supported phone and browser configurations
+remains unverified.
 
 ### Acceptance criteria
 

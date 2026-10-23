@@ -1,14 +1,18 @@
 # Current state
 
-**Snapshot:** 2026-10-21, `origin/master` at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730` (PR #70 merge). This
-describes checked-in implementation, not proof of hosted deployment. See the
+**Snapshot:** 2026-10-22, `origin/master` at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730` (PR #70 merge; no later merges).
+
+This describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
 
-**Working-tree follow-up (2026-10-21):** Reader invitations now have a local
-implementation across the app, a dated Supabase migration, and an authenticated
-Edge Function. Eiko, Beatrix, and Freya completed read-only reviews; migration
-validation, automated invitation tests, deployment, provider configuration,
-email delivery, and hosted acceptance remain unverified.
+**Open draft PR #71 (2026-10-22):** Reader invitations (migration 0014,
+reader-invitations Edge Function, Readers management/acceptance UI) are in open
+draft PR #71, not on master. Local validation results for draft PR #71 are
+recorded in [progress](progress.md).
+Hosted deployment, provider configuration (Resend, Auth SMTP), email delivery
+and hosted acceptance remain unverified. Resend is a new data processor; Freya's
+privacy review is pending. Real invitation addresses stay blocked until that
+review, invitation retention/erasure decisions and processor terms are complete.
 
 ## Merged
 
@@ -63,8 +67,9 @@ not been verified from this worktree. The preview accepts only the bundled
 sample clip as a single MP4; camera recordings and segmented Stories stay on
 the device. PR #63 has merged Mux webhook finalization and signed playback into
 master, but the hosted project's migration and function state has not been
-verified. Migrations 0011 and 0012 cover Parent recording and setup; 0013 adds
-Mux finalization. A merge does not establish hosted rollout.
+verified. Migrations 0011–0013 are on master: 0011 Parent recording, 0012
+Parent setup, and 0013 Mux finalization. A merge does not establish hosted
+rollout.
 
 ## Next work
 
@@ -78,9 +83,9 @@ Next planned work (unblocking most first):
    verify iOS backup exclusion, test interrupted media promotion, and measure
    recording limits. Checksums are implemented; device evidence is still
    required.
-3. Finish Reader invitations/management (10): a local implementation is in the
-   working tree; complete review and database validation, then configure and
-   verify hosted email delivery and acceptance. Complete Open Library
+3. Finish Reader invitations/management (10): draft PR #71 is open and
+   unmerged; complete review and database validation, then configure and verify
+   hosted email delivery and acceptance. Complete Open Library
    public-domain eligibility and persist Book/Personal Story selection (11),
    then finish remaining sharing,
    deletion/recovery and notification journeys (12), including Recently
@@ -94,7 +99,7 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 
 - The internal preview can use Supabase; production EAS configuration keeps the
   hosted gate closed. All current test content is synthetic. Migrations 0011–0013
-  are in master; the dated Reader invitation migration is in the working tree.
+  are on master; `0014_reader_invitations.sql` is in draft PR #71.
   Hosted migration history and function deployments have not been verified. A
   merged PR is not evidence of hosted rollout.
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.
