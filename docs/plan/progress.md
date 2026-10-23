@@ -1,8 +1,15 @@
 # Progress tracker
 
+## Agent team review and merge flow — PR #72
+
+- **Status:** In progress — [draft PR #72](https://github.com/ali-peace/story-app/pull/72).
+- **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA, with Garnet's copy review optional; records the docs-only rule and Jake's confirmed scope (2026-10-23), Codex safety block, GitHub account note, Luna subagent model and decision entry.
+- **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba` and again at `5f0f6df`.
+- **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges. Fresh-session automatic role discovery remains unverified.
+
 ## Reader invitations and roadmap doc reconciliation — PR #71
 
-- **Status:** In progress — [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, not merged).
+- **Status:** Done (merged) — [PR #71](https://github.com/ali-peace/story-app/pull/71), merged 2026-10-23 at `d7fc92c`.
 - **Result:** Reader invitation persistence/lifecycle (`0014_reader_invitations.sql`,
   renamed from a timestamped name to the sequential scheme), authenticated
   reader-invitations Edge Function using Resend for invitation email, Reader
@@ -99,10 +106,10 @@
 
 ## Zidane and the FFIX team — PR #70
 
-- **Status:** Done (merged) — [PR #70](https://github.com/ali-peace/story-app/pull/70), merged 2026-10-21 at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730`.
+- **Status:** Done (merged) — [PR #70](https://github.com/ali-peace/story-app/pull/70), merged 2026-10-21 (UTC) at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730`.
 - **Result:** Root guidance makes Zidane the user's coordinator and authorizes delegation/internal exchanges. Adds Vivi, Eiko, Beatrix and Freya role files, a Zidane coordinator definition and a team guide. Corrects Moguo to the current standalone agent schema and clarifies inherited permissions.
 - **Validation:** All seven TOML files parsed; six unique names, required role fields and matching filenames checked. All ten configuration/guidance files read back successfully from the branch. Eiko completed an independent read-only configuration review at `c20f3f3f037e815a48285bb08cb0b7e7cb0495fb`: Ready for this scope. Her optional consistency suggestion was applied: Moguo reports to Zidane.
-- **Remaining:** Fresh-session automatic custom-role discovery is unverified. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
+- **Remaining:** Fresh-session automatic custom-role discovery remains unverified; PR #72 revises the review order. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
 
 ## Moguo status tracker subagent — PR #69
 
@@ -114,7 +121,7 @@
 
 ## Entire session capture lockdown — PR #73
 
-- **Status:** In progress — [draft PR #73](https://github.com/ali-peace/story-app/pull/73).
+- **Status:** Done (merged) — [PR #73](https://github.com/ali-peace/story-app/pull/73), merged 2026-10-23 at `a4a5c51`.
 - **Result:** Entire hooks in `.codex/hooks.json` are opt-in behind `ENTIRE_CAPTURE=1` and require an installed `entire`; `scripts/entire-hook.sh` also requires Node, parses project and optional local settings as JSON objects, and silently exits 0 if Node is missing, either file is invalid or not an object, a local key is outside the allowlist (`commit_linking`, `log_level`, `telemetry`, `sign_checkpoint_commits`, `absolute_git_hook_path`, `external_agents`), or effective `strategy_options.push_sessions` is not exactly `false` or `redaction.pii.enabled` is not exactly `true`. The shared rule pack must be readable. PostToolUse fires only for `apply_patch`, but that does not filter the transcript: when capture is on, Entire records shell commands and their output, and redaction is the only filter. `.entire/settings.json` sets `strategy_options.push_sessions: false`, PII redaction (email, phone, address), `redaction.externalize_images: false` and `telemetry: false`. Rule pack v1.3.0 has 22 rules and 57 samples; it covers GitHub, JWT/Supabase, `sk-`, Mux, story cleanup cron, Supabase access/personal access, GoTrue JWT, PostgreSQL password and Authorization header values (including `http.extraheader`). Its `art_` rule now requires `\bart_…`, so `start_…` and `chart_…` remain unredacted. It adds a multi-line PEM private-key rule that redacts the whole block or everything after BEGIN when END is missing, plus assignments for `MUX_WEBHOOK_SECRET`, `AUTH_JWT_SECRET`, `POSTGRES_PASSWORD`, `RESEND_API_KEY` and `EXPO_TOKEN`. AGENTS.md bans environment dumps, token and credential-file reads, and media in Codex.
 - **Layers:** `pnpm install` in `apps/app` enables local hooks through its `prepare` script (skipped in CI/EAS builds, outside a Git work tree, or when `core.hooksPath` already points elsewhere); manual setup is `git config core.hooksPath scripts/git-hooks`. Worktrees share that config, but relative `scripts/git-hooks` resolves in each checkout, so a worktree or branch on an older commit without the wrappers silently runs no hooks (Freya pushed `entire/w2` that way) and only the PR and scheduled remote checks catch it; an absolute path would pin every worktree to one checkout. Pre-push checks both local and remote ref names case-insensitively for `(^|/)entire(/|$)`, rejecting refs such as `refs/entire/*`, `refs/heads/entire/*`, `refs/tags/entire/*`, `refs/notes/entire`, `Entire/x` and `feature/entire/x`, including deletions, while allowing `entire-lockdown` and `vivi/entire-lockdown`; after its checks it chains to common-dir `.git/hooks/pre-push`. The standard client-side wrappers listed in `scripts/git-hooks/README.md` chain via `_chain.sh` to common-dir `.git/hooks/<name>`, passing args and stdin through and preserving exit codes; missing, non-executable or self-referencing hooks are skipped with stdin drained. Entire and Git LFS hooks keep running, while `push-to-checkout` is deliberately not wrapped because it replaces Git's built-in `updateInstead`, and server-side hooks are not wrapped. The pull_request job applies the same case-insensitive match to the head branch and scans commits for `full.jsonl` and `transcript.jsonl` at any path, case-insensitive ULID checkpoint folders, and any `.jsonl` in hex or ULID checkpoint shards. The scheduled, manual and push-to-master job lists origin refs and fails closed with exit 2 if it cannot list them; it detects matching refs after the fact. GitHub rulesets target branches or tags. The available server-side block is a branch ruleset on `refs/heads/entire/**` (pattern `entire/**/*` or similar) with “Restrict creations” and “Restrict updates”, covering Entire's shadow branches and `entire/checkpoints/*` metadata branches. It needs a repo admin (Jake or Ali) and is not set up yet; new rulesets restrict deletions by default, so clear that restriction or have an admin bypass it for cleanup. No known server-side block covers custom refs `refs/entire/*`; those rely on `push_sessions: false`, the local pre-push hook and the scheduled remote check. The global `~/.config/entire/settings.json` layer is not checked: per Entire's docs it applies only to keys left unset by project and local settings, and the project file sets both required keys. All 7 `.codex/hooks.json` commands pin `scripts/entire-hook.sh` to its `git hash-object` value and skip on mismatch; editing the script requires updating every pin and makes Codex ask for re-review in `/hooks`, while the PR job checks the pins. The session-data guard flags `full.jsonl` and `transcript.jsonl` anywhere, matches ULID checkpoint folders case-insensitively, and flags any `*.jsonl` in a hex or ULID checkpoint shard.
 - **Ref cleanup:** Jake approved deleting the 8 `refs/entire/checkpoints/*` refs on origin at 12:05 AM ET on 2026-10-23, after Freya's check; Zidane deleted all 8. Origin now has 0 `refs/entire/*` refs and 0 `entire/*` branches.
@@ -205,6 +212,14 @@ deployment remains pending.
 | #45 Hosted Supabase follow-up | Done | [PR #45](https://github.com/ali-peace/story-app/pull/45) | Merged 2026-10-15. Added synthetic RLS visibility/write-denial coverage, callback validation, draft expiry cleanup, pending-take recovery, and recording-size budget. |
 | #49 chore(hosted): Storytime wiring, package IDs, EAS, App Links | Done | [PR #49](https://github.com/ali-peace/story-app/pull/49) | Merged 2026-10-15 at `8f9cc5d`. `com.alipeace.familystory` package ID, EAS profiles, SecureStore migration cleanup, hosted RLS script, App Links on story.peaces.lol. |
 | #50 Reader-scoped Story lists + #49 nits | Done | [PR #50](https://github.com/ali-peace/story-app/pull/50) | Merged 2026-10-15 at `2aecc2e`. Reader ownership filtering in fixture, local, and Supabase reads; signed-out remote screens fail closed; callback fallback; grant/RLS guidance. |
+
+## In-progress pull requests
+
+| Feature/item | Status | PR/stack | Notes |
+|---|---|---|---|
+| Reconcile plan after Mux merge | Done | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Merged 2026-10-19 at `ae9ffe8`. Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
+| Repository documentation coverage | Done | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Merged Oct 20, 10:09 PM ET (Oct 21 UTC) at `9e2c86f`. Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
+| Agent team review and merge flow | In progress | [draft PR #72](https://github.com/ali-peace/story-app/pull/72) | Parallel same-SHA review, docs-only scope and Codex safety rules. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)
 
