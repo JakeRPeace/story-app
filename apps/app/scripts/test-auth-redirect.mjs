@@ -98,6 +98,10 @@ try {
   assert.match(callbackSource, /exchangeCodeForSession\(code\)/);
   // Auth and invitation params are cleared in place (no extra history entry), then the browser URL is cleaned.
   assert.match(callbackSource, /router\.setParams\(\{ code: undefined, token_hash: undefined, type: undefined, invitation: undefined \}\)/);
+  assert.match(callbackSource, /let nonInvitationStatusAfterCodeClear: 'complete' \| 'error' \| undefined/);
+  assert.match(callbackSource, /const priorNonInvitationStatus = !hasAuthParam && !incomingInvitationToken/);
+  assert.match(callbackSource, /nonInvitationStatusAfterCodeClear = 'complete'/);
+  assert.match(callbackSource, /if \(active && !priorNonInvitationStatus\) setExchangeStatus\('error'\)/);
   assert.match(callbackSource, /replaceState\(window\.history\.state, '', cleanCallbackUrl\(window\.location\.href\)\)/);
   assert.match(callbackSource, /window\.history\.replaceState/);
   assert.match(callbackSource, /setTimeout\(\(\) => \{[\s\S]*?clearBrowserCodeParam\(\);[\s\S]*?router\.replace\('\/'\);[\s\S]*?\}, 300\)/);
