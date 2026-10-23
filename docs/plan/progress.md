@@ -15,8 +15,8 @@
   parallel advisory-lock check `reader-invitations-parallel: PASS`; RLS forced on all 13 public tables).
   Deno function tests 91/91; `deno check` on all Function TS; `tsc --noEmit`; `expo lint --max-warnings 0`;
   `pnpm run test:sweep`; auth-redirect, pending-invitation, Readers UI and reader-filter helpers;
-  RLS helper script; prototype check; `git diff --check`. dist/ untouched. Gmail dot-folding is
-  covered by the Deno/handler review only (SQL test uses example.com plus-tags per the synthetic-address rule).
+  RLS helper script; prototype check; `git diff --check`. dist/ untouched. Gmail dot-folding has
+  no automated test (the SQL test uses example.com plus-tags under the synthetic-address rule).
 - **Remaining:** Before real recipients, configure the server allowlist; deploy
   and verify this branch's rate limits; complete A-08 processor sign-off (the
   Resend entry is with Garnet); and obtain counsel sign-off. Provider choice
