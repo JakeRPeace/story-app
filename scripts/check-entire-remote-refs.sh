@@ -15,17 +15,21 @@ if [[ -n ${ENTIRE_GUARD_TOKEN:-} ]]; then
 fi
 export GIT_TERMINAL_PROMPT=0
 
-if ! refs=$(git ls-remote "$remote" 'refs/entire/*' 'refs/heads/entire/*' 2>/dev/null); then
+if ! refs=$(git ls-remote "$remote"); then
   printf 'Could not list refs on the remote; failing closed.\n' >&2
   exit 2
 fi
 
-if [[ -z $refs ]]; then
-  printf 'No refs/entire/* refs or entire/* branches on the remote.\n'
+if ! matches=$(printf '%s\n' "$refs" | awk 'NF >= 2 {print $2}' | grep -Ei '(^|/)entire(/|$)'); then
+  matches=
+fi
+
+if [[ -z $matches ]]; then
+  printf 'No Entire refs on the remote.\n'
   exit 0
 fi
 
 printf 'Found Entire refs on the remote:\n'
-printf '%s\n' "$refs" | awk '{print $2}'
+printf '%s\n' "$matches"
 printf 'Delete them only with the repo owner\x27s approval; see AGENTS.md.\n' >&2
 exit 1

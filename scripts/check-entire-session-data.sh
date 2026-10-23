@@ -33,14 +33,23 @@ is_entire_session_data() {
     return 0
   fi
 
+  case "${path##*/}" in
+    full.jsonl|transcript.jsonl)
+      return 0
+      ;;
+  esac
+
   if [[ "$path" =~ (^|/)[0-9a-f]{2}/[0-9a-f]{10,}/(.*)$ ]] ||
-     [[ "$path" =~ (^|/)[0-9A-Z]{2}/[0-9A-HJKMNP-TV-Z]{26}/(.*)$ ]]; then
+     [[ "$path" =~ (^|/)[0-9A-Za-z]{2}/[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}/(.*)$ ]]; then
     rest=${BASH_REMATCH[2]}
     case "${path##*/}" in
       full.jsonl|transcript.jsonl|prompt.txt|metadata.json|checkpoint.json|context.md|content_hash.txt)
         return 0
         ;;
     esac
+    if [[ "${path##*/}" == *.jsonl ]]; then
+      return 0
+    fi
     if [[ "$rest" =~ (^|/)assets(/|$) ]]; then
       return 0
     fi

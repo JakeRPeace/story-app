@@ -1,9 +1,12 @@
 #!/bin/sh
-# Enable with: git config core.hooksPath scripts/git-hooks
-# This is not installed automatically. core.hooksPath replaces .git/hooks, so
-# this hook chains to the clone's own .git/hooks/pre-push after its checks pass.
-# Entire's other git hooks (prepare-commit-msg, commit-msg, post-commit) do not
-# run in that clone while core.hooksPath is set.
+# Enabled by core.hooksPath=scripts/git-hooks, which pnpm install in apps/app
+# sets automatically (see apps/app/scripts/install-git-hooks.cjs), or by hand
+# with git config core.hooksPath scripts/git-hooks. Refuses either side of any
+# ref matching (^|/)entire(/|$), case-insensitively, including deletions;
+# cleanup needs git push --no-verify with owner approval or the GitHub UI.
+# After checks, this chains to the clone's own .git/hooks/pre-push. Other hooks
+# chain through _chain.sh. --no-verify bypasses this, so CI's scheduled remote
+# check is the backstop.
 
 if ! tmp=$(mktemp "${TMPDIR:-/tmp}/pre-push.XXXXXX" 2>/dev/null); then
   cat >/dev/null
@@ -18,20 +21,20 @@ if ! cat >"$tmp"; then
   exit 1
 fi
 
+is_entire_ref() {
+  printf '%s\n' "$1" | grep -Eiq '(^|/)entire(/|$)'
+}
+
 blocked=0
 while IFS=' ' read -r local_ref _ remote_ref _ || [ -n "$local_ref$remote_ref" ]; do
-  case "$local_ref" in
-    refs/entire/*|refs/heads/entire/*)
-      printf 'Refusing to push Entire ref: %s\n' "$local_ref" >&2
-      blocked=1
-      ;;
-  esac
-  case "$remote_ref" in
-    refs/entire/*|refs/heads/entire/*)
-      printf 'Refusing to push Entire ref: %s\n' "$remote_ref" >&2
-      blocked=1
-      ;;
-  esac
+  if [ "$local_ref" != '(delete)' ] && is_entire_ref "$local_ref"; then
+    printf 'Refusing to push Entire ref: %s\n' "$local_ref" >&2
+    blocked=1
+  fi
+  if is_entire_ref "$remote_ref"; then
+    printf 'Refusing to push Entire ref: %s\n' "$remote_ref" >&2
+    blocked=1
+  fi
 done <"$tmp"
 
 if [ "$blocked" -ne 0 ]; then
@@ -39,10 +42,29 @@ if [ "$blocked" -ne 0 ]; then
   exit 1
 fi
 
-hook="$(git rev-parse --git-common-dir)/hooks/pre-push"
-if [ -f "$hook" ] && [ -x "$hook" ] && ! [ "$hook" -ef "$0" ]; then
-  "$hook" "$@" <"$tmp"
-  hook_status=$?
-  exit "$hook_status"
+if common_dir=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null); then
+  :
+elif common_dir=$(git rev-parse --git-common-dir 2>/dev/null); then
+  :
+else
+  exit 0
 fi
-exit 0
+
+hook="$common_dir/hooks/pre-push"
+if [ ! -f "$hook" ] || [ ! -x "$hook" ]; then
+  exit 0
+fi
+
+hook_dir=$(CDPATH='' cd -P -- "$(dirname -- "$hook")" 2>/dev/null && pwd -P)
+wrapper_dir=$(CDPATH='' cd -P -- "$(dirname -- "$0")" 2>/dev/null && pwd -P)
+if [ -n "$hook_dir" ] && [ "$hook_dir" = "$wrapper_dir" ]; then
+  exit 0
+fi
+
+if cmp -s -- "$hook" "$0"; then
+  exit 0
+fi
+
+"$hook" "$@" <"$tmp"
+hook_status=$?
+exit "$hook_status"

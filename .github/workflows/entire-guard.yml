@@ -23,12 +23,10 @@ jobs:
         env:
           HEAD_REF: ${{ github.head_ref }}
         run: |
-          case "$HEAD_REF" in
-            entire/*)
-              echo "PR head branch $HEAD_REF is an Entire branch; these hold session data." >&2
-              exit 1
-              ;;
-          esac
+          if printf '%s\n' "refs/heads/$HEAD_REF" | grep -Eiq '(^|/)entire(/|$)'; then
+            echo "PR head branch $HEAD_REF is an Entire branch; these hold session data." >&2
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
