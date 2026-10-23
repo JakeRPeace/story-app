@@ -3,9 +3,9 @@
 ## Agent team review and merge flow — PR #72
 
 - **Status:** In progress — [draft PR #72](https://github.com/ali-peace/story-app/pull/72).
-- **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA, with Garnet's copy review optional; records the docs-only allowlist, Codex safety block, GitHub account note, Luna subagent model and decision entry.
+- **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA, with Garnet's copy review optional; records the docs-only rule and Jake's confirmed scope (2026-10-23), Codex safety block, GitHub account note, Luna subagent model and decision entry.
 - **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba`.
-- **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges; Jake to confirm the docs-only scope in the decision register. Fresh-session automatic role discovery remains unverified.
+- **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges. Fresh-session automatic role discovery remains unverified.
 
 ## Zidane and the FFIX team — PR #70
 

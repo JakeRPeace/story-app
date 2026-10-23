@@ -39,10 +39,12 @@ Jake decided on 2026-10-17 (relayed by Zidane) that the authoring agent (Garnet,
 
 The author runs `codex exec -s read-only` on `gpt-6-luna` to review the diff for accuracy against the PRD (`docs/design/product-requirements.md`), the decision register and the repository, and to check for secrets or real family data. Passing means there are no blocking findings. If it fails, fix the problem and rerun the check; if it cannot be fixed, open a draft PR instead. The author records the docs-check commit SHA as a row in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repository). Updates to `docs/plan/progress.md` ride along in the code PR they describe.
 
-> **Docs-only scope (current text — Freya's allowlist; Jake to confirm in the decision register)**
+> **Docs-only scope (decided — Jake confirmed, 2026-10-23, relayed by Zidane)**
 >
-> - **Allowed:** files under `docs/**`, excluding privacy and decision records.
-> - **Always a draft PR reviewed by Freya:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `.codex/**`, `supabase/README.md`, decision memos `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md`, and the decision index `docs/plan/decisions.md`.
+> Agent-permission and privacy docs still go through a PR; other docs go straight to master.
+>
+> - **Straight to master (docs-only):** every other documentation file. The authoring agent pushes it after its own Luna docs check and logs the check SHA.
+> - **Always a draft PR reviewed by Freya:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `.codex/**`, `supabase/README.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md`, and the decision index `docs/plan/decisions.md`.
 > - **Never docs-only (security-relevant config):** `.github/**`, `apps/app/app.json`, `apps/app/eas.json`, package.json files and lockfiles, `.env.example` files (such as `apps/app/.env.example`), and `.gitignore`. Code, migrations, scripts and `dist/` are never docs-only.
 
 ### Codex model
