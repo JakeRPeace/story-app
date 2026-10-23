@@ -139,8 +139,8 @@ SQL
   then
     return 1
   fi
-  rg --quiet --fixed-strings 'OUTCOME=SUCCESS' "$session_log" ||
-    rg --quiet --fixed-strings 'OUTCOME=RL429' "$session_log"
+  grep -q -F 'OUTCOME=SUCCESS' "$session_log" ||
+    grep -q -F 'OUTCOME=RL429' "$session_log"
 }
 
 run_stage_session() {
@@ -168,8 +168,8 @@ SQL
   then
     return 1
   fi
-  rg --quiet --fixed-strings 'OUTCOME=SUCCESS' "$session_log" ||
-    rg --quiet --fixed-strings 'OUTCOME=RL429' "$session_log"
+  grep -q -F 'OUTCOME=SUCCESS' "$session_log" ||
+    grep -q -F 'OUTCOME=RL429' "$session_log"
 }
 
 wait_sessions() {
@@ -195,9 +195,9 @@ wait_sessions
 create_successes=0
 create_rate_limits=0
 for session_log in "$temp_dir"/create-*.log; do
-  if rg --quiet --fixed-strings 'OUTCOME=SUCCESS' "$session_log"; then
+  if grep -q -F 'OUTCOME=SUCCESS' "$session_log"; then
     create_successes=$((create_successes + 1))
-  elif rg --quiet --fixed-strings 'OUTCOME=RL429' "$session_log"; then
+  elif grep -q -F 'OUTCOME=RL429' "$session_log"; then
     create_rate_limits=$((create_rate_limits + 1))
   else
     cat "$session_log" >&2
@@ -247,9 +247,9 @@ wait_sessions
 stage_successes=0
 stage_rate_limits=0
 for session_log in "$temp_dir"/stage-*.log; do
-  if rg --quiet --fixed-strings 'OUTCOME=SUCCESS' "$session_log"; then
+  if grep -q -F 'OUTCOME=SUCCESS' "$session_log"; then
     stage_successes=$((stage_successes + 1))
-  elif rg --quiet --fixed-strings 'OUTCOME=RL429' "$session_log"; then
+  elif grep -q -F 'OUTCOME=RL429' "$session_log"; then
     stage_rate_limits=$((stage_rate_limits + 1))
   else
     cat "$session_log" >&2
@@ -261,7 +261,7 @@ if [[ "$stage_successes" -ne 1 || "$stage_rate_limits" -ne 7 ]]; then
   echo "Expected 1 concurrent resend and 7 RL429 responses; got $stage_successes successes and $stage_rate_limits limits." >&2
   exit 1
 fi
-if rg --quiet --ignore-case 'deadlock detected' "$temp_dir"/*.log; then
+if grep -q -i 'deadlock detected' "$temp_dir"/*.log; then
   echo 'A concurrent invitation session reported a deadlock.' >&2
   exit 1
 fi
