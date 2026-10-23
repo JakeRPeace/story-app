@@ -3,20 +3,20 @@
 ## Agent team review and merge flow — PR #72
 
 - **Status:** In progress — [draft PR #72](https://github.com/ali-peace/story-app/pull/72).
-- **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA before Zidane marks Vivi's draft PR ready and Jake merges; adds Garnet's docs and copy role and the direct-to-master path for docs-only changes. Sets `gpt-6-luna` as the project default with gated `gpt-6.1-sol` escalation.
-- **Validation:** TOML files parse; `git diff --check` clean. No app tests needed for this configuration/documentation change.
-- **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges. Fresh-session automatic role discovery remains unverified.
+- **Result:** Defines parallel Freya, Beatrix and Eiko clearance on one head SHA, with Garnet clearance for user-facing copy changes; records the docs-only allowlist, Codex safety block, GitHub account note, Luna subagent model and decision entry.
+- **Validation:** TOML parses; `git diff --check` is clean. CI app checks (including tests), SQL suites and prototype check passed on the PR at `f0f08ba`.
+- **Remaining:** Freya, Beatrix and Eiko clearance on the same head SHA; Zidane marks ready; Jake merges; Jake to confirm the docs-only scope in the decision register. Fresh-session automatic role discovery remains unverified.
 
 ## Zidane and the FFIX team — PR #70
 
-- **Status:** In progress — [draft PR #70](https://github.com/ali-peace/story-app/pull/70).
+- **Status:** Done (merged) — [PR #70](https://github.com/ali-peace/story-app/pull/70), merged 2026-10-21 (UTC) at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730`.
 - **Result:** Root guidance makes Zidane the user's coordinator and authorizes delegation/internal exchanges. Adds Vivi, Eiko, Beatrix and Freya role files, a Zidane coordinator definition and a team guide. Corrects Moguo to the current standalone agent schema and clarifies inherited permissions.
 - **Validation:** All seven TOML files parsed; six unique names, required role fields and matching filenames checked. All ten configuration/guidance files read back successfully from the branch. Eiko completed an independent read-only configuration review at `c20f3f3f037e815a48285bb08cb0b7e7cb0495fb`: Ready for this scope. Her optional consistency suggestion was applied: Moguo reports to Zidane.
-- **Remaining:** Fresh-session automatic custom-role discovery and PR review/merge. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
+- **Remaining:** Fresh-session automatic custom-role discovery remains unverified; PR #72 revises the review order. The available chat collaboration tools have successfully spawned Eiko with the role instructions; this does not verify automatic TOML loading. No app tests were needed for this configuration/documentation change. No scheduled service or always-running bot was installed.
 
 ## Moguo status tracker subagent — PR #69
 
-- **Status:** Done (merged) — [PR #69](https://github.com/ali-peace/story-app/pull/69), merged 2026-10-21 at `d8b95da7797b22731d6e15cf74f462fe75777bd5`. Runtime discovery remains unverified; schema corrections are proposed in PR #70.
+- **Status:** Done (merged) — [PR #69](https://github.com/ali-peace/story-app/pull/69), merged 2026-10-21 at `d8b95da7797b22731d6e15cf74f462fe75777bd5`. Runtime discovery remains unverified; schema corrections landed in PR #70.
 - **Result:** Adds the on-demand, read-only `moguo` custom Codex agent and [usage guide](../development/status-tracker.md). Uses the Final Fantasy IX naming convention now required for all repository subagents in AGENTS.md. Reports implementation evidence, remaining acceptance, blockers, and tracker drift; does not modify canonical plans.
 - **Validation:** TOML syntax parsed successfully. A separate read-only subagent inspected plans, current PR state, and relevant source at master `9e2c86fb3dc23e447e8618e4b81b052c64e0a5c1` on 2026-10-21. No app tests or live hosted/device checks run.
 - **Remaining:** Fresh-session custom-agent loading; follow-up configuration and team review in PR #70. Cloud clone/run was blocked by the environment proxy connection during initial setup. No schedule is installed.
@@ -101,8 +101,9 @@ deployment remains pending.
 
 | Feature/item | Status | PR/stack | Notes |
 |---|---|---|---|
-| Reconcile plan after Mux merge | In progress | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
-| Repository documentation coverage | In progress | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
+| Reconcile plan after Mux merge | Done | [PR #64](https://github.com/ali-peace/story-app/pull/64) | Merged 2026-10-19 at `ae9ffe8`. Documentation-only update from `origin/master` at `1ed8689`; hosted rollout and device/privacy gates remain tracked below. |
+| Repository documentation coverage | Done | [PR #67](https://github.com/ali-peace/story-app/pull/67) | Merged 2026-10-21 at `9e2c86f`. Added an index and focused guides for the app runtime, Edge Function contracts, and browser prototype. Updated agent guidance to match current design and pnpm tooling. Documentation-only; `git diff --check` passed. |
+| Agent team review and merge flow | In progress | [draft PR #72](https://github.com/ali-peace/story-app/pull/72) | Parallel same-SHA review, docs-only scope and Codex safety rules. |
 
 ## Historical in-progress PR notes (as of 2026-10-17)
 

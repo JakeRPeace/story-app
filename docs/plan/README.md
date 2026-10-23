@@ -55,11 +55,11 @@ For items that add or change native modules or config plugins, build and verify 
 ### Review and PR process
 
 - The coding assistant receives the complete item spec before implementation begins.
-- Reviews run in this order: Eiko (QA) first; then Beatrix (code review) and Freya (privacy) only when the change needs them.
-- Fix earlier blockers before requesting another review. Do not ask a reviewer to recheck while an earlier blocker remains.
-- Reviewers send findings directly to the builder. The lead receives only “ready” or “blocked.”
+- On every code PR, Freya (privacy), Beatrix (code review) and Eiko (QA) all review in parallel on the same head SHA.
+- Any new head SHA needs all three to clear it again; a reviewer may hold their review until open blockers are fixed.
+- Reviewers send findings to the builder, Vivi. Zidane receives a one-line `Ready @ <sha>` or `Blocked @ <sha>: <reason>` verdict with the reviewed SHA. Garnet also clears the same SHA when user-facing copy or terminology changes.
 - Do not leave people on idle standby; start the next useful work when the current work is waiting on a specific blocker.
 - Make each PR as large as the item reasonably needs to be. Jake prefers fewer PRs to merge, so do not split a coherent item just to make smaller PRs.
-- Open PRs as drafts with a summary, acceptance criteria, and the exact checks run. Keep them draft until review is complete. Do not push to master, force-push, or merge.
+- Open PRs as drafts with a summary, acceptance criteria, and the exact checks run. Keep them draft until Freya, Beatrix and Eiko, plus Garnet for user-facing copy changes, have cleared the same SHA. Zidane marks them ready; only Jake merges. Code, config, migrations, scripts and `dist/` do not go to master directly. The author may commit docs-only changes within [the scope](../development/agent-team.md#docs-only-changes) straight to master after the Luna docs check, with no PR. Do not force-push.
 
 The Expo app is in [apps/app](../../apps/app/). The prototype check is [scripts/prototype-check.cjs](../../scripts/prototype-check.cjs). See the [root README](../../README.md) for local run instructions.

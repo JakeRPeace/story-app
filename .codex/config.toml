@@ -3,3 +3,8 @@ model = "gpt-6-luna"
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 6
+default_subagent_model = "gpt-6-luna"
+
+# These secrets must never reach Codex shells.
+[shell_environment_policy]
+exclude = ["GITHUB_TOKEN", "GH_TOKEN", "MUX_*", "*SUPABASE*SERVICE*", "*SUPABASE*SECRET*"]
