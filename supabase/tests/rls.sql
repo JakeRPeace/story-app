@@ -16,7 +16,8 @@ DECLARE
     'children',
     'mux_webhook_events',
     'reader_invitations',
-    'reader_invitation_bookshelves'
+    'reader_invitation_bookshelves',
+    'reader_invitation_send_events'
   ];
   table_count integer;
   public_table_count integer;
@@ -109,7 +110,8 @@ BEGIN
      OR has_table_privilege('anon', 'public.profiles', 'SELECT')
      OR has_table_privilege('anon', 'public.children', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitations', 'SELECT')
-     OR has_table_privilege('anon', 'public.reader_invitation_bookshelves', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.reader_invitation_bookshelves', 'SELECT')
+     OR has_table_privilege('anon', 'public.reader_invitation_send_events', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
   END IF;
 
@@ -120,7 +122,11 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'SELECT')
      OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'INSERT')
      OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'UPDATE')
-     OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'DELETE') THEN
+     OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'DELETE')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_send_events', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_send_events', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_send_events', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_send_events', 'DELETE') THEN
     RAISE EXCEPTION 'Expected authenticated to have no Reader invitation table privileges';
   END IF;
 

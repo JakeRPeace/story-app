@@ -4,7 +4,7 @@ The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
 behavior, and the recordings table's lack of client access. All public tables
-must enable and force RLS; the current schema has twelve. `storage-rls.sql`, included by `rls.sql` and
+must enable and force RLS; the current schema has thirteen. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
@@ -35,6 +35,20 @@ It also covers rate-limit loops, active-Parent checks, mixed own/foreign
 Bookshelf requests, acceptance on a shelf where the invitee is already a
 Parent, expired staged-link cleanup, and confirming that a removed Reader loses
 Story access. It runs in a transaction and rolls back its fixtures.
+
+`reader-invitation-limits.sql` checks the email-free send-event ledger, Gmail and
+plus-tag normalization, rolling Parent and recipient budgets, resend cooldown,
+batch rollover, retry/discard refunds, client-role denial, and closed-invitation
+purge retention. Thirty days is a placeholder pending Garnet's A-08 review;
+the migration does not schedule a purge. Normalization strips plus tags for
+every domain and folds Gmail dots and `googlemail.com` into `gmail.com`. Other
+domains keep dots, and provider-specific aliases beyond these rules are not
+recognized.
+
+The direct Docker runner also calls `scripts/test-reader-invitations-parallel.sh`
+after the SQL suites. It checks concurrent create and resend caps against the
+same disposable PostgreSQL container. It is not a top-level SQL suite and is
+not sent to the hosted SQL helper.
 
 `parent-setup.sql` covers private profile reads/updates, the atomic Child and
 Bookshelf creation RPC, contextual Child visibility, rejection before profile
