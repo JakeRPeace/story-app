@@ -1,10 +1,10 @@
 # Progress tracker
 
-## Entire session capture lockdown — PR #TBD
+## Entire session capture lockdown — PR #73
 
-- **Status:** In progress — draft PR #TBD.
+- **Status:** In progress — [draft PR #73](https://github.com/ali-peace/story-app/pull/73).
 - **Result:** Entire hooks in `.codex/hooks.json` are opt-in behind `ENTIRE_CAPTURE=1` via `scripts/entire-hook.sh` and fail closed; PostToolUse capture narrowed to `apply_patch`. `.entire/settings.json` sets `strategy_options.push_sessions: false`, PII redaction (email, phone, address) and `telemetry: false`; a shared rule pack redacts GitHub, JWT/Supabase, sk- and Mux token shapes. AGENTS.md bans environment dumps and media in Codex. A versioned pre-push hook rejects `refs/entire/*` and an `Entire guard` CI job fails PRs that add Entire session data.
-- **Validation:** TBD.
+- **Validation:** Settings and hooks JSON parse; rule-pack YAML parses and all samples match; `bash -n` and shellcheck pass on the three scripts. With a fake `entire`, the wrapper and every hooks.json command do nothing when `ENTIRE_CAPTURE` is unset, and stay silent with exit 0 when entire is missing or fails. On a throwaway clone with a scratch remote, the pre-push hook rejected `refs/entire/foo`, an Entire ref deletion and `entire/checkpoints/v1`, and allowed a normal branch. The guard script passed this PR and flagged all 7 session-data path cases. No entire binary was installed, so live capture was not exercised.
 - **Remaining:** Name redaction has no regex/PII setting in Entire (the OpenAI Privacy Filter `private_person` category runs only at push time on the branch backend, so it is not enabled). The 8 existing `refs/entire/checkpoints/*` refs on origin are untouched pending Jake's decision. Freya to re-review.
 
 ## Zidane and the FFIX team — PR #70
