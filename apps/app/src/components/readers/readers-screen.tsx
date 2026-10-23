@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
+import type { ReaderInvitation } from '@/data/reader-invitation-repository';
 import { Palette } from '@/constants/theme';
 
 import {
@@ -16,136 +17,221 @@ import {
   type ReadersAccess,
 } from './readers-ui';
 
-type PreviewAction = 'cancel' | 'resend';
-type PreviewReader = { id: string; action: PreviewAction };
-
-const exampleReaders = {
-  active: { id: 'active-reader', name: 'Quinn Sample', email: 'quinn@example.test' },
-  pending: { id: 'pending-reader', name: 'Morgan Example', email: 'morgan@example.test' },
-  expired: { id: 'expired-reader', name: 'Avery Sample', email: 'avery@example.test' },
-} as const;
-
 export function ReadersScreen({
   access,
+  available,
+  readers,
+  loading,
+  error,
+  canRetryListLoad,
+  successMessage,
   onBack,
   onInvite,
+  onRetry,
+  onCancel,
+  onResend,
+  onRemove,
+  onViewStories,
 }: {
   access: ReadersAccess;
+  available: boolean;
+  readers: ReaderInvitation[];
+  loading: boolean;
+  error?: string;
+  canRetryListLoad: boolean;
+  successMessage?: string;
   onBack: () => void;
   onInvite: () => void;
+  onRetry: () => void;
+  onCancel: (invitation: ReaderInvitation) => void;
+  onResend: (invitation: ReaderInvitation) => void;
+  onRemove: (invitation: ReaderInvitation) => void;
+  onViewStories: (invitation: ReaderInvitation) => void;
 }) {
-  const [preview, setPreview] = useState<PreviewReader | null>(null);
+  const [removalTarget, setRemovalTarget] = useState<ReaderInvitation | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ReaderInvitation | null>(null);
+  if (access !== 'parent') {
+    return (
+      <ReadersPage>
+        <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+        <ReaderAccessMessage access={access} onBack={onBack} />
+      </ReadersPage>
+    );
+  }
+
+  const active = readers.filter((reader) => reader.status === 'active');
+  const invitations = readers.filter((reader) => reader.status !== 'active');
+
+  if (!available) {
+    return (
+      <ReadersPage>
+        <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+        <ReaderNotice tone="error">
+          Readers need the hosted preview. In local mode, invitations are not available.
+        </ReaderNotice>
+        <ReaderActionButton label="Back to Bookshelf" variant="outline" onPress={onBack} />
+      </ReadersPage>
+    );
+  }
 
   return (
     <ReadersPage>
-      <ReaderPageHeading title="Readers" subtitle="Choose who can add Stories to this Bookshelf." />
-      {access === 'parent' ? (
+      <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+
+      {error && (
+        <View style={ui.section}>
+          <ReaderNotice tone="error">{error}</ReaderNotice>
+          {canRetryListLoad && <ReaderActionButton label="Try Again" variant="outline" onPress={onRetry} disabled={loading} />}
+        </View>
+      )}
+      {successMessage && <ReaderNotice>{successMessage}</ReaderNotice>}
+
+      {loading && readers.length === 0 ? (
+        <ReaderCard>
+          <ThemedText accessibilityLiveRegion="polite">Loading Readers…</ThemedText>
+        </ReaderCard>
+      ) : (
         <>
-          <ReaderNotice>
-            Preview only. These example Readers are not connected to a Bookshelf. This screen does not send email or change access.
-          </ReaderNotice>
           <ReaderActionButton
             label="Invite a Reader"
             variant="primary"
             onPress={onInvite}
-            accessibilityHint="Open a preview form for a Reader invitation"
+            disabled={!available}
+            accessibilityHint="Invite someone by email to add Stories to this Bookshelf"
             testID="readers-invite"
           />
 
           <View style={ui.section}>
             <ReaderSectionHeading>Active Readers</ReaderSectionHeading>
-            <ReaderCard>
-              <ReaderStatus name={exampleReaders.active.name} status="Active" />
-              <ThemedText style={ui.readerEmail}>{exampleReaders.active.email}</ThemedText>
-              <ThemedText themeColor="textSecondary">This Bookshelf</ThemedText>
-            </ReaderCard>
-          </View>
-
-          <View style={ui.section}>
-            <ReaderSectionHeading>Pending invitations</ReaderSectionHeading>
-            <ReaderCard>
-              <ReaderStatus name={exampleReaders.pending.name} status="Pending" />
-              <ThemedText style={ui.readerEmail}>{exampleReaders.pending.email}</ThemedText>
-              <ThemedText themeColor="textSecondary">Invitations expire after seven days.</ThemedText>
-              <View style={ui.actionRow}>
+            {active.length ? active.map((reader) => (
+              <ReaderCard key={reader.id}>
+                <ReaderStatus reader={reader} />
+                <ThemedText themeColor="textSecondary">{reader.storyCount ?? 0} {reader.storyCount === 1 ? 'Story' : 'Stories'}</ThemedText>
+                <ReaderActionButton label="View Stories" variant="outline" onPress={() => onViewStories(reader)} accessibilityHint={`View Stories added by ${reader.displayName || reader.email} to this Bookshelf`} testID={`view-reader-stories-${reader.id}`} />
                 <ReaderActionButton
-                  label="Preview cancellation"
+                  label="Remove Reader"
                   variant="destructive"
-                  onPress={() => setPreview({ id: exampleReaders.pending.id, action: 'cancel' })}
-                  accessibilityLabel={`Preview cancelling ${exampleReaders.pending.name}'s pending invitation`}
-                  testID="preview-cancel-invitation"
+                  onPress={() => setRemovalTarget(reader)}
+                  accessibilityHint="Remove this Reader from this Bookshelf"
+                  testID={`remove-reader-${reader.id}`}
                 />
-                <ReaderActionButton
-                  label="Preview resend"
-                  variant="outline"
-                  onPress={() => setPreview({ id: exampleReaders.pending.id, action: 'resend' })}
-                  accessibilityLabel={`Preview resending an invitation to ${exampleReaders.pending.name}`}
-                  testID="preview-resend-pending-invitation"
-                />
-              </View>
-              {preview?.id === exampleReaders.pending.id && (
-                <InvitationActionPreview action={preview.action} name={exampleReaders.pending.name} email={exampleReaders.pending.email} onClose={() => setPreview(null)} />
-              )}
-            </ReaderCard>
+                {removalTarget?.id === reader.id && (
+                  <View style={ui.section}>
+                    <ReaderNotice tone="error">
+                      Remove {reader.displayName || reader.email}? They will immediately lose access to this Bookshelf and their past Stories here.
+                    </ReaderNotice>
+                    <View style={ui.actionRow}>
+                      <ReaderActionButton label="Keep Reader" variant="outline" onPress={() => setRemovalTarget(null)} />
+                      <ReaderActionButton label="Remove Reader" variant="destructive" onPress={() => {
+                        setRemovalTarget(null);
+                        onRemove(reader);
+                      }} />
+                    </View>
+                  </View>
+                )}
+              </ReaderCard>
+            )) : (
+              <ReaderCard>
+                <ThemedText type="smallBold" style={{ color: Palette.leaf }}>No Readers yet</ThemedText>
+                <ThemedText>Invite someone special to add their own Stories.</ThemedText>
+              </ReaderCard>
+            )}
           </View>
 
           <View style={ui.section}>
-            <ReaderSectionHeading>Expired invitations</ReaderSectionHeading>
-            <ReaderCard>
-              <ReaderStatus name={exampleReaders.expired.name} status="Expired" />
-              <ThemedText style={ui.readerEmail}>{exampleReaders.expired.email}</ThemedText>
-              <ThemedText>This invitation is no longer active.</ThemedText>
-              <ReaderActionButton
-                label="Preview resend"
-                variant="outline"
-                onPress={() => setPreview({ id: exampleReaders.expired.id, action: 'resend' })}
-                accessibilityLabel={`Preview preparing a new invitation for ${exampleReaders.expired.name}`}
-                testID="preview-resend-expired-invitation"
-              />
-              {preview?.id === exampleReaders.expired.id && (
-                <InvitationActionPreview action={preview.action} name={exampleReaders.expired.name} email={exampleReaders.expired.email} onClose={() => setPreview(null)} />
-              )}
-            </ReaderCard>
+            <ReaderSectionHeading>Invitations</ReaderSectionHeading>
+            {invitations.length ? invitations.map((invitation) => (
+              <ReaderCard key={invitation.id}>
+                <ReaderStatus reader={invitation} />
+                {invitation.expiresAt && invitation.status === 'pending' && (
+                  <ThemedText themeColor="textSecondary">
+                    Expires {formatDate(invitation.expiresAt)}
+                  </ThemedText>
+                )}
+                <View style={ui.actionRow}>
+                  {invitation.status === 'pending' && (
+                    <>
+                      <ReaderActionButton
+                        label="Cancel invitation"
+                        variant="destructive"
+                        onPress={() => setCancelTarget(invitation)}
+                        testID={`cancel-invitation-${invitation.id}`}
+                      />
+                      <ReaderActionButton
+                        label="Resend invitation"
+                        variant="outline"
+                        onPress={() => onResend(invitation)}
+                        testID={`resend-invitation-${invitation.id}`}
+                      />
+                    </>
+                  )}
+                  {(invitation.status === 'expired' || invitation.status === 'declined' || invitation.status === 'removed') && (
+                    <ReaderActionButton
+                      label={invitation.status === 'removed' ? 'Invite again' : 'Send a new invitation'}
+                      variant="outline"
+                      onPress={() => onResend(invitation)}
+                      testID={`resend-invitation-${invitation.id}`}
+                    />
+                  )}
+                </View>
+                {cancelTarget?.id === invitation.id && (
+                  <View style={ui.section}>
+                    <ReaderNotice tone="error">
+                      Cancel the invitation for {invitation.displayName || invitation.email}? They won’t be able to use this link.
+                    </ReaderNotice>
+                    <View style={ui.actionRow}>
+                      <ReaderActionButton label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
+                      <ReaderActionButton label="Confirm cancel" variant="destructive" onPress={() => {
+                        setCancelTarget(null);
+                        onCancel(invitation);
+                      }} />
+                    </View>
+                  </View>
+                )}
+              </ReaderCard>
+            )) : (
+              <ReaderCard>
+                <ThemedText>No pending invitations.</ThemedText>
+              </ReaderCard>
+            )}
           </View>
         </>
-      ) : <ReaderAccessMessage access={access} onBack={onBack} />}
+      )}
     </ReadersPage>
   );
 }
 
-function ReaderStatus({ name, status }: { name: string; status: 'Active' | 'Pending' | 'Expired' }) {
-  const pillStyle = status === 'Expired' ? ui.expiredPill : status === 'Pending' ? ui.pendingPill : ui.statusPill;
-  const pillTextStyle = status === 'Expired' ? ui.expiredPillText : status === 'Pending' ? ui.pendingPillText : ui.statusPillText;
+function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
+  const statusLabel = reader.status === 'active' ? 'Active'
+    : reader.status === 'pending' ? 'Pending'
+      : reader.status === 'expired' ? 'Expired'
+        : reader.status === 'declined' ? 'Declined' : 'Removed';
+  const pillStyle = reader.status === 'expired' || reader.status === 'declined'
+    ? ui.expiredPill
+    : reader.status === 'pending' ? ui.pendingPill
+      : reader.status === 'removed' ? ui.removedPill : ui.statusPill;
+  const pillTextStyle = reader.status === 'expired' || reader.status === 'declined'
+    ? ui.expiredPillText
+    : reader.status === 'pending' ? ui.pendingPillText
+      : reader.status === 'removed' ? ui.removedPillText : ui.statusPillText;
 
   return (
-    <View style={ui.statusRow}>
-      <ThemedText type="default" style={[ui.readerName, { flexShrink: 1 }]}>{name}</ThemedText>
-      <View style={pillStyle}>
-        <ThemedText style={pillTextStyle}>{status}</ThemedText>
+    <View style={ui.section}>
+      <View style={ui.statusRow}>
+        <ThemedText type="default" style={[ui.readerName, reader.status === 'removed' && ui.removedReaderName, { flexShrink: 1 }]}>
+          {reader.displayName || reader.email}
+        </ThemedText>
+        <View style={pillStyle}>
+          <ThemedText style={pillTextStyle}>{statusLabel}</ThemedText>
+        </View>
       </View>
+      <ThemedText style={ui.readerEmail}>{reader.email}</ThemedText>
     </View>
   );
 }
 
-function InvitationActionPreview({ action, name, email, onClose }: {
-  action: PreviewAction;
-  name: string;
-  email: string;
-  onClose: () => void;
-}) {
-  const cancel = action === 'cancel';
-
-  return (
-    <ReaderCard style={ui.previewCard}>
-      <ThemedText type="smallBold" accessibilityRole="header" style={{ color: Palette.greenText }}>
-        {cancel ? 'Cancellation preview' : 'Resend preview'}
-      </ThemedText>
-      <ThemedText accessibilityLiveRegion="polite">
-        {cancel
-          ? `Preview only: ${name}'s pending invitation would be cancelled. Nothing is cancelled here, and access has not changed.`
-          : `Preview only: a new invitation would be prepared for ${name} at ${email}. No email was sent, and access has not changed.`}
-      </ThemedText>
-      <ReaderActionButton label="Close preview" variant="tertiary" onPress={onClose} />
-    </ReaderCard>
-  );
+function formatDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return 'Invitation expiry unavailable';
+  return date.toLocaleDateString();
 }

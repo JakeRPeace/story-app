@@ -16,6 +16,19 @@ shadow_port = 54320
 enabled = true
 sql_paths = ["./seed.sql"]
 
+[auth]
+site_url = "http://127.0.0.1:8081"
+additional_redirect_urls = [
+  "http://127.0.0.1:8081/auth/callback",
+  "http://localhost:8081/auth/callback",
+]
+
+[auth.email]
+enable_confirmations = true
+
+[inbucket]
+enabled = true
+
 [functions.mux-upload]
 verify_jwt = true
 
@@ -27,6 +40,9 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.mux-playback-token]
+verify_jwt = true
+
+[functions.reader-invitations]
 verify_jwt = true
 
 # The handler validates user JWTs for deletes and the cron-secret header for

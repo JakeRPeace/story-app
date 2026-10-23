@@ -5,7 +5,9 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with migrations through `0013` before any rollout. See
+Compare actual history with every migration through `0013_mux_finalization.sql`
+on master, plus `0014_reader_invitations.sql` in [draft PR #71](https://github.com/ali-peace/story-app/pull/71)
+once merged, before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
@@ -41,6 +43,8 @@ use bundled garden symbols; this setup flow does not upload family photos.
 `EXPO_PUBLIC_MUX_UPLOAD=off` is the default, including in the preview profile.
 Production still pins `FAMILY_STORY_HOSTED_GATE=closed`; dashboard environment
 variables cannot override the committed production build gate.
+`EXPO_PUBLIC_READERS=off` is the default; set it to `on` to enable the Readers
+screens in a development build.
 
 ## Magic-link redirect setup
 
@@ -56,12 +60,17 @@ use AsyncStorage (browser localStorage), which any script running on the page
 can read; treat web sessions as XSS-exposed. Remote auth is dev/preview-only.
 
 Hosted Storytime's existing allowlist is exactly
-`https://story.peaces.lol/auth/callback`. Keep that allowlist unchanged for this
-preview. For a separate local development project only, these exact callbacks
-can be configured, without wildcards:
+`https://story.peaces.lol/auth/callback`, which is the plain web callback that
+Reader invitation sign-in links use. Adding the native callback
+`com.alipeace.familystory://auth/callback` to hosted Auth `Redirect URLs` is an
+operator decision required only before native sign-in is tested against hosted;
+it has not been changed.
 
-- `com.alipeace.familystory://auth/callback`
-- `http://localhost:8081/auth/callback` (development only)
+For a separate local development project, also allow these exact web callbacks
+for local development, without wildcards:
+
+- `http://127.0.0.1:8081/auth/callback`
+- `http://localhost:8081/auth/callback`
 - `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/auth/callback` (only when that exact host is configured)
 
 The native URL is stable in a development or production build with the
@@ -205,6 +214,104 @@ No vendor keys are committed; keep both switches off by default. See the
 [Mux direct upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload),
 [webhook guide](https://www.mux.com/docs/core/listen-for-webhooks), and
 [secure playback guide](https://www.mux.com/docs/guides/secure-video-playback).
+
+## Reader invitation preview
+
+[Draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open,
+unmerged) adds `0014_reader_invitations.sql` and the authenticated
+`reader-invitations` Edge Function. This flow remains unavailable until the
+migration is applied and the function is deployed. Use synthetic recipients and
+data only.
+
+Configure these names as Edge Function settings/secrets only, never as app
+environment variables:
+
+- `READER_INVITATION_RESEND_API_KEY`
+- `READER_INVITATION_EMAIL_FROM` (verified sender)
+- `READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback`
+- `READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol`
+- `READER_INVITATION_RECIPIENT_ALLOWLIST` (comma-separated exact addresses and
+  `*@domain` patterns; domain matching is exact and case-insensitive)
+- `READER_INVITATION_ALLOWED_PROJECT_REFS` (comma-separated project refs)
+- `READER_INVITATION_TOKEN_ENCRYPTION_KEY` (stable random 32-byte key encoded
+  as 64 hexadecimal characters)
+- `SUPABASE_SERVICE_ROLE_KEY` is supplied by the Supabase Edge Function runtime.
+
+The recipient allowlist is checked before an invitation row is created and
+again on resend against the email stored on that invitation. An unset or empty
+allowlist blocks every recipient. A blocked recipient returns `403
+RECIPIENT_NOT_ALLOWED`; logs must not contain PII. For the hosted preview, use
+`*@resend.dev` plus named team test inboxes (configured privately); Resend
+rejects `example.com` addresses. For local accept-flow testing, use the local
+Supabase mail catcher (Inbucket/Mailpit web UI, CLI default
+`http://127.0.0.1:54324`) instead of real email.
+
+`READER_INVITATION_ALLOWED_PROJECT_REFS` replaces the hard-coded project-ref
+guard. It accepts comma-separated refs and fails closed when unset. Set it to
+the hosted project's ref for hosted deployment. Including `local` additionally
+allows `http://kong:8000`, `http://127.0.0.1:54321`, and
+`http://localhost:54321`.
+
+The Parent's invitation message is sent through
+`supabase/functions/reader-invitations/email-sender.ts`; Supabase Auth handles
+the separate sign-in email. The sender interface returns `sent`, `not_sent`,
+or `uncertain`, and sends the `Idempotency-Key`
+`reader-invitation/<invitationId>/<attempt>`. A provider 429 counts as
+`not_sent`: on resend the staged link is discarded and the old link continues
+to work. The provider decision remains open with Jake; changing providers is
+isolated to `email-sender.ts`.
+
+The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` is read by `readReaderInvitationEnv`
+and passed through `index.ts`; an index-level test enforces that passthrough.
+The database stores active invitation token hashes. Staged resend ciphertext is
+AES-GCM encrypted with the invitation id as `additionalData`, and is cleared
+when promoted, declined, cancelled, accepted, or definitively rejected. Keep
+the key stable while a resend is staged.
+
+Invitation links carry the token in the fragment, for example
+`/auth/callback#token=…`. Fragments are not sent to servers or included in
+access logs. Expo Router exposes the fragment as the `#` param on web and
+native; the app keeps the token in memory and short-lived pending storage
+(SecureStore on native, localStorage on web, one-hour TTL) across sign-in. It
+sends the token only in the accept/decline request body. `emailRedirectTo` is
+the plain callback URL. The invite link is sent by this function, not by Auth,
+so its fragment is irrelevant to Auth's redirect allowlist; hosted Auth must
+allow the plain web and native callback URLs listed above. Require email
+confirmation because acceptance trusts `email_confirmed_at` to match the
+invited address.
+
+Run the function tests with
+`deno test --allow-read=supabase/functions supabase/functions`; the index-level
+test reads the function source files to check the environment passthrough.
+`pnpm run test:sweep` passes that scoped permission automatically.
+
+SQL definer RPCs enforce rate limits and return SQLSTATE `RL429`, which the
+function maps to HTTP 429. Defaults are adjustable in migration 0014:
+
+- Per Parent: 10 invitations per hour and 30 per 24 hours.
+- Per recipient address: 3 per 24 hours across all Parents and across
+  create/cancel loops.
+- Per Bookshelf: 10 per 24 hours.
+- Per invitation: 5 resend stages per 24 hours, at least 60 seconds between
+  new stages, and at most 3 sends per staged link.
+
+Resend, cancel, remove, and list operations require an active Parent
+membership, not merely `owner_id`. `list_bookshelf_readers` returns the
+Reader's current account email, which can differ from the invitation address.
+On acceptance, a picked Bookshelf where the invitee is already an active Parent
+keeps that Parent role and receives no Reader grant; the invitation is still
+accepted. Expired staged links are cleared on next access. Invitation emails
+use the plain greeting `Hello`, never a display name or email address.
+
+For hosted setup, configure a verified Auth email provider with confirmation
+required. Hosted web needs only the plain callback
+`https://story.peaces.lol/auth/callback` (already allowlisted); hosted native
+testing also needs `com.alipeace.familystory://auth/callback`. The local
+`[auth]`, `[auth.email]`, and `[inbucket]` configuration provides local web
+callbacks and a mail catcher. Before rollout, exercise send, retryable provider
+failures, concurrent resend/cancel, expiry, wrong-email rejection, accept,
+decline, removal, and re-invitation with synthetic accounts. Hosted migration,
+function, Auth, and provider configuration still require operator verification.
 
 From the repository root, typecheck the four Mux Edge Function entrypoints
 without starting them or reading runtime secrets:
@@ -384,9 +491,10 @@ voices, child names, or family content. Keep production's gate closed.
    supabase functions deploy mux-upload-status --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy mux-playback-token --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy story-cleanup --project-ref "$SUPABASE_PROJECT_REF"
+   supabase functions deploy reader-invitations --project-ref "$SUPABASE_PROJECT_REF"
    ```
 
-4. Mux and sweep secret setup is an operator step.
+4. Mux, sweep, and Reader invitation secret setup is an operator step.
    These are secret **names and placeholders only**, never values to commit,
    print, or put in client env. Set them privately when authorized:
 
@@ -394,6 +502,13 @@ voices, child names, or family content. Keep production's gate closed.
    supabase secrets set MUX_TOKEN_ID=... MUX_TOKEN_SECRET=... \
      MUX_WEBHOOK_SIGNING_SECRET=... MUX_SIGNING_KEY_ID=... \
      MUX_SIGNING_PRIVATE_KEY=... STORY_CLEANUP_CRON_SECRET=... \
+     READER_INVITATION_RESEND_API_KEY=... \
+     READER_INVITATION_EMAIL_FROM=... \
+     READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback \
+     READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol \
+     READER_INVITATION_RECIPIENT_ALLOWLIST='*@resend.dev' \
+     READER_INVITATION_ALLOWED_PROJECT_REFS="$SUPABASE_PROJECT_REF" \
+     READER_INVITATION_TOKEN_ENCRYPTION_KEY=... \
      MUX_UPLOAD_ALLOWED_ORIGIN=https://story.peaces.lol \
      --project-ref "$SUPABASE_PROJECT_REF"
    ```
@@ -575,7 +690,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all ten public tables, exact Parent and Reader row ids,
+forced RLS on all twelve public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer

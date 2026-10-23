@@ -1,0 +1,64 @@
+name: Entire guard
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  # Scheduled runs only happen from the default branch, so the daily check starts once this lands on master.
+  schedule:
+    - cron: "17 10 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  no-entire-session-data:
+    name: No Entire session data
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Reject entire/* head branches
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        run: |
+          if printf '%s\n' "refs/heads/$HEAD_REF" | grep -Eiq '(^|/)entire(/|$)'; then
+            echo "PR head branch $HEAD_REF is an Entire branch; these hold session data." >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Codex hooks pin entire-hook.sh
+        shell: bash
+        run: |
+          want=$(git rev-parse HEAD:scripts/entire-hook.sh)
+          n=$( (grep -o "$want" .codex/hooks.json || true) | wc -l )
+          if [ "$n" -ne 7 ]; then
+            echo "Expected .codex/hooks.json to pin scripts/entire-hook.sh in all 7 commands; found $n." >&2
+            exit 1
+          fi
+      # Checks every commit's file paths. It cannot see refs; the remote-refs job covers those.
+      - name: Check for Entire session data
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/check-entire-session-data.sh "origin/$BASE_REF" HEAD
+
+  no-entire-remote-refs:
+    name: No Entire refs on origin
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Check origin for Entire refs
+        env:
+          ENTIRE_GUARD_TOKEN: ${{ github.token }}
+          REPO_URL: https://github.com/${{ github.repository }}.git
+        # The read-only job token is passed through env and turned into a git extraheader via GIT_CONFIG_* inside the script, never echoed or persisted.
+        run: bash scripts/check-entire-remote-refs.sh "$REPO_URL"

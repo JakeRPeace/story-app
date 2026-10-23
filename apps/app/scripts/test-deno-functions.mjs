@@ -22,7 +22,9 @@ if (!deno) {
   process.exit(0);
 }
 
-const result = spawnSync(deno, ['test', functionsDirectory], { stdio: 'inherit' });
+// Read access is scoped to the functions tree: the reader-invitations index test
+// scans handler.ts/index.ts source so a setting without env passthrough fails.
+const result = spawnSync(deno, ['test', `--allow-read=${functionsDirectory}`, functionsDirectory], { stdio: 'inherit' });
 if (result.error) {
   console.error(`Could not run Deno tests: ${result.error.message}`);
   process.exit(1);

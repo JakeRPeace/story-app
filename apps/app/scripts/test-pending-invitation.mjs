@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const directory = await mkdtemp(join(tmpdir(), 'pending-invitation-'));
+try {
+  const source = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const modulePath = join(directory, 'pending-invitation.mjs');
+  await writeFile(modulePath, outputText);
+  const {
+    cleanCallbackUrl,
+    clearPendingInvitation,
+    declineFailureMapsToExpiredInvitation,
+    loadPendingInvitation,
+    parseInvitationFragment,
+    savePendingInvitation,
+  } = await import(pathToFileURL(modulePath));
+
+  const token = 'Abcdefghijklmnopqrstuvwxyz_1234567890-';
+  assert.equal(parseInvitationFragment(`#token=${token}`), token, 'parses a leading-hash fragment');
+  assert.equal(parseInvitationFragment(`token=${token}&source=email`), token, 'parses a hash without the leading # and ignores other params');
+  assert.equal(parseInvitationFragment('source=email'), undefined, 'requires a token fragment parameter');
+  assert.equal(parseInvitationFragment(undefined), undefined, 'accepts a missing fragment');
+  assert.equal(parseInvitationFragment(`?invitation=${token}`), undefined, 'does not parse a query-string invitation value');
+  assert.equal(parseInvitationFragment(`#token=${'a'.repeat(19)}`), undefined, 'rejects short tokens');
+  assert.equal(parseInvitationFragment(`#token=${'a'.repeat(201)}`), undefined, 'rejects long tokens');
+  assert.equal(parseInvitationFragment('#token=abcdefghijklmnopqr!'), undefined, 'rejects characters outside base64url');
+
+  assert.equal(
+    cleanCallbackUrl('https://app.example.com/auth/callback?code=fake-code&token_hash=fake-hash&type=invite&invitation=fake-invitation&source=email&next=%2Fbookshelf#token=fake-token'),
+    '/auth/callback?source=email&next=%2Fbookshelf',
+    'cleans credentials and fragments while keeping unrelated query parameters',
+  );
+  assert.equal(cleanCallbackUrl('/auth/callback#token=fake-token'), '/auth/callback', 'cleans callback fragment-only URLs');
+  assert.equal(declineFailureMapsToExpiredInvitation('INVITATION_UNAVAILABLE', ''), true, 'maps unavailable invitation codes to expiry');
+  assert.equal(declineFailureMapsToExpiredInvitation(undefined, 'This invitation link has expired.'), true, 'maps an expired-link message to expiry');
+  assert.equal(declineFailureMapsToExpiredInvitation(undefined, 'The invitation could not be declined.'), false, 'leaves unrelated decline errors generic');
+
+  const values = new Map();
+  const storage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
+
+  await savePendingInvitation(token, storage, 1_000);
+  assert.equal(await loadPendingInvitation(storage, 1_001), token, 'loads a saved pending invitation');
+  assert.deepEqual(JSON.parse(values.values().next().value), {
+    token,
+    expiresAt: 1_000 + 60 * 60 * 1000,
+  });
+
+  assert.equal(await loadPendingInvitation(storage, 1_000 + 60 * 60 * 1000), undefined, 'ignores an expired invitation');
+  assert.equal(values.size, 0, 'deletes an expired invitation');
+
+  values.set('family-story.pending-invitation', '{not-json');
+  assert.equal(await loadPendingInvitation(storage, 1_000), undefined, 'ignores malformed JSON');
+  assert.equal(values.size, 0, 'deletes malformed JSON');
+
+  await savePendingInvitation(token, storage, 1_000);
+  await clearPendingInvitation(storage);
+  assert.equal(values.size, 0, 'clear removes the saved invitation');
+
+  const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
+  assert.match(callbackSource, /options:\s*\{\s*emailRedirectTo:\s*callback,\s*shouldCreateUser:\s*true/s, 'uses the plain callback URL as emailRedirectTo');
+  assert.equal((callbackSource.match(/body:\s*\{\s*action:\s*'(?:accept|decline)',\s*token:\s*invitationToken/g) ?? []).length, 2, 'sends the token in accept and decline request bodies');
+
+  console.log('Pending invitation helper passed.');
+} finally {
+  await rm(directory, { recursive: true, force: true });
+}

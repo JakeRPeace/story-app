@@ -14,12 +14,15 @@ DECLARE
     'story_deletions',
     'profiles',
     'children',
-    'mux_webhook_events'
+    'mux_webhook_events',
+    'reader_invitations',
+    'reader_invitation_bookshelves'
   ];
   table_count integer;
   public_table_count integer;
   enabled_count integer;
   forced_count integer;
+  protected_public_table_count integer;
   definer_count integer;
   bypass_owner_count integer;
   expected_definer_count integer;
@@ -47,17 +50,22 @@ BEGIN
     AND c.relkind = 'r'
     AND c.relname = ANY (expected_tables);
 
-  SELECT count(*) INTO public_table_count
+  SELECT count(*),
+         count(*) FILTER (WHERE c.relrowsecurity AND c.relforcerowsecurity)
+    INTO public_table_count, protected_public_table_count
   FROM pg_class AS c
   JOIN pg_namespace AS n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public'
     AND c.relkind = 'r';
 
-  IF public_table_count <> 10
-     OR table_count <> 10
-     OR enabled_count <> 10
-     OR forced_count <> 10 THEN
-    RAISE EXCEPTION 'Expected all ten public tables to have enabled and forced RLS';
+  IF public_table_count <> cardinality(expected_tables)
+     OR table_count <> cardinality(expected_tables)
+     OR enabled_count <> table_count
+     OR forced_count <> table_count
+     OR protected_public_table_count <> public_table_count THEN
+    RAISE EXCEPTION 'Expected every public table (%) to be listed and to have enabled and forced RLS (public %, listed %, enabled %, forced %, protected %)',
+      cardinality(expected_tables), public_table_count, table_count, enabled_count,
+      forced_count, protected_public_table_count;
   END IF;
 
   SELECT count(*),
@@ -99,8 +107,21 @@ BEGIN
      OR has_table_privilege('anon', 'public.story_uploads', 'SELECT')
      OR has_table_privilege('anon', 'public.story_deletions', 'SELECT')
      OR has_table_privilege('anon', 'public.profiles', 'SELECT')
-     OR has_table_privilege('anon', 'public.children', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.children', 'SELECT')
+     OR has_table_privilege('anon', 'public.reader_invitations', 'SELECT')
+     OR has_table_privilege('anon', 'public.reader_invitation_bookshelves', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
+  END IF;
+
+  IF has_table_privilege('authenticated', 'public.reader_invitations', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.reader_invitations', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.reader_invitations', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.reader_invitations', 'DELETE')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.reader_invitation_bookshelves', 'DELETE') THEN
+    RAISE EXCEPTION 'Expected authenticated to have no Reader invitation table privileges';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')

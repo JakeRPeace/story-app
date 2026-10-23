@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
 
+import type { BookshelfSummary } from '@/data/story-repository';
 import { ThemedText } from '@/components/themed-text';
 import { Palette } from '@/constants/theme';
+import { getInitialSelectedBookshelfIds } from './readers-helpers';
 
 import {
   ReaderAccessMessage,
@@ -16,48 +18,79 @@ import {
   type ReadersAccess,
 } from './readers-ui';
 
-type BookshelfOption = { id: string; name: string };
-type InvitationPreview = { name: string; email: string; bookshelves: string[] };
-
-const bookshelfOptions: BookshelfOption[] = [
-  { id: 'current', name: 'This Bookshelf' },
-  { id: 'test-child-b', name: "Test Child B's Bookshelf" },
-];
-
-export function InviteReaderScreen({ access, onBack }: { access: ReadersAccess; onBack: () => void }) {
+export function InviteReaderScreen({
+  access,
+  available,
+  bookshelves,
+  initialBookshelfId,
+  loadingBookshelves,
+  bookshelfError,
+  onBack,
+  onRetryBookshelves,
+  onSend,
+}: {
+  access: ReadersAccess;
+  available: boolean;
+  bookshelves: BookshelfSummary[];
+  initialBookshelfId: string;
+  loadingBookshelves: boolean;
+  bookshelfError?: string;
+  onBack: () => void;
+  onRetryBookshelves: () => void;
+  onSend: (input: { email: string; displayName?: string; bookshelfIds: string[] }) => Promise<void>;
+}) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [selectedBookshelves, setSelectedBookshelves] = useState<string[]>(['current']);
-  const [attemptedPreview, setAttemptedPreview] = useState(false);
-  const [preview, setPreview] = useState<InvitationPreview | null>(null);
+  const [selectedBookshelfOverride, setSelectedBookshelfOverride] = useState<string[]>();
+  const [attemptedSend, setAttemptedSend] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
 
-  const normalizedEmail = email.trim();
-  const emailError = attemptedPreview
+  const ownedBookshelfIds = bookshelves.map((shelf) => shelf.id);
+  const selectedBookshelves = selectedBookshelfOverride ?? getInitialSelectedBookshelfIds(initialBookshelfId, ownedBookshelfIds);
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const emailError = attemptedSend
     ? normalizedEmail.length === 0
       ? 'Enter an email address.'
       : !isValidEmail(normalizedEmail)
         ? 'Enter a valid email address.'
         : undefined
     : undefined;
-  const bookshelvesError = attemptedPreview && selectedBookshelves.length === 0
+  const bookshelvesError = attemptedSend && selectedBookshelves.length === 0
     ? 'Choose at least one Bookshelf.'
     : undefined;
 
   function toggleBookshelf(bookshelfId: string) {
-    setSelectedBookshelves((current) => current.includes(bookshelfId)
-      ? current.filter((id) => id !== bookshelfId)
-      : [...current, bookshelfId]);
+    setSelectedBookshelfOverride((current) => {
+      const selected = current ?? selectedBookshelves;
+      return selected.includes(bookshelfId)
+        ? selected.filter((id) => id !== bookshelfId)
+        : [...selected, bookshelfId];
+    });
   }
 
-  function showInvitationPreview() {
-    setAttemptedPreview(true);
-    if (!normalizedEmail || !isValidEmail(normalizedEmail) || selectedBookshelves.length === 0) return;
+  async function sendInvitation() {
+    setAttemptedSend(true);
+    setError('');
+    if (!normalizedEmail || !isValidEmail(normalizedEmail) || !selectedBookshelves.length || !available || sending) return;
 
-    setPreview({
-      name: name.trim(),
-      email: normalizedEmail,
-      bookshelves: bookshelfOptions.filter((bookshelf) => selectedBookshelves.includes(bookshelf.id)).map((bookshelf) => bookshelf.name),
-    });
+    setSending(true);
+    try {
+      await onSend({
+        email: normalizedEmail,
+        ...(name.trim() ? { displayName: name.trim() } : {}),
+        bookshelfIds: selectedBookshelves,
+      });
+      setSent(true);
+    } catch (cause) {
+      setError(cause instanceof Error
+        ? cause.message
+        : 'We couldn’t send this invitation. No access was changed. Try again.');
+    } finally {
+      setSending(false);
+    }
   }
 
   if (access !== 'parent') {
@@ -69,125 +102,161 @@ export function InviteReaderScreen({ access, onBack }: { access: ReadersAccess; 
     );
   }
 
-  if (preview) {
+  if (sent) {
     return (
       <ReadersPage>
-        <ReaderPageHeading title="Invitation preview" subtitle="Review the details for this example invitation." />
-        <ReaderNotice>
-          Preview only. Nothing is saved, no email was sent, and no Bookshelf access was granted.
-        </ReaderNotice>
+        <ReaderPageHeading title="Invitation sent" subtitle="Your Reader has seven days to accept." />
         <ReaderCard>
-          {preview.name ? (
-            <View style={ui.cardContent}>
-              <ThemedText type="smallBold" style={ui.fieldLabel}>Name</ThemedText>
-              <ThemedText>{preview.name}</ThemedText>
-            </View>
-          ) : null}
-          <View style={ui.cardContent}>
-            <ThemedText type="smallBold" style={ui.fieldLabel}>Email address</ThemedText>
-            <ThemedText>{preview.email}</ThemedText>
-          </View>
-          <View style={ui.cardContent}>
-            <ReaderSectionHeading>Bookshelves</ReaderSectionHeading>
-            {preview.bookshelves.map((bookshelf) => (
-              <ThemedText key={bookshelf}>{bookshelf}</ThemedText>
-            ))}
-          </View>
+          <ThemedText type="subtitle" accessibilityRole="header" style={ui.cardTitle}>
+            We invited {normalizedEmail}
+          </ThemedText>
+          <ThemedText>They can add Stories after signing in with this email address and accepting the invitation.</ThemedText>
+          <ReaderActionButton label="Back to Readers" variant="primary" onPress={onBack} />
         </ReaderCard>
-        <View style={ui.actionRow}>
-          <ReaderActionButton label="Edit invitation" variant="outline" onPress={() => setPreview(null)} />
-          <ReaderActionButton label="Done with preview" variant="primary" onPress={onBack} />
-        </View>
       </ReadersPage>
     );
   }
 
+  if (!available) {
+    return (
+      <ReadersPage>
+        <ReaderPageHeading title="Invite a Reader" subtitle="Choose who can add Stories to this Bookshelf." />
+        <ReaderNotice tone="error">
+          Readers need the hosted preview. In local mode, invitations are not available.
+        </ReaderNotice>
+        <ReaderActionButton label="Back to Readers" variant="outline" onPress={onBack} />
+      </ReadersPage>
+    );
+  }
+
+  const firstShelfName = bookshelves.find((shelf) => shelf.id === initialBookshelfId)?.name ?? 'this Bookshelf';
+
   return (
     <ReadersPage>
-      <ReaderPageHeading title="Invite a Reader" subtitle="Add a name and email, then choose the Bookshelves for this preview." />
-      <ReaderNotice>
-        Invitations expire after seven days. This preview does not send an email or grant access.
-      </ReaderNotice>
-
-      <ReaderCard>
-        <View style={ui.fieldGroup}>
-          <ThemedText type="smallBold" style={ui.fieldLabel}>Name (optional)</ThemedText>
-          <TextInput
-            value={name}
-            onChangeText={setName}
-            placeholder="Reader's name"
-            placeholderTextColor={Palette.muted}
-            accessibilityLabel="Reader's name, optional"
-            accessibilityHint="Enter a name to include in the invitation preview"
-            returnKeyType="next"
-            style={ui.textInput}
-            testID="reader-name"
-          />
-        </View>
-
-        <View style={ui.fieldGroup}>
-          <ThemedText type="smallBold" style={ui.fieldLabel}>Email address</ThemedText>
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            placeholder="name@example.test"
-            placeholderTextColor={Palette.muted}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            accessibilityLabel="Email address, required"
-            accessibilityHint={emailError ?? 'Enter the Reader’s email address'}
-            aria-invalid={!!emailError}
-            style={[ui.textInput, emailError && ui.textInputInvalid]}
-            testID="reader-email"
-          />
-          {emailError && (
-            <ThemedText accessibilityLiveRegion="polite" style={ui.fieldError} testID="reader-email-error">
-              {emailError}
-            </ThemedText>
-          )}
-        </View>
-      </ReaderCard>
-
-      <View style={ui.section}>
-        <ReaderSectionHeading>Which Bookshelves?</ReaderSectionHeading>
-        <ThemedText themeColor="textSecondary">Choose at least one Bookshelf. This Bookshelf is selected to start.</ThemedText>
-        <View style={ui.checkboxList}>
-          {bookshelfOptions.map((bookshelf) => {
-            const checked = selectedBookshelves.includes(bookshelf.id);
-            return (
-              <Pressable
-                key={bookshelf.id}
-                accessibilityRole="checkbox"
-                accessibilityLabel={bookshelf.name}
-                accessibilityHint="Choose whether this Bookshelf is included in the invitation preview"
-                accessibilityState={{ checked }}
-                aria-checked={checked}
-                onPress={() => toggleBookshelf(bookshelf.id)}
-                style={[ui.checkbox, checked && ui.checkboxSelected]}
-                testID={`reader-bookshelf-${bookshelf.id}`}>
-                <View style={[ui.checkboxBox, checked && ui.checkboxBoxSelected]}>
-                  {checked && <View style={ui.checkmark} />}
-                </View>
-                <ThemedText type="smallBold" style={ui.checkboxLabel}>{bookshelf.name}</ThemedText>
-              </Pressable>
-            );
-          })}
-        </View>
-        {bookshelvesError && (
-          <ThemedText accessibilityLiveRegion="polite" style={ui.fieldError} testID="reader-bookshelf-error">
-            {bookshelvesError}
-          </ThemedText>
-        )}
-      </View>
-
-      <ReaderActionButton
-        label="Preview invitation"
-        variant="primary"
-        onPress={showInvitationPreview}
-        accessibilityHint="Check the email and Bookshelves, then show a preview without sending anything"
-        testID="reader-invitation-preview"
+      <ReaderPageHeading
+        title="Invite a Reader"
+        subtitle={`Invite a loved one to read a Story to ${firstShelfName.replace(/’s Bookshelf$/, '')}.`}
       />
+
+      {bookshelfError ? (
+        <ReaderCard>
+          <ThemedText>{bookshelfError}</ThemedText>
+          <ReaderActionButton label="Try Again" variant="outline" onPress={onRetryBookshelves} disabled={loadingBookshelves} />
+        </ReaderCard>
+      ) : loadingBookshelves ? (
+        <ReaderCard><ThemedText accessibilityLiveRegion="polite">Loading your Bookshelves…</ThemedText></ReaderCard>
+      ) : bookshelves.length === 0 ? (
+        <ReaderCard>
+          <ThemedText type="subtitle" accessibilityRole="header" style={ui.cardTitle}>No Bookshelves available</ThemedText>
+          <ThemedText>Only a Parent can invite Readers to a Bookshelf they own.</ThemedText>
+          <ReaderActionButton label="Back to Readers" variant="outline" onPress={onBack} />
+        </ReaderCard>
+      ) : (
+        <>
+          <ReaderNotice>
+            Invitations expire after seven days. Readers must accept using the email address you enter here.
+          </ReaderNotice>
+
+          <ReaderCard>
+            <View style={ui.fieldGroup}>
+              <ThemedText type="smallBold" style={ui.fieldLabel}>Name (optional)</ThemedText>
+              <TextInput
+                value={name}
+                onChangeText={setName}
+                placeholder="Reader’s name"
+                placeholderTextColor={Palette.muted}
+                accessibilityLabel="Reader’s name, optional"
+                accessibilityHint="Enter the name to show in the invitation"
+                returnKeyType="next"
+                editable={!sending}
+                style={ui.textInput}
+                testID="reader-name"
+              />
+            </View>
+
+            <View style={ui.fieldGroup}>
+              <ThemedText type="smallBold" style={ui.fieldLabel}>Email address</ThemedText>
+              <TextInput
+                value={email}
+                onChangeText={(value) => { setEmail(value); setSent(false); }}
+                placeholder="name@example.com"
+                placeholderTextColor={Palette.muted}
+                keyboardType="email-address"
+                autoCapitalize="none"
+                autoCorrect={false}
+                accessibilityLabel="Email address, required"
+                accessibilityHint={emailError ?? 'Enter the email address where the invitation will be sent'}
+                aria-invalid={!!emailError}
+                editable={!sending}
+                style={[ui.textInput, emailError && ui.textInputInvalid]}
+                testID="reader-email"
+              />
+              {emailError && (
+                <ThemedText accessibilityLiveRegion="polite" style={ui.fieldError} testID="reader-email-error">
+                  {emailError}
+                </ThemedText>
+              )}
+            </View>
+          </ReaderCard>
+
+          <View style={ui.section}>
+            <ReaderSectionHeading>Which Bookshelves?</ReaderSectionHeading>
+            <ThemedText themeColor="textSecondary">Choose at least one Bookshelf. This Bookshelf is selected to start.</ThemedText>
+            {bookshelves.length > 1 && (
+              <ReaderActionButton
+                label={selectedBookshelves.length === bookshelves.length ? 'Clear selection' : 'Select All'}
+                variant="outline"
+                disabled={sending}
+                onPress={() => setSelectedBookshelfOverride(selectedBookshelves.length === bookshelves.length ? [] : bookshelves.map((shelf) => shelf.id))}
+                testID="reader-bookshelves-select-all"
+              />
+            )}
+            <View style={ui.checkboxList}>
+              {bookshelves.map((bookshelf) => {
+                const checked = selectedBookshelves.includes(bookshelf.id);
+                return (
+                  <Pressable
+                    key={bookshelf.id}
+                    accessibilityRole="checkbox"
+                    accessibilityLabel={bookshelf.name}
+                    accessibilityHint="Choose whether this Bookshelf is included in the invitation"
+                    accessibilityState={{ checked }}
+                    aria-checked={checked}
+                    disabled={sending}
+                    onPress={() => toggleBookshelf(bookshelf.id)}
+                    style={({ pressed }) => [ui.checkbox, checked && ui.checkboxSelected, pressed && { opacity: 0.75 }]}
+                    testID={`reader-bookshelf-${bookshelf.id}`}>
+                    <View style={[ui.checkboxBox, checked && ui.checkboxBoxSelected]}>
+                      {checked && <View style={ui.checkmark} />}
+                    </View>
+                    <ThemedText type="smallBold" style={ui.checkboxLabel}>{bookshelf.name}</ThemedText>
+                  </Pressable>
+                );
+              })}
+            </View>
+            {bookshelvesError && (
+              <ThemedText accessibilityLiveRegion="polite" style={ui.fieldError} testID="reader-bookshelf-error">
+                {bookshelvesError}
+              </ThemedText>
+            )}
+          </View>
+
+          {error && <ReaderNotice tone="error">{error}</ReaderNotice>}
+
+          <View style={ui.actionRow}>
+            <ReaderActionButton label="Back" variant="outline" onPress={onBack} disabled={sending} />
+            <ReaderActionButton
+              label={sending ? 'Sending…' : 'Send Invitation'}
+              variant="primary"
+              onPress={() => void sendInvitation()}
+              disabled={!available || sending || loadingBookshelves || !!bookshelfError || bookshelves.length === 0}
+              busy={sending}
+              accessibilityHint="Send an email invitation to add Stories to the selected Bookshelves"
+              testID="send-reader-invitation"
+            />
+          </View>
+        </>
+      )}
     </ReadersPage>
   );
 }
