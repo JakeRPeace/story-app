@@ -4,6 +4,7 @@ import { Pressable, TextInput, View } from 'react-native';
 import type { BookshelfSummary } from '@/data/story-repository';
 import { ThemedText } from '@/components/themed-text';
 import { Palette } from '@/constants/theme';
+import { getInitialSelectedBookshelfIds } from './readers-helpers';
 
 import {
   ReaderAccessMessage,
@@ -40,11 +41,14 @@ export function InviteReaderScreen({
 }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [selectedBookshelves, setSelectedBookshelves] = useState<string[]>([initialBookshelfId]);
+  const [selectedBookshelfOverride, setSelectedBookshelfOverride] = useState<string[]>();
   const [attemptedSend, setAttemptedSend] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+
+  const ownedBookshelfIds = bookshelves.map((shelf) => shelf.id);
+  const selectedBookshelves = selectedBookshelfOverride ?? getInitialSelectedBookshelfIds(initialBookshelfId, ownedBookshelfIds);
 
   const normalizedEmail = email.trim().toLowerCase();
   const emailError = attemptedSend
@@ -59,9 +63,12 @@ export function InviteReaderScreen({
     : undefined;
 
   function toggleBookshelf(bookshelfId: string) {
-    setSelectedBookshelves((current) => current.includes(bookshelfId)
-      ? current.filter((id) => id !== bookshelfId)
-      : [...current, bookshelfId]);
+    setSelectedBookshelfOverride((current) => {
+      const selected = current ?? selectedBookshelves;
+      return selected.includes(bookshelfId)
+        ? selected.filter((id) => id !== bookshelfId)
+        : [...selected, bookshelfId];
+    });
   }
 
   async function sendInvitation() {
@@ -114,7 +121,9 @@ export function InviteReaderScreen({
     return (
       <ReadersPage>
         <ReaderPageHeading title="Invite a Reader" subtitle="Choose who can add Stories to this Bookshelf." />
-        <ReaderNotice tone="error">Reader invitations are not available yet. You can’t invite a Reader from this Bookshelf. No invitation was sent and no access changed.</ReaderNotice>
+        <ReaderNotice tone="error">
+          Readers need the hosted preview. In local mode, invitations are not available.
+        </ReaderNotice>
         <ReaderActionButton label="Back to Readers" variant="outline" onPress={onBack} />
       </ReadersPage>
     );
@@ -159,6 +168,7 @@ export function InviteReaderScreen({
                 accessibilityLabel="Reader’s name, optional"
                 accessibilityHint="Enter the name to show in the invitation"
                 returnKeyType="next"
+                editable={!sending}
                 style={ui.textInput}
                 testID="reader-name"
               />
@@ -197,7 +207,7 @@ export function InviteReaderScreen({
                 label={selectedBookshelves.length === bookshelves.length ? 'Clear selection' : 'Select All'}
                 variant="outline"
                 disabled={sending}
-                onPress={() => setSelectedBookshelves(selectedBookshelves.length === bookshelves.length ? [] : bookshelves.map((shelf) => shelf.id))}
+                onPress={() => setSelectedBookshelfOverride(selectedBookshelves.length === bookshelves.length ? [] : bookshelves.map((shelf) => shelf.id))}
                 testID="reader-bookshelves-select-all"
               />
             )}
@@ -240,6 +250,7 @@ export function InviteReaderScreen({
               variant="primary"
               onPress={() => void sendInvitation()}
               disabled={!available || sending || loadingBookshelves || !!bookshelfError || bookshelves.length === 0}
+              busy={sending}
               accessibilityHint="Send an email invitation to add Stories to the selected Bookshelves"
               testID="send-reader-invitation"
             />

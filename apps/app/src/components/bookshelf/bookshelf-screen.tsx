@@ -17,6 +17,7 @@ import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale } from '@/c
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
+import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import {
   discardDraft,
   assignRecoveredRecordingReader,
@@ -307,7 +308,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
-                {viewer.role === 'parent' && (
+                {viewer.role === 'parent' && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) && (
                   <PlayerLinkButton
                     href={{ pathname: '/bookshelf/[id]/readers', params: { id: bookshelf.id } }}
                     label="Readers"

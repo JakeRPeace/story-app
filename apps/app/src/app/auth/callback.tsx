@@ -1,23 +1,102 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
+import * as SecureStore from 'expo-secure-store';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
+import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, type PendingInvitationStorage } from '@/auth/pending-invitation';
+import { sanitizeSecureStoreKey } from '@/data/secure-store-adapter';
 import * as Linking from 'expo-linking';
 
 type CallbackStatus = 'loading' | 'complete' | 'error' | 'accept-error' | 'expired-invitation' | 'declined-invitation' | 'invitation-confirm' | 'invite-signin' | 'signin-sent';
 
+function getPendingInvitationStorage(): PendingInvitationStorage {
+  if (Platform.OS === 'web') {
+    // Magic links open in a new tab, so localStorage survives the auth round trip; sessionStorage and memory do not.
+    return {
+      getItem: (key) => window.localStorage.getItem(key),
+      setItem: (key, value) => window.localStorage.setItem(key, value),
+      removeItem: (key) => window.localStorage.removeItem(key),
+    };
+  }
+
+  return {
+    getItem: (key) => SecureStore.getItemAsync(sanitizeSecureStoreKey(key)),
+    setItem: (key, value) => SecureStore.setItemAsync(sanitizeSecureStoreKey(key), value),
+    removeItem: (key) => SecureStore.deleteItemAsync(sanitizeSecureStoreKey(key)),
+  };
+}
+
+async function clearStoredPendingInvitation() {
+  try {
+    await clearPendingInvitation(getPendingInvitationStorage());
+  } catch {
+    // Keep a completed sign-out or invitation action successful if local cleanup is unavailable.
+  }
+}
+
+function firstParam(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function fragmentFromUrl(url: string | null): string | undefined {
+  if (!url) return undefined;
+  try {
+    return new URL(url).hash;
+  } catch {
+    return undefined;
+  }
+}
+
 function clearBrowserCodeParam() {
   if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  const url = new URL(window.location.href);
-  url.searchParams.delete('code');
-  url.searchParams.delete('invitation');
-  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+  window.history.replaceState(window.history.state, '', cleanCallbackUrl(window.location.href));
+}
+
+function scheduleBrowserCallbackUrlCleanup() {
+  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+  window.requestAnimationFrame(() => {
+    window.setTimeout(clearBrowserCodeParam, 0);
+  });
+}
+
+function clearCallbackRouteParams() {
+  router.setParams({ code: undefined, token_hash: undefined, type: undefined, invitation: undefined, '#': undefined });
+  scheduleBrowserCallbackUrlCleanup();
+}
+
+function clearCodeFromUrl() {
+  clearCallbackRouteParams();
+}
+
+function clearInvitationFragment(hasAuthParam: boolean) {
+  router.setParams({ invitation: undefined, '#': undefined });
+  if (!hasAuthParam) scheduleBrowserCallbackUrlCleanup();
+}
+
+async function readInvitationErrorDetails(error: unknown): Promise<{ code?: unknown; message?: unknown }> {
+  const candidate = typeof error === 'object' && error !== null
+    ? error as { context?: unknown; message?: unknown }
+    : undefined;
+  const message = typeof candidate?.message === 'string' ? candidate.message : undefined;
+  if (candidate?.context instanceof Response) {
+    try {
+      const payload = await candidate.context.clone().json() as { code?: unknown; error?: unknown; message?: unknown };
+      return {
+        code: payload.code,
+        message: typeof payload.error === 'string' ? payload.error
+          : typeof payload.message === 'string' ? payload.message : message,
+      };
+    } catch {
+      return { message };
+    }
+  }
+  return { message };
 }
 
 let bookshelfRedirectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -34,74 +113,121 @@ function scheduleBookshelfRedirect() {
 }
 
 export default function AuthCallbackScreen() {
-  const { code: codeParam, token_hash: tokenHashParam, type: typeParam, invitation: invitationParam } =
-    useLocalSearchParams<{ code?: string | string[]; token_hash?: string | string[]; type?: string | string[]; invitation?: string | string[] }>();
-  const code = Array.isArray(codeParam) ? codeParam[0] : codeParam;
-  const tokenHash = Array.isArray(tokenHashParam) ? tokenHashParam[0] : tokenHashParam;
-  const verificationType = Array.isArray(typeParam) ? typeParam[0] : typeParam;
-  const incomingInvitationToken = Array.isArray(invitationParam) ? invitationParam[0] : invitationParam;
+  const params = useLocalSearchParams<{
+    code?: string | string[];
+    token_hash?: string | string[];
+    type?: string | string[];
+    invitation?: string | string[];
+    '#'?: string | string[];
+  }>();
+  const codeParam = params.code;
+  const tokenHashParam = params.token_hash;
+  const typeParam = params.type;
+  const invitationParam = params.invitation;
+  const code = firstParam(codeParam);
+  const tokenHash = firstParam(tokenHashParam);
+  const verificationType = firstParam(typeParam);
+  const linkingUrl = Linking.useURL();
+  const routeFragment = firstParam(params['#']);
+  const platformFragment = Platform.OS === 'web'
+    ? typeof window === 'undefined' ? undefined : window.location.hash
+    : fragmentFromUrl(linkingUrl);
+  const incomingInvitationToken = parseInvitationFragment(routeFragment) ?? parseInvitationFragment(platformFragment);
+  const hasInvitationFragment = routeFragment !== undefined || Boolean(platformFragment);
+  const routeParamsSnapshot = JSON.stringify(params);
   const [invitationToken, setInvitationToken] = useState(incomingInvitationToken);
-  const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined;
+  const invitationTokenRef = useRef(incomingInvitationToken);
+  const tokenCaptureDoneRef = useRef(Boolean(incomingInvitationToken));
+  const pendingInvitationSavedRef = useRef(false);
+  const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined || typeParam !== undefined;
   const [exchangeStatus, setExchangeStatus] = useState<CallbackStatus>(() =>
     code || tokenHash ? 'loading' : invitationToken ? 'loading' : callbackStatusAfterCodeClear ?? 'error');
   const [email, setEmail] = useState('');
   const [signInError, setSignInError] = useState('');
   const [sendingSignInLink, setSendingSignInLink] = useState(false);
+  const [declineConfirmation, setDeclineConfirmation] = useState(false);
   const status = exchangeStatus;
 
   useEffect(() => {
-    if (!incomingInvitationToken) return;
-    // Keep the capability in component memory only. Remove it from browser history
-    // and the native route params before rendering the confirmation state.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setInvitationToken((current) => current ?? incomingInvitationToken);
-    router.setParams({ invitation: undefined });
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const url = new URL(window.location.href);
-      url.searchParams.delete('invitation');
-      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    if (incomingInvitationToken && !tokenCaptureDoneRef.current) {
+      tokenCaptureDoneRef.current = true;
+      invitationTokenRef.current = incomingInvitationToken;
+      setInvitationToken(incomingInvitationToken);
+      setExchangeStatus('loading');
     }
-  }, [incomingInvitationToken]);
+    if (invitationTokenRef.current && !pendingInvitationSavedRef.current) {
+      pendingInvitationSavedRef.current = true;
+      void savePendingInvitation(invitationTokenRef.current, getPendingInvitationStorage()).catch(() => {
+        pendingInvitationSavedRef.current = false;
+      });
+    }
+    if (hasInvitationFragment || invitationParam !== undefined) {
+      // Keep the capability in memory and pending storage. Strip it with router replace semantics.
+      clearInvitationFragment(hasAuthParam);
+    } else if (tokenCaptureDoneRef.current && !hasAuthParam) {
+      // Expo Router can rewrite the URL after setParams; clean it again after each route-state update.
+      scheduleBrowserCallbackUrlCleanup();
+    }
+  }, [hasAuthParam, hasInvitationFragment, incomingInvitationToken, invitationParam, routeParamsSnapshot]);
 
   useEffect(() => {
-    const clearCodeFromUrl = () => {
-      router.replace('/auth/callback');
-      clearBrowserCodeParam();
-    };
-
-    if (!hasAuthParam) {
-      if (!invitationToken) return;
-      let active = true;
-      void (async () => {
-        try {
-          const client = await getSupabaseClient();
-          const { data, error } = await client.auth.getSession();
-          if (error) throw new Error();
-          if (!data.session) {
-            if (active) setExchangeStatus('invite-signin');
-            return;
-          }
-          if (active) setExchangeStatus('invitation-confirm');
-        } catch {
+    if (hasAuthParam || !invitationToken) return;
+    let active = true;
+    void (async () => {
+      try {
+        const client = await getSupabaseClient();
+        const { data, error } = await client.auth.getSession();
+        if (error) throw new Error();
+        if (!data.session) {
           if (active) {
-            callbackStatusAfterCodeClear = 'accept-error';
-            setExchangeStatus('accept-error');
+            setExchangeStatus('invite-signin');
+            clearCodeFromUrl();
           }
+          return;
         }
-      })();
-      return () => { active = false; };
-    }
+        if (active) {
+          setExchangeStatus('invitation-confirm');
+          clearCodeFromUrl();
+        }
+      } catch {
+        if (active) {
+          setExchangeStatus('invite-signin');
+          clearCodeFromUrl();
+        }
+      }
+    })();
+    return () => { active = false; };
+  }, [hasAuthParam, invitationToken]);
 
-    if (!code && (!tokenHash || (verificationType !== 'invite' && verificationType !== 'magiclink'))) {
-      callbackStatusAfterCodeClear = 'error';
-      clearCodeFromUrl();
-      return;
-    }
-
+  useEffect(() => {
+    if (!hasAuthParam) return;
     let active = true;
     let authenticated = false;
 
     void (async () => {
+      let activeInvitationToken = invitationTokenRef.current;
+      if (!activeInvitationToken) {
+        try {
+          activeInvitationToken = await loadPendingInvitation(getPendingInvitationStorage());
+        } catch {
+          activeInvitationToken = undefined;
+        }
+        if (!active) return;
+        if (activeInvitationToken) {
+          invitationTokenRef.current = activeInvitationToken;
+          setInvitationToken(activeInvitationToken);
+        }
+      }
+
+      if (!code && (!tokenHash || (verificationType !== 'invite' && verificationType !== 'magiclink'))) {
+        // setParams does not remount this screen, so update state as well as the module fallback.
+        const malformedStatus: CallbackStatus = activeInvitationToken ? 'invite-signin' : 'error';
+        callbackStatusAfterCodeClear = malformedStatus;
+        setExchangeStatus(malformedStatus);
+        clearCodeFromUrl();
+        return;
+      }
+
       try {
         const client = await getSupabaseClient();
         const authResult = code
@@ -111,10 +237,10 @@ export default function AuthCallbackScreen() {
         authenticated = true;
         if (!active) return;
 
-        if (invitationToken) {
+        if (activeInvitationToken) {
           callbackStatusAfterCodeClear = 'invitation-confirm';
           setExchangeStatus('invitation-confirm');
-          if (Platform.OS === 'web') clearBrowserCodeParam();
+          clearCodeFromUrl();
           return;
         }
 
@@ -124,12 +250,12 @@ export default function AuthCallbackScreen() {
         clearCodeFromUrl();
       } catch {
         if (active) {
-          const status: CallbackStatus = invitationToken
+          const nextStatus: CallbackStatus = activeInvitationToken
             ? authenticated ? 'accept-error' : 'invite-signin'
             : 'error';
-          callbackStatusAfterCodeClear = status;
-          setExchangeStatus(status);
-          if (!invitationToken) clearCodeFromUrl();
+          callbackStatusAfterCodeClear = nextStatus;
+          setExchangeStatus(nextStatus);
+          clearCodeFromUrl();
         }
       }
     })();
@@ -137,8 +263,7 @@ export default function AuthCallbackScreen() {
     return () => {
       active = false;
     };
-  }, [code, hasAuthParam, invitationToken, tokenHash, verificationType]);
-
+  }, [code, hasAuthParam, tokenHash, verificationType]);
 
   async function sendSignInLink() {
     const normalizedEmail = email.trim().toLowerCase();
@@ -156,15 +281,15 @@ export default function AuthCallbackScreen() {
         () => Linking.createURL('/auth/callback', { isTripleSlashed: true }),
         __DEV__,
       );
-      const redirect = new URL(callback);
-      redirect.searchParams.set('invitation', invitationToken);
+      await savePendingInvitation(invitationToken, getPendingInvitationStorage());
       const { error } = await client.auth.signInWithOtp({
         email: normalizedEmail,
-        options: { emailRedirectTo: redirect.toString(), shouldCreateUser: true },
+        options: { emailRedirectTo: callback, shouldCreateUser: true },
       });
       if (error) throw new Error();
       setExchangeStatus('signin-sent');
     } catch {
+      clearCodeFromUrl();
       setSignInError('We couldn’t send a sign-in link. Check the email address and try again.');
       setExchangeStatus('invite-signin');
     } finally {
@@ -176,6 +301,7 @@ export default function AuthCallbackScreen() {
     try {
       const client = await getSupabaseClient();
       await client.auth.signOut();
+      await clearStoredPendingInvitation();
       setExchangeStatus('invite-signin');
     } catch {
       setSignInError('Sign out before continuing with the invited email address.');
@@ -192,22 +318,27 @@ export default function AuthCallbackScreen() {
         body: { action: 'accept', token: invitationToken },
       });
       if (error) {
-        const response = error.context instanceof Response ? await error.context.clone().json().catch(() => ({})) as { code?: string } : {};
-        if (response.code === 'INVITATION_UNAVAILABLE') {
+        const details = await readInvitationErrorDetails(error);
+        if (details.code === 'INVITATION_UNAVAILABLE') {
+          await clearStoredPendingInvitation();
           setExchangeStatus('expired-invitation');
+          clearCodeFromUrl();
           return;
         }
-        if (response.code === 'EMAIL_MISMATCH') {
+        if (details.code === 'EMAIL_MISMATCH') {
           setExchangeStatus('accept-error');
+          clearCodeFromUrl();
           return;
         }
-        throw new Error();
+        throw error;
       }
+      await clearStoredPendingInvitation();
       callbackStatusAfterCodeClear = 'complete';
       setExchangeStatus('complete');
       scheduleBookshelfRedirect();
-      if (Platform.OS === 'web') clearBrowserCodeParam();
+      clearCodeFromUrl();
     } catch {
+      clearCodeFromUrl();
       setSignInError('We couldn’t confirm acceptance. No Bookshelf access was changed. Try again.');
     } finally {
       setSendingSignInLink(false);
@@ -223,10 +354,20 @@ export default function AuthCallbackScreen() {
       const { error } = await client.functions.invoke('reader-invitations', {
         body: { action: 'decline', token: invitationToken },
       });
-      if (error) throw new Error();
+      if (error) throw error;
+      await clearStoredPendingInvitation();
       setExchangeStatus('declined-invitation');
       callbackStatusAfterCodeClear = 'declined-invitation';
-    } catch {
+      clearCodeFromUrl();
+    } catch (cause) {
+      const details = await readInvitationErrorDetails(cause);
+      clearCodeFromUrl();
+      if (declineFailureMapsToExpiredInvitation(details.code, details.message)) {
+        await clearStoredPendingInvitation();
+        setExchangeStatus('expired-invitation');
+        setSignInError('');
+        return;
+      }
       setSignInError('We couldn’t decline this invitation. No Bookshelf access was changed. Try again.');
     } finally {
       setSendingSignInLink(false);
@@ -266,12 +407,52 @@ export default function AuthCallbackScreen() {
         {status === 'invitation-confirm' ? (
           <View style={styles.signInForm}>
             {signInError ? <ThemedText accessibilityLiveRegion="polite">{signInError}</ThemedText> : null}
-            <Pressable accessibilityRole="button" onPress={() => void acceptInvitation()} disabled={sendingSignInLink} style={styles.button}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: sendingSignInLink, busy: sendingSignInLink }}
+              aria-disabled={sendingSignInLink}
+              onPress={() => void acceptInvitation()}
+              disabled={sendingSignInLink}
+              style={styles.button}>
               <ThemedText style={styles.buttonText}>{sendingSignInLink ? 'Accepting…' : 'Accept Invitation'}</ThemedText>
             </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => void declineInvitation()} disabled={sendingSignInLink} style={[styles.button, styles.secondaryButton]}>
-              <ThemedText style={[styles.buttonText, styles.secondaryButtonText]}>Decline Invitation</ThemedText>
-            </Pressable>
+            {declineConfirmation ? (
+              <View style={styles.declineConfirmation}>
+                <ThemedText accessibilityRole="header">Are you sure you want to decline this invitation?</ThemedText>
+                <View style={styles.confirmationActions}>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: sendingSignInLink, busy: sendingSignInLink }}
+                    aria-disabled={sendingSignInLink}
+                    onPress={() => setDeclineConfirmation(false)}
+                    disabled={sendingSignInLink}
+                    style={[styles.button, styles.secondaryButton, styles.confirmationButton]}>
+                    <ThemedText style={[styles.buttonText, styles.secondaryButtonText]}>Back</ThemedText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: sendingSignInLink, busy: sendingSignInLink }}
+                    aria-disabled={sendingSignInLink}
+                    onPress={() => void declineInvitation()}
+                    disabled={sendingSignInLink}
+                    style={[styles.button, styles.secondaryButton, styles.confirmationButton]}>
+                    <ThemedText style={[styles.buttonText, styles.secondaryButtonText]}>
+                      {sendingSignInLink ? 'Declining…' : 'Confirm decline'}
+                    </ThemedText>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ disabled: sendingSignInLink, busy: sendingSignInLink }}
+                aria-disabled={sendingSignInLink}
+                onPress={() => setDeclineConfirmation(true)}
+                disabled={sendingSignInLink}
+                style={[styles.button, styles.secondaryButton]}>
+                <ThemedText style={[styles.buttonText, styles.secondaryButtonText]}>Decline Invitation</ThemedText>
+              </Pressable>
+            )}
           </View>
         ) : null}
         {(status === 'invite-signin' || status === 'signin-sent' || status === 'accept-error') ? (
@@ -296,7 +477,13 @@ export default function AuthCallbackScreen() {
                   style={styles.emailInput}
                 />
                 {signInError ? <ThemedText accessibilityLiveRegion="polite">{signInError}</ThemedText> : null}
-                <Pressable accessibilityRole="button" onPress={() => void sendSignInLink()} disabled={sendingSignInLink} style={styles.button}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ disabled: sendingSignInLink, busy: sendingSignInLink }}
+                  aria-disabled={sendingSignInLink}
+                  onPress={() => void sendSignInLink()}
+                  disabled={sendingSignInLink}
+                  style={styles.button}>
                   <ThemedText style={styles.buttonText}>{sendingSignInLink ? 'Sending…' : status === 'signin-sent' ? 'Send another link' : 'Send sign-in link'}</ThemedText>
                 </Pressable>
               </>
@@ -367,6 +554,18 @@ const styles = StyleSheet.create({
   signInForm: {
     alignSelf: 'stretch',
     gap: SpacingScale.md,
+  },
+  declineConfirmation: {
+    gap: SpacingScale.md,
+  },
+  confirmationActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: SpacingScale.sm,
+  },
+  confirmationButton: {
+    flex: 1,
+    minWidth: 140,
   },
   emailInput: {
     minHeight: SpacingScale.touchTarget,

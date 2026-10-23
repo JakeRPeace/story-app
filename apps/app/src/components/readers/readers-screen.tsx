@@ -23,6 +23,8 @@ export function ReadersScreen({
   readers,
   loading,
   error,
+  canRetryListLoad,
+  successMessage,
   onBack,
   onInvite,
   onRetry,
@@ -36,6 +38,8 @@ export function ReadersScreen({
   readers: ReaderInvitation[];
   loading: boolean;
   error?: string;
+  canRetryListLoad: boolean;
+  successMessage?: string;
   onBack: () => void;
   onInvite: () => void;
   onRetry: () => void;
@@ -45,6 +49,7 @@ export function ReadersScreen({
   onViewStories: (invitation: ReaderInvitation) => void;
 }) {
   const [removalTarget, setRemovalTarget] = useState<ReaderInvitation | null>(null);
+  const [cancelTarget, setCancelTarget] = useState<ReaderInvitation | null>(null);
   if (access !== 'parent') {
     return (
       <ReadersPage>
@@ -57,29 +62,35 @@ export function ReadersScreen({
   const active = readers.filter((reader) => reader.status === 'active');
   const invitations = readers.filter((reader) => reader.status !== 'active');
 
+  if (!available) {
+    return (
+      <ReadersPage>
+        <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+        <ReaderNotice tone="error">
+          Readers need the hosted preview. In local mode, invitations are not available.
+        </ReaderNotice>
+        <ReaderActionButton label="Back to Bookshelf" variant="outline" onPress={onBack} />
+      </ReadersPage>
+    );
+  }
+
   return (
     <ReadersPage>
       <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
 
-      {!available && (
-        <ReaderNotice tone="error">
-          Reader invitations are not connected yet. No invitation was sent and no Bookshelf access changed.
-        </ReaderNotice>
+      {error && (
+        <View style={ui.section}>
+          <ReaderNotice tone="error">{error}</ReaderNotice>
+          {canRetryListLoad && <ReaderActionButton label="Try Again" variant="outline" onPress={onRetry} disabled={loading} />}
+        </View>
       )}
+      {successMessage && <ReaderNotice>{successMessage}</ReaderNotice>}
 
-      {error ? (
-        <ReaderCard>
-          <ThemedText type="subtitle" accessibilityRole="header" style={ui.cardTitle}>
-            We couldn&apos;t load Readers
-          </ThemedText>
-          <ThemedText>{error}</ThemedText>
-          <ReaderActionButton label="Try Again" variant="outline" onPress={onRetry} disabled={loading} />
-        </ReaderCard>
-      ) : loading ? (
+      {loading && readers.length === 0 ? (
         <ReaderCard>
           <ThemedText accessibilityLiveRegion="polite">Loading Readers…</ThemedText>
         </ReaderCard>
-      ) : available ? (
+      ) : (
         <>
           <ReaderActionButton
             label="Invite a Reader"
@@ -143,7 +154,7 @@ export function ReadersScreen({
                       <ReaderActionButton
                         label="Cancel invitation"
                         variant="destructive"
-                        onPress={() => onCancel(invitation)}
+                        onPress={() => setCancelTarget(invitation)}
                         testID={`cancel-invitation-${invitation.id}`}
                       />
                       <ReaderActionButton
@@ -163,6 +174,20 @@ export function ReadersScreen({
                     />
                   )}
                 </View>
+                {cancelTarget?.id === invitation.id && (
+                  <View style={ui.section}>
+                    <ReaderNotice tone="error">
+                      Cancel the invitation for {invitation.displayName || invitation.email}? They won’t be able to use this link.
+                    </ReaderNotice>
+                    <View style={ui.actionRow}>
+                      <ReaderActionButton label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
+                      <ReaderActionButton label="Confirm cancel" variant="destructive" onPress={() => {
+                        setCancelTarget(null);
+                        onCancel(invitation);
+                      }} />
+                    </View>
+                  </View>
+                )}
               </ReaderCard>
             )) : (
               <ReaderCard>
@@ -171,16 +196,6 @@ export function ReadersScreen({
             )}
           </View>
         </>
-      ) : (
-        <ReaderCard>
-          <ThemedText type="subtitle" accessibilityRole="header" style={ui.cardTitle}>
-            Reader access isn&apos;t available yet
-          </ThemedText>
-          <ThemedText>
-            Once invitation service is set up, you can invite Readers, manage access, and see invitation status here.
-          </ThemedText>
-          <ReaderActionButton label="Back to Bookshelf" variant="outline" onPress={onBack} />
-        </ReaderCard>
       )}
     </ReadersPage>
   );
@@ -193,15 +208,17 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
         : reader.status === 'declined' ? 'Declined' : 'Removed';
   const pillStyle = reader.status === 'expired' || reader.status === 'declined'
     ? ui.expiredPill
-    : reader.status === 'pending' ? ui.pendingPill : ui.statusPill;
+    : reader.status === 'pending' ? ui.pendingPill
+      : reader.status === 'removed' ? ui.removedPill : ui.statusPill;
   const pillTextStyle = reader.status === 'expired' || reader.status === 'declined'
     ? ui.expiredPillText
-    : reader.status === 'pending' ? ui.pendingPillText : ui.statusPillText;
+    : reader.status === 'pending' ? ui.pendingPillText
+      : reader.status === 'removed' ? ui.removedPillText : ui.statusPillText;
 
   return (
     <View style={ui.section}>
       <View style={ui.statusRow}>
-        <ThemedText type="default" style={[ui.readerName, { flexShrink: 1 }]}>
+        <ThemedText type="default" style={[ui.readerName, reader.status === 'removed' && ui.removedReaderName, { flexShrink: 1 }]}>
           {reader.displayName || reader.email}
         </ThemedText>
         <View style={pillStyle}>

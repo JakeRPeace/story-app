@@ -10,12 +10,11 @@
   Migration 0014 also fixes the ambiguous `expires_at` reference in
   `create_reader_invitation` and requires an active Parent membership on every
   requested Bookshelf. The migration is unmerged and has not been applied to a
-  hosted database. Resend rotates the token only after Resend accepts the email
-  and finalize runs; on Resend rejection or network failure, the staged token is
-  discarded and the handler returns 502, “Couldn't resend the email. The earlier
-  invite link still works.” (a possibly delivered new email's link will not
-  work); if Resend accepts but finalize fails, finalize is retried once and the
-  staged link is kept (both links work; resending reuses the same link).
+  hosted database. A resend rotates the active token only after delivery and
+  finalization. A `not_sent` result, including provider 429, discards the staged
+  link and leaves the old link usable. If delivery succeeds but finalization
+  fails, finalization is retried once and the staged link is kept; both links
+  work, and a later resend reuses the same staged link.
 - **Validation (local, 2026-10-23, synthetic data only, nothing run against hosted Supabase):**
   - `scripts/test-supabase-rls-docker.sh`: migrations 0001–0014 applied; all 10
     SQL suites passed (migration-0010-idempotent, parent-setup,
@@ -57,6 +56,46 @@
   physical-device checks. Resend is a new data processor; Freya's privacy
   review is pending. Real invitation addresses stay blocked until that review,
   invitation retention/erasure decisions and processor terms are complete.
+
+### Privacy/QA follow-ups (second commit on draft PR #71)
+
+- Invitation recipients use a fail-closed exact-address/domain allowlist checked
+  before create and on resend; blocked recipients receive 403 with no PII in
+  logs. Hosted preview uses `*@resend.dev` plus named team test inboxes
+  (configured privately); local accept-flow testing uses the Supabase mail
+  catcher.
+- The project-ref guard is configurable and fails closed when unset; `local`
+  enables only the documented local Supabase URLs. The token-encryption key is
+  passed through `index.ts`; staged ciphertext uses AES-GCM bound to the
+  invitation id.
+- Invitation tokens travel in URL fragments and stay in memory plus one-hour
+  pending storage across sign-in; accept/decline sends them only in the request
+  body; the callback strips the token from the address bar without adding a
+  history entry. Hosted Auth email confirmation is a launch requirement; the
+  hosted allowlist already has the plain web callback, and the native callback
+  is needed only before native sign-in is tested against hosted.
+- SQL definer RPCs return `RL429`/HTTP 429 at the 0014 defaults: Parent 10/hour
+  and 30/day, recipient 3/day across Parents and create/cancel loops, Bookshelf
+  10/day, invitation 5 resend stages/day with a 60-second cooldown and 3 sends
+  per staged link. Resend uses the isolated sender and `Idempotency-Key` header;
+  a provider 429 discards the staged link while the old link remains usable.
+  Provider choice remains open with Jake.
+- Management operations require active Parent membership; Reader listings show
+  current account email, Parent roles are retained on accept, and invitation
+  greetings do not reveal names or addresses. Expired staged links clear on
+  access.
+- QA coverage includes rate-limit loops, mixed shelf requests, active-Parent
+  authorization/acceptance, expired-stage cleanup, and removed-Reader Story
+  access. `EXPO_PUBLIC_READERS=on` enables the screens; it is off by default.
+- Local validation (2026-10-23, synthetic data only, nothing against hosted):
+  all 10 SQL suites passed with migrations 0001–0014 (reader-invitations: 39
+  PASS notices); `deno check` passed; `deno test` 80 passed, 0 failed (45 in
+  reader-invitations: handler 39, email-sender 3, index 3); `tsc`, strict lint,
+  `pnpm test:sweep` (Node 22), web export, `check:dev-login`, RLS helper and
+  prototype checks passed. On a local preview web export against a mock API,
+  `/auth/callback#token=…` settles at `/auth/callback` with no extra history
+  entry, showing the sign-in prompt when signed out and Accept/Decline when
+  signed in.
 
 ## Zidane and the FFIX team — PR #70
 

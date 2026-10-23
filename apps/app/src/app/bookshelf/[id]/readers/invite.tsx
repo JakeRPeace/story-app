@@ -4,6 +4,8 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { InviteReaderScreen } from '@/components/readers/invite-reader-screen';
+import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
+import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import type { ReadersAccess } from '@/components/readers/readers-ui';
 import { familyRepository } from '@/data';
 import { readerInvitationRepository } from '@/data/reader-invitation-repository';
@@ -13,9 +15,10 @@ export default function InviteReaderRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const bookshelfId = typeof id === 'string' ? id : '';
   const { provider, session, status } = useAuth();
+  const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const viewer = resolveStoryViewer(session, bookshelfId);
   const access: ReadersAccess = status === 'loading' ? 'loading' : viewer?.role === 'parent' ? 'parent' : 'restricted';
-  const available = provider === 'supabase' && readerInvitationRepository.available;
+  const available = readersEnabled && provider === 'supabase' && readerInvitationRepository.available;
   const [bookshelves, setBookshelves] = useState<BookshelfSummary[]>([]);
   const [loadingBookshelves, setLoadingBookshelves] = useState(true);
   const [bookshelfError, setBookshelfError] = useState<string>();
@@ -38,6 +41,15 @@ export default function InviteReaderRoute() {
   // `loadBookshelves` updates state after its awaited repository request completes.
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => { void loadBookshelves(); }, [loadBookshelves]);
+
+  if (!readersEnabled) {
+    return (
+      <>
+        <Stack.Screen options={{ title: 'Invite a Reader', headerBackTitle: 'Readers' }} />
+        <ReadersUnavailableScreen onBack={() => router.replace({ pathname: '/bookshelf/[id]/readers', params: { id: bookshelfId } })} />
+      </>
+    );
+  }
 
   return (
     <>

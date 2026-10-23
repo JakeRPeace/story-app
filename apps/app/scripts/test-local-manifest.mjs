@@ -2247,6 +2247,7 @@ export const Pressable = 'Pressable', ScrollView = 'ScrollView', View = 'View', 
 export const Keyboard = { dismiss() {} };
 export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton';
 export const BookshelfPicker = 'BookshelfPicker';
+export const isReadersFeatureEnabled = value => value === 'on';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', StoryCard = 'StoryCard';
 export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder', DraftReview = 'DraftReview';
 export const StorySelection = props => ({ type: 'StorySelection', props });

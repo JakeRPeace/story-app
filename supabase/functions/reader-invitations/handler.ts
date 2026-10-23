@@ -1,11 +1,6 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
-
-type Environment = Partial<Record<
-  'SUPABASE_URL' | 'SUPABASE_PUBLISHABLE_KEY' | 'SUPABASE_ANON_KEY' |
-  'SUPABASE_SERVICE_ROLE_KEY' | 'READER_INVITATION_REDIRECT_URL' |
-  'READER_INVITATION_ALLOWED_ORIGIN' | 'READER_INVITATION_RESEND_API_KEY' |
-  'READER_INVITATION_EMAIL_FROM' | 'READER_INVITATION_TOKEN_ENCRYPTION_KEY', string
->>;
+import type { ReaderInvitationEnv } from './env.ts';
+import { sendInvitationEmail } from './email-sender.ts';
 
 type InvitationRow = {
   id: string;
@@ -19,17 +14,50 @@ type InvitationRow = {
   staged_token_ciphertext?: string | null;
   staged_expires_at?: string | null;
   staged_previous_status?: string | null;
+  staged_created_at?: string | null;
+  staged_send_count?: number | null;
 };
 
-const allowedProjectRefs = ['rpnvfmdaceodbcvysdra'];
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+
+type RecipientAllowlistEntry = { kind: 'email'; value: string } | { kind: 'domain'; value: string };
+
+function isEmailAddress(value: string): boolean {
+  const atIndex = value.lastIndexOf('@');
+  return emailPattern.test(value) && atIndex > 0 && domainPattern.test(value.slice(atIndex + 1));
+}
+
+export function parseRecipientAllowlist(value?: string): RecipientAllowlistEntry[] {
+  if (!value) return [];
+  const entries: RecipientAllowlistEntry[] = [];
+  for (const rawEntry of value.split(',')) {
+    const entry = rawEntry.trim().toLowerCase();
+    if (!entry) continue;
+    if (entry.startsWith('*@')) {
+      const domain = entry.slice(2);
+      if (domainPattern.test(domain)) entries.push({ kind: 'domain', value: domain });
+    } else if (!entry.includes('*') && isEmailAddress(entry)) {
+      entries.push({ kind: 'email', value: entry });
+    }
+  }
+  return entries;
+}
+
+export function isRecipientAllowed(email: string, allowlist?: string): boolean {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!isEmailAddress(normalizedEmail)) return false;
+  const domain = normalizedEmail.slice(normalizedEmail.lastIndexOf('@') + 1);
+  return parseRecipientAllowlist(allowlist).some((entry) =>
+    entry.kind === 'email' ? entry.value === normalizedEmail : entry.value === domain
+  );
+}
 
 /** Authenticated invitation API. Email, token, and service credentials stay server-side. */
 export function createReaderInvitationsHandler(
-  env: Environment,
+  env: ReaderInvitationEnv,
   fetcher: typeof fetch = fetch,
-  projectRefs: readonly string[] = allowedProjectRefs,
 ) {
   return async (request: Request): Promise<Response> => {
     const allowedOrigin = env.READER_INVITATION_ALLOWED_ORIGIN || 'https://story.peaces.lol';
@@ -54,8 +82,20 @@ export function createReaderInvitationsHandler(
     try {
       const parsedUrl = new URL(url);
       const projectRef = parsedUrl.hostname.split('.')[0];
-      if (parsedUrl.protocol !== 'https:' || parsedUrl.hostname !== `${projectRef}.supabase.co` ||
-        !projectRefs.includes(projectRef)) return reply(403, { error: 'Invitation unavailable' });
+      const allowedProjectRefs = (env.READER_INVITATION_ALLOWED_PROJECT_REFS ?? '')
+        .split(',').map((ref) => ref.trim()).filter(Boolean);
+      const cleanBaseUrl = parsedUrl.pathname === '/' && !parsedUrl.search && !parsedUrl.hash &&
+        !parsedUrl.username && !parsedUrl.password;
+      const hostedProjectAllowed = parsedUrl.protocol === 'https:' && cleanBaseUrl && !parsedUrl.port &&
+        parsedUrl.hostname === `${projectRef}.supabase.co` && allowedProjectRefs.includes(projectRef);
+      const localStackUrls = new Set([
+        'http://kong:8000',
+        'http://127.0.0.1:54321',
+        'http://localhost:54321',
+      ]);
+      const localProjectAllowed = allowedProjectRefs.includes('local') && cleanBaseUrl &&
+        localStackUrls.has(parsedUrl.origin) && parsedUrl.protocol === 'http:';
+      if (!hostedProjectAllowed && !localProjectAllowed) return reply(403, { error: 'Invitation unavailable' });
     } catch {
       return reply(501, { error: 'Reader invitations are not configured yet' });
     }
@@ -93,9 +133,6 @@ export function createReaderInvitationsHandler(
           return reply(200, { readers: data });
         }
         case 'send': {
-          if (!env.READER_INVITATION_REDIRECT_URL || !env.READER_INVITATION_RESEND_API_KEY || !env.READER_INVITATION_EMAIL_FROM) {
-            return reply(501, { error: 'Reader invitation email is not configured yet. No invitation was sent.' });
-          }
           const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
           const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
           const bookshelfIds = body.bookshelfIds;
@@ -105,8 +142,17 @@ export function createReaderInvitationsHandler(
             new Set(bookshelfIds).size !== bookshelfIds.length) {
             return reply(400, { error: 'Enter a valid email and choose at least one Bookshelf' });
           }
+          if (!isRecipientAllowed(email, env.READER_INVITATION_RECIPIENT_ALLOWLIST)) {
+            return reply(403, {
+              code: 'RECIPIENT_NOT_ALLOWED',
+              error: "Invitations can't be sent to this email address yet. No invitation was created.",
+            });
+          }
           if (user.email && email === user.email.trim().toLowerCase()) {
             return reply(409, { error: 'You already have Parent access to your own account' });
+          }
+          if (!env.READER_INVITATION_REDIRECT_URL || !env.READER_INVITATION_RESEND_API_KEY || !env.READER_INVITATION_EMAIL_FROM) {
+            return reply(501, { error: 'Reader invitation email is not configured yet. No invitation was sent.' });
           }
           if (!await ownsBookshelves(callerClient, user.id, bookshelfIds as string[])) {
             return reply(403, { error: 'You can invite Readers only to Bookshelves you own' });
@@ -124,14 +170,29 @@ export function createReaderInvitationsHandler(
           });
           const invitation = Array.isArray(invitationRows) ? invitationRows[0] : invitationRows;
           if (error || !invitation?.invitation_id) {
+            if (error?.code === 'RL429') {
+              return reply(429, {
+                code: 'RATE_LIMITED',
+                error: 'Too many invitations sent recently. Try again later. No invitation was created.',
+              });
+            }
             const detail = error?.message ?? '';
             if (detail.includes('already has Reader access')) return reply(409, { error: 'This email already has Reader access to one of the selected Bookshelves.' });
             if (detail.includes('pending invitation already exists')) return reply(409, { error: 'An invitation is already waiting for this email. Resend the existing invitation or wait until it expires before adding another Bookshelf.' });
             return reply(409, { error: 'This invitation could not be created. Check the email and try again.' });
           }
-          const delivery = await sendInvitationEmail(env, fetcher, email, link, displayName || email);
+          const delivery = await sendInvitationEmail({
+            to: email,
+            subject: 'You’re invited to read a Story',
+            html: invitationEmailHtml(link, displayName),
+            text: invitationEmailText(link, displayName),
+            idempotencyKey: `reader-invitation/${invitation.invitation_id}/send`,
+          }, {
+            apiKey: env.READER_INVITATION_RESEND_API_KEY,
+            from: env.READER_INVITATION_EMAIL_FROM,
+          }, fetcher);
           if (delivery !== 'sent') {
-            if (delivery === 'rejected') {
+            if (delivery === 'not_sent') {
               await service.rpc('cancel_reader_invitation', {
                 caller_id: user.id,
                 target_invitation_id: invitation.invitation_id,
@@ -179,21 +240,27 @@ export function createReaderInvitationsHandler(
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const { data: invitationRows, error: readError } = await service.from('reader_invitations')
-            .select('id,created_by,email,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status')
+            .select('id,created_by,email,display_name,status,expires_at,token_hash,staged_token_hash,staged_token_ciphertext,staged_expires_at,staged_previous_status,staged_created_at,staged_send_count')
             .eq('id', body.invitationId).eq('created_by', user.id).maybeSingle();
           const invitation = invitationRows as InvitationRow | null;
           if (readError || !invitation || !['pending', 'expired', 'declined'].includes(invitation.status)) {
             return reply(404, { error: 'Invitation unavailable' });
           }
+          if (!isRecipientAllowed(invitation.email, env.READER_INVITATION_RECIPIENT_ALLOWLIST)) {
+            return reply(403, {
+              code: 'RECIPIENT_NOT_ALLOWED',
+              error: "Invitations can't be sent to this email address right now. No email was sent; the earlier invite link is unchanged.",
+            });
+          }
           const hasCurrentStage = !!invitation.staged_token_hash && !!invitation.staged_token_ciphertext &&
             !!invitation.staged_expires_at && new Date(invitation.staged_expires_at).getTime() > Date.now();
           let token = hasCurrentStage
-            ? await decryptToken(invitation.staged_token_ciphertext!, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY)
+            ? await decryptToken(invitation.staged_token_ciphertext!, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY, invitation.id)
             : newInvitationToken();
           let tokenHash = hasCurrentStage ? invitation.staged_token_hash! : await hashToken(token);
           let ciphertext = hasCurrentStage
             ? invitation.staged_token_ciphertext!
-            : await encryptToken(token, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY);
+            : await encryptToken(token, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY, invitation.id);
           let link = createInvitationLink(env, token);
           const { data: stageRows, error: stageError } = await service.rpc('stage_reader_invitation_resend', {
             caller_id: user.id,
@@ -202,6 +269,12 @@ export function createReaderInvitationsHandler(
             target_token_ciphertext: ciphertext,
           });
           const staged = Array.isArray(stageRows) ? stageRows[0] : stageRows;
+          if (stageError?.code === 'RL429') {
+            return reply(429, {
+              code: 'RATE_LIMITED',
+              error: 'Too many resends for this invitation. Try again later. The earlier invite link still works.',
+            });
+          }
           if (stageError || !staged?.staged_token_hash || !staged?.staged_token_ciphertext) {
             const { data: latest, error: latestError } = await service.from('reader_invitations')
               .select('status,accepted_by,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status')
@@ -224,10 +297,26 @@ export function createReaderInvitationsHandler(
           if (staged.staged_token_hash !== tokenHash) {
             tokenHash = staged.staged_token_hash;
             ciphertext = staged.staged_token_ciphertext;
-            token = await decryptToken(ciphertext, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY);
+            token = await decryptToken(ciphertext, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY, invitation.id);
             link = createInvitationLink(env, token);
           }
-          const delivery = await sendInvitationEmail(env, fetcher, invitation.email, link, invitation.display_name || invitation.email);
+          const stagedCreatedAt = staged.staged_created_at;
+          const stagedSendCount = staged.staged_send_count;
+          const stagedEpoch = typeof stagedCreatedAt === 'string' ? Date.parse(stagedCreatedAt) : NaN;
+          if (!Number.isFinite(stagedEpoch) || typeof stagedSendCount !== 'number') {
+            return reply(502, { error: 'The resend could not be prepared safely. The earlier invite link still works.' });
+          }
+          // A provider retry of one attempt keeps this stage epoch and send count; each new stage has a new epoch.
+          const delivery = await sendInvitationEmail({
+            to: invitation.email,
+            subject: 'You’re invited to read a Story',
+            html: invitationEmailHtml(link, invitation.display_name?.trim() || ''),
+            text: invitationEmailText(link, invitation.display_name?.trim() || ''),
+            idempotencyKey: `reader-invitation/${invitation.id}/${stagedEpoch}-${stagedSendCount}`,
+          }, {
+            apiKey: env.READER_INVITATION_RESEND_API_KEY,
+            from: env.READER_INVITATION_EMAIL_FROM,
+          }, fetcher);
           if (delivery !== 'sent') {
             let discardSucceeded = false;
             if (!reusedStage) {
@@ -359,11 +448,13 @@ export function createReaderInvitationsHandler(
             return reply(400, { error: 'Invitation unavailable' });
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
-          const { error } = await service.rpc('cancel_reader_invitation', {
+          const { data, error } = await service.rpc('cancel_reader_invitation', {
             caller_id: user.id,
             target_invitation_id: body.invitationId,
           });
-          return error ? reply(404, { error: 'Invitation unavailable' }) : reply(200, { ok: true });
+          return error || data === false
+            ? reply(404, { error: 'Invitation unavailable' })
+            : reply(200, { ok: true });
         }
         case 'remove': {
           if (typeof body.bookshelfId !== 'string' || !uuidPattern.test(body.bookshelfId) ||
@@ -371,12 +462,14 @@ export function createReaderInvitationsHandler(
             return reply(400, { error: 'Reader unavailable' });
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
-          const { error } = await service.rpc('remove_bookshelf_reader', {
+          const { data, error } = await service.rpc('remove_bookshelf_reader', {
             caller_id: user.id,
             target_bookshelf_id: body.bookshelfId,
             target_reader_id: body.readerId,
           });
-          return error ? reply(404, { error: 'Reader unavailable' }) : reply(200, { ok: true });
+          return error || data === false
+            ? reply(404, { error: 'Reader unavailable' })
+            : reply(200, { ok: true });
         }
         case 'accept': {
           const token = typeof body.token === 'string' ? body.token : '';
@@ -398,12 +491,14 @@ export function createReaderInvitationsHandler(
           if (invite.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
             return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited email address.' });
           }
-          const { error } = await service.rpc('accept_reader_invitation', {
+          const { data, error } = await service.rpc('accept_reader_invitation', {
             target_token_hash: tokenHash,
             caller_id: user.id,
             caller_email: user.email,
           });
-          return error ? reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' }) : reply(200, { ok: true });
+          return error || data === -1
+            ? reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' })
+            : reply(200, { ok: true });
         }
         case 'decline': {
           const token = typeof body.token === 'string' ? body.token : '';
@@ -411,12 +506,12 @@ export function createReaderInvitationsHandler(
             return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited, confirmed email address.' });
           }
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
-          const { error } = await service.rpc('decline_reader_invitation', {
+          const { data, error } = await service.rpc('decline_reader_invitation', {
             target_token_hash: await hashToken(token),
             caller_id: user.id,
             caller_email: user.email,
           });
-          return error
+          return error || data === false
             ? reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' })
             : reply(200, { ok: true });
         }
@@ -445,29 +540,46 @@ async function hashToken(token: string): Promise<string> {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function encryptToken(token: string, secret: string): Promise<string> {
+async function encryptToken(token: string, secret: string, invitationId: string): Promise<string> {
   const key = await importEncryptionKey(secret);
   const iv = new Uint8Array(12);
   crypto.getRandomValues(iv);
-  const cipher = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode(token));
+  const cipher = await crypto.subtle.encrypt({
+    name: 'AES-GCM', iv, additionalData: new TextEncoder().encode(invitationId),
+  }, key, new TextEncoder().encode(token));
   return `${toHex(iv)}.${toHex(new Uint8Array(cipher))}`;
 }
 
-async function decryptToken(value: string, secret: string): Promise<string> {
+async function decryptToken(value: string, secret: string, invitationId: string): Promise<string> {
   const [ivHex, cipherHex, extra] = value.split('.');
   if (!ivHex || !cipherHex || extra || !/^[0-9a-f]{24}$/.test(ivHex) || !/^[0-9a-f]+$/.test(cipherHex)) {
     throw new Error('Staged invitation token is unavailable');
   }
   const key = await importEncryptionKey(secret);
-  const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromHex(ivHex) }, key, fromHex(cipherHex));
+  const clear = await crypto.subtle.decrypt({
+    name: 'AES-GCM', iv: fromHex(ivHex), additionalData: new TextEncoder().encode(invitationId),
+  }, key, fromHex(cipherHex));
   const token = new TextDecoder().decode(clear);
   if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('Staged invitation token is unavailable');
   return token;
 }
 
 async function importEncryptionKey(secret: string): Promise<CryptoKey> {
-  if (!/^[0-9a-f]{64}$/i.test(secret)) throw new Error('Invitation encryption key must be 32-byte hex');
-  return crypto.subtle.importKey('raw', fromHex(secret), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  let raw: Uint8Array<ArrayBuffer>;
+  if (/^[0-9a-f]{64}$/i.test(secret)) {
+    raw = fromHex(secret);
+  } else {
+    let binary: string;
+    try {
+      binary = atob(secret);
+    } catch {
+      throw new Error('Invitation encryption key must encode 32 bytes');
+    }
+    if (binary.length !== 32) throw new Error('Invitation encryption key must encode 32 bytes');
+    raw = new Uint8Array(new ArrayBuffer(32));
+    for (let index = 0; index < binary.length; index += 1) raw[index] = binary.charCodeAt(index);
+  }
+  return crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
 function toHex(bytes: Uint8Array): string {
@@ -480,7 +592,7 @@ function fromHex(value: string): Uint8Array<ArrayBuffer> {
   return output;
 }
 
-function createInvitationLink(env: Environment, invitationToken: string): string {
+function createInvitationLink(env: ReaderInvitationEnv, invitationToken: string): string {
   const redirect = env.READER_INVITATION_REDIRECT_URL;
   if (!redirect) throw new Error('Invitation redirect is not configured');
   let callback: URL;
@@ -491,41 +603,20 @@ function createInvitationLink(env: Environment, invitationToken: string): string
   } catch {
     throw new Error('Invitation redirect is not configured');
   }
-  callback.searchParams.set('invitation', invitationToken);
+  callback.searchParams.delete('invitation');
+  callback.searchParams.delete('token');
+  callback.hash = `token=${encodeURIComponent(invitationToken)}`;
   return callback.toString();
 }
 
-async function sendInvitationEmail(
-  env: Environment,
-  fetcher: typeof fetch,
-  email: string,
-  link: string,
-  greeting: string,
-): Promise<'sent' | 'rejected' | 'uncertain'> {
-  const apiKey = env.READER_INVITATION_RESEND_API_KEY;
-  const sender = env.READER_INVITATION_EMAIL_FROM;
-  if (!apiKey || !sender) return 'rejected';
-  const escapedGreeting = escapeHtml(greeting);
+function invitationEmailHtml(link: string, greeting: string): string {
+  const escapedGreeting = greeting ? ` ${escapeHtml(greeting)}` : '';
   const escapedLink = escapeHtml(link);
-  try {
-    const response = await fetcher('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: sender,
-        to: [email],
-        subject: 'You’re invited to read a Story',
-        html: `<p>Hello ${escapedGreeting},</p><p>You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.</p><p><a href="${escapedLink}">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>`,
-        text: `Hello ${greeting},\n\nYou’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.\n\nAccept invitation: ${link}\n\nIf you weren’t expecting this email, you can ignore it.`,
-      }),
-    });
-    if (response.ok) return 'sent';
-    return response.status === 408 || response.status === 429 || response.status >= 500
-      ? 'uncertain'
-      : 'rejected';
-  } catch {
-    return 'uncertain';
-  }
+  return `<p>Hello${escapedGreeting},</p><p>You’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.</p><p><a href="${escapedLink}">Accept invitation</a></p><p>If you weren’t expecting this email, you can ignore it.</p>`;
+}
+
+function invitationEmailText(link: string, greeting: string): string {
+  return `Hello${greeting ? ` ${greeting}` : ''},\n\nYou’ve been invited to add your own Stories to a family Bookshelf. Sign in with this email address to accept. This invitation expires in seven days.\n\nAccept invitation: ${link}\n\nIf you weren’t expecting this email, you can ignore it.`;
 }
 
 function escapeHtml(value: string): string {

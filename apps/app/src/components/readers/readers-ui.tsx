@@ -54,6 +54,7 @@ export function ReaderActionButton({
   accessibilityLabel,
   accessibilityHint,
   disabled = false,
+  busy = false,
   testID,
 }: {
   label: string;
@@ -62,6 +63,7 @@ export function ReaderActionButton({
   accessibilityLabel?: string;
   accessibilityHint?: string;
   disabled?: boolean;
+  busy?: boolean;
   testID?: string;
 }) {
   const variantStyle = variant === 'primary'
@@ -86,13 +88,27 @@ export function ReaderActionButton({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, busy }}
+      aria-disabled={disabled}
       disabled={disabled}
       testID={testID}
       onPress={onPress}
       style={({ pressed }) => [styles.button, variantStyle, pressed && !disabled && styles.buttonPressed, disabled && styles.buttonDisabled]}>
       <ThemedText type="smallBold" style={[styles.buttonLabel, labelStyle]}>{label}</ThemedText>
     </Pressable>
+  );
+}
+
+export function ReadersUnavailableScreen({ onBack }: { onBack: () => void }) {
+  return (
+    <ReadersPage>
+      <ReaderCard>
+        <ThemedText type="subtitle" accessibilityRole="header" style={styles.cardTitle}>
+          Readers aren&apos;t available yet.
+        </ThemedText>
+        <ReaderActionButton label="Back" variant="outline" onPress={onBack} />
+      </ReaderCard>
+    </ReadersPage>
   );
 }
 
@@ -134,6 +150,9 @@ export const readersUiStyles = StyleSheet.create({
   pendingPillText: { color: Palette.ink },
   expiredPill: { backgroundColor: Palette.notice, borderWidth: 1, borderColor: Palette.rose },
   expiredPillText: { color: Palette.error },
+  removedPill: { backgroundColor: Palette.notice, borderWidth: 1, borderColor: Palette.rose },
+  removedPillText: { color: Palette.error },
+  removedReaderName: { color: Palette.muted, fontFamily: FontFamily.bodySemiBold },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: SpacingScale.sm },
   previewCard: { backgroundColor: Palette.green, borderColor: Palette.leafLine },
   fieldGroup: { gap: SpacingScale.xs },

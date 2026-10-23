@@ -31,7 +31,10 @@ authorization, Bookshelf-scoped acceptance, token rejection and retry
 idempotency, resend staging/finalization/discard behavior (including token
 acceptance while staged, reused-stage protection, and expired-state restoration),
 invitation-row privacy, denied client writes, and Parent-scoped Reader listing.
-It runs in a transaction and rolls back its fixtures.
+It also covers rate-limit loops, active-Parent checks, mixed own/foreign
+Bookshelf requests, acceptance on a shelf where the invitee is already a
+Parent, expired staged-link cleanup, and confirming that a removed Reader loses
+Story access. It runs in a transaction and rolls back its fixtures.
 
 `parent-setup.sql` covers private profile reads/updates, the atomic Child and
 Bookshelf creation RPC, contextual Child visibility, rejection before profile

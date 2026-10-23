@@ -16,6 +16,7 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 | Local app | Locked install, typecheck, strict lint, export, sweep, dev-login stripping, browser smoke | [Local baseline](../testing/local-baseline-2026-10-17.md); passed with runtime caveat. |
 | Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Local Docker run on draft PR #71 branch (2026-10-22): migrations 0001–0014 applied in order and all SQL suites passed. Not hosted proof. |
 | Hosted schema | Actual history/schema reconciled through `0013_mux_finalization.sql` on master, plus `0014_reader_invitations.sql` (Reader invitations, draft PR #71) once merged; reviewed dry run | Not verified. |
+| Reader invitations | Hosted Auth requires email confirmation; exact hosted web and native callback URLs; recipient allowlist, allowed project ref, and stable token-encryption key configured | Not verified. Acceptance trusts `email_confirmed_at` to match the invited address. |
 | Hosted media | Authorized cross-session sample publication/playback; denied other-family access; safe retry | Not verified. |
 | Cleanup | Deployed handler, configured secret names, 15-minute sweep, retry/abandonment alert, due-time purge | Not verified. |
 | Native auth/links | Physical-device session persistence, sign-out, cold/warm callbacks; correct platform associations | Not verified; Apple Team ID/AASA remains deferred. |
@@ -44,6 +45,15 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
    function configuration and scheduling. Keep production closed and Mux
    disabled until the synthetic hosted checks and privacy gates are met.
    Confirm the cleanup handler rejects missing/incorrect cron credentials.
+   For Reader invitations, require hosted Auth email confirmation because
+   acceptance trusts `email_confirmed_at` to match the invited address. Hosted
+   Auth `Redirect URLs` already contains `https://story.peaces.lol/auth/callback`;
+   add `com.alipeace.familystory://auth/callback` only when native sign-in is
+   tested against hosted.
+   Configure `READER_INVITATION_RECIPIENT_ALLOWLIST` as `*@resend.dev` plus
+   named team test inboxes (configured privately), set
+   `READER_INVITATION_ALLOWED_PROJECT_REFS` to the hosted project ref, and
+   provision a stable `READER_INVITATION_TOKEN_ENCRYPTION_KEY`.
 5. Provision synthetic sessions using authorized test tooling. Hosted preview
    uploads accept **Use sample clip** only; camera recordings stay local.
    Publish to two active Reader Bookshelves; retry without duplicate media or
