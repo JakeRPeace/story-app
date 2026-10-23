@@ -6,7 +6,7 @@ from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
 Compare actual history with every migration through `0014_reader_invitations.sql`
-on master, plus `0015_reader_invitation_limits.sql` in open draft PR #TBD,
+on master, plus `0015_reader_invitation_limits.sql` in open draft PR #75,
 before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
@@ -218,7 +218,7 @@ No vendor keys are committed; keep both switches off by default. See the
 ## Reader invitation preview
 
 Reader invitation persistence and the authenticated `reader-invitations` Edge
-Function landed in merged PR #71. The hardening in draft PR #TBD adds migration
+Function landed in merged PR #71. The hardening in draft PR #75 adds migration
 0015 and updates the function. The hosted flow remains unavailable until
 migration 0015 is applied and the hardened function is deployed. Use synthetic
 recipients and data only.

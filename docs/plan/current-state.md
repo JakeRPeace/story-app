@@ -8,7 +8,7 @@ This describes checked-in implementation, not proof of hosted deployment. See th
 Reader invitations (migration 0014, the `reader-invitations` Edge Function, and
 Readers management/acceptance UI) are on master from PR #71, merged 2026-10-23
 at `d7fc92c`. This hardening is in an open draft PR (reader invitation
-hardening) #TBD. Real recipients remain blocked until all four gates are met:
+hardening) #75. Real recipients remain blocked until all four gates are met:
 (1) configure the server-side recipient allowlist; (2) deploy and verify the
 rate limits in this branch; (3) complete A-08 processor sign-off — the Resend
 entry is with Garnet; and (4) counsel sign-off. Provider choice remains pending
@@ -89,7 +89,7 @@ Next planned work (unblocking most first):
    recording limits. Checksums are implemented; device evidence is still
    required.
 3. Reader invitations/management (10) are on master. Complete the four gates
-   above before real recipients and review the open draft PR #TBD for reader
+   above before real recipients and review the open draft PR #75 for reader
    invitation hardening. Complete Open Library
    public-domain eligibility and persist Book/Personal Story selection (11),
    then finish remaining sharing,
@@ -104,7 +104,7 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 
 - The internal preview can use Supabase; production EAS configuration keeps the
   hosted gate closed. All current test content is synthetic. Migrations 0011–0014
-  are on master; invitation hardening is in open draft PR #TBD.
+  are on master; invitation hardening is in open draft PR #75.
   Hosted migration history and function deployments have not been verified. A
   merged PR is not evidence of hosted rollout.
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.

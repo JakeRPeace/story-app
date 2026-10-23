@@ -1,6 +1,6 @@
 # Progress tracker
 
-## Reader invitation hardening before real recipients — draft PR #TBD
+## Reader invitation hardening before real recipients — draft PR #75
 
 - **Status:** In progress, draft.
 - **Result:**
@@ -10,7 +10,13 @@
     normalization, allowlist enforcement, and uncertain 409 handling.
   - The app fixes callback/token handling, notices, and the Readers feature flag.
   - Docs record recipient gates, provider status, and operations.
-- **Validation:** pending.
+- **Validation (local, 2026-10-23, synthetic example.com/resend.dev data only, nothing against hosted Supabase):**
+  Docker RLS suite passed (79 PASS notices, including 12 in `reader-invitation-limits.sql`, plus the
+  parallel advisory-lock check `reader-invitations-parallel: PASS`; RLS forced on all 13 public tables).
+  Deno function tests 91/91; `deno check` on all Function TS; `tsc --noEmit`; `expo lint --max-warnings 0`;
+  `pnpm run test:sweep`; auth-redirect, pending-invitation, Readers UI and reader-filter helpers;
+  RLS helper script; prototype check; `git diff --check`. dist/ untouched. Gmail dot-folding is
+  covered by the Deno/handler review only (SQL test uses example.com plus-tags per the synthetic-address rule).
 - **Remaining:** Before real recipients, configure the server allowlist; deploy
   and verify this branch's rate limits; complete A-08 processor sign-off (the
   Resend entry is with Garnet); and obtain counsel sign-off. Provider choice
@@ -78,7 +84,7 @@
     `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
 - **Remaining:** Reader invitations are on master; complete the four gates in
   [current state](current-state.md) before real recipients, and review the open
-  draft PR #TBD for reader invitation hardening.
+  draft PR #75 for reader invitation hardening.
 
 ### Privacy/QA follow-ups (second commit on draft PR #71)
 
