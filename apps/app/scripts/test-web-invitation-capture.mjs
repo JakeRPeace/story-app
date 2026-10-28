@@ -71,7 +71,7 @@ async function loadCapture(browser) {
 
 try {
   const pendingSource = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
-  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.ts', import.meta.url), 'utf8');
+  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.web.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'pending-invitation.mjs'), ts.transpileModule(pendingSource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText);
@@ -79,6 +79,11 @@ try {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText.replace("from './pending-invitation'", "from './pending-invitation.mjs'");
   await writeFile(join(directory, 'web-invitation-capture.mjs'), captureOutput);
+
+  const nativeSource = await readFile(new URL('../src/auth/web-invitation-capture.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'native-capture.mjs'), ts.transpileModule(nativeSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
 
   const browser = makeBrowser(`/auth/callback?code=c#token=${token}`);
   const capture = await loadCapture(browser);
@@ -132,8 +137,40 @@ try {
   await loadCapture(invalidPendingBrowser);
   assert.equal(invalidPendingBrowser.values.has(pendingKey), false, 'clears invalid pending data on callback start');
 
-  const nativeModule = await loadCapture(undefined);
-  assert.deepEqual(nativeModule.getWebInvitationCaptureSnapshot(), { sequence: 0 }, 'does nothing when there is no browser window');
+  const noWindowCapture = await loadCapture(undefined);
+  assert.deepEqual(noWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
+
+  const emptyWindowCapture = await loadCapture({});
+  assert.deepEqual(emptyWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
+  let listenerCalls = 0;
+  const missingLocationCapture = await loadCapture({ addEventListener() { listenerCalls++; } });
+  assert.equal(listenerCalls, 0);
+  assert.deepEqual(missingLocationCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
+
+  const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const listenerDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'addEventListener');
+  try {
+    delete globalThis.location;
+    delete globalThis.addEventListener;
+    const globalWindowCapture = await loadCapture(globalThis);
+    assert.deepEqual(globalWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
+    const nativeModule = await import(pathToFileURL(join(directory, 'native-capture.mjs')).href);
+    const snapshot = nativeModule.getWebInvitationCaptureSnapshot();
+    assert.deepEqual(snapshot, { sequence: 0 });
+    assert.equal(nativeModule.getWebInvitationCaptureSnapshot(), snapshot);
+    assert.equal(Object.isFrozen(snapshot), true);
+    const unsubscribe = nativeModule.subscribeToWebInvitationCapture(() => { throw new Error('unexpected notification'); });
+    assert.equal(typeof unsubscribe, 'function');
+    nativeModule.clearCapturedWebInvitationToken(0);
+    unsubscribe();
+    assert.equal(nativeModule.getWebInvitationCaptureSnapshot(), snapshot);
+    assert.deepEqual(Object.keys(nativeModule), Object.keys(globalWindowCapture));
+  } finally {
+    if (locationDescriptor) Object.defineProperty(globalThis, 'location', locationDescriptor);
+    else delete globalThis.location;
+    if (listenerDescriptor) Object.defineProperty(globalThis, 'addEventListener', listenerDescriptor);
+    else delete globalThis.addEventListener;
+  }
 
   console.log('Web invitation capture passed.');
 } finally {

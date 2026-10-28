@@ -576,7 +576,7 @@ Deno.test('Reader invitation allowlist rejects non-matching domains, plus-tag, a
   const allowlist = '*@resend.dev,tester@example.com';
   for (const email of [
     'x@example.net',
-    'x@resend.dev.evil.com',
+    'x@resend.dev.example.net',
     'tester+tag@example.com',
     'tester@exam\u0440le.com',
     'tester@example.com\u200B',
@@ -712,7 +712,7 @@ Deno.test('Reader invitation send creates a hashed token and delivers through th
 
 Deno.test('Reader invitation send and resend fail closed without a valid recipient HMAC key', async () => {
   for (const action of ['send', 'resend']) {
-    for (const recipientHmacKey of [null, 'synthetic-short-hmac-key']) {
+    for (const recipientHmacKey of [null, '', 'synthetic-short-hmac-key']) {
       const body = action === 'send'
         ? { action, email: inviteeEmail, bookshelfIds: [bookshelfId] }
         : { action, invitationId };
@@ -727,7 +727,7 @@ Deno.test('Reader invitation send and resend fail closed without a valid recipie
       assertEquals(result.rpcCalls, []);
       assertEquals(result.resendCalls, []);
       assert(!result.calls.some((call) => new URL(call.url).pathname.startsWith('/rest/v1/')));
-      assert(!result.logs.join('\n').includes(String(recipientHmacKey)));
+      if (recipientHmacKey) assert(!result.logs.join('\n').includes(recipientHmacKey));
     }
   }
 });

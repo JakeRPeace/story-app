@@ -75,7 +75,7 @@ try {
   assert.equal(values.size, 0, 'clear removes the saved invitation');
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
-  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.ts', import.meta.url), 'utf8');
+  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.web.ts', import.meta.url), 'utf8');
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
   assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
   assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');

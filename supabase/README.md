@@ -291,9 +291,9 @@ or expiry. Keep the key stable while a resend is staged.
 
 Invitation links carry the token in the fragment, for example
 `/auth/callback#token=…`. Fragments are not sent to servers or included in
-access logs. On web, `apps/app/index.js` loads `src/auth/web-invitation-capture.ts`
+access logs. On web, `apps/app/index.js` loads `src/auth/web-invitation-capture.web.ts`
 to capture and strip the fragment before Expo Router reads the URL; `?token=`
-is stripped and ignored. Native reads the fragment via `Linking.useURL()`,
+is stripped and ignored. Native uses the no-op `src/auth/web-invitation-capture.ts` and reads the fragment via `Linking.useURL()`,
 falling back to the router `#` param. The app keeps the token in memory and short-lived pending storage
 (SecureStore on native, localStorage on web, one-hour TTL) across sign-in. It
 sends the token only in the accept/decline request body. `emailRedirectTo` is
