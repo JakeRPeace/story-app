@@ -128,7 +128,7 @@ export function ReadersScreen({
                   variant="destructive"
                   onPress={() => setRemovalTarget(reader)}
                   accessibilityHint="Remove this Reader from this Bookshelf"
-                  testID={`remove-reader-${reader.id}`}
+                  testID={`readers-row-active-action-${reader.id}`}
                 />
                 {removalTarget?.id === reader.id && (
                   <View style={ui.section}>
@@ -166,14 +166,14 @@ export function ReadersScreen({
                     Expires {formatDate(invitation.expiresAt)}
                   </ThemedText>
                 )}
-                <View style={ui.actionRow} testID={`readers-row-${invitation.status}-action`}>
+                <View style={ui.actionRow}>
                   {invitation.status === 'pending' && (
                     <>
                       <ReaderActionButton
                         label="Cancel invitation"
                         variant="destructive"
                         onPress={() => setCancelTarget(invitation)}
-                        testID={`cancel-invitation-${invitation.id}`}
+                        testID={`readers-row-pending-action-${invitation.id}`}
                       />
                       <ReaderActionButton
                         label="Resend invitation"
@@ -189,7 +189,7 @@ export function ReadersScreen({
                       variant="outline"
                       accessibilityHint="Opens Invite a Reader for this Bookshelf."
                       onPress={() => onInviteAgain(invitation)}
-                      testID={`invite-again-${invitation.id}`}
+                      testID={`readers-row-${invitation.status}-action-${invitation.id}`}
                     />
                   )}
                 </View>

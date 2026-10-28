@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import Module from 'node:module';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
@@ -61,7 +62,7 @@ try {
   const route = await readFile(new URL('../src/app/bookshelf/[id]/readers.tsx', import.meta.url), 'utf8');
   const inviteRoute = await readFile(new URL('../src/app/bookshelf/[id]/readers/invite.tsx', import.meta.url), 'utf8');
   assert.match(screen, /label="Resend invitation"[\s\S]*?onPress=\{\(\) => runReaderAction\(invitation, onResend\)\}/);
-  assert.match(screen, /invitation.status === 'expired' \|\| invitation.status === 'declined' \|\| invitation.status === 'removed'[\s\S]*?Invite again[\s\S]*?Send a new invitation[\s\S]*?accessibilityHint="Opens Invite a Reader for this Bookshelf\."[\s\S]*?onPress=\{\(\) => onInviteAgain\(invitation\)\}[\s\S]*?invite-again-/);
+  assert.match(screen, /invitation.status === 'expired' \|\| invitation.status === 'declined' \|\| invitation.status === 'removed'[\s\S]*?Invite again[\s\S]*?Send a new invitation[\s\S]*?accessibilityHint="Opens Invite a Reader for this Bookshelf\."[\s\S]*?onPress=\{\(\) => onInviteAgain\(invitation\)\}/);
   assert.match(route, /onInviteAgain=\{\(invitation\) => \{[\s\S]*?setInvitePrefill\([\s\S]*?router.push\(\{ pathname: '\/bookshelf\/\[id\]\/readers\/invite', params: \{ id: bookshelfId \} \}\)/);
   assert.match(inviteRoute, /available \? peekInvitePrefill\(bookshelfId\) : undefined/);
   assert.match(inviteRoute, /useEffect\(\(\) => \{\s*if \(available\) consumeInvitePrefill\(bookshelfId\)/);
@@ -74,7 +75,73 @@ try {
   assert.match(inviteScreen, /const childName = initialShelf\?\.childName;/);
   assert.match(inviteScreen, /childName \? `Invite a loved one to read a Story to \$\{childName\}` : 'Invite a Reader'/);
   assert.match(inviteScreen, /childName \? `Add someone special to \$\{childName\}’s Bookshelf\.` : 'Add someone special to this Bookshelf\.'/);
-  for (const id of ['readers-invite', 'view-reader-stories-', 'remove-reader-', 'cancel-invitation-', 'resend-invitation-', 'invite-again-', 'readers-row-active-keep', 'readers-row-active-confirm-remove', 'readers-row-pending-keep', 'readers-row-pending-confirm-cancel', 'testID={`readers-row-${invitation.status}-action`}']) assert.ok(screen.includes(id), `Readers control has ${id}`);
+  for (const id of ['readers-invite', 'view-reader-stories-', 'resend-invitation-', 'readers-row-active-keep', 'readers-row-active-confirm-remove', 'readers-row-pending-keep', 'readers-row-pending-confirm-cancel']) assert.ok(screen.includes(id), `Readers control has ${id}`);
+  assert.doesNotMatch(screen, /remove-reader-|cancel-invitation-|invite-again-|testID=\{`readers-row-\$\{invitation\.status\}-action`\}/);
+  assert.match(screen, /onPress=\{\(\) => onInviteAgain\(invitation\)\}[\s\S]*?testID=\{`readers-row-\$\{invitation\.status\}-action-\$\{invitation\.id\}`\}/);
+
+  // Execute the exported TSX screen with small host/component stubs, then inspect and
+  // interact with the rendered element tree without adding a renderer dependency.
+  const screenPath = new URL('../src/components/readers/readers-screen.tsx', import.meta.url);
+  const screenJs = ts.transpileModule(screen, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  let slots = [];
+  let cursor = 0;
+  const reactStub = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; } };
+  const jsxRuntime = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
+  const runtimeRequire = Module.createRequire(import.meta.url);
+  const button = (props) => ({ type: 'Pressable', props: { accessibilityRole: 'button', ...props, children: { type: 'Text', props: { children: props.label } } } });
+  const native = { View: 'View', StyleSheet: { create: (value) => value }, Pressable: 'Pressable', ScrollView: 'ScrollView' };
+  const text = ({ children, ...props }) => ({ type: 'Text', props: { ...props, children } });
+  const ui = {
+    ReaderAccessMessage: ({ children }) => children, ReaderActionButton: button,
+    ReaderCard: ({ children }) => ({ type: 'View', props: { children } }), ReaderNotice: ({ children }) => ({ type: 'View', props: { children } }),
+    ReaderPageHeading: () => null, ReaderSectionHeading: ({ children }) => text({ children }), ReadersPage: ({ children }) => ({ type: 'View', props: { children } }),
+    readersUiStyles: { section: {}, actionRow: {} },
+  };
+  const realLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'react') return reactStub;
+    if (request === 'react/jsx-runtime') return jsxRuntime;
+    if (request === 'react-native') return native;
+    if (request === '@/components/themed-text') return { ThemedText: text };
+    if (request === '@/data/reader-invitation-repository') return {};
+    if (request === '@/constants/theme') return { Palette: { leaf: 'leaf' } };
+    if (request === './readers-helpers') return { isReaderActionErrorForCard: () => false, shouldShowReaderEmptyState: () => false };
+    if (request === './readers-ui') return ui;
+    return realLoad.call(this, request, parent, isMain);
+  };
+  let rendered;
+  try {
+    const compiled = new Module(screenPath.pathname);
+    compiled.filename = screenPath.pathname;
+    compiled.paths = Module._nodeModulePaths(new URL('../', import.meta.url).pathname);
+    compiled._compile(screenJs, screenPath.pathname);
+    const ReadersScreen = compiled.exports.ReadersScreen;
+    const row = (id, status) => ({ id, status, email: `${id}@example.com`, displayName: id, storyCount: 0 });
+    const data = [row('reader-a', 'active'), row('reader-b', 'active'), row('invite-a', 'pending'), row('invite-b', 'pending'), row('invite-old', 'expired')];
+    const props = { access: 'parent', available: true, readers: data, loading: false, canRetryListLoad: false, onBack() {}, onInvite() {}, onRetry() {}, onCancel() {}, onResend() {}, onInviteAgain() {}, onRemove() {}, onViewStories() {} };
+    const resolve = (node) => {
+      if (Array.isArray(node)) return node.map(resolve);
+      if (!node || typeof node !== 'object') return node;
+      if (typeof node.type === 'function') return resolve(node.type(node.props));
+      if (node.props?.children !== undefined) return { ...node, props: { ...node.props, children: resolve(node.props.children) } };
+      return node;
+    };
+    const render = () => { cursor = 0; rendered = resolve(ReadersScreen(props)); return rendered; };
+    const walk = (node, acc = []) => { if (Array.isArray(node)) node.forEach((child) => walk(child, acc)); else if (node && typeof node === 'object') { acc.push(node); walk(node.props?.children, acc); } return acc; };
+    const all = () => walk(rendered);
+    render();
+    const expected = ['readers-row-active-action-reader-a', 'readers-row-active-action-reader-b', 'readers-row-pending-action-invite-a', 'readers-row-pending-action-invite-b', 'readers-row-expired-action-invite-old'];
+    let nodes = all();
+    for (const id of expected) assert.ok(nodes.some((n) => n.props?.testID === id && n.props?.accessibilityRole === 'button' && typeof n.props?.onPress === 'function'), `${id} is on a pressable button`);
+    const ids = nodes.map((n) => n.props?.testID).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length, 'all rendered testIDs are unique');
+    assert.ok(!ids.some((id) => /^readers-row-(active|pending|expired)-action$/.test(id)), 'action row container has no status action testID');
+    const invoke = (id) => { const target = all().find((n) => n.props?.testID === id); assert.ok(target && typeof target.props.onPress === 'function', `${id} is pressable`); target.props.onPress(); render(); };
+    invoke(expected[0]);
+    for (const id of ['readers-row-active-keep', 'readers-row-active-confirm-remove']) assert.ok(all().some((n) => n.props?.testID === id && n.props?.accessibilityRole === 'button' && typeof n.props?.onPress === 'function'), `${id} renders on a pressable`);
+    invoke(expected[2]);
+    for (const id of ['readers-row-pending-keep', 'readers-row-pending-confirm-cancel']) assert.ok(all().some((n) => n.props?.testID === id && n.props?.accessibilityRole === 'button' && typeof n.props?.onPress === 'function'), `${id} renders on a pressable`);
+  } finally { Module._load = realLoad; }
   for (const id of ['reader-name', 'reader-email', 'send-reader-invitation', 'invite-back']) assert.ok(inviteScreen.includes(`testID="${id}"`), `Invite control has ${id}`);
   assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName \}\)/);
   assert.match(route, /return \(\) => \{ cancelled = true; \}/);
@@ -88,7 +155,7 @@ try {
     assert.match(titleScreen, /placeholder="Give your Story a name"/);
     assert.match(titleScreen, /testID="story-title-(?:edit-)?input"/);
   }
-  console.log('Readers UI helper passed.');
+  console.log('Readers UI rendered assertions passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });
 }
