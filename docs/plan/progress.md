@@ -10,13 +10,20 @@
     allowlist enforcement, and uncertain delivery handling.
   - The app fixes callback/token handling, notices, and the Readers feature flag.
   - Docs record recipient gates, provider status, and operations.
-- **Validation (local, 2026-10-23, synthetic example.com/resend.dev data only, nothing against hosted Supabase):**
-  Docker RLS suite passed (79 PASS notices, including 12 in `reader-invitation-limits.sql`, plus the
-  parallel advisory-lock check `reader-invitations-parallel: PASS`; RLS forced on all 13 public tables).
-  Deno function tests 91/91; `deno check` on all Function TS; `tsc --noEmit`; `expo lint --max-warnings 0`;
-  `pnpm run test:sweep`; auth-redirect, pending-invitation, Readers UI and reader-filter helpers;
-  RLS helper script; prototype check; `git diff --check`. dist/ untouched. Gmail dot-folding has
-  no automated test (the SQL test uses example.com plus-tags under the synthetic-address rule).
+- **Review fixes (2026-10-27, Freya/Beatrix/Eiko round):** keyed HMAC recipient key
+  (`READER_INVITATION_RECIPIENT_HMAC_KEY`, fails closed); refunds only on a definite provider 4xx
+  `not_sent` (never timeout/408/409/5xx); new staged batch after 3 sends; Bookshelf cap counted from
+  the ledger; fifth gate (schedule `purge_closed_reader_invitations`); web invitation token captured
+  and stripped in the app entry module before Expo Router reads the URL (never written back to URL or
+  history; `?token=` stripped and ignored); native `#` fallback kept; legacy rows without an HMAC
+  get a permanent "can't be resent" response; pending invitation storage cleared at app start.
+- **Validation (local, 2026-10-27, synthetic example.com/example.net/resend.dev data only, nothing against hosted Supabase):**
+  Docker RLS suite passed (every SQL file PASS, plus the parallel advisory-lock check
+  `reader-invitations-parallel: PASS`; RLS forced on all 13 public tables). Deno function tests 98/98;
+  `deno check` on all Function TS; `tsc --noEmit`; `expo lint --max-warnings 0`; `pnpm run test:sweep`;
+  dev-login and prototype checks; web export probes with the Readers flag on and off (no token in the
+  URL, history state, or storage); `git diff --check`. dist/ untouched. Gmail dot-folding has no
+  automated test (synthetic-address rule).
 - **Remaining:** Before real recipients, configure the server allowlist; deploy
   and verify this branch's rate limits; complete A-08 processor sign-off (the
   Resend entry is with Garnet); schedule `purge_closed_reader_invitations`;
