@@ -36,18 +36,12 @@ export function cleanCallbackUrl(href: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-/** Clear stale web state unless this launch is the callback that consumes it. */
+/** Clear invalid or expired pending invitations at web app startup. */
 export function cleanupPendingInvitationAtAppStart(
   storage: { getItem(key: string): string | null; removeItem(key: string): void },
-  startsOnCallback: boolean,
   now = Date.now(),
 ): void {
   try {
-    if (!startsOnCallback) {
-      storage.removeItem(PENDING_INVITATION_KEY);
-      return;
-    }
-
     const stored = storage.getItem(PENDING_INVITATION_KEY);
     if (stored === null) return;
 

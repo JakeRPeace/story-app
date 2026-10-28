@@ -53,13 +53,11 @@ function initializeWebCapture() {
   if (typeof window === 'undefined' || typeof window.location?.href !== 'string') return;
 
   try {
-    const url = new URL(window.location.href);
-    const path = url.pathname.replace(/\/+$/, '') || '/';
     if (window.localStorage) {
-      cleanupPendingInvitationAtAppStart(window.localStorage, path === '/auth/callback');
+      cleanupPendingInvitationAtAppStart(window.localStorage);
     }
   } catch {
-    // Leave pending state alone if the browser URL cannot be inspected.
+    // Leave pending state alone if browser storage is unavailable.
   }
 
   try {

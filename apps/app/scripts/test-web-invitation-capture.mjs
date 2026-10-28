@@ -120,22 +120,31 @@ try {
   assert.deepEqual(queryCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 }, 'ignores a token query');
 
   const validPending = JSON.stringify({ token, expiresAt: Date.now() + 60_000 });
-  const nonCallbackBrowser = makeBrowser('/bookshelf', validPending);
-  await loadCapture(nonCallbackBrowser);
-  assert.equal(nonCallbackBrowser.values.has(pendingKey), false, 'clears pending state when app start is not the callback');
+  const invalidEntries = [
+    ['expired', JSON.stringify({ token, expiresAt: Date.now() - 1 })],
+    ['malformed JSON', '{not-json'],
+    ['invalid token', JSON.stringify({ token: 'invalid!', expiresAt: Date.now() + 60_000 })],
+  ];
+  for (const path of ['/', '/auth/callback']) {
+    const validBrowser = makeBrowser(path, validPending);
+    await loadCapture(validBrowser);
+    assert.equal(validBrowser.values.get(pendingKey), validPending, `keeps valid pending state on ${path}`);
+    for (const [description, value] of invalidEntries) {
+      const invalidBrowser = makeBrowser(path, value);
+      await loadCapture(invalidBrowser);
+      assert.equal(invalidBrowser.values.has(pendingKey), false, `clears ${description} on ${path}`);
+    }
+  }
 
-  const callbackBrowser = makeBrowser('/auth/callback', validPending);
-  await loadCapture(callbackBrowser);
-  assert.equal(callbackBrowser.values.get(pendingKey), validPending, 'keeps valid pending state on callback start');
-
-  const expiredPending = JSON.stringify({ token, expiresAt: Date.now() - 1 });
-  const expiredBrowser = makeBrowser('/auth/callback', expiredPending);
-  await loadCapture(expiredBrowser);
-  assert.equal(expiredBrowser.values.has(pendingKey), false, 'clears an expired pending invitation on callback start');
-
-  const invalidPendingBrowser = makeBrowser('/auth/callback', '{not-json');
-  await loadCapture(invalidPendingBrowser);
-  assert.equal(invalidPendingBrowser.values.has(pendingKey), false, 'clears invalid pending data on callback start');
+  const historyBrowser = makeBrowser(`/auth/callback#token=${token}`);
+  const historyCapture = await loadCapture(historyBrowser);
+  const pending = await import(pathToFileURL(join(directory, 'pending-invitation.mjs')).href);
+  await pending.savePendingInvitation(historyCapture.getWebInvitationCaptureSnapshot().token, historyBrowser.localStorage);
+  historyBrowser.setHref('/');
+  await loadCapture(historyBrowser);
+  historyBrowser.setHref('/auth/callback');
+  await loadCapture(historyBrowser);
+  assert.equal(await pending.loadPendingInvitation(historyBrowser.localStorage), token, 'retains the invitation across back and forward app starts');
 
   const noWindowCapture = await loadCapture(undefined);
   assert.deepEqual(noWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });

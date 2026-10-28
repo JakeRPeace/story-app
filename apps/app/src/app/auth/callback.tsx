@@ -2,37 +2,19 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
-import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation, type PendingInvitationStorage } from '@/auth/pending-invitation';
+import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation } from '@/auth/pending-invitation';
 import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
-import { sanitizeSecureStoreKey } from '@/data/secure-store-adapter';
+import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import * as Linking from 'expo-linking';
 
 type CallbackStatus = 'loading' | 'complete' | 'error' | 'accept-error' | 'expired-invitation' | 'declined-invitation' | 'invitation-confirm' | 'invite-signin' | 'signin-sent' | 'readers-unavailable';
-
-function getPendingInvitationStorage(): PendingInvitationStorage {
-  if (Platform.OS === 'web') {
-    // Magic links open in a new tab, so localStorage survives the auth round trip; sessionStorage and memory do not.
-    return {
-      getItem: (key) => window.localStorage.getItem(key),
-      setItem: (key, value) => window.localStorage.setItem(key, value),
-      removeItem: (key) => window.localStorage.removeItem(key),
-    };
-  }
-
-  return {
-    getItem: (key) => SecureStore.getItemAsync(sanitizeSecureStoreKey(key)),
-    setItem: (key, value) => SecureStore.setItemAsync(sanitizeSecureStoreKey(key), value),
-    removeItem: (key) => SecureStore.deleteItemAsync(sanitizeSecureStoreKey(key)),
-  };
-}
 
 async function clearStoredPendingInvitation() {
   try {
