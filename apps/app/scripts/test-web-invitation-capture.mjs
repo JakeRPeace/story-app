@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import ts from 'typescript';
+
+const directory = await mkdtemp(join(tmpdir(), 'web-invitation-capture-'));
+const pendingKey = 'family-story.pending-invitation';
+const token = 'SyntheticToken_00000000000000000001';
+let importSequence = 0;
+
+function makeBrowser(href, pendingValue) {
+  let currentHref = new URL(href, 'https://app.example.com').href;
+  const entries = [currentHref];
+  const handlers = new Map();
+  const replacementCalls = [];
+  const values = new Map();
+  if (pendingValue !== undefined) values.set(pendingKey, pendingValue);
+
+  const location = {};
+  Object.defineProperty(location, 'href', {
+    get: () => currentHref,
+    set: (value) => { currentHref = new URL(value, currentHref).href; },
+  });
+  Object.defineProperty(location, 'pathname', { get: () => new URL(currentHref).pathname });
+  Object.defineProperty(location, 'search', { get: () => new URL(currentHref).search });
+  Object.defineProperty(location, 'hash', { get: () => new URL(currentHref).hash });
+
+  const history = {
+    state: { fixture: 'synthetic-history-state' },
+    get length() { return entries.length; },
+    replaceState(state, title, path) {
+      replacementCalls.push({ state, title, path });
+      currentHref = new URL(path, currentHref).href;
+      entries[entries.length - 1] = currentHref;
+    },
+  };
+  const localStorage = {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+    removeItem: (key) => values.delete(key),
+  };
+  const browser = {
+    location,
+    history,
+    localStorage,
+    addEventListener(type, handler) {
+      const listeners = handlers.get(type) ?? new Set();
+      listeners.add(handler);
+      handlers.set(type, listeners);
+    },
+    dispatch(type) {
+      for (const handler of handlers.get(type) ?? []) handler({ type });
+    },
+    setHref(value) { location.href = value; },
+    entries,
+    replacementCalls,
+    values,
+    handlers,
+  };
+  return browser;
+}
+
+async function loadCapture(browser) {
+  if (browser) globalThis.window = browser;
+  else delete globalThis.window;
+  const url = `${pathToFileURL(join(directory, 'web-invitation-capture.mjs')).href}?case=${importSequence++}`;
+  return import(url);
+}
+
+try {
+  const pendingSource = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
+  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.ts', import.meta.url), 'utf8');
+  await writeFile(join(directory, 'pending-invitation.mjs'), ts.transpileModule(pendingSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText);
+  const captureOutput = ts.transpileModule(captureSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText.replace("from './pending-invitation'", "from './pending-invitation.mjs'");
+  await writeFile(join(directory, 'web-invitation-capture.mjs'), captureOutput);
+
+  const browser = makeBrowser(`/auth/callback?code=c#token=${token}`);
+  const capture = await loadCapture(browser);
+  const initialLength = browser.history.length;
+  assert.equal(new URL(browser.location.href).pathname + new URL(browser.location.href).search, '/auth/callback?code=c');
+  assert.deepEqual(capture.getWebInvitationCaptureSnapshot(), { token, sequence: 1 }, 'captures the initial fragment token in memory');
+  assert.equal(browser.history.length, initialLength, 'initial cleanup uses replaceState without adding history');
+  assert.equal(browser.entries.some((entry) => entry.includes(token)), false, 'no history entry retains the token');
+  assert.equal(browser.replacementCalls[0].state, browser.history.state, 'preserves the existing history state');
+  assert.equal(JSON.stringify(browser.replacementCalls[0]).includes(token), false, 'does not put the token in the replacement state or URL');
+  assert.equal(browser.replacementCalls[0].path, '/auth/callback?code=c', 'keeps the auth code query for the exchange');
+  assert.equal(browser.handlers.get('hashchange')?.size, 1, 'installs the hashchange listener at module load');
+  assert.equal(browser.handlers.get('popstate')?.size, 1, 'installs the popstate listener at module load');
+
+  const repeatedToken = 'SyntheticToken_00000000000000000002';
+  const lengthBeforeHashchange = browser.history.length;
+  browser.setHref(`/auth/callback?code=c#token=${repeatedToken}`);
+  browser.dispatch('hashchange');
+  assert.equal(new URL(browser.location.href).hash, '', 'strips a later hashchange fragment');
+  assert.deepEqual(capture.getWebInvitationCaptureSnapshot(), { token: repeatedToken, sequence: 2 }, 'captures a later fragment token');
+  assert.equal(browser.history.length, lengthBeforeHashchange, 'later hash cleanup does not add a history entry');
+  assert.equal(browser.entries.some((entry) => entry.includes(repeatedToken)), false, 'replaces the token-bearing entry');
+
+  const lengthBeforeRepeat = browser.history.length;
+  browser.setHref(`/auth/callback#token=${repeatedToken}`);
+  browser.dispatch('hashchange');
+  assert.deepEqual(capture.getWebInvitationCaptureSnapshot(), { token: repeatedToken, sequence: 3 }, 'captures the same token again as a new invitation event');
+  assert.equal(browser.history.length, lengthBeforeRepeat, 'reopening the same token does not grow history');
+
+  const queryTokenBrowser = makeBrowser(`/auth/callback?code=c&token_hash=h&type=invite&token=${token}#`);
+  const queryCapture = await loadCapture(queryTokenBrowser);
+  const queryUrl = new URL(queryTokenBrowser.location.href);
+  assert.equal(queryUrl.pathname + queryUrl.search, '/auth/callback?code=c&token_hash=h&type=invite', 'removes only the token query and fragment');
+  assert.deepEqual(queryCapture.getWebInvitationCaptureSnapshot(), { token, sequence: 1 }, 'captures a valid token query');
+
+  const validPending = JSON.stringify({ token, expiresAt: Date.now() + 60_000 });
+  const nonCallbackBrowser = makeBrowser('/bookshelf', validPending);
+  await loadCapture(nonCallbackBrowser);
+  assert.equal(nonCallbackBrowser.values.has(pendingKey), false, 'clears pending state when app start is not the callback');
+
+  const callbackBrowser = makeBrowser('/auth/callback', validPending);
+  await loadCapture(callbackBrowser);
+  assert.equal(callbackBrowser.values.get(pendingKey), validPending, 'keeps valid pending state on callback start');
+
+  const expiredPending = JSON.stringify({ token, expiresAt: Date.now() - 1 });
+  const expiredBrowser = makeBrowser('/auth/callback', expiredPending);
+  await loadCapture(expiredBrowser);
+  assert.equal(expiredBrowser.values.has(pendingKey), false, 'clears an expired pending invitation on callback start');
+
+  const invalidPendingBrowser = makeBrowser('/auth/callback', '{not-json');
+  await loadCapture(invalidPendingBrowser);
+  assert.equal(invalidPendingBrowser.values.has(pendingKey), false, 'clears invalid pending data on callback start');
+
+  const nativeModule = await loadCapture(undefined);
+  assert.deepEqual(nativeModule.getWebInvitationCaptureSnapshot(), { sequence: 0 }, 'does nothing when there is no browser window');
+
+  console.log('Web invitation capture passed.');
+} finally {
+  delete globalThis.window;
+  await rm(directory, { recursive: true, force: true });
+}

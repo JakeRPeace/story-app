@@ -12,6 +12,14 @@ function isValidInvitationToken(token: unknown): token is string {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(token);
 }
 
+function isValidPendingInvitationEntry(entry: unknown, now: number): entry is { token: string; expiresAt: number } {
+  return typeof entry === 'object' && entry !== null &&
+    isValidInvitationToken((entry as { token?: unknown }).token) &&
+    typeof (entry as { expiresAt?: unknown }).expiresAt === 'number' &&
+    Number.isFinite((entry as { expiresAt: number }).expiresAt) &&
+    (entry as { expiresAt: number }).expiresAt > now;
+}
+
 export function parseInvitationFragment(hash: string | undefined): string | undefined {
   if (hash === undefined) return undefined;
   const fragment = hash.startsWith('#') ? hash.slice(1) : hash;
@@ -26,6 +34,35 @@ export function cleanCallbackUrl(href: string): string {
   const url = new URL(href, 'https://callback.example.com');
   for (const parameter of CALLBACK_SENSITIVE_PARAMS) url.searchParams.delete(parameter);
   return `${url.pathname}${url.search}`;
+}
+
+/** Clear stale web state unless this launch is the callback that consumes it. */
+export function cleanupPendingInvitationAtAppStart(
+  storage: { getItem(key: string): string | null; removeItem(key: string): void },
+  startsOnCallback: boolean,
+  now = Date.now(),
+): void {
+  try {
+    if (!startsOnCallback) {
+      storage.removeItem(PENDING_INVITATION_KEY);
+      return;
+    }
+
+    const stored = storage.getItem(PENDING_INVITATION_KEY);
+    if (stored === null) return;
+
+    let entry: unknown;
+    try {
+      entry = JSON.parse(stored);
+    } catch {
+      storage.removeItem(PENDING_INVITATION_KEY);
+      return;
+    }
+
+    if (!isValidPendingInvitationEntry(entry, now)) storage.removeItem(PENDING_INVITATION_KEY);
+  } catch {
+    // Local storage can be unavailable in restricted browser contexts.
+  }
 }
 
 export function declineFailureMapsToExpiredInvitation(code: unknown, message: unknown): boolean {
@@ -63,13 +100,7 @@ export async function loadPendingInvitation(
     return undefined;
   }
 
-  if (
-    typeof entry !== 'object' || entry === null ||
-    !isValidInvitationToken((entry as { token?: unknown }).token) ||
-    typeof (entry as { expiresAt?: unknown }).expiresAt !== 'number' ||
-    !Number.isFinite((entry as { expiresAt: number }).expiresAt) ||
-    (entry as { expiresAt: number }).expiresAt <= now
-  ) {
+  if (!isValidPendingInvitationEntry(entry, now)) {
     await storage.removeItem(PENDING_INVITATION_KEY);
     return undefined;
   }

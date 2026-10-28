@@ -94,6 +94,11 @@ try {
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
   const providerSource = await readFile(new URL('../src/auth/supabase-auth-provider.tsx', import.meta.url), 'utf8');
+  const entrySource = await readFile(new URL('../index.js', import.meta.url), 'utf8');
+  const rootLayoutSource = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
+  assert.ok(entrySource.indexOf("import './src/auth/web-invitation-capture'") < entrySource.indexOf("import 'expo-router/entry'"), 'captures and cleans the web URL before Expo Router loads');
+  assert.match(rootLayoutSource, /router\.replace\('\/auth\/callback'\)/, 'routes a captured invitation to the callback from another screen');
+  assert.match(rootLayoutSource, /subscribeToWebInvitationCapture/, 'root layout observes same-tab invitation arrivals');
   assert.match(providerSource, /Linking\.createURL\('\/auth\/callback', \{ isTripleSlashed: true \}\)/);
   assert.match(callbackSource, /exchangeCodeForSession\(code\)/);
   // Auth and invitation params are cleared in place (no extra history entry), then the browser URL is cleaned.
@@ -103,6 +108,7 @@ try {
   assert.match(callbackSource, /nonInvitationStatusAfterCodeClear = 'complete'/);
   assert.match(callbackSource, /if \(active && !priorNonInvitationStatus\) setExchangeStatus\('error'\)/);
   assert.match(callbackSource, /replaceState\(window\.history\.state, '', cleanCallbackUrl\(window\.location\.href\)\)/);
+  assert.equal(callbackSource.includes("params['#']"), false, 'does not rely on Expo Router parsing invitation fragments');
   assert.match(callbackSource, /window\.history\.replaceState/);
   assert.match(callbackSource, /setTimeout\(\(\) => \{[\s\S]*?clearBrowserCodeParam\(\);[\s\S]*?router\.replace\('\/'\);[\s\S]*?\}, 300\)/);
 

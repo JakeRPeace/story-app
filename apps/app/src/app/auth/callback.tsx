@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -10,14 +10,12 @@ import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation, type PendingInvitationStorage } from '@/auth/pending-invitation';
+import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 import { sanitizeSecureStoreKey } from '@/data/secure-store-adapter';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import * as Linking from 'expo-linking';
 
 type CallbackStatus = 'loading' | 'complete' | 'error' | 'accept-error' | 'expired-invitation' | 'declined-invitation' | 'invitation-confirm' | 'invite-signin' | 'signin-sent' | 'readers-unavailable';
-type WebInvitationCapture = { token?: string; hadFragment: boolean; originalHref: string; cleanHref: string };
-
-let cachedWebInvitationCapture: WebInvitationCapture | undefined;
 
 function getPendingInvitationStorage(): PendingInvitationStorage {
   if (Platform.OS === 'web') {
@@ -59,30 +57,6 @@ function fragmentFromUrl(url: string | null): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function captureWebInvitationFragment(): WebInvitationCapture | undefined {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return undefined;
-  const href = window.location.href;
-  if (cachedWebInvitationCapture && (href === cachedWebInvitationCapture.originalHref || href === cachedWebInvitationCapture.cleanHref)) {
-    return cachedWebInvitationCapture;
-  }
-
-  const url = new URL(href);
-  const fragment = url.hash;
-  const token = parseInvitationFragment(fragment);
-  if (fragment || url.searchParams.has('token')) {
-    url.hash = '';
-    url.searchParams.delete('token');
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
-  }
-  cachedWebInvitationCapture = {
-    token,
-    hadFragment: Boolean(fragment),
-    originalHref: href,
-    cleanHref: `${url.origin}${url.pathname}${url.search}`,
-  };
-  return cachedWebInvitationCapture;
 }
 
 function clearBrowserCodeParam() {
@@ -151,7 +125,6 @@ export default function AuthCallbackScreen() {
     token_hash?: string | string[];
     type?: string | string[];
     invitation?: string | string[];
-    '#'?: string | string[];
   }>();
   const codeParam = params.code;
   const tokenHashParam = params.token_hash;
@@ -161,11 +134,18 @@ export default function AuthCallbackScreen() {
   const tokenHash = firstParam(tokenHashParam);
   const verificationType = firstParam(typeParam);
   const linkingUrl = Linking.useURL();
-  const [webInvitationCapture] = useState(captureWebInvitationFragment);
-  const routeFragment = firstParam(params['#']);
+  const webInvitationCapture = useSyncExternalStore(
+    subscribeToWebInvitationCapture,
+    getWebInvitationCaptureSnapshot,
+    getWebInvitationCaptureSnapshot,
+  );
   const platformFragment = Platform.OS === 'web' ? undefined : fragmentFromUrl(linkingUrl);
-  const incomingInvitationToken = webInvitationCapture?.token ?? parseInvitationFragment(routeFragment) ?? parseInvitationFragment(platformFragment);
-  const hasInvitationFragment = Boolean(webInvitationCapture?.hadFragment) || routeFragment !== undefined || Boolean(platformFragment);
+  const incomingInvitationToken = Platform.OS === 'web'
+    ? webInvitationCapture.token
+    : parseInvitationFragment(platformFragment);
+  const hasInvitationFragment = Platform.OS === 'web'
+    ? webInvitationCapture.sequence > 0
+    : Boolean(platformFragment);
   const routeParamsSnapshot = JSON.stringify(params);
   const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined || typeParam !== undefined;
@@ -186,10 +166,29 @@ export default function AuthCallbackScreen() {
   const [sendingSignInLink, setSendingSignInLink] = useState(false);
   const [declineConfirmation, setDeclineConfirmation] = useState(false);
   const status = exchangeStatus;
+  const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
+  const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
+
+  useEffect(() => {
+    latestWebCaptureSequenceRef.current = webInvitationCapture.sequence;
+  }, [webInvitationCapture.sequence]);
 
   useEffect(() => () => {
-    if (cachedWebInvitationCapture === webInvitationCapture) cachedWebInvitationCapture = undefined;
-  }, [webInvitationCapture]);
+    clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || webInvitationCapture.sequence === previousWebCaptureSequenceRef.current) return;
+    previousWebCaptureSequenceRef.current = webInvitationCapture.sequence;
+    tokenCaptureDoneRef.current = false;
+    pendingInvitationSavedRef.current = false;
+    authCallbackHandledRef.current = false;
+    nonInvitationStatusAfterCodeClear = undefined;
+    if (bookshelfRedirectTimer) clearTimeout(bookshelfRedirectTimer);
+    bookshelfRedirectTimer = undefined;
+    setSignInError('');
+    setDeclineConfirmation(false);
+  }, [webInvitationCapture.sequence]);
 
   useEffect(() => {
     if (incomingInvitationToken) nonInvitationStatusAfterCodeClear = undefined;
@@ -209,14 +208,12 @@ export default function AuthCallbackScreen() {
         pendingInvitationSavedRef.current = false;
       });
     }
-    if (hasInvitationFragment || invitationParam !== undefined) {
-      // Keep the token in memory while stripping its route parameter.
+    if (invitationParam !== undefined || (Platform.OS !== 'web' && hasInvitationFragment)) {
       clearInvitationFragment(hasAuthParam);
     } else if (tokenCaptureDoneRef.current && !hasAuthParam) {
-      // Expo Router can rewrite the URL after setParams; clean it again after each route-state update.
       scheduleBrowserCallbackUrlCleanup();
     }
-  }, [hasAuthParam, hasInvitationFragment, incomingInvitationToken, invitationParam, readersEnabled, routeParamsSnapshot]);
+  }, [hasAuthParam, hasInvitationFragment, incomingInvitationToken, invitationParam, readersEnabled, routeParamsSnapshot, webInvitationCapture.sequence]);
 
   useEffect(() => {
     if (hasAuthParam || authCallbackHandledRef.current) return;
@@ -269,7 +266,7 @@ export default function AuthCallbackScreen() {
       }
     })();
     return () => { active = false; };
-  }, [hasAuthParam, incomingInvitationToken, priorNonInvitationStatus]);
+  }, [hasAuthParam, incomingInvitationToken, priorNonInvitationStatus, webInvitationCapture.sequence]);
 
   useEffect(() => {
     if (!hasAuthParam) return;
@@ -344,7 +341,7 @@ export default function AuthCallbackScreen() {
     return () => {
       active = false;
     };
-  }, [code, hasAuthParam, tokenHash, verificationType]);
+  }, [code, hasAuthParam, tokenHash, verificationType, webInvitationCapture.sequence]);
 
   async function sendSignInLink() {
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
