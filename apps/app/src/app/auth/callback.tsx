@@ -441,6 +441,9 @@ export default function AuthCallbackScreen() {
       <SafeAreaView style={styles.safeArea}>
         <ThemedView type="backgroundElement" style={styles.card}>
           <ThemedText accessibilityLiveRegion="polite" style={styles.status}>Readers aren&apos;t available yet.</ThemedText>
+          <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
+            <ThemedText style={styles.buttonText}>Return to Bookshelf</ThemedText>
+          </Pressable>
         </ThemedView>
       </SafeAreaView>
     );

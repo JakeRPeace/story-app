@@ -1098,14 +1098,19 @@ Deno.test('Reader invitation resend does not refund reused attempts with uncerta
 });
 
 Deno.test('Reader invitation resend reports legacy invitations that cannot be staged', async () => {
-  const result = await runHandler({ action: 'resend', invitationId }, {
-    action: 'resend',
-    rpcErrorCodes: { stage_reader_invitation_resend: '22023' },
-    rpcErrorMessages: { stage_reader_invitation_resend: 'Invitation cannot be resent' },
-  }, { authorization: 'Bearer synthetic-user-jwt' });
-  assertEquals(result.status, 409);
-  assertEquals(parsedBody(result), { error: "This invitation can't be resent. Cancel it and send a new invitation." });
-  assertEquals(result.resendCalls, []);
+  for (const status of ['pending', 'expired', 'declined']) {
+    const result = await runHandler({ action: 'resend', invitationId }, {
+      action: 'resend',
+      initialInvitationState: { status },
+      rpcErrorCodes: { stage_reader_invitation_resend: '22023' },
+      rpcErrorMessages: { stage_reader_invitation_resend: 'Invitation cannot be resent' },
+    }, { authorization: 'Bearer synthetic-user-jwt' });
+    assertEquals(result.status, 409);
+    assertEquals(parsedBody(result), { error: status === 'pending'
+      ? "This invitation can't be resent. Cancel it and send a new invitation."
+      : "This invitation can't be resent. Send a new invitation." });
+    assertEquals(result.resendCalls, []);
+  }
 });
 
 Deno.test('Reader invitation resend rate-limit copy reflects expired and declined links', async () => {
