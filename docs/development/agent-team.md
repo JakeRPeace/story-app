@@ -62,6 +62,12 @@ The author runs `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only` on `gp
 
 Codex uses `gpt-6-luna`. `.codex/config.toml` sets `model = "gpt-6-luna"` and, under `[agents]`, `default_subagent_model = "gpt-6-luna"` so spawned subagents use Luna instead of inheriting another model. Use `gpt-6.1-sol` only after Zidane okays a one-line proof that Luna failed: what was tried, the attempt count, the error and why Sol would fix it.
 
+### Platform and tooling
+
+- Development is Linux-only. Windows support is dropped (Jake, 2026-10-28, relayed by Cid).
+- Codex is limited to the Codex CLI plus the GitHub plugin, with no computer use (Jake, 2026-10-28, relayed by Cid).
+- Orca orchestration is dropped and not adopted. Nothing uses it; the party coordinates through the lead agent (Jake, 2026-10-28, relayed by Cid).
+
 ### Codex safety
 
 - Codex never gets the GitHub token. Codex prompts and sessions never get secret values: no GitHub token, Supabase service-role key, Mux secret or access tokens. Launch with `env -u GITHUB_TOKEN -u GH_TOKEN codex exec ...` (unset both) and without `MUX_*` or Supabase keys in the environment. `.codex/config.toml` sets `[shell_environment_policy]` with `ignore_default_excludes = false` (Codex's built-in exclusion of names containing `KEY`, `SECRET` or `TOKEN`) and case-insensitive keyed filters that exclude `GITHUB_TOKEN`, `GH_TOKEN`, `MUX_*`, `RESEND_*`, `EXPO_TOKEN`, `PGPASSWORD`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `DIRECT_URL`, `*SUPABASE*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and `*KEY*`. `DATABASE_URL` and `DIRECT_URL` can embed passwords. `*SUPABASE*` excludes every Supabase variable, including URLs, anon, service-role and access keys, because names such as `SUPABASE_SERVICE_ROLE_KEY` carry secrets and none are needed in Codex shells; Codex never runs against hosted Supabase. Environment filters apply only when the project is trusted.
