@@ -8,7 +8,7 @@ import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
-import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation } from '@/auth/pending-invitation';
+import { cleanCallbackUrl, clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation } from '@/auth/pending-invitation';
 import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -138,6 +138,7 @@ export default function AuthCallbackScreen() {
     : undefined;
   const [invitationToken, setInvitationToken] = useState(incomingInvitationToken);
   const invitationTokenRef = useRef(incomingInvitationToken);
+  const invitationEpochRef = useRef(getPendingInvitationEpoch());
   const tokenCaptureDoneRef = useRef(Boolean(incomingInvitationToken));
   const pendingInvitationSavedRef = useRef(false);
   const authCallbackHandledRef = useRef(false);
@@ -164,6 +165,7 @@ export default function AuthCallbackScreen() {
   useEffect(() => {
     if (Platform.OS !== 'web' || webInvitationCapture.sequence === previousWebCaptureSequenceRef.current) return;
     previousWebCaptureSequenceRef.current = webInvitationCapture.sequence;
+    invitationEpochRef.current = getPendingInvitationEpoch();
     tokenCaptureDoneRef.current = false;
     pendingInvitationSavedRef.current = false;
     authCallbackHandledRef.current = false;
@@ -186,7 +188,7 @@ export default function AuthCallbackScreen() {
       pendingInvitationSavedRef.current = true;
       const storage = getPendingInvitationStorage();
       const saveOrClear = readersEnabled
-        ? savePendingInvitation(incomingInvitationToken, storage)
+        ? savePendingInvitation(incomingInvitationToken, storage, Date.now(), invitationEpochRef.current)
         : clearPendingInvitation(storage);
       void saveOrClear.catch(() => {
         pendingInvitationSavedRef.current = false;
@@ -344,7 +346,7 @@ export default function AuthCallbackScreen() {
         () => Linking.createURL('/auth/callback', { isTripleSlashed: true }),
         __DEV__,
       );
-      await savePendingInvitation(invitationToken, getPendingInvitationStorage());
+      await savePendingInvitation(invitationToken, getPendingInvitationStorage(), Date.now(), getPendingInvitationEpoch());
       const { error } = await client.auth.signInWithOtp({
         email: normalizedEmail,
         options: { emailRedirectTo: callback, shouldCreateUser: true },
@@ -364,7 +366,10 @@ export default function AuthCallbackScreen() {
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
     try {
       const client = await getSupabaseClient();
-      await client.auth.signOut();
+      const { error } = await client.auth.signOut();
+      if (error) throw error;
+      await clearPendingInvitationOnSignOut(getPendingInvitationStorage());
+      invitationEpochRef.current = getPendingInvitationEpoch();
       setExchangeStatus('invite-signin');
     } catch {
       setSignInError('Sign out before continuing with the invited email address.');

@@ -17,7 +17,8 @@ function isValidPendingInvitationEntry(entry: unknown, now: number): entry is { 
     isValidInvitationToken((entry as { token?: unknown }).token) &&
     typeof (entry as { expiresAt?: unknown }).expiresAt === 'number' &&
     Number.isFinite((entry as { expiresAt: number }).expiresAt) &&
-    (entry as { expiresAt: number }).expiresAt > now;
+    (entry as { expiresAt: number }).expiresAt > now &&
+    (entry as { expiresAt: number }).expiresAt <= now + PENDING_INVITATION_TTL_MS;
 }
 
 export function parseInvitationFragment(hash: string | undefined): string | undefined {
@@ -70,13 +71,40 @@ export function shouldClearPendingInvitation(result: unknown): boolean {
   return result === 'accepted' || result === 'declined' || result === 'INVITATION_UNAVAILABLE' || result === 'EMAIL_MISMATCH';
 }
 
+let invitationEpoch = 0;
+const inFlightSaves = new Set<Promise<void>>();
+const inFlightSignOutCleanups = new Set<Promise<void>>();
+
+export function getPendingInvitationEpoch(): number { return invitationEpoch; }
+
+// Invalidate old callbacks synchronously, then wait for writes before the final clear.
+export async function clearPendingInvitationOnSignOut(storage: PendingInvitationStorage): Promise<void> {
+  invitationEpoch += 1;
+  const previousCleanups = [...inFlightSignOutCleanups];
+  const cleanup = (async () => {
+    await Promise.allSettled([...inFlightSaves, ...previousCleanups]);
+    await clearPendingInvitation(storage);
+  })();
+  inFlightSignOutCleanups.add(cleanup);
+  try { await cleanup; } finally { inFlightSignOutCleanups.delete(cleanup); }
+}
+
 export async function savePendingInvitation(
   token: string,
   storage: PendingInvitationStorage,
   now = Date.now(),
+  epoch = invitationEpoch,
 ): Promise<void> {
   if (!isValidInvitationToken(token)) throw new Error('Invalid invitation token');
-  await storage.setItem(PENDING_INVITATION_KEY, JSON.stringify({ token, expiresAt: now + PENDING_INVITATION_TTL_MS }));
+  if (epoch !== invitationEpoch) return;
+  const previousCleanups = [...inFlightSignOutCleanups];
+  const write = Promise.resolve().then(async () => {
+    await Promise.allSettled(previousCleanups);
+    if (epoch !== invitationEpoch) return;
+    await storage.setItem(PENDING_INVITATION_KEY, JSON.stringify({ token, expiresAt: now + PENDING_INVITATION_TTL_MS }));
+  });
+  inFlightSaves.add(write);
+  try { await write; } finally { inFlightSaves.delete(write); }
 }
 
 export async function loadPendingInvitation(

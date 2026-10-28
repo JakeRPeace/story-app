@@ -4,7 +4,8 @@ import { AppState, type AppStateStatus } from 'react-native';
 import type { Session as SupabaseSession, SupabaseClient } from '@supabase/supabase-js';
 
 import { AuthContext } from '@/auth/auth-context';
-import { clearPendingInvitation } from '@/auth/pending-invitation';
+import { clearInvitePrefills } from '@/data/invite-prefill';
+import { clearPendingInvitationOnSignOut } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
@@ -113,7 +114,13 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         clientRef.current = client;
         syncAutoRefresh(AppState.currentState);
 
-        const { data } = client.auth.onAuthStateChange((_event, next) => updateSession(next));
+        const { data } = client.auth.onAuthStateChange((event, next) => {
+          if (event === 'SIGNED_OUT') {
+            clearInvitePrefills();
+            void clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
+          }
+          updateSession(next);
+        });
         unsubscribeAuth = () => data.subscription.unsubscribe();
 
         const { data: sessionData, error } = await client.auth.getSession();
@@ -185,12 +192,14 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
       throw new Error('Test-user sign-in is unavailable with Supabase auth');
     },
     signOut: async () => {
+      clearInvitePrefills();
+      const cleanup = clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
       try {
         const client = await getSupabaseClient();
         const { error } = await client.auth.signOut();
         if (error) throw new Error('Sign-out could not be completed');
         try {
-          await clearPendingInvitation(getPendingInvitationStorage());
+          await cleanup;
         } catch {
           // Sign-out succeeds even if local cleanup is unavailable.
         }

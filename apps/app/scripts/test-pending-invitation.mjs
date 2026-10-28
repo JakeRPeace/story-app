@@ -14,6 +14,9 @@ try {
   const modulePath = join(directory, 'pending-invitation.mjs');
   await writeFile(modulePath, outputText);
   const {
+    cleanupPendingInvitationAtAppStart,
+    clearPendingInvitationOnSignOut,
+    getPendingInvitationEpoch,
     cleanCallbackUrl,
     clearPendingInvitation,
     declineFailureMapsToExpiredInvitation,
@@ -74,6 +77,56 @@ try {
   await clearPendingInvitation(storage);
   assert.equal(values.size, 0, 'clear removes the saved invitation');
 
+  const key = 'family-story.pending-invitation';
+  const ttl = 3600000;
+  for (const delta of [ttl + 1, ttl * 100]) {
+    values.set(key, JSON.stringify({ token, expiresAt: 1000 + delta }));
+    assert.equal(await loadPendingInvitation(storage, 1000), undefined);
+    assert.equal(values.size, 0);
+  }
+  values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl }));
+  assert.equal(await loadPendingInvitation(storage, 1000), token);
+  values.set(key, JSON.stringify({ token, expiresAt: 1001 + ttl }));
+  cleanupPendingInvitationAtAppStart(storage, 1000);
+  assert.equal(values.size, 0);
+  let finishWrite, writeStarted;
+  const started = new Promise((resolve) => { writeStarted = resolve; });
+  const delayed = { ...storage, setItem: async (key, value) => {
+    writeStarted();
+    await new Promise((resolve) => { finishWrite = resolve; });
+    values.set(key, value);
+  } };
+  const epoch = getPendingInvitationEpoch();
+  const save = savePendingInvitation(token, delayed, 1000, epoch);
+  await started;
+  const signOut = clearPendingInvitationOnSignOut(delayed);
+  finishWrite();
+  await Promise.all([save, signOut]);
+  assert.equal(values.size, 0, 'sign-out waits for in-flight writes');
+  await savePendingInvitation(token, storage, 1000, epoch);
+  assert.equal(values.size, 0, 'stale epoch cannot write');
+  const currentEpoch = getPendingInvitationEpoch();
+  await savePendingInvitation(token, storage, 1000, currentEpoch);
+  assert.equal(await loadPendingInvitation(storage, 1000), token, 'fresh epoch persists after sign-out');
+  await clearPendingInvitationOnSignOut(storage);
+  assert.equal(values.size, 0);
+
+  let finishRemoval, removalStarted;
+  const removing = new Promise((resolve) => { removalStarted = resolve; });
+  const slowRemoval = { ...storage, removeItem: async (key) => {
+    removalStarted();
+    await new Promise((resolve) => { finishRemoval = resolve; });
+    values.delete(key);
+  } };
+  const firstCleanup = clearPendingInvitationOnSignOut(slowRemoval);
+  await removing;
+  const secondCleanup = clearPendingInvitationOnSignOut(storage);
+  const freshSave = savePendingInvitation(token, storage, 1000, getPendingInvitationEpoch());
+  finishRemoval();
+  await Promise.all([firstCleanup, secondCleanup, freshSave]);
+  assert.equal(await loadPendingInvitation(storage, 1000), token, 'a new save waits for concurrent sign-out removals');
+  await clearPendingInvitationOnSignOut(storage);
+
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
   const readersUnavailableBranch = callbackSource.split("if (status === 'readers-unavailable') {")[1]?.split('\n  return (')[0];
   assert.match(readersUnavailableBranch ?? '', /<Pressable\s+accessibilityRole="button"[^>]*onPress=\{\(\) => router\.replace\('\/'\)\}[^>]*>[\s\S]*?Return to Bookshelf[\s\S]*?<\/Pressable>/, 'readers-unavailable offers an accessible return to Bookshelf button');
@@ -81,8 +134,12 @@ try {
   const providerSource = await readFile(new URL('../src/auth/supabase-auth-provider.tsx', import.meta.url), 'utf8');
   const localProviderSource = await readFile(new URL('../src/auth/auth-provider.tsx', import.meta.url), 'utf8');
   assert.match(callbackSource, /import \{ getPendingInvitationStorage \} from '@\/auth\/pending-invitation-storage'/, 'callback uses shared invitation storage');
-  assert.match(providerSource, /client\.auth\.signOut\(\)[\s\S]*?if \(error\) throw[\s\S]*?clearPendingInvitation\(getPendingInvitationStorage\(\)\)/, 'successful Supabase sign-out clears pending storage');
-  assert.match(localProviderSource, /signOut: async \(\) => \{[\s\S]*?clearPendingInvitation\(getPendingInvitationStorage\(\)\)/, 'local sign-out clears pending storage');
+  assert.match(providerSource, /signOut: async \(\) => \{\s*clearInvitePrefills\(\);\s*const cleanup = clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
+  assert.match(providerSource, /event === 'SIGNED_OUT'\) \{\s*clearInvitePrefills\(\);\s*void clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
+  assert.match(localProviderSource, /signOut: async \(\) => \{\s*clearInvitePrefills\(\);\s*const cleanup = clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
+  assert.match(callbackSource, /savePendingInvitation\(incomingInvitationToken, storage, Date\.now\(\), invitationEpochRef\.current\)/);
+  assert.match(callbackSource, /savePendingInvitation\(invitationToken, getPendingInvitationStorage\(\), Date\.now\(\), getPendingInvitationEpoch\(\)\)/);
+  assert.match(callbackSource, /await client\.auth\.signOut\(\);[\s\S]*?await clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\);\s*invitationEpochRef\.current = getPendingInvitationEpoch\(\)/);
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
   assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
   assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');
