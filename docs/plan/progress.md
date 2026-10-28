@@ -1,5 +1,35 @@
 # Progress tracker
 
+## Reader invitations: follow-ups from #75 — draft PR #77
+
+- **Status:** In progress, draft (branch `vivi/reader-invitations-followup`, based on master `8f4c2e7`, merged with master `f6b214e` and `85031db`).
+- **Result:**
+  - Expired, Declined and Removed rows on Readers no longer call resend. "Send a new invitation" (Expired/Declined)
+    and "Invite again" (Removed) open Invite a Reader for that Bookshelf with the recipient's email and name prefilled
+    (Garnet's decision, 2026-10-28). The prefill is an in-memory one-shot handoff keyed by Bookshelf (60 s expiry,
+    cleared on sign-out); it never goes into the URL, route params or history. Pending rows still resend.
+  - Legacy no-HMAC resend 409 copy: pending keeps "This invitation can't be resent. Cancel it and send a new
+    invitation."; expired/declined now reads "This invitation can't be resent. Invite them again from Invite a Reader."
+  - A stored pending invitation whose `expiresAt` is more than the 1-hour TTL in the future is rejected and removed
+    (clock-skew/tamper guard).
+  - Sign-out (Supabase and local providers) and Supabase `SIGNED_OUT` events (closing the deferred item from #75) bump an
+    invitation epoch, wait for in-flight saves, then clear the pending invitation, so a callback save that resolves after
+    sign-out cannot re-write it. "Use the invited email" re-saves with the current epoch.
+  - Drift-register app fixes (Cid, 2026-10-28): DRIFT-09 personal prompt uses the child's name, else "A favorite
+    memory together"; DRIFT-19 title placeholder "Give your Story a name"; DRIFT-05/05b child-named Readers subline,
+    empty state and Invite heading/subline with neutral fallbacks ("Invite a Reader" stays the nav title); DRIFT-14 the
+    expired-invitation button is relabelled "Go to Your Library" per Garnet (Oct 28) (no Parent notification); DRIFT-03 duplicate-invite
+    409 now reads "An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.";
+    DRIFT-01 acceptance shows "You’ve been invited to be a Reader! ❤️" (no child name before accepting), then a ready
+    screen "You’re ready to read to {child}! ❤️" (fallback "You’re ready to read! ❤️") with Record a Story and Open
+    Bookshelf. The child name and Bookshelf id come only from the accept response, which returns them only when the
+    caller holds exactly one active Reader link on that invitation. Stable testIDs were added for Maestro.
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `pnpm run test:sweep` (includes the pending-invitation
+  race/TTL tests and Readers UI checks) and Deno function tests (100/100). Synthetic data only; nothing run against hosted
+  Supabase; dist/ untouched. No device or simulator run.
+- **Remaining:** Garnet copy sign-off on the new 409 copy and prefilled Invite a Reader flow; Freya review of the
+  callback and invite changes; whether to notify the Parent from an expired invitation (DRIFT-14, Jake's call).
+
 ## Process decisions and lead change — PR #76
 
 - **Status:** Merged to master on 2026-10-28 at `f6b214e`.
@@ -591,4 +621,5 @@ only, URIs stripped) confirms on device if anything still fails.
 - Record opened from Your Library now labels its back button "Your Library".
 - Web export now includes `+not-found.html` (new `+not-found` route).
 - Jake confirmed on his Android phone (Expo Go, tunnel) that sample Stories now play with this fix.
+- Readers B1: row primary actions use `readers-row-<status>-action-<rowId>` testIDs, asserted on rendered pressables in `scripts/test-readers-ui.mjs`.
 - Player screen: removed the redundant in-page "Back to Bookshelf" link. The header back button (44pt minimum target, accessibilityLabel "Back to Bookshelf") goes back only when the previous route is the origin Bookshelf; otherwise (cold deep link, where the `index` anchor puts the Library underneath) it replaces to the origin Bookshelf from `bookshelfId` (first value if an array) or the repository lookup, else `/`. Tested in `scripts/test-player-back.mjs`.

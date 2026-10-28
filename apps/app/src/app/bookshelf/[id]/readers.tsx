@@ -3,10 +3,12 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { setInvitePrefill } from '@/data/invite-prefill';
 import { ReadersScreen } from '@/components/readers/readers-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import type { ReadersAccess } from '@/components/readers/readers-ui';
+import { storyRepository } from '@/data';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 
 export default function ReadersRoute() {
@@ -22,6 +24,19 @@ export default function ReadersRoute() {
   const [error, setError] = useState<string>();
   const [listLoadFailed, setListLoadFailed] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>();
+
+  const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string }>();
+  const viewerId = viewer?.id;
+  const viewerRole = viewer?.role;
+  useEffect(() => {
+    let cancelled = false;
+    if (!viewerId || viewerRole !== 'parent' || !bookshelfId) return;
+    // Best-effort: the child's name personalizes copy; on failure the neutral wording stays.
+    Promise.resolve(storyRepository.getBookshelf(bookshelfId, { id: viewerId, role: viewerRole }))
+      .then((shelf) => { if (!cancelled) setChildContext({ bookshelfId, viewerId, name: shelf?.childName }); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [bookshelfId, viewerId, viewerRole]);
 
   useEffect(() => {
     if (!successMessage) return;
@@ -81,6 +96,7 @@ export default function ReadersRoute() {
     <>
       <Stack.Screen options={{ title: 'Readers', headerBackTitle: 'Bookshelf' }} />
       <ReadersScreen
+        childName={viewerRole === 'parent' && childContext?.bookshelfId === bookshelfId && childContext.viewerId === viewerId ? childContext.name : undefined}
         access={access}
         available={available}
         readers={readers}
@@ -92,9 +108,12 @@ export default function ReadersRoute() {
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
         onRetry={() => { setLoading(true); setError(undefined); setListLoadFailed(false); void loadReaders(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
-        onResend={(invitation) => void runAction(() => invitation.status === 'removed'
-          ? readerInvitationRepository.send({ email: invitation.email, displayName: invitation.displayName, bookshelfIds: [bookshelfId] })
-          : readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
+        onResend={(invitation) => void runAction(() => readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
+        onInviteAgain={(invitation) => {
+          if (!available || access !== 'parent' || loading) return;
+          setInvitePrefill({ bookshelfId, email: invitation.email, displayName: invitation.displayName });
+          router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } });
+        }}
         onRemove={(invitation) => invitation.readerId && void runAction(() => readerInvitationRepository.removeReader(bookshelfId, invitation.readerId!))}
         onViewStories={(invitation) => invitation.readerId && router.push({
           pathname: '/bookshelf/[id]',

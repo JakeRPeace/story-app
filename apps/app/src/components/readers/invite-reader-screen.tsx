@@ -23,6 +23,8 @@ export function InviteReaderScreen({
   available,
   bookshelves,
   initialBookshelfId,
+  initialEmail,
+  initialDisplayName,
   loadingBookshelves,
   bookshelfError,
   onBack,
@@ -33,14 +35,16 @@ export function InviteReaderScreen({
   available: boolean;
   bookshelves: BookshelfSummary[];
   initialBookshelfId: string;
+  initialEmail?: string;
+  initialDisplayName?: string;
   loadingBookshelves: boolean;
   bookshelfError?: string;
   onBack: () => void;
   onRetryBookshelves: () => void;
   onSend: (input: { email: string; displayName?: string; bookshelfIds: string[] }) => Promise<void>;
 }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState(initialDisplayName ?? '');
+  const [email, setEmail] = useState(initialEmail ?? '');
   const [selectedBookshelfOverride, setSelectedBookshelfOverride] = useState<string[]>();
   const [attemptedSend, setAttemptedSend] = useState(false);
   const [sending, setSending] = useState(false);
@@ -129,13 +133,14 @@ export function InviteReaderScreen({
     );
   }
 
-  const firstShelfName = bookshelves.find((shelf) => shelf.id === initialBookshelfId)?.name ?? 'this Bookshelf';
+  const initialShelf = bookshelves.find((shelf) => shelf.id === initialBookshelfId);
+  const childName = initialShelf?.childName;
 
   return (
     <ReadersPage>
       <ReaderPageHeading
-        title="Invite a Reader"
-        subtitle={`Invite a loved one to read a Story to ${firstShelfName.replace(/’s Bookshelf$/, '')}.`}
+        title={childName ? `Invite a loved one to read a Story to ${childName}` : 'Invite a Reader'}
+        subtitle={childName ? `Add someone special to ${childName}’s Bookshelf.` : 'Add someone special to this Bookshelf.'}
       />
 
       {bookshelfError ? (
@@ -244,7 +249,7 @@ export function InviteReaderScreen({
           {error && <ReaderNotice tone="error">{error}</ReaderNotice>}
 
           <View style={ui.actionRow}>
-            <ReaderActionButton label="Back" variant="outline" onPress={onBack} disabled={sending} />
+            <ReaderActionButton testID="invite-back" label="Back" variant="outline" onPress={onBack} disabled={sending} />
             <ReaderActionButton
               label={sending ? 'Sending…' : 'Send Invitation'}
               variant="primary"

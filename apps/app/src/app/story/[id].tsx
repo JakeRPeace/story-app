@@ -229,7 +229,7 @@ function StoryTitleEditor({ currentTitle, onSave }: {
       <TextInput
         testID="story-title-edit-input"
         accessibilityLabel="Story title"
-        placeholder="Add a Story title"
+        placeholder="Give your Story a name"
         value={value}
         onChangeText={(next) => setValue(Array.from(next).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
         editable={!busy}

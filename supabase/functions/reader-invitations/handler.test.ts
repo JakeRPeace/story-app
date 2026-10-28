@@ -72,6 +72,10 @@ type FakeOptions = {
   invalidStagedCreatedAt?: boolean;
   handlerRepeatCount?: number;
   commitOnFinalizeFailure?: boolean;
+  acceptedShelves?: string[];
+  memberShelves?: string[];
+  lookupFailure?: string;
+  childName?: string | null;
 };
 type FakeApi = {
   fetcher: typeof fetch;
@@ -153,7 +157,26 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
     }
 
     if (url.origin === targetSupabaseUrl && url.pathname === '/rest/v1/bookshelves' && method === 'GET') {
+      if (options.action === 'accept') return jsonResponse({ child_name: ' Synthetic fallback ' });
       return jsonResponse(options.ownsBookshelf === false ? [] : [{ id: bookshelfId }]);
+    }
+
+    if (options.action === 'accept' && method === 'GET' && ['/rest/v1/reader_invitation_bookshelves', '/rest/v1/bookshelf_members', '/rest/v1/children'].includes(url.pathname)) {
+      const table = url.pathname.split('/').pop();
+      if (options.lookupFailure === table) return jsonResponse({ message: 'Synthetic lookup failure' }, 500);
+      if (table === 'reader_invitation_bookshelves') {
+        assertEquals(url.searchParams.get('invitation_id'), `eq.${invitationId}`);
+        assertEquals(url.searchParams.get('status'), 'eq.active');
+        assertEquals(url.searchParams.get('reader_id'), `eq.${readerId}`);
+        return jsonResponse((options.acceptedShelves ?? [bookshelfId]).map((id) => ({ bookshelf_id: id })));
+      }
+      if (table === 'bookshelf_members') {
+        assertEquals(url.searchParams.get('user_id'), `eq.${readerId}`);
+        assertEquals(url.searchParams.get('status'), 'eq.active');
+        assertEquals(url.searchParams.get('bookshelf_id'), `in.(${(options.acceptedShelves ?? [bookshelfId]).join(',')})`);
+        return jsonResponse((options.memberShelves ?? options.acceptedShelves ?? [bookshelfId]).map((id) => ({ bookshelf_id: id })));
+      }
+      return jsonResponse(options.childName === null ? null : { name: options.childName ?? ' Synthetic Child ' });
     }
 
     if (url.origin === targetSupabaseUrl && url.pathname.startsWith('/rest/v1/rpc/') && method === 'POST') {
@@ -265,14 +288,15 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
         const tokenHash = /token_hash\.eq\.([0-9a-f]{64})/.exec(url.searchParams.get('or') ?? '')?.[1]
           ?? 'b'.repeat(64);
         return jsonResponse({
+          id: invitationId,
           email: options.invitationEmail ?? inviteeEmail,
-          status: 'pending',
+          status: options.initialInvitationState?.status ?? 'pending',
           expires_at: invitationExpiry,
           token_hash: tokenHash,
           staged_token_hash: null,
           staged_expires_at: null,
           staged_previous_status: null,
-          accepted_by: null,
+          accepted_by: options.initialInvitationState?.accepted_by ?? null,
         });
       }
       if (options.action === 'send') {
@@ -680,6 +704,15 @@ Deno.test('Reader invitation send accepts an exact-domain wildcard allowlist ent
   assertEquals(result.status, 200);
   assertEquals(result.resendCalls.length, 1);
   assertEquals(result.resendCalls[0].body.to, [email]);
+});
+
+Deno.test('Reader invitation send explains an existing pending invitation', async () => {
+  const result = await runHandler({ action: 'send', email: inviteeEmail, bookshelfIds: [bookshelfId] }, {
+    action: 'send', failedRpcs: ['create_reader_invitation'],
+    rpcErrorMessages: { create_reader_invitation: 'pending invitation already exists' },
+  }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.status, 409);
+  assertEquals(parsedBody(result), { error: 'An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.' });
 });
 
 Deno.test('Reader invitation send creates a hashed token and delivers through the injected fetcher', async () => {
@@ -1108,7 +1141,7 @@ Deno.test('Reader invitation resend reports legacy invitations that cannot be st
     assertEquals(result.status, 409);
     assertEquals(parsedBody(result), { error: status === 'pending'
       ? "This invitation can't be resent. Cancel it and send a new invitation."
-      : "This invitation can't be resent. Send a new invitation." });
+      : "This invitation can't be resent. Invite them again from Invite a Reader." });
     assertEquals(result.resendCalls, []);
   }
 });
@@ -1408,11 +1441,42 @@ Deno.test('Reader invitation accept succeeds with a hashed token', async () => {
   const result = await runHandler({ action: 'accept', token },
     { action: 'accept' }, { authorization: 'Bearer synthetic-user-jwt' });
   assertEquals(result.status, 200);
-  assertEquals(parsedBody(result).ok, true);
+  assertEquals(parsedBody(result), { ok: true, bookshelfId, childName: 'Synthetic Child' });
   const accept = result.rpcCalls.find((call) => call.name === 'accept_reader_invitation');
   assert(accept, 'Expected accept_reader_invitation to run');
   assertEquals(accept.args.target_token_hash, await hashToken(token));
   await assertTokenNotLeaked(result, token);
+});
+
+Deno.test('Reader invitation accept limits context to active memberships on the invitation', async () => {
+  const otherId = '00000000-0000-4000-8000-000000000711';
+  const run = (options: Partial<FakeOptions>) => runHandler({ action: 'accept', token: 'b'.repeat(64) },
+    { action: 'accept', ...options }, { authorization: 'Bearer synthetic-user-jwt' });
+  const multiple = await run({ acceptedShelves: [bookshelfId, otherId] });
+  assertEquals(parsedBody(multiple), { ok: true });
+  const twoLinksOneMember = await run({ acceptedShelves: [bookshelfId, otherId], memberShelves: [bookshelfId] });
+  assertEquals(parsedBody(twoLinksOneMember), { ok: true });
+  const single = await run({ acceptedShelves: [bookshelfId], memberShelves: [bookshelfId] });
+  assertEquals(parsedBody(single), { ok: true, bookshelfId, childName: 'Synthetic Child' });
+  const singleNotMember = await run({ acceptedShelves: [bookshelfId], memberShelves: [otherId] });
+  assertEquals(parsedBody(singleNotMember), { ok: true });
+  const none = await run({ memberShelves: [] });
+  assertEquals(parsedBody(none), { ok: true });
+  const fallback = await run({ childName: null });
+  assertEquals(parsedBody(fallback), { ok: true, bookshelfId, childName: 'Synthetic fallback' });
+  const empty = await run({ childName: '  ' });
+  assertEquals(parsedBody(empty), { ok: true, bookshelfId });
+  for (const lookupFailure of ['reader_invitation_bookshelves', 'bookshelf_members', 'children']) {
+    const failed = await run({ lookupFailure });
+    assertEquals(failed.status, 200);
+    assertEquals(parsedBody(failed), { ok: true });
+  }
+  const alreadyAccepted = await run({ initialInvitationState: { status: 'accepted', accepted_by: readerId } });
+  assertEquals(parsedBody(alreadyAccepted), { ok: true, bookshelfId, childName: 'Synthetic Child' });
+  const unavailable = await run({ initialInvitationState: { status: 'accepted', accepted_by: parentId } });
+  assertEquals(unavailable.status, 403);
+  assertEquals(parsedBody(unavailable), { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
+  assert(!unavailable.calls.some((call) => call.url.includes('/reader_invitation_bookshelves')));
 });
 
 Deno.test('Reader invitation accept denies a mismatched invitee email', async () => {
@@ -1421,6 +1485,8 @@ Deno.test('Reader invitation accept denies a mismatched invitee email', async ()
     { action: 'accept', invitationEmail: 'different-invitee@example.com' },
     { authorization: 'Bearer synthetic-user-jwt' });
   assertEquals(result.status, 403);
+  assertEquals(parsedBody(result), { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited email address.' });
+  assert(!result.calls.some((call) => call.url.includes('/reader_invitation_bookshelves')));
   assertEquals(result.rpcCalls.filter((call) => call.name === 'accept_reader_invitation'), []);
   await assertTokenNotLeaked(result, token);
 });

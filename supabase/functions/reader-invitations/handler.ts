@@ -242,7 +242,7 @@ export function createReaderInvitationsHandler(
             }
             const detail = error?.message ?? '';
             if (detail.includes('already has Reader access')) return reply(409, { error: 'This email already has Reader access to one of the selected Bookshelves.' });
-            if (detail.includes('pending invitation already exists')) return reply(409, { error: 'An invitation is already waiting for this email. Resend the existing invitation or wait until it expires before adding another Bookshelf.' });
+            if (detail.includes('pending invitation already exists')) return reply(409, { error: 'An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.' });
             return reply(409, { error: 'This invitation could not be created. Check the email and try again.' });
           }
           const delivery = await sendInvitationEmail({
@@ -340,7 +340,7 @@ export function createReaderInvitationsHandler(
           if (stageError?.code === '22023' && stageError.message === 'Invitation cannot be resent') {
             return reply(409, { error: invitation.status === 'pending'
               ? "This invitation can't be resent. Cancel it and send a new invitation."
-              : "This invitation can't be resent. Send a new invitation." });
+              : "This invitation can't be resent. Invite them again from Invite a Reader." });
           }
           if (stageError?.code === 'RL429') {
             return reply(429, {
@@ -566,7 +566,7 @@ export function createReaderInvitationsHandler(
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const tokenHash = await hashToken(token);
           const { data: invite, error: inviteError } = await service.from('reader_invitations')
-            .select('email,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
+            .select('id,email,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
             .or(`token_hash.eq.${tokenHash},staged_token_hash.eq.${tokenHash}`).maybeSingle();
           const currentTokenValid = invite?.token_hash === tokenHash && new Date(invite.expires_at).getTime() > Date.now() &&
             (!invite.staged_token_hash || invite.staged_previous_status === 'pending');
@@ -584,9 +584,29 @@ export function createReaderInvitationsHandler(
             caller_id: user.id,
             caller_email: user.email,
           });
-          return error || data === -1
-            ? reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' })
-            : reply(200, { ok: true });
+          if (error || data === -1) return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
+          try {
+            const links = await service.from('reader_invitation_bookshelves').select('bookshelf_id').eq('invitation_id', invite.id).eq('status', 'active').eq('reader_id', user.id);
+            if (links.error) throw links.error;
+            const ids = (links.data ?? []).map((row) => row.bookshelf_id);
+            if (ids.length !== 1) return reply(200, { ok: true });
+            const bookshelfId = ids[0];
+            const members = await service.from('bookshelf_members').select('bookshelf_id').eq('user_id', user.id).eq('status', 'active').in('bookshelf_id', ids);
+            if (members.error) throw members.error;
+            if (!(members.data ?? []).some((row) => row.bookshelf_id === bookshelfId)) return reply(200, { ok: true });
+            const child = await service.from('children').select('name').eq('bookshelf_id', bookshelfId).maybeSingle();
+            if (child.error) throw child.error;
+            let name = child.data?.name;
+            if (!child.data) {
+              const shelf = await service.from('bookshelves').select('child_name').eq('id', bookshelfId).maybeSingle();
+              if (shelf.error) throw shelf.error;
+              name = shelf.data?.child_name;
+            }
+            const childName = typeof name === 'string' ? name.trim() : '';
+            return reply(200, { ok: true, bookshelfId, ...(childName ? { childName } : {}) });
+          } catch {
+            return reply(200, { ok: true });
+          }
         }
         case 'decline': {
           const token = typeof body.token === 'string' ? body.token : '';
