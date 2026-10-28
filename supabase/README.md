@@ -227,7 +227,8 @@ Configure these names as Edge Function settings/secrets only, never as app
 environment variables:
 
 - `READER_INVITATION_RESEND_API_KEY`
-- `READER_INVITATION_EMAIL_FROM` (verified sender)
+- `READER_INVITATION_EMAIL_FROM` (verified sender; its display name must never
+  contain a child or Bookshelf name, because the email goes out before acceptance)
 - `READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback`
 - `READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol`
 - `READER_INVITATION_RECIPIENT_ALLOWLIST` (comma-separated exact addresses and
@@ -478,9 +479,9 @@ The hosted project must use a US region. `config.toml` configures local CLI
 services only and does not select a hosted region. Confirm the region in the
 Supabase project settings before any hosted use.
 
-## Hosted steps for Zidane
+<a id="hosted-steps-for-zidane"></a>
 
-(now Cid)
+## Hosted steps for Cid
 
 Operator handoff only: none of these hosted commands were run for this change.
 Use synthetic accounts and short invented/sample media, with no real faces,
@@ -549,6 +550,9 @@ voices, child names, or family content. Keep production's gate closed.
      MUX_UPLOAD_ALLOWED_ORIGIN=https://story.peaces.lol \
      --project-ref "$SUPABASE_PROJECT_REF"
    ```
+
+   Set `READER_INVITATION_EMAIL_FROM` to a verified sender whose display name
+   never contains a child or Bookshelf name; the email goes out before acceptance.
 
    Keep `MUX_UPLOAD_ENABLED` unset/off and `EXPO_PUBLIC_MUX_UPLOAD=off` until
    intentionally running the synthetic Mux smoke check. Mux-upload also
@@ -689,9 +693,9 @@ voices, child names, or family content. Keep production's gate closed.
     rows are retained for 30 days before the sweep purges them. Never place
     secret values in SQL history, logs, or this repository.
 
-### A-05 cloud deletion handoff for Zidane (stacked on #54)
+<a id="a-05-cloud-deletion-handoff-for-zidane-stacked-on-54"></a>
 
-(now Cid)
+### A-05 cloud deletion handoff for Cid (stacked on #54)
 
 These are future hosted steps only; no migration, deployment, secret change, or
 scheduler setup has been run for this worktree. Keep synthetic data only.

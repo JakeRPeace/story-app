@@ -79,7 +79,7 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 ### Included
 
 - Optional short Reader note to the listener at draft review (see §9.14; shipped in PR #39).
-- Optional Reader-given Story title at draft review (see §9.14; decided 2026-10-15, not yet built).
+- Optional Reader-given Story title at draft review (see §9.14; decided 2026-10-15; built in PRs #51 and #59).
 
 - Account creation, sign-in, and a basic personal profile.
 - Parent creation of a child and that child's Bookshelf.
@@ -228,7 +228,7 @@ Parent example:
 Reader example:
 
 > **Your Library**  
-> *Stories from the people you love*  
+> *Stories from loved ones*  
 > **Bitsy's Bookshelf**  
 > 8 Stories
 
@@ -310,16 +310,19 @@ Use “read to Bitsy,” never “read for Bitsy.”
 
 For a recipient with an account:
 
-> **You've been invited to read to Bitsy! ❤️**  
-> Bitsy's Bookshelf is ready for a Story from you.
+> **You've been invited to be a Reader! ❤️**
 
-Action: **Accept Invitation**.
+Actions: **Accept Invitation** and **Decline Invitation** (the app asks “Are you sure you want to decline this invitation?” before declining; `apps/app/src/app/auth/callback.tsx:528`).
+
+**Privacy rule:** No child or Bookshelf name appears anywhere before the server records acceptance. This applies to the invitation email (subject, body, sender display name and sender address), the auth callback and confirm screens, link previews and page metadata, and logs, the invitation ledger and staging. Before acceptance, this screen shows neither the child's name nor the Bookshelf name. Validating an invitation token never reveals a child or Bookshelf name; only acceptance the server has recorded does. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; pending Jake's merge of PR #78); privacy scope per Freya's #78 review, 2026-10-28.**
 
 For a new person, accepting continues through account creation before adding the Bookshelf. On success:
 
-> **You're ready to read to Bitsy! ❤️**
+> **You're ready to read to {child}! ❤️**
 
-Primary action: **Record a Story**.
+`{child}` is the child's name, shown only after the server records acceptance (for example, “You're ready to read to Bitsy! ❤️”). Primary action: **Record a Story**.
+
+**Decided, not yet in the app.** The current callback screen (`apps/app/src/app/auth/callback.tsx:455-469`) still shows “Finishing sign-in” and “Please confirm that you want to accept this Reader invitation…”, then routes on with “Invitation accepted. Opening your Bookshelf…” and no **Record a Story** action. Its pre-accept copy already names neither the child nor the Bookshelf. The new copy is Vivi's work.
 
 ### 9.8 Choose Story Type
 
@@ -401,7 +404,7 @@ For a Personal Story:
 
 > Find a cozy spot and share it however feels natural. Bitsy will love seeing and hearing you.
 
-Front camera is the default. Show an option to switch camera. Landscape is recommended, never required. For a Book Reading in portrait, show a dismissible tip:
+Front camera is the default. Show an option to switch camera. Landscape is recommended, never required. The app supports portrait and landscape and is never locked to one orientation, except during an active recording take: while a take records, the screen holds the orientation the take started in, where the device supports it, and it unlocks between takes. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; pending Jake's merge of PR #78).** For a Book Reading in portrait, show a dismissible tip:
 
 > **Tip: Turn your phone sideways so the book and your face are easier to see.**
 
@@ -472,7 +475,7 @@ Show a preview and the selected Story details plus recipients, e.g., **The Tale 
 - **Max length:** 60 characters; trim leading/trailing spaces; an empty or all-space title counts as no title.
 - **Default when there is no title (Freya, 2026-10-16; PRD aligned by Garnet):** a Book Reading shows the Book title; a Personal Story shows its prompt when one was chosen; otherwise **Untitled Story**. The default is display-only and is never saved as the title.
 - **Display:** when present, the Reader's title is the card and Player heading in place of the Book title or default; a Book Reading still shows its book cover and Book title as secondary text (**Assumption (logged)**). The Parent notification uses the title when present.
-- **Editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time: at review, and after the Story is added. This is a narrow exception to the rule that submitted Stories can't be edited (§10.2); the listener note is the only other editable field (P-10, Jake, 2026-10-17); nothing else about a submitted Story becomes editable. After submission, the Reader edits it from **Edit title** in the Story's menu on the card and in the Player; the same field, limit, and default rules apply, and clearing it restores the default (**Assumption (logged)** for the location). Parents and other Readers cannot edit it; a removed Reader cannot edit until re-invited.
+- **Editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time: at review, and after the Story is added. This is a narrow exception to the rule that submitted Stories can't be edited (§10.2); the listener note is the only other editable field (P-10, Jake, 2026-10-17); nothing else about a submitted Story becomes editable. After submission, the Reader edits it inline on the Story page, below the Player (**Story title (optional)** and **Save title**); there is no Edit title menu on the card. The same field, limit, and default rules apply, and clearing it restores the default (as built in PRs #51 and #59). Parents and other Readers cannot edit it; a removed Reader cannot edit until re-invited.
 - **Visibility:** anyone who can watch the Story on that Bookshelf sees the title, like the note. Deleting the Story removes the title.
 - **Privacy (Freya's rule, same as notes):** titles are family content. Logs, error reports, analytics, and Mux metadata carry IDs only, never the title (see the note rule above, the [A-06 memo](../decisions/A-06-recording-upload-recovery.md) “Logs: IDs only… never Story titles”, and the [A-08 memo](../decisions/A-08-region-residency-storage.md) “IDs only (no titles or names)”). Titles are stripped from local recovery backups (Freya, 2026-10-16), so a draft or Story restored from a backup has no title and shows the default.
 
@@ -484,9 +487,10 @@ Actions:
 
 Choosing Record Again asks:
 
-> **Want to try again?**
+> **Record again?**  
+> Your last take is kept until you save a new one.
 
-Action: **Record Again**. Confirmed re-recording discards the current recording and returns to recording. It should not create a clutter of drafts.
+Actions: **Cancel** and **Record Again**. Confirming returns to recording without discarding anything: the last take is kept until a new take is saved (A-06 safety). While the new take is being set up, the screen repeats “Your last take is kept until you save a new one.” with **Keep last take**, which returns to the last take. Re-recording should not create a clutter of drafts. Current app copy: `apps/app/src/components/confirm.ts:50-52` and `apps/app/src/app/record.tsx:366-367`. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; pending Jake's merge of PR #78).**
 
 ### 9.15 Uploading, retry, and success
 
@@ -604,12 +608,15 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - An invitee with an account: invitation → sign in → accepted Bookshelf(s) appear in Your Library.
 - Multiple Bookshelves in one invitation may be accepted in one flow.
 - If a Reader is already active on a selected Bookshelf, do not create a second relationship; show: **Grandma already has access to Bitsy's Bookshelf.**
-- If an invitation is pending, show: **An invitation is already waiting for Grandma.**
+- If an invitation is pending, show: **An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.** This text is the same for one or several Bookshelves and does not suggest waiting for the invitation to expire. **Decided, not yet in the server:** the Edge Function string (`supabase/functions/reader-invitations/handler.ts:245`) still says “…or wait until it expires before adding another Bookshelf.” The change is Vivi's, with Freya's review. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; pending Jake's merge of PR #78).**
 - Parents can cancel a pending invitation and send a corrected one if contact information was entered incorrectly.
 - Expired invitations state that they are no longer active and direct the Reader to request a new invitation.
 - Declining an invitation creates no access; a Parent may invite the person again.
 - Do not attempt to infer that different email addresses belong to the same person. Separate accounts remain separate unless the person uses the same account.
-- **Decided (Jake, 2026-10-15, relayed by Zidane):** An invitation expires seven days after issue. Token handling below remains **Assumption (logged)**. Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
+- **Decided (Jake, 2026-10-15, relayed by Zidane):** An invitation expires seven days after issue. Token handling below remains **Assumption (logged)** (implemented in PRs #71 and #75). Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
+- **Invitation link privacy (current behavior, PRs #71 and #75; [supabase/README.md](../../supabase/README.md), [edge-functions.md](../architecture/edge-functions.md)).** An invitation link carries a secret token after `#token=` in the address; browsers do not send that fragment in requests, so it does not reach server access logs. On web, the app captures it and removes it from the address bar and browser history before any screen reads the address, and never writes it back. A `?token=` form of the link is different: it still reaches the server, and can land in its access logs, before the app strips it from the address; fixing that is the deferred item from PR #75. Only the `#token=` fragment form stays out of requests. The server uses only a hash of the token for checks, and the app's functions must not log request bodies or invitation URLs.
+- **Pending invitation while signing in (current behavior, PR #75; [supabase/README.md](../../supabase/README.md), [progress](../plan/progress.md)).** If the invitee must sign in first, the app keeps the pending invitation on that device for at most one hour; it survives opening the start page in another tab and Back/Forward navigation. Expired entries are rejected. The stored entry is cleared when the invitation is accepted, declined, or found unavailable, or when the signed-in email does not match. After a wrong-email result the app still holds the invitation in memory; if the invitee then requests a new sign-in link, it is stored again with a new one-hour expiry.
+- **Sign-out (current behavior; [supabase/README.md](../../supabase/README.md), [production readiness](../operations/production-readiness.md)).** Signing out with the app's **Sign out** button clears any pending invitation on that device and clears the remote view, so no Bookshelves or Stories from the signed-out account remain on screen. Clearing a pending invitation after a sign-out that starts elsewhere is a known follow-up.
 
 ### 10.5 Bookshelf and Story sharing
 
