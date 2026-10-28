@@ -20,4 +20,3 @@ export function getPendingInvitationStorage(): PendingInvitationStorage {
     removeItem: (key) => SecureStore.deleteItemAsync(sanitizeSecureStoreKey(key)),
   };
 }
-

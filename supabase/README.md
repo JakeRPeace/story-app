@@ -295,10 +295,13 @@ access logs. On web, `apps/app/index.js` loads `src/auth/web-invitation-capture.
 to capture and strip the fragment before Expo Router reads the URL; `?token=`
 is stripped and ignored. Native uses the no-op `src/auth/web-invitation-capture.ts` and reads the fragment via `Linking.useURL()`,
 falling back to the router `#` param. The app keeps the token in memory and short-lived pending storage
-(SecureStore on native, localStorage on web, one-hour TTL) across sign-in. App
-start clears only invalid or expired pending entries; valid ones expire after 1
-hour and are cleared on sign-out, accept, decline, or an unavailable/wrong-email
-result. It sends the token only in the accept/decline request body. `emailRedirectTo` is
+(SecureStore on native, localStorage on web) across sign-in. Each stored entry has
+a one-hour expiry. Reads reject expired entries, which are deleted at the next app
+start or read; there is no background deletion while the app is closed. Valid entries
+are cleared on explicit sign-out, accept, decline, or an unavailable/wrong-email
+result. On the wrong-email path, the in-memory token is saved again with a new
+one-hour expiry only when the user requests a new sign-in link. It sends the token
+only in the accept/decline request body. `emailRedirectTo` is
 the plain callback URL. The invite link is sent by this function, not by Auth,
 so its fragment is irrelevant to Auth's redirect allowlist; hosted Auth must
 allow the plain web and native callback URLs listed above. Require email
