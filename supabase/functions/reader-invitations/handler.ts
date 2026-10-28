@@ -340,7 +340,7 @@ export function createReaderInvitationsHandler(
           if (stageError?.code === '22023' && stageError.message === 'Invitation cannot be resent') {
             return reply(409, { error: invitation.status === 'pending'
               ? "This invitation can't be resent. Cancel it and send a new invitation."
-              : "This invitation can't be resent. Send a new invitation." });
+              : "This invitation can't be resent. Invite them again from Invite a Reader." });
           }
           if (stageError?.code === 'RL429') {
             return reply(429, {

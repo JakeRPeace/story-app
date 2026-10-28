@@ -1108,7 +1108,7 @@ Deno.test('Reader invitation resend reports legacy invitations that cannot be st
     assertEquals(result.status, 409);
     assertEquals(parsedBody(result), { error: status === 'pending'
       ? "This invitation can't be resent. Cancel it and send a new invitation."
-      : "This invitation can't be resent. Send a new invitation." });
+      : "This invitation can't be resent. Invite them again from Invite a Reader." });
     assertEquals(result.resendCalls, []);
   }
 });
