@@ -228,7 +228,7 @@ Parent example:
 Reader example:
 
 > **Your Library**  
-> *Stories from loved ones*\
+> *Stories from loved ones*  
 > **Bitsy's Bookshelf**  
 > 8 Stories
 
@@ -312,15 +312,17 @@ For a recipient with an account:
 
 > **You've been invited to be a Reader! ❤️**
 
-Action: **Accept Invitation**.
+Actions: **Accept Invitation** and **Decline Invitation** (the app asks “Are you sure you want to decline this invitation?” before declining; `apps/app/src/app/auth/callback.tsx:528`).
 
-**Privacy rule:** No child or Bookshelf name appears anywhere before the server records acceptance. This applies to the invitation email (subject, body, sender display name and sender address), the auth callback and confirm screens, link previews and page metadata, and logs, the invitation ledger and staging. Before acceptance, this screen shows neither the child's name nor the Bookshelf name. Validating an invitation token never reveals a child or Bookshelf name; only acceptance the server has recorded does. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET, relayed by Cid); privacy scope per Freya's #78 review, 2026-10-28.**
+**Privacy rule:** No child or Bookshelf name appears anywhere before the server records acceptance. This applies to the invitation email (subject, body, sender display name and sender address), the auth callback and confirm screens, link previews and page metadata, and logs, the invitation ledger and staging. Before acceptance, this screen shows neither the child's name nor the Bookshelf name. Validating an invitation token never reveals a child or Bookshelf name; only acceptance the server has recorded does. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; confirmed by Jake's merge of this PR); privacy scope per Freya's #78 review, 2026-10-28.**
 
 For a new person, accepting continues through account creation before adding the Bookshelf. On success:
 
 > **You're ready to read to {child}! ❤️**
 
 `{child}` is the child's name, shown only after the server records acceptance (for example, “You're ready to read to Bitsy! ❤️”). Primary action: **Record a Story**.
+
+**Decided, not yet in the app.** The current callback screen (`apps/app/src/app/auth/callback.tsx:455-469`) still shows “Finishing sign-in” and “Please confirm that you want to accept this Reader invitation…”, then routes on with “Invitation accepted. Opening your Bookshelf…” and no **Record a Story** action. Its pre-accept copy already names neither the child nor the Bookshelf. The new copy is Vivi's work.
 
 ### 9.8 Choose Story Type
 
@@ -402,7 +404,7 @@ For a Personal Story:
 
 > Find a cozy spot and share it however feels natural. Bitsy will love seeing and hearing you.
 
-Front camera is the default. Show an option to switch camera. Landscape is recommended, never required. The app supports portrait and landscape and is never locked to one orientation, except during an active recording take: while a take records, the screen holds the orientation the take started in, and it unlocks between takes. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET, relayed by Cid).** For a Book Reading in portrait, show a dismissible tip:
+Front camera is the default. Show an option to switch camera. Landscape is recommended, never required. The app supports portrait and landscape and is never locked to one orientation, except during an active recording take: while a take records, the screen holds the orientation the take started in, where the device supports it, and it unlocks between takes. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; confirmed by Jake's merge of this PR).** For a Book Reading in portrait, show a dismissible tip:
 
 > **Tip: Turn your phone sideways so the book and your face are easier to see.**
 
@@ -485,10 +487,10 @@ Actions:
 
 Choosing Record Again asks:
 
-> **Record again?**\
+> **Record again?**  
 > Your last take is kept until you save a new one.
 
-Actions: **Cancel** and **Record Again**. Confirming returns to recording without discarding anything: the last take is kept until a new take is saved (A-06 safety). While the new take is being set up, the screen repeats “Your last take is kept until you save a new one.” with **Keep last take**, which returns to the last take. Re-recording should not create a clutter of drafts. Current app copy: `apps/app/src/components/confirm.ts:50-52` and `apps/app/src/app/record.tsx:366-367`. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET, relayed by Cid).**
+Actions: **Cancel** and **Record Again**. Confirming returns to recording without discarding anything: the last take is kept until a new take is saved (A-06 safety). While the new take is being set up, the screen repeats “Your last take is kept until you save a new one.” with **Keep last take**, which returns to the last take. Re-recording should not create a clutter of drafts. Current app copy: `apps/app/src/components/confirm.ts:50-52` and `apps/app/src/app/record.tsx:366-367`. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; confirmed by Jake's merge of this PR).**
 
 ### 9.15 Uploading, retry, and success
 
@@ -606,7 +608,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - An invitee with an account: invitation → sign in → accepted Bookshelf(s) appear in Your Library.
 - Multiple Bookshelves in one invitation may be accepted in one flow.
 - If a Reader is already active on a selected Bookshelf, do not create a second relationship; show: **Grandma already has access to Bitsy's Bookshelf.**
-- If an invitation is pending, show: **An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.** This text is the same for one or several Bookshelves and does not suggest waiting for the invitation to expire. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET, relayed by Cid).**
+- If an invitation is pending, show: **An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.** This text is the same for one or several Bookshelves and does not suggest waiting for the invitation to expire. **Decided, not yet in the server:** the Edge Function string (`supabase/functions/reader-invitations/handler.ts:245`) still says “…or wait until it expires before adding another Bookshelf.” The change is Vivi's, with Freya's review. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; confirmed by Jake's merge of this PR).**
 - Parents can cancel a pending invitation and send a corrected one if contact information was entered incorrectly.
 - Expired invitations state that they are no longer active and direct the Reader to request a new invitation.
 - Declining an invitation creates no access; a Parent may invite the person again.
