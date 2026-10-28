@@ -39,6 +39,10 @@
   bundle entry with an RN-like global (`window = globalThis`, no location) boots it without throwing. No device or
   simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths, behavioral (non-source-text)
   sign-out tests, and a real-navigation Back/Forward test script (covered for now by a local Playwright probe).
+- **Recheck round 2, Beatrix items (2026-10-28):** the legacy no-HMAC resend 409 copy now depends on status (pending:
+  "Cancel it and send a new invitation."; expired/declined, which have no Cancel button: "Send a new invitation."), tested
+  per status. The flag-off "Readers aren't available yet." callback screen has an accessible "Return to Bookshelf" button.
+  Deferred and documented only: a legacy `?token=` URL still reaches the static host (and its logs) before the client strips it.
 - **Remaining:** Before real recipients, configure the server allowlist; deploy
   and verify this branch's rate limits; complete A-08 processor sign-off (the
   Resend entry is with Garnet); schedule `purge_closed_reader_invitations`;
