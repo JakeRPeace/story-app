@@ -75,7 +75,8 @@ BEGIN
   FROM public.create_reader_invitation(
     '00000000-0000-4000-8000-000000000701', 'accept-reader@example.com', 'Synthetic Reader A',
     ARRAY['00000000-0000-4000-8000-000000000710'::uuid, '00000000-0000-4000-8000-000000000711'::uuid],
-    encode(sha256(convert_to('synthetic-create-accept-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-create-accept-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-create-accept-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   IF created_id IS NULL
      OR (SELECT count(*) FROM public.reader_invitations WHERE id = created_id) <> 1
      OR (SELECT count(*) FROM public.reader_invitation_bookshelves WHERE invitation_id = created_id) <> 2
@@ -87,6 +88,7 @@ BEGIN
   RAISE NOTICE 'PASS create invitation covers exactly selected Bookshelves';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE affected integer;
@@ -116,7 +118,8 @@ BEGIN
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'synthetic-parent-b@example.com', 'Synthetic Parent B',
     ARRAY['00000000-0000-4000-8000-000000000710'::uuid, '00000000-0000-4000-8000-000000000730'::uuid],
-    encode(sha256(convert_to('synthetic-parent-mixed-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-parent-mixed-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-parent-mixed-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   accepted_count := public.accept_reader_invitation(
     encode(sha256(convert_to('synthetic-parent-mixed-token', 'UTF8')), 'hex'),
     '00000000-0000-4000-8000-000000000703', 'synthetic-parent-b@example.com');
@@ -138,7 +141,8 @@ BEGIN
   SELECT cr.invitation_id INTO parent_only_invitation
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'synthetic-parent-b@example.com', 'Synthetic Parent B', ARRAY['00000000-0000-4000-8000-000000000730'::uuid],
-    encode(sha256(convert_to('synthetic-parent-only-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-parent-only-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-parent-only-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   accepted_count := public.accept_reader_invitation(
     encode(sha256(convert_to('synthetic-parent-only-token', 'UTF8')), 'hex'),
     '00000000-0000-4000-8000-000000000703', 'synthetic-parent-b@example.com');
@@ -155,6 +159,7 @@ BEGIN
   RAISE NOTICE 'PASS invitation acceptance preserves active Parent membership on picked shelves';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE invite_number integer; denied boolean; hourly_rows bigint; daily_rows bigint; failure_message text;
@@ -168,7 +173,8 @@ BEGIN
         WHEN 2 THEN '00000000-0000-4000-8000-000000000723'::uuid
         WHEN 3 THEN '00000000-0000-4000-8000-000000000724'::uuid
         ELSE '00000000-0000-4000-8000-000000000725'::uuid END],
-      encode(sha256(convert_to('synthetic-hour-rate-token-' || invite_number::text, 'UTF8')), 'hex'));
+      encode(sha256(convert_to('synthetic-hour-rate-token-' || invite_number::text, 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-hour-rate-token-' || invite_number::text, 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   END LOOP;
   UPDATE public.reader_invitations SET status = 'cancelled'
   WHERE created_by = '00000000-0000-4000-8000-000000000716'
@@ -178,7 +184,8 @@ BEGIN
     PERFORM public.create_reader_invitation(
       '00000000-0000-4000-8000-000000000716', 'synthetic-hour-11@example.com', 'Synthetic Hourly Rate Reader',
       ARRAY['00000000-0000-4000-8000-000000000722'::uuid],
-      encode(sha256(convert_to('synthetic-hour-rate-token-11', 'UTF8')), 'hex'));
+      encode(sha256(convert_to('synthetic-hour-rate-token-11', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-hour-rate-token-11', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
@@ -193,6 +200,10 @@ BEGIN
   UPDATE public.reader_invitations SET created_at = now() - interval '2 hours'
   WHERE created_by = '00000000-0000-4000-8000-000000000716'
     AND email LIKE 'synthetic-hour-%@example.com';
+  UPDATE public.reader_invitation_send_events e SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE e.invitation_id IN (SELECT i.id FROM public.reader_invitations i
+    WHERE i.created_by = '00000000-0000-4000-8000-000000000716'
+      AND i.email LIKE 'synthetic-hour-%@example.com');
   FOR invite_number IN 1..20 LOOP
     INSERT INTO public.reader_invitations (created_by, email, display_name, token_hash, status, expires_at, created_at)
     VALUES ('00000000-0000-4000-8000-000000000716',
@@ -200,9 +211,14 @@ BEGIN
       encode(sha256(convert_to('synthetic-daily-backdate-token-' || invite_number::text, 'UTF8')), 'hex'),
       'cancelled', now() + interval '7 days', now() - interval '2 hours');
   END LOOP;
+  INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hmac, kind, created_at)
+  SELECT '00000000-0000-4000-8000-000000000716',
+    encode(sha256(convert_to(format('synthetic-hmac:daily-backdate-%s', n), 'UTF8')), 'hex'),
+    'create', clock_timestamp() - interval '2 hours'
+  FROM generate_series(1, 20) AS series(n);
   SELECT count(*) FILTER (WHERE created_at >= now() - interval '1 hour'), count(*)
     INTO hourly_rows, daily_rows
-  FROM public.reader_invitations
+  FROM public.reader_invitation_send_events
   WHERE created_by = '00000000-0000-4000-8000-000000000716'
     AND created_at >= now() - interval '24 hours';
   IF hourly_rows <> 0 OR daily_rows <> 30 THEN
@@ -213,7 +229,8 @@ BEGIN
     PERFORM public.create_reader_invitation(
       '00000000-0000-4000-8000-000000000716', 'synthetic-daily-31@example.com', 'Synthetic Daily Rate Reader',
       ARRAY['00000000-0000-4000-8000-000000000722'::uuid],
-      encode(sha256(convert_to('synthetic-daily-rate-token-31', 'UTF8')), 'hex'));
+      encode(sha256(convert_to('synthetic-daily-rate-token-31', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-daily-rate-token-31', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
@@ -224,6 +241,9 @@ BEGIN
         AND email = 'synthetic-daily-31@example.com') THEN
     RAISE EXCEPTION 'The 31st invitation in 24 hours must fail without creating a row';
   END IF;
+  UPDATE public.reader_invitation_send_events
+  SET created_at = clock_timestamp() - interval '25 hours'
+  WHERE created_by = '00000000-0000-4000-8000-000000000716';
   RAISE NOTICE 'PASS hourly and daily invitation creation limits include cancelled rows';
 END $$;
 
@@ -237,12 +257,16 @@ BEGIN
       SELECT cr.invitation_id INTO invite_id
       FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
         'recipient-loop@example.com', 'Synthetic Recipient Loop', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-        encode(sha256(convert_to('synthetic-recipient-loop-' || attempt::text, 'UTF8')), 'hex')) AS cr;
+        encode(sha256(convert_to('synthetic-recipient-loop-' || attempt::text, 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:recipient-loop', 'UTF8')), 'hex')) AS cr;
     EXCEPTION WHEN SQLSTATE 'RL429' THEN denied := true;
     END;
     IF attempt < 4 THEN
       IF denied OR invite_id IS NULL THEN RAISE EXCEPTION 'The first three recipient invitations must be created'; END IF;
       PERFORM public.cancel_reader_invitation('00000000-0000-4000-8000-000000000701', invite_id);
+      UPDATE public.reader_invitation_send_events
+      SET created_at = clock_timestamp() - interval '2 hours'
+      WHERE recipient_key_hmac = encode(sha256(convert_to('synthetic-hmac:recipient-loop', 'UTF8')), 'hex');
     ELSIF NOT denied THEN
       RAISE EXCEPTION 'The fourth create/cancel invitation for one address must fail';
     END IF;
@@ -256,51 +280,78 @@ BEGIN
       SELECT cr.invitation_id INTO invite_id
       FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
         'cross-parent-recipient@example.com', 'Synthetic Cross Parent', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-        encode(sha256(convert_to('synthetic-cross-parent-' || attempt::text, 'UTF8')), 'hex')) AS cr;
+        encode(sha256(convert_to('synthetic-cross-parent-' || attempt::text, 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:cross-parent-recipient', 'UTF8')), 'hex')) AS cr;
       PERFORM public.cancel_reader_invitation('00000000-0000-4000-8000-000000000701', invite_id);
     ELSE
       SELECT cr.invitation_id INTO invite_id
       FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000703',
         'cross-parent-recipient@example.com', 'Synthetic Cross Parent', ARRAY['00000000-0000-4000-8000-000000000720'::uuid],
-        encode(sha256(convert_to('synthetic-cross-parent-' || attempt::text, 'UTF8')), 'hex')) AS cr;
+        encode(sha256(convert_to('synthetic-cross-parent-' || attempt::text, 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:cross-parent-recipient', 'UTF8')), 'hex')) AS cr;
       PERFORM public.cancel_reader_invitation('00000000-0000-4000-8000-000000000703', invite_id);
     END IF;
+    UPDATE public.reader_invitation_send_events
+    SET created_at = clock_timestamp() - interval '2 hours'
+    WHERE recipient_key_hmac = encode(sha256(convert_to('synthetic-hmac:cross-parent-recipient', 'UTF8')), 'hex');
   END LOOP;
   denied := false;
   BEGIN
     PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000703',
       'cross-parent-recipient@example.com', 'Synthetic Cross Parent', ARRAY['00000000-0000-4000-8000-000000000720'::uuid],
-      encode(sha256(convert_to('synthetic-cross-parent-fourth', 'UTF8')), 'hex'));
+      encode(sha256(convert_to('synthetic-cross-parent-fourth', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:cross-parent-recipient', 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
   END;
-  IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient'
+  IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_daily'
      OR (SELECT count(*) FROM public.reader_invitations WHERE email = 'cross-parent-recipient@example.com') <> 3 THEN
     RAISE EXCEPTION 'Recipient invitation limits must combine invitations across Parents';
   END IF;
   RAISE NOTICE 'PASS rolling recipient limit counts cancelled invitations across Parents';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE attempt integer; invite_id uuid; denied boolean; failure_message text;
 BEGIN
   FOR attempt IN 1..10 LOOP
-    INSERT INTO public.reader_invitations (created_by, email, display_name, token_hash, status, expires_at)
-    VALUES ('00000000-0000-4000-8000-000000000703',
+    PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
       format('synthetic-shelf-cap-%s@example.com', attempt), 'Synthetic Bookshelf Cap',
-      encode(sha256(convert_to('synthetic-shelf-cap-' || attempt::text, 'UTF8')), 'hex'),
-      'cancelled', now() + interval '7 days')
-    RETURNING id INTO invite_id;
-    INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
-    VALUES (invite_id, '00000000-0000-4000-8000-000000000710');
+      ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
+      encode(sha256(convert_to('synthetic-shelf-cap-token-' || attempt::text, 'UTF8')), 'hex'),
+      encode(sha256(convert_to('synthetic-hmac:shelf-cap:' || attempt::text, 'UTF8')), 'hex'));
   END LOOP;
+  UPDATE public.reader_invitations
+  SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE created_by = '00000000-0000-4000-8000-000000000701'
+    AND email LIKE 'synthetic-shelf-cap-%@example.com';
+  UPDATE public.reader_invitation_send_events e
+  SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE e.created_by = '00000000-0000-4000-8000-000000000701'
+    AND e.kind = 'create'
+    AND e.invitation_id IN (
+      SELECT i.id FROM public.reader_invitations i
+      WHERE i.created_by = '00000000-0000-4000-8000-000000000701'
+        AND i.email LIKE 'synthetic-shelf-cap-%@example.com'
+    );
+  DELETE FROM public.reader_invitations
+  WHERE created_by = '00000000-0000-4000-8000-000000000701'
+    AND email LIKE 'synthetic-shelf-cap-%@example.com';
+  IF (SELECT count(*) FROM public.reader_invitation_send_events e
+      WHERE e.kind = 'create'
+        AND e.bookshelf_ids @> ARRAY['00000000-0000-4000-8000-000000000710'::uuid]
+        AND e.created_at >= now() - interval '24 hours') <> 10 THEN
+    RAISE EXCEPTION 'Deleting invitation rows must leave the ten Bookshelf create events in the ledger';
+  END IF;
   denied := false;
   BEGIN
     PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
       'synthetic-eleventh-shelf-cap@example.com', 'Synthetic Bookshelf Cap', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-      encode(sha256(convert_to('synthetic-eleventh-shelf-cap', 'UTF8')), 'hex'));
+      encode(sha256(convert_to('synthetic-eleventh-shelf-cap', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-eleventh-shelf-cap', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
@@ -309,75 +360,100 @@ BEGIN
      OR EXISTS (SELECT 1 FROM public.reader_invitations WHERE email = 'synthetic-eleventh-shelf-cap@example.com') THEN
     RAISE EXCEPTION 'The 11th Bookshelf invitation in 24 hours must fail without creating a row';
   END IF;
-  UPDATE public.reader_invitations SET created_at = now() - interval '2 days'
-  WHERE email LIKE 'synthetic-shelf-cap-%@example.com';
-  RAISE NOTICE 'PASS daily Bookshelf invitation limit counts rows across invitation statuses';
+  RAISE NOTICE 'PASS Bookshelf create cap remains after invitation rows are deleted';
 END $$;
 
 DO $$
-DECLARE attempt integer; first_denied_at integer; invite_id uuid := '00000000-0000-4000-8000-000000000780';
+DECLARE
+  attempt integer;
+  invite_id uuid := '00000000-0000-4000-8000-000000000780';
+  returned_count integer;
+  reused boolean;
+  stage_hash text;
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000716', 'synthetic-stage-send-cap@example.com',
     'Synthetic Stage Send Cap', encode(sha256(convert_to('synthetic-stage-send-original', 'UTF8')), 'hex'),
-    now() + interval '7 days');
+    now() + interval '7 days', encode(sha256(convert_to('synthetic-hmac:stage-send-cap', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000722');
-  PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
-    encode(sha256(convert_to('synthetic-stage-send-1', 'UTF8')), 'hex'), 'synthetic-stage-send-ciphertext');
-  FOR attempt IN 2..11 LOOP
-    BEGIN
-      PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
-        encode(sha256(convert_to('synthetic-stage-send-' || attempt::text, 'UTF8')), 'hex'), 'synthetic-stage-send-ciphertext');
-    EXCEPTION WHEN SQLSTATE 'RL429' THEN
-      IF first_denied_at IS NULL THEN first_denied_at := attempt; END IF;
-    END;
+  FOR attempt IN 1..3 LOOP
+    IF attempt > 1 THEN
+      UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '25 hours'
+      WHERE invitation_id = invite_id;
+      UPDATE public.reader_invitations SET last_stage_at = clock_timestamp() - interval '61 seconds'
+      WHERE id = invite_id;
+    END IF;
+    stage_hash := encode(sha256(convert_to('synthetic-stage-send-' || attempt::text, 'UTF8')), 'hex');
+    SELECT s.staged_send_count, s.reused INTO returned_count, reused
+    FROM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
+      stage_hash, 'synthetic-stage-send-ciphertext') AS s;
+    IF returned_count <> attempt OR (attempt = 1 AND reused) OR (attempt > 1 AND NOT reused) THEN
+      RAISE EXCEPTION 'The first three sends must stay in one capped staged-token batch';
+    END IF;
   END LOOP;
-  IF first_denied_at IS DISTINCT FROM 4 OR (SELECT staged_send_count FROM public.reader_invitations WHERE id = invite_id) <> 3 THEN
-    RAISE EXCEPTION 'A resend stage reuse loop must first fail on the fourth send and remain capped at three';
+  IF (SELECT staged_send_count FROM public.reader_invitations WHERE id = invite_id) <> 3 THEN
+    RAISE EXCEPTION 'A resend batch must track exactly three send attempts';
   END IF;
-  RAISE NOTICE 'PASS resend stage reuse loop stays capped at three sends';
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '25 hours'
+  WHERE invitation_id = invite_id;
+  UPDATE public.reader_invitations SET last_stage_at = clock_timestamp() - interval '61 seconds'
+  WHERE id = invite_id;
+  stage_hash := encode(sha256(convert_to('synthetic-stage-send-rollover', 'UTF8')), 'hex');
+  SELECT s.staged_send_count, s.reused INTO returned_count, reused
+  FROM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
+    stage_hash, 'synthetic-stage-send-rollover-ciphertext') AS s;
+  IF reused OR returned_count <> 1
+     OR (SELECT staged_token_hash FROM public.reader_invitations WHERE id = invite_id) <> stage_hash THEN
+    RAISE EXCEPTION 'An exhausted resend batch must roll over to a new token after cooldown';
+  END IF;
+  RAISE NOTICE 'PASS exhausted resend batches start a new token after cooldown';
 END $$;
 
 DO $$
-DECLARE invite_id uuid := '00000000-0000-4000-8000-000000000781';
-  invite_number integer; denied boolean; stage_hash text;
+DECLARE
+  invite_id uuid := '00000000-0000-4000-8000-000000000781';
+  denied boolean;
+  failure_message text;
+  stage_hash text := encode(sha256(convert_to('synthetic-stage-window-sixth', 'UTF8')), 'hex');
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000716', 'synthetic-stage-window@example.com',
     'Synthetic Stage Window', encode(sha256(convert_to('synthetic-stage-window-original', 'UTF8')), 'hex'),
-    now() + interval '7 days');
+    now() + interval '7 days', encode(sha256(convert_to('synthetic-hmac:stage-window', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000722');
-  FOR invite_number IN 1..5 LOOP
-    UPDATE public.reader_invitations SET last_stage_at = now() - interval '61 seconds' WHERE id = invite_id;
-    stage_hash := encode(sha256(convert_to('synthetic-stage-window-' || invite_number::text, 'UTF8')), 'hex');
-    PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
-      stage_hash, 'synthetic-stage-window-ciphertext');
-    PERFORM public.finalize_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id, stage_hash);
-  END LOOP;
-  UPDATE public.reader_invitations SET last_stage_at = now() - interval '61 seconds' WHERE id = invite_id;
-  stage_hash := encode(sha256(convert_to('synthetic-stage-window-sixth', 'UTF8')), 'hex');
+  -- Distinct synthetic keys isolate the per-invitation batch cap from the
+  -- stricter recipient-wide daily cap.
+  INSERT INTO public.reader_invitation_send_events (invitation_id, created_by, recipient_key_hmac, kind, created_at)
+  SELECT invite_id, '00000000-0000-4000-8000-000000000716',
+    encode(sha256(convert_to('synthetic-hmac:stage-window-history:' || n::text, 'UTF8')), 'hex'),
+    'new_batch', clock_timestamp() - interval '23 hours'
+  FROM generate_series(1, 5) AS series(n);
   denied := false;
   BEGIN
     PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
       stage_hash, 'synthetic-stage-window-ciphertext');
-  EXCEPTION WHEN SQLSTATE 'RL429' THEN denied := true;
+  EXCEPTION WHEN SQLSTATE 'RL429' THEN
+    denied := true;
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
   END;
-  IF NOT denied OR (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 5 THEN
-    RAISE EXCEPTION 'A sixth new resend stage in 24 hours must fail';
+  IF NOT denied OR failure_message <> 'reader invitation rate limit: resend'
+     OR (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 0 THEN
+    RAISE EXCEPTION 'A sixth new resend batch in 24 hours must fail without using the legacy counter';
   END IF;
-  UPDATE public.reader_invitations SET resend_window_started_at = now() - interval '25 hours'
-  WHERE id = invite_id;
-  UPDATE public.reader_invitations SET last_stage_at = now() - interval '61 seconds' WHERE id = invite_id;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '25 hours'
+  WHERE invitation_id = invite_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
     stage_hash, 'synthetic-stage-window-ciphertext');
-  IF (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 1
-     OR (SELECT resend_window_started_at FROM public.reader_invitations WHERE id = invite_id) IS NULL
-     OR (SELECT resend_window_started_at FROM public.reader_invitations WHERE id = invite_id) <= now() - interval '24 hours' THEN
-    RAISE EXCEPTION 'An expired resend window must reset and allow a new stage';
+  IF (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 0
+     OR (SELECT resend_window_started_at FROM public.reader_invitations WHERE id = invite_id) IS NOT NULL
+     OR (SELECT count(*) FROM public.reader_invitation_send_events
+         WHERE invitation_id = invite_id AND kind = 'new_batch'
+           AND created_at >= clock_timestamp() - interval '24 hours') <> 1 THEN
+    RAISE EXCEPTION 'Rolling resend batch counts must reset based on event time';
   END IF;
-  RAISE NOTICE 'PASS new resend stages are capped at five per day and reset after 24 hours';
+  RAISE NOTICE 'PASS new resend batches are capped at five per rolling 24 hours';
 END $$;
 
 DO $$
@@ -389,7 +465,10 @@ BEGIN
   SELECT cr.invitation_id INTO invite_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'synthetic-cooldown@example.com', 'Synthetic Cooldown', ARRAY['00000000-0000-4000-8000-000000000711'::uuid],
-    encode(sha256(convert_to('synthetic-cooldown-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-cooldown-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-cooldown-original', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = invite_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', invite_id,
     first_hash, 'synthetic-cooldown-stage-one-ciphertext');
   PERFORM public.discard_staged_reader_invitation_resend('00000000-0000-4000-8000-000000000701', invite_id, first_hash);
@@ -403,29 +482,36 @@ BEGIN
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
   END;
   IF NOT denied OR failure_message <> 'reader invitation rate limit: cooldown'
-     OR (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 1 THEN
-    RAISE EXCEPTION 'A new resend stage must respect cooldown after discard without resetting its window count';
+     OR EXISTS (SELECT 1 FROM public.reader_invitation_send_events
+       WHERE invitation_id = invite_id AND kind = 'new_batch') THEN
+    RAISE EXCEPTION 'A discarded new batch must leave cooldown active and refund its event';
   END IF;
 
   UPDATE public.reader_invitations SET last_stage_at = now() - interval '61 seconds' WHERE id = invite_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', invite_id,
     second_hash, 'synthetic-cooldown-stage-two-ciphertext');
   PERFORM public.finalize_reader_invitation_resend('00000000-0000-4000-8000-000000000701', invite_id, second_hash);
-  IF (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 2 THEN
-    RAISE EXCEPTION 'Finalizing a resend must preserve the five-stage rolling count';
+  IF (SELECT count(*) FROM public.reader_invitation_send_events
+      WHERE invitation_id = invite_id AND kind = 'new_batch') <> 1 THEN
+    RAISE EXCEPTION 'Finalizing a resend must preserve its event-ledger batch count';
   END IF;
 
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '61 seconds'
+  WHERE invitation_id = invite_id AND kind = 'new_batch';
   UPDATE public.reader_invitations SET last_stage_at = now() - interval '61 seconds' WHERE id = invite_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', invite_id,
     third_hash, 'synthetic-cooldown-stage-three-ciphertext');
   PERFORM public.cancel_reader_invitation('00000000-0000-4000-8000-000000000701', invite_id);
-  IF (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 3
+  IF (SELECT count(*) FROM public.reader_invitation_send_events
+      WHERE invitation_id = invite_id AND kind = 'new_batch') <> 2
+     OR (SELECT resend_stage_count FROM public.reader_invitations WHERE id = invite_id) <> 0
      OR (SELECT staged_created_at FROM public.reader_invitations WHERE id = invite_id) IS NOT NULL THEN
-    RAISE EXCEPTION 'Cancelling an invitation must preserve the rolling stage count and clear only the current stage';
+    RAISE EXCEPTION 'Cancelling an invitation must preserve event history and clear the current stage';
   END IF;
-  RAISE NOTICE 'PASS new resend stages enforce cooldown and keep the rolling stage count';
+  RAISE NOTICE 'PASS new resend batches enforce cooldown and keep rolling event history';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE invite_id uuid := '00000000-0000-4000-8000-000000000782';
@@ -433,10 +519,10 @@ DECLARE invite_id uuid := '00000000-0000-4000-8000-000000000782';
   accept_hash text := encode(sha256(convert_to('synthetic-expired-stage-accept-token', 'UTF8')), 'hex');
   finalized_at timestamptz; accept_result integer;
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, status, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, status, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000716', 'synthetic-expired-stage@example.com',
     'Synthetic Expired Stage', encode(sha256(convert_to('synthetic-expired-stage-original', 'UTF8')), 'hex'),
-    'expired', now() - interval '1 minute');
+    'expired', now() - interval '1 minute', encode(sha256(convert_to('synthetic-hmac:expired-stage', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000722');
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
@@ -455,6 +541,8 @@ BEGIN
      OR (SELECT staged_previous_status FROM public.reader_invitations WHERE id = invite_id) IS NOT NULL THEN
     RAISE EXCEPTION 'Expired resend cleanup must clear staged fields and restore the prior status';
   END IF;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '61 seconds'
+  WHERE invitation_id = invite_id;
   UPDATE public.reader_invitations SET last_stage_at = now() - interval '61 seconds' WHERE id = invite_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000716', invite_id,
     accept_hash, 'synthetic-expired-stage-accept-ciphertext');
@@ -474,9 +562,11 @@ DO $$
 BEGIN
   PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'expired-reader@example.com', 'Synthetic Expired Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-expired-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-expired-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-expired-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 RESET ROLE;
 UPDATE public.reader_invitations SET expires_at = now() - interval '1 minute'
@@ -517,7 +607,8 @@ BEGIN
 
   PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'invited-target@example.com', 'Synthetic Invited Target', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-wrong-email-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-wrong-email-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-wrong-email-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   denied := false;
   BEGIN
     PERFORM public.accept_reader_invitation(
@@ -551,7 +642,8 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'cancelled-reader@example.com', 'Synthetic Cancelled Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-cancelled-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-cancelled-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-cancelled-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   PERFORM public.cancel_reader_invitation('00000000-0000-4000-8000-000000000701', v_invitation_id);
   denied := false;
   BEGIN
@@ -570,6 +662,7 @@ BEGIN
   RAISE NOTICE 'PASS wrong email expired and cancelled tokens are rejected; accepted Reader retry is idempotent';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE v_invitation_id uuid; denied boolean;
@@ -577,7 +670,8 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'decline-reader@example.com', 'Synthetic Declining Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-decline-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-decline-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-decline-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   PERFORM public.decline_reader_invitation(
     encode(sha256(convert_to('synthetic-decline-token', 'UTF8')), 'hex'),
     '00000000-0000-4000-8000-000000000708', 'decline-reader@example.com');
@@ -590,7 +684,8 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'decline-target@example.com', 'Synthetic Decline Target', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-wrong-decline-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-wrong-decline-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-wrong-decline-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   denied := false;
   BEGIN
     PERFORM public.decline_reader_invitation(
@@ -610,6 +705,7 @@ BEGIN
   RAISE NOTICE 'PASS decline marks pending invitation without membership and rejects wrong email';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE v_invitation_id uuid; denied boolean;
@@ -617,7 +713,8 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'cancel-test-reader@example.com', 'Synthetic Cancel Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-cancel-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-cancel-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-cancel-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   denied := false;
   BEGIN
     PERFORM public.cancel_reader_invitation('00000000-0000-4000-8000-000000000703', v_invitation_id);
@@ -641,6 +738,7 @@ BEGIN
   RAISE NOTICE 'PASS creating Parent cancels pending invitation; other Parent is denied';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE v_invitation_id uuid; denied boolean;
@@ -648,7 +746,10 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'resend-reader@example.com', 'Synthetic Resend Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-resend-old-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-resend-old-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-resend-old-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = v_invitation_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
     encode(sha256(convert_to('synthetic-resend-new-token', 'UTF8')), 'hex'), 'synthetic-test-ciphertext');
   PERFORM public.finalize_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
@@ -682,7 +783,10 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'discard-reader@example.com', 'Synthetic Discard Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-discard-old-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-discard-old-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-discard-old-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = v_invitation_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
     encode(sha256(convert_to('synthetic-discard-new-token', 'UTF8')), 'hex'), 'synthetic-discard-ciphertext');
   PERFORM public.discard_staged_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
@@ -700,6 +804,7 @@ BEGIN
   RAISE NOTICE 'PASS resend rotates token after finalize and discard preserves the old token';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE
@@ -712,7 +817,10 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'discarded-resend@example.com', 'Synthetic Discarded Resend Reader', ARRAY['00000000-0000-4000-8000-000000000711'::uuid],
-    v_original_hash) AS cr;
+    v_original_hash,
+    encode(sha256(convert_to('synthetic-hmac:' || (v_original_hash), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = v_invitation_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
     v_discarded_hash, 'synthetic-discard-safety-ciphertext');
   PERFORM public.discard_staged_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
@@ -742,6 +850,7 @@ BEGIN
   RAISE NOTICE 'PASS discarded resend token is rejected and the original token still accepts';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE
@@ -756,7 +865,10 @@ BEGIN
   SELECT cr.invitation_id INTO v_original_invitation
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'staged-original@example.com', 'Synthetic Staged Original Reader', ARRAY['00000000-0000-4000-8000-000000000712'::uuid],
-    v_original_hash) AS cr;
+    v_original_hash,
+    encode(sha256(convert_to('synthetic-hmac:' || (v_original_hash), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = v_original_invitation;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_original_invitation,
     v_original_invite_staged_hash, 'synthetic-original-stage-ciphertext');
   IF (SELECT token_hash FROM public.reader_invitations WHERE id = v_original_invitation) <> v_original_hash
@@ -778,7 +890,10 @@ BEGIN
   SELECT cr.invitation_id INTO v_staged_invitation
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'staged-token@example.com', 'Synthetic Staged Token Reader', ARRAY['00000000-0000-4000-8000-000000000711'::uuid],
-    v_second_original_hash) AS cr;
+    v_second_original_hash,
+    encode(sha256(convert_to('synthetic-hmac:' || (v_second_original_hash), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = v_staged_invitation;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_staged_invitation,
     v_staged_hash, 'synthetic-staged-token-ciphertext');
   v_affected := public.accept_reader_invitation(v_staged_hash,
@@ -795,6 +910,7 @@ BEGIN
   RAISE NOTICE 'PASS while a resend is staged the original and staged tokens both stay usable';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE
@@ -808,9 +924,16 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'reused-stage@example.com', 'Synthetic Reused Stage Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-reused-stage-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-reused-stage-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-reused-stage-original', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE invitation_id = v_invitation_id;
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
     v_first_hash, 'synthetic-reused-stage-first-ciphertext');
+  UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '61 seconds'
+  WHERE invitation_id = v_invitation_id AND kind = 'new_batch';
+  UPDATE public.reader_invitations SET last_stage_at = clock_timestamp() - interval '61 seconds'
+  WHERE id = v_invitation_id;
   SELECT staged_token_hash, reused INTO v_returned_hash, v_reused
   FROM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000701', v_invitation_id,
     v_second_hash, 'synthetic-reused-stage-second-ciphertext');
@@ -832,6 +955,7 @@ BEGIN
   RAISE NOTICE 'PASS a reused resend stage cannot be discarded';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE v_invitation_id uuid;
@@ -839,9 +963,11 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'expired-resend@example.com', 'Synthetic Expired Resend Reader', ARRAY['00000000-0000-4000-8000-000000000712'::uuid],
-    encode(sha256(convert_to('synthetic-expired-resend-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-expired-resend-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-expired-resend-original', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 RESET ROLE;
 UPDATE public.reader_invitations
@@ -887,7 +1013,8 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'stage-owner-test@example.com', 'Synthetic Stage Owner', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-noncreator-stage-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-noncreator-stage-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-noncreator-stage-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   denied := false;
   BEGIN
     PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000000703', v_invitation_id,
@@ -904,6 +1031,7 @@ BEGIN
   RAISE NOTICE 'PASS only the creating Parent can stage a resend';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 DO $$
 DECLARE v_invitation_id uuid; denied boolean;
@@ -916,7 +1044,8 @@ BEGIN
   SELECT cr.invitation_id INTO v_invitation_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'remove-reader@example.com', 'Synthetic Removed Reader', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-remove-token', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('synthetic-remove-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-remove-token', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   PERFORM public.accept_reader_invitation(
     encode(sha256(convert_to('synthetic-remove-token', 'UTF8')), 'hex'),
     '00000000-0000-4000-8000-00000000070c', 'remove-reader@example.com');
@@ -955,6 +1084,7 @@ BEGIN
   RAISE NOTICE 'PASS Parent removes accepted Reader; Reader and other family Parent are denied';
 END $$;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 
 RESET ROLE;
 SET LOCAL ROLE authenticated;
@@ -982,10 +1112,10 @@ BEGIN
   UPDATE public.bookshelf_members SET status = 'active'
   WHERE bookshelf_id = '00000000-0000-4000-8000-000000000721'
     AND user_id = '00000000-0000-4000-8000-000000000705' AND role = 'parent';
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000705', 'synthetic-inactive-parent@example.com',
     'Synthetic Inactive Parent Fixture', encode(sha256(convert_to('synthetic-inactive-parent-original', 'UTF8')), 'hex'),
-    now() + interval '7 days');
+    now() + interval '7 days', encode(sha256(convert_to('synthetic-hmac:inactive-parent', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000000721');
   INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status)
@@ -1305,10 +1435,12 @@ DO $$
 DECLARE function_name text;
 BEGIN
   FOREACH function_name IN ARRAY ARRAY[
-    'public.create_reader_invitation(uuid, text, text, uuid[], text)',
+    'public.create_reader_invitation(uuid, text, text, uuid[], text, text)',
     'public.stage_reader_invitation_resend(uuid, uuid, text, text)',
     'public.finalize_reader_invitation_resend(uuid, uuid, text)',
     'public.discard_staged_reader_invitation_resend(uuid, uuid, text)',
+    'public.release_reader_invitation_send(uuid, uuid, text)',
+    'public.purge_closed_reader_invitations(interval)',
     'public.cancel_reader_invitation(uuid, uuid)',
     'public.clear_expired_reader_invitation_resend(uuid)',
     'public.decline_reader_invitation(text, uuid, text)',
@@ -1331,7 +1463,8 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'rpc-anon@example.com', 'Synthetic Anon RPC', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-anon-rpc-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-anon-rpc-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-anon-rpc-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'anon executed create_reader_invitation'; END IF;
   RAISE NOTICE 'PASS anon create invitation RPC call is denied';
@@ -1339,6 +1472,7 @@ END $$;
 
 RESET ROLE;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 SET LOCAL ROLE service_role;
 SET LOCAL request.jwt.claims = '{"role":"service_role"}';
 DO $$
@@ -1361,7 +1495,8 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'rpc-authenticated@example.com', 'Synthetic Authenticated RPC', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-authenticated-rpc-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-authenticated-rpc-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-authenticated-rpc-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'authenticated executed create_reader_invitation'; END IF;
   RAISE NOTICE 'PASS authenticated create invitation RPC call is denied';
@@ -1369,6 +1504,7 @@ END $$;
 
 RESET ROLE;
 UPDATE public.reader_invitations SET created_at = now() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
+UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '2 days' WHERE created_by = '00000000-0000-4000-8000-000000000701';
 SET LOCAL ROLE service_role;
 SET LOCAL request.jwt.claims = '{"role":"service_role"}';
 DO $$
@@ -1388,7 +1524,8 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000706',
     'reader-cannot-invite@example.com', 'Synthetic Reader Target', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-reader-create-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-reader-create-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-reader-create-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE '42501' THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'A Reader must not create an invitation'; END IF;
   IF EXISTS (SELECT 1 FROM public.reader_invitations WHERE email = 'reader-cannot-invite@example.com') THEN
@@ -1398,7 +1535,8 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000703',
     'other-family-invite@example.com', 'Synthetic Other Family Target', ARRAY['00000000-0000-4000-8000-000000000710'::uuid],
-    encode(sha256(convert_to('synthetic-other-family-create-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-other-family-create-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-other-family-create-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE '42501' THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'A Parent from another family must not create an invitation'; END IF;
   IF EXISTS (SELECT 1 FROM public.reader_invitations WHERE email = 'other-family-invite@example.com') THEN
@@ -1408,7 +1546,8 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000705',
     'removed-parent-invite@example.com', 'Synthetic Removed Parent Target', ARRAY['00000000-0000-4000-8000-000000000721'::uuid],
-    encode(sha256(convert_to('synthetic-removed-parent-create-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-removed-parent-create-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-removed-parent-create-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE '42501' THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'A Parent with removed Bookshelf membership must not create an invitation'; END IF;
   IF EXISTS (SELECT 1 FROM public.reader_invitations WHERE email = 'removed-parent-invite@example.com') THEN
@@ -1419,7 +1558,8 @@ BEGIN
   BEGIN PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000000701',
     'mixed-bookshelf-invite@example.com', 'Synthetic Mixed Bookshelf Target',
     ARRAY['00000000-0000-4000-8000-000000000710'::uuid, '00000000-0000-4000-8000-000000000720'::uuid],
-    encode(sha256(convert_to('synthetic-mixed-bookshelf-create-token', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('synthetic-mixed-bookshelf-create-token', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('synthetic-mixed-bookshelf-create-token', 'UTF8')), 'hex')), 'UTF8')), 'hex'));
   EXCEPTION WHEN SQLSTATE '42501' THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'A mixed own and foreign Bookshelf selection must be denied'; END IF;
   IF EXISTS (SELECT 1 FROM public.reader_invitations WHERE email = 'mixed-bookshelf-invite@example.com') THEN

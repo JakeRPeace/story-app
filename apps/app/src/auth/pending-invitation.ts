@@ -1,6 +1,6 @@
 const PENDING_INVITATION_KEY = 'family-story.pending-invitation';
 const PENDING_INVITATION_TTL_MS = 60 * 60 * 1000;
-const CALLBACK_SENSITIVE_PARAMS = ['code', 'token_hash', 'type', 'invitation'];
+const CALLBACK_SENSITIVE_PARAMS = ['code', 'token_hash', 'type', 'invitation', 'token'];
 
 export type PendingInvitationStorage = {
   getItem(key: string): string | null | Promise<string | null>;
@@ -10,6 +10,14 @@ export type PendingInvitationStorage = {
 
 function isValidInvitationToken(token: unknown): token is string {
   return typeof token === 'string' && /^[A-Za-z0-9_-]{20,200}$/.test(token);
+}
+
+function isValidPendingInvitationEntry(entry: unknown, now: number): entry is { token: string; expiresAt: number } {
+  return typeof entry === 'object' && entry !== null &&
+    isValidInvitationToken((entry as { token?: unknown }).token) &&
+    typeof (entry as { expiresAt?: unknown }).expiresAt === 'number' &&
+    Number.isFinite((entry as { expiresAt: number }).expiresAt) &&
+    (entry as { expiresAt: number }).expiresAt > now;
 }
 
 export function parseInvitationFragment(hash: string | undefined): string | undefined {
@@ -28,9 +36,38 @@ export function cleanCallbackUrl(href: string): string {
   return `${url.pathname}${url.search}`;
 }
 
+/** Clear invalid or expired pending invitations at web app startup. */
+export function cleanupPendingInvitationAtAppStart(
+  storage: { getItem(key: string): string | null; removeItem(key: string): void },
+  now = Date.now(),
+): void {
+  try {
+    const stored = storage.getItem(PENDING_INVITATION_KEY);
+    if (stored === null) return;
+
+    let entry: unknown;
+    try {
+      entry = JSON.parse(stored);
+    } catch {
+      storage.removeItem(PENDING_INVITATION_KEY);
+      return;
+    }
+
+    if (!isValidPendingInvitationEntry(entry, now)) storage.removeItem(PENDING_INVITATION_KEY);
+  } catch {
+    // Local storage can be unavailable in restricted browser contexts.
+  }
+}
+
 export function declineFailureMapsToExpiredInvitation(code: unknown, message: unknown): boolean {
   return code === 'INVITATION_UNAVAILABLE' ||
     (typeof message === 'string' && /\bexpired\b/i.test(message));
+}
+
+// EMAIL_MISMATCH clears only the stored copy: the in-memory token still powers
+// "Use the invited email", and sendSignInLink re-saves it for the new account.
+export function shouldClearPendingInvitation(result: unknown): boolean {
+  return result === 'accepted' || result === 'declined' || result === 'INVITATION_UNAVAILABLE' || result === 'EMAIL_MISMATCH';
 }
 
 export async function savePendingInvitation(
@@ -57,13 +94,7 @@ export async function loadPendingInvitation(
     return undefined;
   }
 
-  if (
-    typeof entry !== 'object' || entry === null ||
-    !isValidInvitationToken((entry as { token?: unknown }).token) ||
-    typeof (entry as { expiresAt?: unknown }).expiresAt !== 'number' ||
-    !Number.isFinite((entry as { expiresAt: number }).expiresAt) ||
-    (entry as { expiresAt: number }).expiresAt <= now
-  ) {
+  if (!isValidPendingInvitationEntry(entry, now)) {
     await storage.removeItem(PENDING_INVITATION_KEY);
     return undefined;
   }

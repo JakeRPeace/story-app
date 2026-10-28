@@ -5,9 +5,9 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with every migration through `0013_mux_finalization.sql`
-on master, plus `0014_reader_invitations.sql` in [draft PR #71](https://github.com/ali-peace/story-app/pull/71)
-once merged, before any rollout. See
+Compare actual history with every migration through `0014_reader_invitations.sql`
+on master, plus `0015_reader_invitation_limits.sql` in open draft PR #75,
+before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
 Real family media remains gated by Freya/A-08; production builds remain blocked.
@@ -217,11 +217,11 @@ No vendor keys are committed; keep both switches off by default. See the
 
 ## Reader invitation preview
 
-[Draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open,
-unmerged) adds `0014_reader_invitations.sql` and the authenticated
-`reader-invitations` Edge Function. This flow remains unavailable until the
-migration is applied and the function is deployed. Use synthetic recipients and
-data only.
+Reader invitation persistence and the authenticated `reader-invitations` Edge
+Function landed in merged PR #71. The hardening in draft PR #75 adds migration
+0015 and updates the function. The hosted flow remains unavailable until
+migration 0015 is applied and the hardened function is deployed. Use synthetic
+recipients and data only.
 
 Configure these names as Edge Function settings/secrets only, never as app
 environment variables:
@@ -234,8 +234,15 @@ environment variables:
   `*@domain` patterns; domain matching is exact and case-insensitive)
 - `READER_INVITATION_ALLOWED_PROJECT_REFS` (comma-separated project refs)
 - `READER_INVITATION_TOKEN_ENCRYPTION_KEY` (stable random 32-byte key encoded
-  as 64 hexadecimal characters)
+  as 64 hexadecimal characters or base64)
+- `READER_INVITATION_RECIPIENT_HMAC_KEY` (stable secret of at least 32 random
+  bytes encoded as 64 hexadecimal characters or base64; generate hex with
+  `openssl rand -hex 32`. Rotation resets recipient rate-limit history.)
 - `SUPABASE_SERVICE_ROLE_KEY` is supplied by the Supabase Edge Function runtime.
+
+Keep `READER_INVITATION_RECIPIENT_HMAC_KEY` secret and stable. The function
+normalizes recipient addresses and computes a keyed HMAC before calling SQL;
+the send-event ledger stores this pseudonymous HMAC rather than an address.
 
 The recipient allowlist is checked before an invitation row is created and
 again on resend against the email stored on that invitation. An unset or empty
@@ -245,6 +252,8 @@ RECIPIENT_NOT_ALLOWED`; logs must not contain PII. For the hosted preview, use
 rejects `example.com` addresses. For local accept-flow testing, use the local
 Supabase mail catcher (Inbucket/Mailpit web UI, CLI default
 `http://127.0.0.1:54324`) instead of real email.
+Real test-inbox addresses live only in the server
+`READER_INVITATION_RECIPIENT_ALLOWLIST` setting, never in the repo, docs or tests.
 
 `READER_INVITATION_ALLOWED_PROJECT_REFS` replaces the hard-coded project-ref
 guard. It accepts comma-separated refs and fails closed when unset. Set it to
@@ -256,24 +265,43 @@ The Parent's invitation message is sent through
 `supabase/functions/reader-invitations/email-sender.ts`; Supabase Auth handles
 the separate sign-in email. The sender interface returns `sent`, `not_sent`,
 or `uncertain`, and sends the `Idempotency-Key`
-`reader-invitation/<invitationId>/<attempt>`. A provider 429 counts as
-`not_sent`: on resend the staged link is discarded and the old link continues
-to work. The provider decision remains open with Jake; changing providers is
-isolated to `email-sender.ts`.
+`reader-invitation/<invitationId>/<stagedCreatedAtEpochMs>` for resends; the
+staged batch creation time alone identifies the key. Creates use
+`reader-invitation/<invitationId>/send`. An exact duplicate returns Resend's
+original 2xx response. Resend 409 means `invalid_idempotent_request` (the key
+was reused with a different payload) or `concurrent_idempotent_requests` (the
+same key is still in progress), so it is uncertain: the batch is neither
+discarded nor released, and the handler uses its “couldn't confirm” response.
+Definite provider 4xx responses other than 408 and 409, including 429, count as
+`not_sent`: a new resend batch is discarded and a reused retry is released.
+Network errors, timeouts, 408, 409 and 5xx responses are uncertain and retain
+the staged send. Resend is the current
+implementation; Jake's provider choice remains pending. The provider integration
+is isolated to `email-sender.ts`.
 
-The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` is read by `readReaderInvitationEnv`
+The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` and
+`READER_INVITATION_RECIPIENT_HMAC_KEY` are read by `readReaderInvitationEnv`
 and passed through `index.ts`; an index-level test enforces that passthrough.
 The database stores active invitation token hashes. Staged resend ciphertext is
 AES-GCM encrypted with the invitation id as `additionalData`, and is cleared
-when promoted, declined, cancelled, accepted, or definitively rejected. Keep
-the key stable while a resend is staged.
+when promoted, declined, cancelled, accepted, or expired. A definite provider
+rejection discards ciphertext only for a newly staged batch; for a reused stage
+it releases only the send, retaining ciphertext until promotion, cancellation,
+or expiry. Keep the key stable while a resend is staged.
 
 Invitation links carry the token in the fragment, for example
 `/auth/callback#token=…`. Fragments are not sent to servers or included in
-access logs. Expo Router exposes the fragment as the `#` param on web and
-native; the app keeps the token in memory and short-lived pending storage
-(SecureStore on native, localStorage on web, one-hour TTL) across sign-in. It
-sends the token only in the accept/decline request body. `emailRedirectTo` is
+access logs. On web, `apps/app/index.js` loads `src/auth/web-invitation-capture.web.ts`
+to capture and strip the fragment before Expo Router reads the URL; `?token=`
+is stripped and ignored. Native uses the no-op `src/auth/web-invitation-capture.ts` and reads the fragment via `Linking.useURL()`,
+falling back to the router `#` param. The app keeps the token in memory and short-lived pending storage
+(SecureStore on native, localStorage on web) across sign-in. Each stored entry has
+a one-hour expiry. Reads reject expired entries, which are deleted at the next app
+start or read; there is no background deletion while the app is closed. Valid entries
+are cleared on explicit sign-out, accept, decline, or an unavailable/wrong-email
+result. On the wrong-email path, the in-memory token is saved again with a new
+one-hour expiry only when the user requests a new sign-in link. It sends the token
+only in the accept/decline request body. `emailRedirectTo` is
 the plain callback URL. The invite link is sent by this function, not by Auth,
 so its fragment is irrelevant to Auth's redirect allowlist; hosted Auth must
 allow the plain web and native callback URLs listed above. Require email
@@ -285,15 +313,21 @@ Run the function tests with
 test reads the function source files to check the environment passthrough.
 `pnpm run test:sweep` passes that scoped permission automatically.
 
-SQL definer RPCs enforce rate limits and return SQLSTATE `RL429`, which the
-function maps to HTTP 429. Defaults are adjustable in migration 0014:
+SQL definer RPCs enforce rolling send limits and return SQLSTATE `RL429`, which
+the function maps to HTTP 429. Defaults are defined in migration 0015:
 
-- Per Parent: 10 invitations per hour and 30 per 24 hours.
-- Per recipient address: 3 per 24 hours across all Parents and across
-  create/cancel loops.
-- Per Bookshelf: 10 per 24 hours.
-- Per invitation: 5 resend stages per 24 hours, at least 60 seconds between
-  new stages, and at most 3 sends per staged link.
+- Per Parent: 10 sends per hour and 30 per 24 hours, counting creates and
+  resends in rolling windows.
+- Per recipient HMAC: 2 sends per hour and 3 per 24 hours across all Parents
+  and invitations, counting creates and resends in rolling windows. The handler
+  lowercases and strips `+tag` for every domain, and strips dots for
+  `gmail.com` and `googlemail.com` only; other providers' dot aliases are not
+  merged. SQL receives and stores only the keyed HMAC of that normalized value.
+- Per Bookshelf: 10 invitations per 24 hours.
+- Per invitation: a 60-second cooldown between sends, at most 3 attempts per
+  staged batch, and 5 new batches per 24 hours.
+- Definite provider 4xx responses, including 429, refund a reused retry. Resend
+  409 is uncertain and neither discards nor releases the batch.
 
 Resend, cancel, remove, and list operations require an active Parent
 membership, not merely `owner_id`. `list_bookshelf_readers` returns the
@@ -509,6 +543,7 @@ voices, child names, or family content. Keep production's gate closed.
      READER_INVITATION_RECIPIENT_ALLOWLIST='*@resend.dev' \
      READER_INVITATION_ALLOWED_PROJECT_REFS="$SUPABASE_PROJECT_REF" \
      READER_INVITATION_TOKEN_ENCRYPTION_KEY=... \
+     READER_INVITATION_RECIPIENT_HMAC_KEY=... \
      MUX_UPLOAD_ALLOWED_ORIGIN=https://story.peaces.lol \
      --project-ref "$SUPABASE_PROJECT_REF"
    ```
@@ -530,7 +565,21 @@ voices, child names, or family content. Keep production's gate closed.
    Mux setup above. Migration 0013 and the Mux functions have not been applied
    or verified on hosted Storytime; use only synthetic accounts/media.
 
-5. Run the hosted RLS checks with `SUPABASE_ACCESS_TOKEN` already supplied
+5. After the A-08 retention decision is complete and migration 0015 is applied,
+   schedule the closed-invitation purge before enabling real recipients. Confirm
+   `pg_cron` is enabled and that the job exists exactly once. Migration 0015
+   includes this `pg_cron` example; use it only if A-08 confirms the 30-day
+   default, otherwise adjust the purge call to the approved retention period:
+
+   ```sql
+   SELECT cron.schedule('purge-closed-reader-invitations', '17 3 * * *',
+     'SELECT public.purge_closed_reader_invitations();');
+   ```
+
+   The ledger retains send events for 48 hours, covering the 24-hour rate-limit
+   window.
+
+6. Run the hosted RLS checks with `SUPABASE_ACCESS_TOKEN` already supplied
    privately to the shell. The project ref is mandatory:
 
    ```sh
@@ -544,7 +593,7 @@ voices, child names, or family content. Keep production's gate closed.
    removed-owner denial, and publication retries. Output contains ids/status
    only; do not enable shell tracing or print API responses.
 
-6. Supply only public preview client configuration in ignored
+7. Supply only public preview client configuration in ignored
    `apps/app/.env.local` or the EAS preview environment:
 
    ```dotenv
@@ -564,7 +613,7 @@ voices, child names, or family content. Keep production's gate closed.
    `index.html`. The exact `/auth/callback` route must reach that app. Preserve
    the existing hosted redirect allowlist; it has no custom-scheme callbacks.
 
-7. Provision invented Parent/Reader accounts and an active Reader membership
+8. Provision invented Parent/Reader accounts and an active Reader membership
    through authorized admin tooling. Examples are `parent@example.com`,
    `reader@example.com`, and **Test Child A**. `seed.sql` is for local SQL
    verification, not a hosted login bootstrap. The Library form sends links
@@ -573,7 +622,7 @@ voices, child names, or family content. Keep production's gate closed.
    before the smoke check. Open a PKCE link in the browser/app that requested
    it so its code verifier is available.
 
-8. With Mux upload still off, use the Reader preview and **Use sample clip**
+9. With Mux upload still off, use the Reader preview and **Use sample clip**
    to add a short synthetic Story through private Storage. The preview rejects
    camera media; native camera recordings stay local. Confirm one hosted Story,
    one link per selected Bookshelf, its private Storage objects, and preservation
@@ -583,14 +632,14 @@ voices, child names, or family content. Keep production's gate closed.
    Reopen the Player to renew its five-minute URLs. Record device/browser
    evidence without names, emails, media URLs, tokens, or credentials.
 
-9. For a separate Mux smoke check, set both Mux upload switches on only in the
+10. For a separate Mux smoke check, set both Mux upload switches on only in the
    synthetic preview environments. Add the bundled sample clip as one MP4,
    confirm the signed `video.asset.ready` webhook finalizes exactly one Story
    on its selected Bookshelves, then play it as an authorized Parent through the
    signed HLS URL. Confirm an unauthorized session cannot request playback,
    then return both switches to off. Record status codes and synthetic ids only.
 
-10. Smoke-check the deletion behavior with synthetic Stories on two Bookshelves.
+11. Smoke-check the deletion behavior with synthetic Stories on two Bookshelves.
    The owning active Reader's Delete action hides the Story everywhere and
    returns a `purgeAfter` 30 days after the request; use its Restore action to
    undo before a sweep claims the row. An active Parent removes the Story only
@@ -599,7 +648,7 @@ voices, child names, or family content. Keep production's gate closed.
    same 30-day purge. The inline action only schedules work; provider bytes are
    removed by the sweep after the undo window.
 
-11. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
+12. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
     `pg_net`. The `net.http_post` request must include the Vault-sourced
     `STORY_CLEANUP_CRON_SECRET` in `x-story-cleanup-cron-secret`. For example,
     replace `<PROJECT_REF>` and use the same named secret configured on the Edge
@@ -690,7 +739,7 @@ supabase db reset
 are running, then uses `psql` against
 `postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
 `SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all twelve public tables, exact Parent and Reader row ids,
+forced RLS on all thirteen public tables, exact Parent and Reader row ids,
 non-member and inactive-member visibility, and denial of writes outside the
 Reader title/upload grants. The shared Storage suite exercises the new
 reservation/publication path and private object policies. It also checks private definer

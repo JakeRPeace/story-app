@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
 import type { ReaderInvitationEnv } from './env.ts';
 import { sendInvitationEmail } from './email-sender.ts';
+import { computeRecipientKeyHmac, isValidRecipientHmacKey } from './recipient-key.ts';
 
 type InvitationRow = {
   id: string;
@@ -19,39 +20,90 @@ type InvitationRow = {
 };
 
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
+const emailPattern = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9._+-]{1,64}$/;
+const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export const DEFAULT_STAGED_SENDS_PER_BATCH = 3;
 
 type RecipientAllowlistEntry = { kind: 'email'; value: string } | { kind: 'domain'; value: string };
 
+function normalizeEmailAddress(value: string): string | null {
+  // Reject raw non-ASCII before NFKC so lookalikes cannot fold into an allowed address.
+  if (/[^\x00-\x7f]/.test(value) || /[\u200b-\u200d\u2060\ufeff\p{Cf}]/u.test(value)) return null;
+  const normalized = value.normalize('NFKC').trim().toLowerCase();
+  if (/[\s\p{Cf}]/u.test(normalized)) return null;
+  return normalized;
+}
+
 function isEmailAddress(value: string): boolean {
-  const atIndex = value.lastIndexOf('@');
-  return emailPattern.test(value) && atIndex > 0 && domainPattern.test(value.slice(atIndex + 1));
+  const normalized = normalizeEmailAddress(value);
+  if (!normalized) return false;
+  const atIndex = normalized.indexOf('@');
+  return atIndex > 0 && atIndex === normalized.lastIndexOf('@') &&
+    emailPattern.test(normalized.slice(0, atIndex)) && domainPattern.test(normalized.slice(atIndex + 1));
 }
 
 export function parseRecipientAllowlist(value?: string): RecipientAllowlistEntry[] {
   if (!value) return [];
   const entries: RecipientAllowlistEntry[] = [];
+  let skipped = 0;
   for (const rawEntry of value.split(',')) {
-    const entry = rawEntry.trim().toLowerCase();
-    if (!entry) continue;
+    if (!rawEntry.trim()) continue;
+    const entry = normalizeEmailAddress(rawEntry);
+    if (!entry) {
+      skipped += 1;
+      continue;
+    }
     if (entry.startsWith('*@')) {
       const domain = entry.slice(2);
       if (domainPattern.test(domain)) entries.push({ kind: 'domain', value: domain });
+      else skipped += 1;
     } else if (!entry.includes('*') && isEmailAddress(entry)) {
       entries.push({ kind: 'email', value: entry });
+    } else {
+      skipped += 1;
     }
   }
+  if (skipped > 0) console.warn(`Skipped ${skipped} malformed reader invitation allowlist entr${skipped === 1 ? 'y' : 'ies'}`);
   return entries;
 }
 
 export function isRecipientAllowed(email: string, allowlist?: string): boolean {
-  const normalizedEmail = email.trim().toLowerCase();
-  if (!isEmailAddress(normalizedEmail)) return false;
+  const normalizedEmail = normalizeEmailAddress(email);
+  if (!normalizedEmail || !isEmailAddress(normalizedEmail)) return false;
   const domain = normalizedEmail.slice(normalizedEmail.lastIndexOf('@') + 1);
   return parseRecipientAllowlist(allowlist).some((entry) =>
     entry.kind === 'email' ? entry.value === normalizedEmail : entry.value === domain
   );
+}
+
+function invitationCurrentLinkIsValid(invitation: Pick<InvitationRow, 'status' | 'expires_at'>, now = Date.now()): boolean {
+  return invitation.status === 'pending' && new Date(invitation.expires_at).getTime() > now;
+}
+
+function invitationLinkStatusCopy(
+  invitation: Pick<InvitationRow, 'status' | 'expires_at' | 'staged_token_hash' | 'staged_expires_at'>,
+  now = Date.now(),
+): string {
+  if (invitation.staged_token_hash && invitation.staged_expires_at &&
+    new Date(invitation.staged_expires_at).getTime() > now) {
+    return 'The link from the earlier resend still works.';
+  }
+  if (invitation.status === 'declined') return "The earlier invite was declined, so its link can't be used.";
+  return invitationCurrentLinkIsValid(invitation, now)
+    ? 'The earlier invite link still works.'
+    : 'The earlier invite link has expired.';
+}
+
+function resendRateLimitCopy(
+  invitation: Pick<InvitationRow, 'status' | 'expires_at' | 'staged_token_hash' | 'staged_expires_at'>,
+  message = '',
+): string {
+  const prefix = message.includes('cooldown')
+    ? 'Please wait a minute before resending this invitation.'
+    : /recipient|hourly|daily/i.test(message)
+    ? 'Too many invitations sent recently.'
+    : 'Too many resends for this invitation. Try again later.';
+  return `${prefix} ${invitationLinkStatusCopy(invitation)}`;
 }
 
 /** Authenticated invitation API. Email, token, and service credentials stay server-side. */
@@ -133,16 +185,17 @@ export function createReaderInvitationsHandler(
           return reply(200, { readers: data });
         }
         case 'send': {
-          const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+          const rawEmail = typeof body.email === 'string' ? body.email : '';
+          const email = normalizeEmailAddress(rawEmail) ?? '';
           const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
           const bookshelfIds = body.bookshelfIds;
-          if (!emailPattern.test(email) || email.length > 320 || displayName.length > 80 ||
+          if (!email || !isEmailAddress(email) || email.length > 320 || displayName.length > 80 ||
             !Array.isArray(bookshelfIds) || bookshelfIds.length < 1 || bookshelfIds.length > 20 ||
             bookshelfIds.some((id) => typeof id !== 'string' || !uuidPattern.test(id)) ||
             new Set(bookshelfIds).size !== bookshelfIds.length) {
             return reply(400, { error: 'Enter a valid email and choose at least one Bookshelf' });
           }
-          if (!isRecipientAllowed(email, env.READER_INVITATION_RECIPIENT_ALLOWLIST)) {
+          if (!isRecipientAllowed(rawEmail, env.READER_INVITATION_RECIPIENT_ALLOWLIST)) {
             return reply(403, {
               code: 'RECIPIENT_NOT_ALLOWED',
               error: "Invitations can't be sent to this email address yet. No invitation was created.",
@@ -151,8 +204,18 @@ export function createReaderInvitationsHandler(
           if (user.email && email === user.email.trim().toLowerCase()) {
             return reply(409, { error: 'You already have Parent access to your own account' });
           }
+          const recipientHmacKey = env.READER_INVITATION_RECIPIENT_HMAC_KEY;
+          if (!isValidRecipientHmacKey(recipientHmacKey)) {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
+          }
           if (!env.READER_INVITATION_REDIRECT_URL || !env.READER_INVITATION_RESEND_API_KEY || !env.READER_INVITATION_EMAIL_FROM) {
             return reply(501, { error: 'Reader invitation email is not configured yet. No invitation was sent.' });
+          }
+          let recipientKeyHmac: string;
+          try {
+            recipientKeyHmac = await computeRecipientKeyHmac(email, recipientHmacKey!);
+          } catch {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
           }
           if (!await ownsBookshelves(callerClient, user.id, bookshelfIds as string[])) {
             return reply(403, { error: 'You can invite Readers only to Bookshelves you own' });
@@ -167,6 +230,7 @@ export function createReaderInvitationsHandler(
             target_display_name: displayName || null,
             target_bookshelf_ids: bookshelfIds,
             target_token_hash: tokenHash,
+            target_recipient_key_hmac: recipientKeyHmac,
           });
           const invitation = Array.isArray(invitationRows) ? invitationRows[0] : invitationRows;
           if (error || !invitation?.invitation_id) {
@@ -235,6 +299,9 @@ export function createReaderInvitationsHandler(
           if (!env.READER_INVITATION_TOKEN_ENCRYPTION_KEY) {
             return reply(501, { error: 'Secure invitation retry is not configured yet. No invitation was sent.' });
           }
+          if (!isValidRecipientHmacKey(env.READER_INVITATION_RECIPIENT_HMAC_KEY)) {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
+          }
           if (typeof body.invitationId !== 'string' || !uuidPattern.test(body.invitationId)) {
             return reply(400, { error: 'Invitation unavailable' });
           }
@@ -253,7 +320,8 @@ export function createReaderInvitationsHandler(
             });
           }
           const hasCurrentStage = !!invitation.staged_token_hash && !!invitation.staged_token_ciphertext &&
-            !!invitation.staged_expires_at && new Date(invitation.staged_expires_at).getTime() > Date.now();
+            !!invitation.staged_expires_at && new Date(invitation.staged_expires_at).getTime() > Date.now() &&
+            (invitation.staged_send_count ?? 1) < DEFAULT_STAGED_SENDS_PER_BATCH;
           let token = hasCurrentStage
             ? await decryptToken(invitation.staged_token_ciphertext!, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY, invitation.id)
             : newInvitationToken();
@@ -269,10 +337,15 @@ export function createReaderInvitationsHandler(
             target_token_ciphertext: ciphertext,
           });
           const staged = Array.isArray(stageRows) ? stageRows[0] : stageRows;
+          if (stageError?.code === '22023' && stageError.message === 'Invitation cannot be resent') {
+            return reply(409, { error: invitation.status === 'pending'
+              ? "This invitation can't be resent. Cancel it and send a new invitation."
+              : "This invitation can't be resent. Send a new invitation." });
+          }
           if (stageError?.code === 'RL429') {
             return reply(429, {
               code: 'RATE_LIMITED',
-              error: 'Too many resends for this invitation. Try again later. The earlier invite link still works.',
+              error: resendRateLimitCopy(invitation, stageError.message),
             });
           }
           if (stageError || !staged?.staged_token_hash || !staged?.staged_token_ciphertext) {
@@ -301,34 +374,49 @@ export function createReaderInvitationsHandler(
             link = createInvitationLink(env, token);
           }
           const stagedCreatedAt = staged.staged_created_at;
-          const stagedSendCount = staged.staged_send_count;
           const stagedEpoch = typeof stagedCreatedAt === 'string' ? Date.parse(stagedCreatedAt) : NaN;
-          if (!Number.isFinite(stagedEpoch) || typeof stagedSendCount !== 'number') {
-            return reply(502, { error: 'The resend could not be prepared safely. The earlier invite link still works.' });
+          if (!Number.isFinite(stagedEpoch)) {
+            return reply(502, { error: 'The resend could not be prepared safely. ' + invitationLinkStatusCopy(invitation) });
           }
-          // A provider retry of one attempt keeps this stage epoch and send count; each new stage has a new epoch.
+          // Resend reuses this batch key across retries; a new batch gets a new created-at epoch.
+          let providerStatus: number | null = null;
           const delivery = await sendInvitationEmail({
             to: invitation.email,
             subject: 'You’re invited to read a Story',
             html: invitationEmailHtml(link),
             text: invitationEmailText(link),
-            idempotencyKey: `reader-invitation/${invitation.id}/${stagedEpoch}-${stagedSendCount}`,
+            idempotencyKey: 'reader-invitation/' + invitation.id + '/' + stagedEpoch,
           }, {
             apiKey: env.READER_INVITATION_RESEND_API_KEY,
             from: env.READER_INVITATION_EMAIL_FROM,
-          }, fetcher);
+          }, fetcher, (status) => { providerStatus = status; });
+          if (delivery === 'uncertain' && providerStatus === 409) {
+            return reply(502, { error: "Couldn't resend the email, and we couldn't confirm which invite link works. Check Readers before retrying." });
+          }
           if (delivery !== 'sent') {
             let discardSucceeded = false;
-            if (!reusedStage) {
-              try {
-                const { error: discardError } = await service.rpc('discard_staged_reader_invitation_resend', {
-                  caller_id: user.id,
-                  target_invitation_id: invitation.id,
-                  target_token_hash: tokenHash,
-                });
-                discardSucceeded = !discardError;
-              } catch {
-                discardSucceeded = false;
+            if (delivery === 'not_sent') {
+              if (reusedStage) {
+                try {
+                  await service.rpc('release_reader_invitation_send', {
+                    caller_id: user.id,
+                    target_invitation_id: invitation.id,
+                    target_token_hash: tokenHash,
+                  });
+                } catch {
+                  // Ignore a failed refund; the provider rejection still controls the response.
+                }
+              } else {
+                try {
+                  const { error: discardError } = await service.rpc('discard_staged_reader_invitation_resend', {
+                    caller_id: user.id,
+                    target_invitation_id: invitation.id,
+                    target_token_hash: tokenHash,
+                  });
+                  discardSucceeded = !discardError;
+                } catch {
+                  discardSucceeded = false;
+                }
               }
             }
             let latest: {

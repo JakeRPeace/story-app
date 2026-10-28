@@ -4,6 +4,8 @@ import { bookshelves, readerRelationships } from '@/fixtures/family';
 import type { AuthContextValue, Identity, Role, Session } from '@/auth/types';
 
 import { AuthContext } from '@/auth/auth-context';
+import { clearPendingInvitation } from '@/auth/pending-invitation';
+import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { SupabaseAuthProvider } from '@/auth/supabase-auth-provider';
 import { isHostedPreviewEnabled } from '@/data/hosted-preview';
 
@@ -29,7 +31,14 @@ function LocalAuthProvider({ children }: PropsWithChildren) {
       }
       setSession({ identity: { ...identity, bookshelfRoles } });
     },
-    signOut: async () => setSession(null),
+    signOut: async () => {
+      setSession(null);
+      try {
+        await clearPendingInvitation(getPendingInvitationStorage());
+      } catch {
+        // Sign-out succeeds even if local cleanup is unavailable.
+      }
+    },
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

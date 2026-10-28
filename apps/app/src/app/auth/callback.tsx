@@ -1,36 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, useLocalSearchParams } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
-import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, type PendingInvitationStorage } from '@/auth/pending-invitation';
-import { sanitizeSecureStoreKey } from '@/data/secure-store-adapter';
+import { cleanCallbackUrl, clearPendingInvitation, declineFailureMapsToExpiredInvitation, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation } from '@/auth/pending-invitation';
+import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
+import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
+import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import * as Linking from 'expo-linking';
 
-type CallbackStatus = 'loading' | 'complete' | 'error' | 'accept-error' | 'expired-invitation' | 'declined-invitation' | 'invitation-confirm' | 'invite-signin' | 'signin-sent';
-
-function getPendingInvitationStorage(): PendingInvitationStorage {
-  if (Platform.OS === 'web') {
-    // Magic links open in a new tab, so localStorage survives the auth round trip; sessionStorage and memory do not.
-    return {
-      getItem: (key) => window.localStorage.getItem(key),
-      setItem: (key, value) => window.localStorage.setItem(key, value),
-      removeItem: (key) => window.localStorage.removeItem(key),
-    };
-  }
-
-  return {
-    getItem: (key) => SecureStore.getItemAsync(sanitizeSecureStoreKey(key)),
-    setItem: (key, value) => SecureStore.setItemAsync(sanitizeSecureStoreKey(key), value),
-    removeItem: (key) => SecureStore.deleteItemAsync(sanitizeSecureStoreKey(key)),
-  };
-}
+type CallbackStatus = 'loading' | 'complete' | 'error' | 'accept-error' | 'expired-invitation' | 'declined-invitation' | 'invitation-confirm' | 'invite-signin' | 'signin-sent' | 'readers-unavailable';
 
 async function clearStoredPendingInvitation() {
   try {
@@ -38,6 +22,10 @@ async function clearStoredPendingInvitation() {
   } catch {
     // Keep a completed sign-out or invitation action successful if local cleanup is unavailable.
   }
+}
+
+async function clearPendingInvitationForResult(result: unknown) {
+  if (shouldClearPendingInvitation(result)) await clearStoredPendingInvitation();
 }
 
 function firstParam(value: string | string[] | undefined): string | undefined {
@@ -66,7 +54,7 @@ function scheduleBrowserCallbackUrlCleanup() {
 }
 
 function clearCallbackRouteParams() {
-  router.setParams({ code: undefined, token_hash: undefined, type: undefined, invitation: undefined, '#': undefined });
+  router.setParams({ code: undefined, token_hash: undefined, type: undefined, invitation: undefined, ...(Platform.OS !== 'web' ? { '#': undefined } : {}) });
   scheduleBrowserCallbackUrlCleanup();
 }
 
@@ -75,7 +63,7 @@ function clearCodeFromUrl() {
 }
 
 function clearInvitationFragment(hasAuthParam: boolean) {
-  router.setParams({ invitation: undefined, '#': undefined });
+  router.setParams({ invitation: undefined, ...(Platform.OS !== 'web' ? { '#': undefined } : {}) });
   if (!hasAuthParam) scheduleBrowserCallbackUrlCleanup();
 }
 
@@ -100,14 +88,15 @@ async function readInvitationErrorDetails(error: unknown): Promise<{ code?: unkn
 }
 
 let bookshelfRedirectTimer: ReturnType<typeof setTimeout> | undefined;
-let callbackStatusAfterCodeClear: CallbackStatus | undefined;
+// Preserve a plain sign-in result if clearing callback params remounts this screen.
+let nonInvitationStatusAfterCodeClear: 'complete' | 'error' | undefined;
 
 function scheduleBookshelfRedirect() {
   if (bookshelfRedirectTimer) clearTimeout(bookshelfRedirectTimer);
   bookshelfRedirectTimer = setTimeout(() => {
     bookshelfRedirectTimer = undefined;
+    nonInvitationStatusAfterCodeClear = undefined;
     clearBrowserCodeParam();
-    callbackStatusAfterCodeClear = undefined;
     router.replace('/');
   }, 300);
 }
@@ -128,52 +117,116 @@ export default function AuthCallbackScreen() {
   const tokenHash = firstParam(tokenHashParam);
   const verificationType = firstParam(typeParam);
   const linkingUrl = Linking.useURL();
-  const routeFragment = firstParam(params['#']);
-  const platformFragment = Platform.OS === 'web'
-    ? typeof window === 'undefined' ? undefined : window.location.hash
-    : fragmentFromUrl(linkingUrl);
-  const incomingInvitationToken = parseInvitationFragment(routeFragment) ?? parseInvitationFragment(platformFragment);
-  const hasInvitationFragment = routeFragment !== undefined || Boolean(platformFragment);
+  const webInvitationCapture = useSyncExternalStore(
+    subscribeToWebInvitationCapture,
+    getWebInvitationCaptureSnapshot,
+    getWebInvitationCaptureSnapshot,
+  );
+  const platformFragment = Platform.OS === 'web' ? undefined : fragmentFromUrl(linkingUrl);
+  const routeFragment = Platform.OS !== 'web' ? firstParam(params['#']) : undefined;
+  const incomingInvitationToken = Platform.OS === 'web'
+    ? webInvitationCapture.token
+    : parseInvitationFragment(platformFragment) ?? parseInvitationFragment(routeFragment);
+  const hasInvitationFragment = Platform.OS === 'web'
+    ? webInvitationCapture.sequence > 0
+    : Boolean(platformFragment || routeFragment);
   const routeParamsSnapshot = JSON.stringify(params);
+  const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
+  const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined || typeParam !== undefined;
+  const priorNonInvitationStatus = !hasAuthParam && !incomingInvitationToken
+    ? nonInvitationStatusAfterCodeClear
+    : undefined;
   const [invitationToken, setInvitationToken] = useState(incomingInvitationToken);
   const invitationTokenRef = useRef(incomingInvitationToken);
   const tokenCaptureDoneRef = useRef(Boolean(incomingInvitationToken));
   const pendingInvitationSavedRef = useRef(false);
-  const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined || typeParam !== undefined;
+  const authCallbackHandledRef = useRef(false);
   const [exchangeStatus, setExchangeStatus] = useState<CallbackStatus>(() =>
-    code || tokenHash ? 'loading' : invitationToken ? 'loading' : callbackStatusAfterCodeClear ?? 'error');
+    invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(incomingInvitationToken)) === 'unavailable'
+      ? 'readers-unavailable'
+      : hasAuthParam ? 'loading' : priorNonInvitationStatus ?? 'loading');
   const [email, setEmail] = useState('');
   const [signInError, setSignInError] = useState('');
   const [sendingSignInLink, setSendingSignInLink] = useState(false);
   const [declineConfirmation, setDeclineConfirmation] = useState(false);
   const status = exchangeStatus;
+  const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
+  const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
 
   useEffect(() => {
+    latestWebCaptureSequenceRef.current = webInvitationCapture.sequence;
+  }, [webInvitationCapture.sequence]);
+
+  useEffect(() => () => {
+    clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || webInvitationCapture.sequence === previousWebCaptureSequenceRef.current) return;
+    previousWebCaptureSequenceRef.current = webInvitationCapture.sequence;
+    tokenCaptureDoneRef.current = false;
+    pendingInvitationSavedRef.current = false;
+    authCallbackHandledRef.current = false;
+    nonInvitationStatusAfterCodeClear = undefined;
+    if (bookshelfRedirectTimer) clearTimeout(bookshelfRedirectTimer);
+    bookshelfRedirectTimer = undefined;
+    setSignInError('');
+    setDeclineConfirmation(false);
+  }, [webInvitationCapture.sequence]);
+
+  useEffect(() => {
+    if (incomingInvitationToken) nonInvitationStatusAfterCodeClear = undefined;
     if (incomingInvitationToken && !tokenCaptureDoneRef.current) {
       tokenCaptureDoneRef.current = true;
       invitationTokenRef.current = incomingInvitationToken;
       setInvitationToken(incomingInvitationToken);
       setExchangeStatus('loading');
     }
-    if (invitationTokenRef.current && !pendingInvitationSavedRef.current) {
+    if (incomingInvitationToken && !pendingInvitationSavedRef.current) {
       pendingInvitationSavedRef.current = true;
-      void savePendingInvitation(invitationTokenRef.current, getPendingInvitationStorage()).catch(() => {
+      const storage = getPendingInvitationStorage();
+      const saveOrClear = readersEnabled
+        ? savePendingInvitation(incomingInvitationToken, storage)
+        : clearPendingInvitation(storage);
+      void saveOrClear.catch(() => {
         pendingInvitationSavedRef.current = false;
       });
     }
-    if (hasInvitationFragment || invitationParam !== undefined) {
-      // Keep the capability in memory and pending storage. Strip it with router replace semantics.
+    if (invitationParam !== undefined || (Platform.OS !== 'web' && hasInvitationFragment)) {
       clearInvitationFragment(hasAuthParam);
     } else if (tokenCaptureDoneRef.current && !hasAuthParam) {
-      // Expo Router can rewrite the URL after setParams; clean it again after each route-state update.
       scheduleBrowserCallbackUrlCleanup();
     }
-  }, [hasAuthParam, hasInvitationFragment, incomingInvitationToken, invitationParam, routeParamsSnapshot]);
+  }, [hasAuthParam, hasInvitationFragment, incomingInvitationToken, invitationParam, readersEnabled, routeParamsSnapshot, webInvitationCapture.sequence]);
 
   useEffect(() => {
-    if (hasAuthParam || !invitationToken) return;
+    if (hasAuthParam || authCallbackHandledRef.current) return;
     let active = true;
     void (async () => {
+      let activeInvitationToken = invitationTokenRef.current;
+      if (!activeInvitationToken) {
+        try {
+          activeInvitationToken = await loadPendingInvitation(getPendingInvitationStorage());
+        } catch {
+          activeInvitationToken = undefined;
+        }
+        if (!active) return;
+        if (activeInvitationToken) {
+          nonInvitationStatusAfterCodeClear = undefined;
+          invitationTokenRef.current = activeInvitationToken;
+          setInvitationToken(activeInvitationToken);
+          setExchangeStatus('loading');
+        }
+      }
+      if (!activeInvitationToken) {
+        if (active && !priorNonInvitationStatus) setExchangeStatus('error');
+        return;
+      }
+      if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, true) === 'unavailable') {
+        await clearStoredPendingInvitation();
+        if (active) setExchangeStatus('readers-unavailable');
+        return;
+      }
       try {
         const client = await getSupabaseClient();
         const { data, error } = await client.auth.getSession();
@@ -197,10 +250,11 @@ export default function AuthCallbackScreen() {
       }
     })();
     return () => { active = false; };
-  }, [hasAuthParam, invitationToken]);
+  }, [hasAuthParam, incomingInvitationToken, priorNonInvitationStatus, webInvitationCapture.sequence]);
 
   useEffect(() => {
     if (!hasAuthParam) return;
+    authCallbackHandledRef.current = true;
     let active = true;
     let authenticated = false;
 
@@ -214,15 +268,24 @@ export default function AuthCallbackScreen() {
         }
         if (!active) return;
         if (activeInvitationToken) {
+          nonInvitationStatusAfterCodeClear = undefined;
           invitationTokenRef.current = activeInvitationToken;
           setInvitationToken(activeInvitationToken);
         }
       }
 
+      if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(activeInvitationToken)) === 'unavailable') {
+        await clearStoredPendingInvitation();
+        if (active) {
+          setExchangeStatus('readers-unavailable');
+          clearCodeFromUrl();
+        }
+        return;
+      }
+
       if (!code && (!tokenHash || (verificationType !== 'invite' && verificationType !== 'magiclink'))) {
-        // setParams does not remount this screen, so update state as well as the module fallback.
         const malformedStatus: CallbackStatus = activeInvitationToken ? 'invite-signin' : 'error';
-        callbackStatusAfterCodeClear = malformedStatus;
+        if (!activeInvitationToken) nonInvitationStatusAfterCodeClear = 'error';
         setExchangeStatus(malformedStatus);
         clearCodeFromUrl();
         return;
@@ -238,13 +301,12 @@ export default function AuthCallbackScreen() {
         if (!active) return;
 
         if (activeInvitationToken) {
-          callbackStatusAfterCodeClear = 'invitation-confirm';
           setExchangeStatus('invitation-confirm');
           clearCodeFromUrl();
           return;
         }
 
-        callbackStatusAfterCodeClear = 'complete';
+        nonInvitationStatusAfterCodeClear = 'complete';
         setExchangeStatus('complete');
         scheduleBookshelfRedirect();
         clearCodeFromUrl();
@@ -253,7 +315,7 @@ export default function AuthCallbackScreen() {
           const nextStatus: CallbackStatus = activeInvitationToken
             ? authenticated ? 'accept-error' : 'invite-signin'
             : 'error';
-          callbackStatusAfterCodeClear = nextStatus;
+          if (!activeInvitationToken) nonInvitationStatusAfterCodeClear = 'error';
           setExchangeStatus(nextStatus);
           clearCodeFromUrl();
         }
@@ -263,9 +325,10 @@ export default function AuthCallbackScreen() {
     return () => {
       active = false;
     };
-  }, [code, hasAuthParam, tokenHash, verificationType]);
+  }, [code, hasAuthParam, tokenHash, verificationType, webInvitationCapture.sequence]);
 
   async function sendSignInLink() {
+    if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
     const normalizedEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       setSignInError('Enter a valid email address.');
@@ -298,10 +361,10 @@ export default function AuthCallbackScreen() {
   }
 
   async function switchAccount() {
+    if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
     try {
       const client = await getSupabaseClient();
       await client.auth.signOut();
-      await clearStoredPendingInvitation();
       setExchangeStatus('invite-signin');
     } catch {
       setSignInError('Sign out before continuing with the invited email address.');
@@ -309,7 +372,7 @@ export default function AuthCallbackScreen() {
   }
 
   async function acceptInvitation() {
-    if (!invitationToken || sendingSignInLink) return;
+    if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled' || !invitationToken || sendingSignInLink) return;
     setSendingSignInLink(true);
     setSignInError('');
     try {
@@ -319,8 +382,8 @@ export default function AuthCallbackScreen() {
       });
       if (error) {
         const details = await readInvitationErrorDetails(error);
+        await clearPendingInvitationForResult(details.code);
         if (details.code === 'INVITATION_UNAVAILABLE') {
-          await clearStoredPendingInvitation();
           setExchangeStatus('expired-invitation');
           clearCodeFromUrl();
           return;
@@ -332,8 +395,7 @@ export default function AuthCallbackScreen() {
         }
         throw error;
       }
-      await clearStoredPendingInvitation();
-      callbackStatusAfterCodeClear = 'complete';
+      await clearPendingInvitationForResult('accepted');
       setExchangeStatus('complete');
       scheduleBookshelfRedirect();
       clearCodeFromUrl();
@@ -346,7 +408,7 @@ export default function AuthCallbackScreen() {
   }
 
   async function declineInvitation() {
-    if (!invitationToken || sendingSignInLink) return;
+    if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled' || !invitationToken || sendingSignInLink) return;
     setSendingSignInLink(true);
     setSignInError('');
     try {
@@ -355,15 +417,15 @@ export default function AuthCallbackScreen() {
         body: { action: 'decline', token: invitationToken },
       });
       if (error) throw error;
-      await clearStoredPendingInvitation();
+      await clearPendingInvitationForResult('declined');
       setExchangeStatus('declined-invitation');
-      callbackStatusAfterCodeClear = 'declined-invitation';
       clearCodeFromUrl();
     } catch (cause) {
       const details = await readInvitationErrorDetails(cause);
       clearCodeFromUrl();
-      if (declineFailureMapsToExpiredInvitation(details.code, details.message)) {
-        await clearStoredPendingInvitation();
+      const unavailable = declineFailureMapsToExpiredInvitation(details.code, details.message);
+      await clearPendingInvitationForResult(unavailable ? 'INVITATION_UNAVAILABLE' : details.code);
+      if (unavailable) {
         setExchangeStatus('expired-invitation');
         setSignInError('');
         return;
@@ -372,6 +434,19 @@ export default function AuthCallbackScreen() {
     } finally {
       setSendingSignInLink(false);
     }
+  }
+
+  if (status === 'readers-unavailable') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ThemedView type="backgroundElement" style={styles.card}>
+          <ThemedText accessibilityLiveRegion="polite" style={styles.status}>Readers aren&apos;t available yet.</ThemedText>
+          <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
+            <ThemedText style={styles.buttonText}>Return to Bookshelf</ThemedText>
+          </Pressable>
+        </ThemedView>
+      </SafeAreaView>
+    );
   }
 
   return (
@@ -494,7 +569,7 @@ export default function AuthCallbackScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              callbackStatusAfterCodeClear = undefined;
+              nonInvitationStatusAfterCodeClear = undefined;
               router.replace('/');
             }}
             style={styles.button}>

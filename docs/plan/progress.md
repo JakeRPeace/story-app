@@ -1,5 +1,56 @@
 # Progress tracker
 
+## Reader invitation hardening before real recipients — draft PR #75
+
+- **Status:** In progress, draft.
+- **Result:**
+  - Migration 0015 adds rolling limits, a pseudonymous HMAC send ledger,
+    cooldowns, provider-failure refunds, and retention purge logic.
+  - The handler adds stable idempotency, 429 handling, keyed recipient HMACs,
+    allowlist enforcement, and uncertain delivery handling.
+  - The app fixes callback/token handling, notices, and the Readers feature flag.
+  - Docs record recipient gates, provider status, and operations.
+- **Review fixes (2026-10-27, Freya/Beatrix/Eiko round):** keyed HMAC recipient key
+  (`READER_INVITATION_RECIPIENT_HMAC_KEY`, fails closed); refunds only on a definite provider 4xx
+  `not_sent` (never timeout/408/409/5xx); new staged batch after 3 sends; Bookshelf cap counted from
+  the ledger; fifth gate (schedule `purge_closed_reader_invitations`); web invitation token captured
+  and stripped in the app entry module before Expo Router reads the URL (never written back to URL or
+  history; `?token=` stripped and ignored); native `#` fallback kept; legacy rows without an HMAC
+  get a permanent "can't be resent" response; pending invitation storage cleared at app start
+  (narrowed in recheck round 2, below).
+- **Validation (local, 2026-10-27, synthetic example.com/example.net/resend.dev data only, nothing against hosted Supabase):**
+  Docker RLS suite passed (every SQL file PASS, plus the parallel advisory-lock check
+  `reader-invitations-parallel: PASS`; RLS forced on all 13 public tables). Deno function tests 98/98;
+  `deno check` on all Function TS; `tsc --noEmit`; `expo lint --max-warnings 0`; `pnpm run test:sweep`;
+  dev-login and prototype checks; web export probes with the Readers flag on and off (no token in the
+  URL, history state, or storage); `git diff --check`. dist/ untouched. Gmail dot-folding has no
+  automated test (synthetic-address rule).
+- **Recheck round 2 (2026-10-28, Freya N1 + Eiko should-fix):** the web invitation capture is split into
+  `web-invitation-capture.web.ts` (real code, every `window`/`location`/`history`/`addEventListener`/`localStorage`
+  access guarded and all init inside `try`) and a side-effect-free native no-op `web-invitation-capture.ts` with the
+  same exports, which fixes the native launch crash (`global.window = global` in React Native). App start now clears only
+  malformed, invalid or expired pending invitations, so a cross-tab load of `/` or Back/Forward keeps a valid one (fixes
+  the regression where Forward showed "We couldn't complete this sign-in link"). Sign-out (Supabase and local providers)
+  clears the pending invitation, as do accept, decline and unavailable/wrong-email results. Entries have a 1-hour expiry;
+  expired ones are rejected on read and deleted at the next start or read (no background deletion). Tests added for an
+  explicit empty `READER_INVITATION_RECIPIENT_HMAC_KEY` (fails closed), `window = {}` and `window = globalThis` without
+  location/addEventListener; lookalike test address is now `x@resend.dev.example.net`. Native check: Android and iOS
+  `expo export` bundles contain the no-op and no `hashchange`/`popstate` listener code, and a Node harness running the
+  bundle entry with an RN-like global (`window = globalThis`, no location) boots it without throwing. No device or
+  simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths, behavioral (non-source-text)
+  sign-out tests, and a real-navigation Back/Forward test script (covered for now by a local Playwright probe).
+- **Recheck round 2, Beatrix items (2026-10-28):** the legacy no-HMAC resend 409 copy now depends on status (pending:
+  "Cancel it and send a new invitation."; expired/declined, which have no Cancel button: "Send a new invitation."), tested
+  per status. The flag-off "Readers aren't available yet." callback screen has an accessible "Return to Bookshelf" button.
+  Deferred and documented only: a legacy `?token=` URL still reaches the static host (and its logs) before the client strips it.
+- **Remaining:** Before real recipients, configure the server allowlist; deploy
+  and verify this branch's rate limits; complete A-08 processor sign-off (the
+  Resend entry is with Garnet); schedule `purge_closed_reader_invitations`;
+  and obtain counsel sign-off. Provider choice
+  remains pending with Jake. The purge schedule is not enabled, and 30-day
+  retention is pending Garnet's A-08. TODO: "PRD copy (§9.7, §10.4, 'already
+  waiting' copy) is out of scope here — TODO follow-up".
+
 ## Agent team review and merge flow — PR #72
 
 - **Status:** Done (merged) — [PR #72](https://github.com/ali-peace/story-app/pull/72), merged 2026-10-23 at `66fafa9`.
@@ -16,12 +67,12 @@
   management and acceptance UI; SQL and Edge Function tests; docs reconciliation.
   Migration 0014 also fixes the ambiguous `expires_at` reference in
   `create_reader_invitation` and requires an active Parent membership on every
-  requested Bookshelf. The migration is unmerged and has not been applied to a
-  hosted database. A resend rotates the active token only after delivery and
-  finalization. A `not_sent` result, including provider 429, discards the staged
-  link and leaves the old link usable. If delivery succeeds but finalization
-  fails, finalization is retried once and the staged link is kept; both links
-  work, and a later resend reuses the same staged link.
+  requested Bookshelf. The migration is on master; hosted migration and function
+  rollout have not been verified. A resend rotates the active token only after
+  delivery and finalization. A `not_sent` result, including provider 429,
+  discards the staged link and leaves the old link usable. If delivery succeeds
+  but finalization fails, finalization is retried once and the staged link is
+  kept; both links work, and a later resend reuses the same staged link.
 - **Validation (local, 2026-10-23, synthetic data only, nothing run against hosted Supabase):**
   - `scripts/test-supabase-rls-docker.sh`: migrations 0001–0014 applied; all 10
     SQL suites passed (migration-0010-idempotent, parent-setup,
@@ -58,11 +109,9 @@
     type-checks every function in the apps/app checks job.
   - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
     `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
-- **Remaining:** hosted migration/function deployment and secrets, Auth SMTP
-  and Resend configuration, end-to-end email delivery and acceptance,
-  physical-device checks. Resend is a new data processor; Freya's privacy
-  review is pending. Real invitation addresses stay blocked until that review,
-  invitation retention/erasure decisions and processor terms are complete.
+- **Remaining:** Reader invitations are on master; complete the five gates in
+  [current state](current-state.md) before real recipients, and review the open
+  draft PR #75 for reader invitation hardening.
 
 ### Privacy/QA follow-ups (second commit on draft PR #71)
 

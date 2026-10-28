@@ -151,6 +151,8 @@ while IFS= read -r suite; do
   printf '%s: PASS\n' "${suite##*/}"
 done < <(list_sql_suites)
 
+"$repo_root/scripts/test-reader-invitations-parallel.sh" "$container_name"
+
 docker exec "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -c "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY relname"
 

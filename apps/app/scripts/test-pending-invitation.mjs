@@ -20,6 +20,7 @@ try {
     loadPendingInvitation,
     parseInvitationFragment,
     savePendingInvitation,
+    shouldClearPendingInvitation,
   } = await import(pathToFileURL(modulePath));
 
   const token = 'Abcdefghijklmnopqrstuvwxyz_1234567890-';
@@ -28,19 +29,25 @@ try {
   assert.equal(parseInvitationFragment('source=email'), undefined, 'requires a token fragment parameter');
   assert.equal(parseInvitationFragment(undefined), undefined, 'accepts a missing fragment');
   assert.equal(parseInvitationFragment(`?invitation=${token}`), undefined, 'does not parse a query-string invitation value');
+  assert.equal(parseInvitationFragment(`?token=${token}`), undefined, 'does not parse a query-string token');
   assert.equal(parseInvitationFragment(`#token=${'a'.repeat(19)}`), undefined, 'rejects short tokens');
   assert.equal(parseInvitationFragment(`#token=${'a'.repeat(201)}`), undefined, 'rejects long tokens');
   assert.equal(parseInvitationFragment('#token=abcdefghijklmnopqr!'), undefined, 'rejects characters outside base64url');
 
   assert.equal(
-    cleanCallbackUrl('https://app.example.com/auth/callback?code=fake-code&token_hash=fake-hash&type=invite&invitation=fake-invitation&source=email&next=%2Fbookshelf#token=fake-token'),
+    cleanCallbackUrl('https://app.example.com/auth/callback?code=fake-code&token_hash=fake-hash&type=invite&invitation=fake-invitation&token=fake-token&source=email&next=%2Fbookshelf#token=fake-token'),
     '/auth/callback?source=email&next=%2Fbookshelf',
-    'cleans credentials and fragments while keeping unrelated query parameters',
+    'cleans credentials, token query params, and fragments while keeping unrelated query parameters',
   );
   assert.equal(cleanCallbackUrl('/auth/callback#token=fake-token'), '/auth/callback', 'cleans callback fragment-only URLs');
   assert.equal(declineFailureMapsToExpiredInvitation('INVITATION_UNAVAILABLE', ''), true, 'maps unavailable invitation codes to expiry');
   assert.equal(declineFailureMapsToExpiredInvitation(undefined, 'This invitation link has expired.'), true, 'maps an expired-link message to expiry');
   assert.equal(declineFailureMapsToExpiredInvitation(undefined, 'The invitation could not be declined.'), false, 'leaves unrelated decline errors generic');
+  assert.equal(shouldClearPendingInvitation('EMAIL_MISMATCH'), true, 'clears the stored token after a wrong-email result (sendSignInLink re-saves it)');
+  assert.equal(shouldClearPendingInvitation('accepted'), true, 'clears after successful acceptance');
+  assert.equal(shouldClearPendingInvitation('declined'), true, 'clears after successful decline');
+  assert.equal(shouldClearPendingInvitation('INVITATION_UNAVAILABLE'), true, 'clears after an unavailable invitation result');
+  assert.equal(shouldClearPendingInvitation('NETWORK_ERROR'), false, 'keeps the token after unrelated failures');
 
   const values = new Map();
   const storage = {
@@ -56,7 +63,7 @@ try {
     expiresAt: 1_000 + 60 * 60 * 1000,
   });
 
-  assert.equal(await loadPendingInvitation(storage, 1_000 + 60 * 60 * 1000), undefined, 'ignores an expired invitation');
+  assert.equal(await loadPendingInvitation(storage, 1_000 + 60 * 60 * 1000 + 1), undefined, 'ignores an invitation past its one-hour TTL');
   assert.equal(values.size, 0, 'deletes an expired invitation');
 
   values.set('family-story.pending-invitation', '{not-json');
@@ -68,7 +75,22 @@ try {
   assert.equal(values.size, 0, 'clear removes the saved invitation');
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  const readersUnavailableBranch = callbackSource.split("if (status === 'readers-unavailable') {")[1]?.split('\n  return (')[0];
+  assert.match(readersUnavailableBranch ?? '', /<Pressable\s+accessibilityRole="button"[^>]*onPress=\{\(\) => router\.replace\('\/'\)\}[^>]*>[\s\S]*?Return to Bookshelf[\s\S]*?<\/Pressable>/, 'readers-unavailable offers an accessible return to Bookshelf button');
+  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.web.ts', import.meta.url), 'utf8');
+  const providerSource = await readFile(new URL('../src/auth/supabase-auth-provider.tsx', import.meta.url), 'utf8');
+  const localProviderSource = await readFile(new URL('../src/auth/auth-provider.tsx', import.meta.url), 'utf8');
+  assert.match(callbackSource, /import \{ getPendingInvitationStorage \} from '@\/auth\/pending-invitation-storage'/, 'callback uses shared invitation storage');
+  assert.match(providerSource, /client\.auth\.signOut\(\)[\s\S]*?if \(error\) throw[\s\S]*?clearPendingInvitation\(getPendingInvitationStorage\(\)\)/, 'successful Supabase sign-out clears pending storage');
+  assert.match(localProviderSource, /signOut: async \(\) => \{[\s\S]*?clearPendingInvitation\(getPendingInvitationStorage\(\)\)/, 'local sign-out clears pending storage');
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
+  assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
+  assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');
+  assert.equal(/params\.token(?!_hash)/.test(callbackSource), false, 'does not read an invitation token from query params');
+  assert.match(callbackSource, /useSyncExternalStore\(/, 'subscribes to captures so a reopened link restarts the invitation flow');
+  assert.match(captureSource, /replaceState\(window\.history\.state, '', `\$\{url\.pathname\}\$\{url\.search\}`\)/, 'strips the web fragment while retaining auth query params');
+  assert.match(captureSource, /addEventListener\('hashchange'/, 'captures same-document fragment navigation');
+  assert.match(captureSource, /addEventListener\('popstate'/, 'captures browser history navigation');
   assert.match(callbackSource, /options:\s*\{\s*emailRedirectTo:\s*callback,\s*shouldCreateUser:\s*true/s, 'uses the plain callback URL as emailRedirectTo');
   assert.equal((callbackSource.match(/body:\s*\{\s*action:\s*'(?:accept|decline)',\s*token:\s*invitationToken/g) ?? []).length, 2, 'sends the token in accept and decline request bodies');
 

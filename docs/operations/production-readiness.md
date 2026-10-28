@@ -15,8 +15,8 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 |---|---|---|
 | Local app | Locked install, typecheck, strict lint, export, sweep, dev-login stripping, browser smoke | [Local baseline](../testing/local-baseline-2026-10-17.md); passed with runtime caveat. |
 | Database security | All current migrations and SQL suites, including Storage, deletion, picker, and owner-only title tests | Local Docker run on draft PR #71 branch (2026-10-22): migrations 0001–0014 applied in order and all SQL suites passed. Not hosted proof. |
-| Hosted schema | Actual history/schema reconciled through `0013_mux_finalization.sql` on master, plus `0014_reader_invitations.sql` (Reader invitations, draft PR #71) once merged; reviewed dry run | Not verified. |
-| Reader invitations | Hosted Auth requires email confirmation; exact hosted web and native callback URLs; recipient allowlist, allowed project ref, and stable token-encryption key configured | Not verified. Acceptance trusts `email_confirmed_at` to match the invited address. |
+| Hosted schema | Actual history/schema reconciled through `0014_reader_invitations.sql` on master (PR #71), plus `0015_reader_invitation_limits.sql` (draft PR #75) once merged; reviewed dry run | Not verified. |
+| Reader invitations | Hosted Auth requires email confirmation; exact hosted web and native callback URLs; recipient allowlist, allowed project ref, stable token-encryption and recipient-HMAC keys, and scheduled closed-invitation purge configured | Not verified. Acceptance trusts `email_confirmed_at` to match the invited address. |
 | Hosted media | Authorized cross-session sample publication/playback; denied other-family access; safe retry | Not verified. |
 | Cleanup | Deployed handler, configured secret names, 15-minute sweep, retry/abandonment alert, due-time purge | Not verified. |
 | Native auth/links | Physical-device session persistence, sign-out, cold/warm callbacks; correct platform associations | Not verified; Apple Team ID/AASA remains deferred. |
@@ -26,14 +26,19 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 | Privacy | Freya/counsel/A-08, processor terms, US region, written deletion/backup windows, request rehearsal | Not complete; see [privacy runbook](privacy-requests.md). |
 | Release/incident | Named owners, support inbox, alert routing, rollback and rotation rehearsal | Not complete; see [release runbook](release-and-incident.md). |
 
+Real recipients remain blocked until all five gates are met: (1) configure the
+server-side recipient allowlist; (2) deploy and verify the rate limits in this
+branch; (3) complete A-08 processor sign-off — the Resend entry is with Garnet;
+(4) schedule `purge_closed_reader_invitations`; and (5) counsel sign-off.
+
 ## Synthetic hosted verification sequence
 
 1. Confirm the intended project and US region through authorized tooling.
    Read actual migration history and compare schema before repairing history.
    Do not assume a dated handoff's expected migration list still applies.
-2. Compare history against every migration through `0013_mux_finalization.sql`
-   on master, plus `0014_reader_invitations.sql` (Reader invitations, draft PR
-   #71) once merged. In particular, check 0008 deletion, 0009 multi-Bookshelf
+2. Compare history against every migration through `0014_reader_invitations.sql`
+   on master (PR #71), plus `0015_reader_invitation_limits.sql` (draft PR #75)
+   once merged. In particular, check 0008 deletion, 0009 multi-Bookshelf
    publication, 0010 direct-insert lockdown/note-column removal, 0011 Parent
    recording, 0012 Parent setup, and 0013 Mux finalization. Review
    `db push --dry-run`; apply only the reviewed missing migrations. Never reset
@@ -53,7 +58,14 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
    Configure `READER_INVITATION_RECIPIENT_ALLOWLIST` as `*@resend.dev` plus
    named team test inboxes (configured privately), set
    `READER_INVITATION_ALLOWED_PROJECT_REFS` to the hosted project ref, and
-   provision a stable `READER_INVITATION_TOKEN_ENCRYPTION_KEY`.
+   provision stable `READER_INVITATION_TOKEN_ENCRYPTION_KEY` and
+   `READER_INVITATION_RECIPIENT_HMAC_KEY` secrets. Generate the HMAC key with
+   `openssl rand -hex 32`; keep it secret and stable because rotation resets
+   recipient rate-limit history. After A-08 confirms the retention period and
+   migration 0015 is applied, schedule `purge_closed_reader_invitations` with
+   `pg_cron` using the example in migration 0015 and verify the job is present
+   exactly once. Complete this before real recipients. Its 48-hour ledger
+   retention covers the 24-hour rate-limit window.
 5. Provision synthetic sessions using authorized test tooling. Hosted preview
    uploads accept **Use sample clip** only; camera recordings stay local.
    Publish to two active Reader Bookshelves; retry without duplicate media or

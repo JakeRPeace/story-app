@@ -1,22 +1,25 @@
 # Current state
 
-**Snapshot:** 2026-10-22, `origin/master` at `bb1927451807ccfb47d5c6ab8aa1d076ac8d9730` (PR #70 merge; no later merges).
+**Snapshot:** 2026-10-23, `origin/master` at `66fafa99d9cbed1d0b4984d9642137899a34792b` (PR #72 merge).
 
 This describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
 
-**Open draft PR #71 (2026-10-22):** Reader invitations (migration 0014,
-reader-invitations Edge Function, Readers management/acceptance UI) are in open
-draft PR #71, not on master. Local validation results for draft PR #71 are
-recorded in [progress](progress.md).
-Hosted deployment, provider configuration (Resend, Auth SMTP), email delivery
-and hosted acceptance remain unverified. Resend is a new data processor; Freya's
-privacy review is pending. Real invitation addresses stay blocked until that
-review, invitation retention/erasure decisions and processor terms are complete.
+Reader invitations (migration 0014, the `reader-invitations` Edge Function, and
+Readers management/acceptance UI) are on master from PR #71, merged 2026-10-23
+at `d7fc92c`. This hardening is in an open draft PR (reader invitation
+hardening) #75. Real recipients remain blocked until all five gates are met:
+(1) configure the server-side recipient allowlist; (2) deploy and verify the
+rate limits in this branch; (3) complete A-08 processor sign-off — the Resend
+entry is with Garnet; (4) schedule `purge_closed_reader_invitations`; and
+(5) counsel sign-off. Provider choice remains pending with Jake. Real
+test-inbox addresses belong only in the server allowlist
+environment setting (the Edge Function secret), never in the repository, docs,
+or tests.
 
 ## Merged
 
-Merged PRs on master include #2–#7 and #17–#70 (#8–#16 are issues, not PRs).
+Merged PRs on master include #2–#7 and #17–#72 (#8–#16 are issues, not PRs).
 Recent implementation beyond the previous PR #63 snapshot:
 
 - **#51:** Your Library → Bookshelf → Story navigation, optional owner-edited
@@ -44,6 +47,9 @@ Recent implementation beyond the previous PR #63 snapshot:
   not persisted or sent; book selection is fixture-backed and session-only.
 - **#67–#68:** documentation coverage and Expo validation command guidance.
 - **#69–#70:** read-only Moguo status tracking and Zidane/FFIX team guidance.
+- **#71:** Reader invitation persistence/lifecycle, invitation email, and Readers
+  management/acceptance UI.
+- **#72:** agent team review and merge workflow.
 - **#48, #52, #56–#58, #60:** related product decisions and planning updates.
 
 Earlier milestones:
@@ -67,15 +73,15 @@ not been verified from this worktree. The preview accepts only the bundled
 sample clip as a single MP4; camera recordings and segmented Stories stay on
 the device. PR #63 has merged Mux webhook finalization and signed playback into
 master, but the hosted project's migration and function state has not been
-verified. Migrations 0011–0013 are on master: 0011 Parent recording, 0012
-Parent setup, and 0013 Mux finalization. A merge does not establish hosted
-rollout.
+verified. Migrations 0011–0014 are on master: 0011 Parent recording, 0012
+Parent setup, 0013 Mux finalization, and 0014 Reader invitations. A merge does
+not establish hosted rollout.
 
 ## Next work
 
 Next planned work (unblocking most first):
 
-1. Verify hosted migration history through 0013, run the SQL/RLS suites, deploy
+1. Verify hosted migration history through 0014, run the SQL/RLS suites, deploy
    the Mux functions, configure secrets, and complete a synthetic cross-session
    upload/playback smoke check. See the
    [Supabase handoff](../../supabase/README.md).
@@ -83,9 +89,9 @@ Next planned work (unblocking most first):
    verify iOS backup exclusion, test interrupted media promotion, and measure
    recording limits. Checksums are implemented; device evidence is still
    required.
-3. Finish Reader invitations/management (10): draft PR #71 is open and
-   unmerged; complete review and database validation, then configure and verify
-   hosted email delivery and acceptance. Complete Open Library
+3. Reader invitations/management (10) are on master. Complete the five gates
+   above before real recipients and review the open draft PR #75 for reader
+   invitation hardening. Complete Open Library
    public-domain eligibility and persist Book/Personal Story selection (11),
    then finish remaining sharing,
    deletion/recovery and notification journeys (12), including Recently
@@ -98,8 +104,8 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 ## Current limits and gates
 
 - The internal preview can use Supabase; production EAS configuration keeps the
-  hosted gate closed. All current test content is synthetic. Migrations 0011–0013
-  are on master; `0014_reader_invitations.sql` is in draft PR #71.
+  hosted gate closed. All current test content is synthetic. Migrations 0011–0014
+  are on master; invitation hardening is in open draft PR #75.
   Hosted migration history and function deployments have not been verified. A
   merged PR is not evidence of hosted rollout.
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.

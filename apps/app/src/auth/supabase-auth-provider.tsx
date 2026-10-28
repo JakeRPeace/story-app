@@ -4,6 +4,8 @@ import { AppState, type AppStateStatus } from 'react-native';
 import type { Session as SupabaseSession, SupabaseClient } from '@supabase/supabase-js';
 
 import { AuthContext } from '@/auth/auth-context';
+import { clearPendingInvitation } from '@/auth/pending-invitation';
+import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
 import { getSupabaseClient } from '@/data/supabase-client';
@@ -187,6 +189,11 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         const client = await getSupabaseClient();
         const { error } = await client.auth.signOut();
         if (error) throw new Error('Sign-out could not be completed');
+        try {
+          await clearPendingInvitation(getPendingInvitationStorage());
+        } catch {
+          // Sign-out succeeds even if local cleanup is unavailable.
+        }
         setSession(null);
         setAuthLoadError(false);
         setStatus('signed-out');

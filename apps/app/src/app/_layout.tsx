@@ -13,7 +13,7 @@ import {
 import { useFonts } from 'expo-font';
 import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
@@ -22,6 +22,7 @@ import { useAuth, AuthProvider } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { FontFamily, Palette } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
+import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -95,9 +96,22 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
 }
 
 export default function RootLayout() {
+  const webInvitationCapture = useSyncExternalStore(
+    subscribeToWebInvitationCapture,
+    getWebInvitationCaptureSnapshot,
+    getWebInvitationCaptureSnapshot,
+  );
+
   useEffect(() => {
     void hydrateLocalStories();
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || webInvitationCapture.sequence === 0 || typeof window === 'undefined') return;
+    const pathname = new URL(window.location.href).pathname.replace(/\/+$/, '') || '/';
+    if (pathname !== '/auth/callback') router.replace('/auth/callback');
+  }, [webInvitationCapture.sequence]);
+
   const [loaded, error] = useFonts({
     Lora_400Regular,
     Lora_500Medium,
