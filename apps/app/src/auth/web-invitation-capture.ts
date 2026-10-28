@@ -38,12 +38,7 @@ function captureCurrentInvitation() {
   const hasTokenQuery = url.searchParams.has('token');
   if (!hasFragment && !hasTokenQuery) return;
 
-  const fragmentToken = parseInvitationFragment(url.hash);
-  const queryToken = url.searchParams.get('token');
-  const queryTokenString = queryToken === null
-    ? undefined
-    : new URLSearchParams([['token', queryToken]]).toString();
-  const token = fragmentToken ?? parseInvitationFragment(queryTokenString);
+  const token = parseInvitationFragment(url.hash);
 
   url.hash = '';
   url.searchParams.delete('token');

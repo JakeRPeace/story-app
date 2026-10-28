@@ -263,7 +263,7 @@ begin
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
   -- Rows created before 0015 have no stored HMAC and cannot be safely staged.
   if v_recipient_key_hmac is null then
-    raise exception 'Invitation unavailable' using errcode = '22023';
+    raise exception 'Invitation cannot be resent' using errcode = '22023';
   end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
     'reader-invitation-recipient-hmac:' || v_recipient_key_hmac, 0));
@@ -284,7 +284,7 @@ begin
   for update;
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
   if invite.recipient_key_hmac is null then
-    raise exception 'Invitation unavailable' using errcode = '22023';
+    raise exception 'Invitation cannot be resent' using errcode = '22023';
   end if;
 
   rate_now := clock_timestamp();

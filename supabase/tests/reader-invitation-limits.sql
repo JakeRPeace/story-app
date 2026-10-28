@@ -124,7 +124,7 @@ BEGIN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
   END;
-  IF NOT denied OR failure_message <> 'Invitation unavailable'
+  IF NOT denied OR failure_message <> 'Invitation cannot be resent'
      OR (SELECT staged_token_hash FROM public.reader_invitations WHERE id = legacy_invite) IS NOT NULL THEN
     RAISE EXCEPTION 'A legacy invitation without a stored recipient HMAC must not be staged';
   END IF;

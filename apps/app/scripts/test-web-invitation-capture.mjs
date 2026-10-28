@@ -112,7 +112,7 @@ try {
   const queryCapture = await loadCapture(queryTokenBrowser);
   const queryUrl = new URL(queryTokenBrowser.location.href);
   assert.equal(queryUrl.pathname + queryUrl.search, '/auth/callback?code=c&token_hash=h&type=invite', 'removes only the token query and fragment');
-  assert.deepEqual(queryCapture.getWebInvitationCaptureSnapshot(), { token, sequence: 1 }, 'captures a valid token query');
+  assert.deepEqual(queryCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 }, 'ignores a token query');
 
   const validPending = JSON.stringify({ token, expiresAt: Date.now() + 60_000 });
   const nonCallbackBrowser = makeBrowser('/bookshelf', validPending);

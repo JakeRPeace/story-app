@@ -102,13 +102,15 @@ try {
   assert.match(providerSource, /Linking\.createURL\('\/auth\/callback', \{ isTripleSlashed: true \}\)/);
   assert.match(callbackSource, /exchangeCodeForSession\(code\)/);
   // Auth and invitation params are cleared in place (no extra history entry), then the browser URL is cleaned.
-  assert.match(callbackSource, /router\.setParams\(\{ code: undefined, token_hash: undefined, type: undefined, invitation: undefined \}\)/);
+  assert.match(callbackSource, /router\.setParams\(\{ code: undefined, token_hash: undefined, type: undefined, invitation: undefined,/);
   assert.match(callbackSource, /let nonInvitationStatusAfterCodeClear: 'complete' \| 'error' \| undefined/);
   assert.match(callbackSource, /const priorNonInvitationStatus = !hasAuthParam && !incomingInvitationToken/);
   assert.match(callbackSource, /nonInvitationStatusAfterCodeClear = 'complete'/);
   assert.match(callbackSource, /if \(active && !priorNonInvitationStatus\) setExchangeStatus\('error'\)/);
   assert.match(callbackSource, /replaceState\(window\.history\.state, '', cleanCallbackUrl\(window\.location\.href\)\)/);
-  assert.equal(callbackSource.includes("params['#']"), false, 'does not rely on Expo Router parsing invitation fragments');
+  assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'only native reads the router fragment');
+  assert.match(callbackSource, /parseInvitationFragment\(platformFragment\) \?\? parseInvitationFragment\(routeFragment\)/, 'native falls back to the router fragment');
+  assert.match(callbackSource, /router\.setParams\(\{ invitation: undefined, \.\.\.\(Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}\) \}\)/, 'native clears the router fragment');
   assert.match(callbackSource, /window\.history\.replaceState/);
   assert.match(callbackSource, /setTimeout\(\(\) => \{[\s\S]*?clearBrowserCodeParam\(\);[\s\S]*?router\.replace\('\/'\);[\s\S]*?\}, 300\)/);
 

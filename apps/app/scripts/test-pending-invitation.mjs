@@ -77,8 +77,8 @@ try {
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
   const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.ts', import.meta.url), 'utf8');
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
-  assert.equal(callbackSource.includes("'#': undefined"), false, 'does not set a literal undefined URL fragment');
-  assert.equal(callbackSource.includes("params['#']"), false, 'does not depend on Expo Router exposing the fragment as a route param');
+  assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
+  assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');
   assert.equal(/params\.token(?!_hash)/.test(callbackSource), false, 'does not read an invitation token from query params');
   assert.match(callbackSource, /useSyncExternalStore\(/, 'subscribes to captures so a reopened link restarts the invitation flow');
   assert.match(captureSource, /replaceState\(window\.history\.state, '', `\$\{url\.pathname\}\$\{url\.search\}`\)/, 'strips the web fragment while retaining auth query params');

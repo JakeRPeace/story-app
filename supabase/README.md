@@ -284,13 +284,17 @@ The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` and
 and passed through `index.ts`; an index-level test enforces that passthrough.
 The database stores active invitation token hashes. Staged resend ciphertext is
 AES-GCM encrypted with the invitation id as `additionalData`, and is cleared
-when promoted, declined, cancelled, accepted, or definitively rejected. Keep
-the key stable while a resend is staged.
+when promoted, declined, cancelled, accepted, or expired. A definite provider
+rejection discards ciphertext only for a newly staged batch; for a reused stage
+it releases only the send, retaining ciphertext until promotion, cancellation,
+or expiry. Keep the key stable while a resend is staged.
 
 Invitation links carry the token in the fragment, for example
 `/auth/callback#token=…`. Fragments are not sent to servers or included in
-access logs. Expo Router exposes the fragment as the `#` param on web and
-native; the app keeps the token in memory and short-lived pending storage
+access logs. On web, `apps/app/index.js` loads `src/auth/web-invitation-capture.ts`
+to capture and strip the fragment before Expo Router reads the URL; `?token=`
+is stripped and ignored. Native reads the fragment via `Linking.useURL()`,
+falling back to the router `#` param. The app keeps the token in memory and short-lived pending storage
 (SecureStore on native, localStorage on web, one-hour TTL) across sign-in. It
 sends the token only in the accept/decline request body. `emailRedirectTo` is
 the plain callback URL. The invite link is sent by this function, not by Auth,

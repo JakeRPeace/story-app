@@ -72,7 +72,7 @@ function scheduleBrowserCallbackUrlCleanup() {
 }
 
 function clearCallbackRouteParams() {
-  router.setParams({ code: undefined, token_hash: undefined, type: undefined, invitation: undefined });
+  router.setParams({ code: undefined, token_hash: undefined, type: undefined, invitation: undefined, ...(Platform.OS !== 'web' ? { '#': undefined } : {}) });
   scheduleBrowserCallbackUrlCleanup();
 }
 
@@ -81,7 +81,7 @@ function clearCodeFromUrl() {
 }
 
 function clearInvitationFragment(hasAuthParam: boolean) {
-  router.setParams({ invitation: undefined });
+  router.setParams({ invitation: undefined, ...(Platform.OS !== 'web' ? { '#': undefined } : {}) });
   if (!hasAuthParam) scheduleBrowserCallbackUrlCleanup();
 }
 
@@ -125,6 +125,7 @@ export default function AuthCallbackScreen() {
     token_hash?: string | string[];
     type?: string | string[];
     invitation?: string | string[];
+    '#'?: string | string[];
   }>();
   const codeParam = params.code;
   const tokenHashParam = params.token_hash;
@@ -140,12 +141,13 @@ export default function AuthCallbackScreen() {
     getWebInvitationCaptureSnapshot,
   );
   const platformFragment = Platform.OS === 'web' ? undefined : fragmentFromUrl(linkingUrl);
+  const routeFragment = Platform.OS !== 'web' ? firstParam(params['#']) : undefined;
   const incomingInvitationToken = Platform.OS === 'web'
     ? webInvitationCapture.token
-    : parseInvitationFragment(platformFragment);
+    : parseInvitationFragment(platformFragment) ?? parseInvitationFragment(routeFragment);
   const hasInvitationFragment = Platform.OS === 'web'
     ? webInvitationCapture.sequence > 0
-    : Boolean(platformFragment);
+    : Boolean(platformFragment || routeFragment);
   const routeParamsSnapshot = JSON.stringify(params);
   const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined || typeParam !== undefined;

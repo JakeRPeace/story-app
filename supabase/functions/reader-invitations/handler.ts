@@ -337,6 +337,9 @@ export function createReaderInvitationsHandler(
             target_token_ciphertext: ciphertext,
           });
           const staged = Array.isArray(stageRows) ? stageRows[0] : stageRows;
+          if (stageError?.code === '22023' && stageError.message === 'Invitation cannot be resent') {
+            return reply(409, { error: "This invitation can't be resent. Cancel it and send a new invitation." });
+          }
           if (stageError?.code === 'RL429') {
             return reply(429, {
               code: 'RATE_LIMITED',
