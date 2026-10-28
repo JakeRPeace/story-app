@@ -582,8 +582,8 @@ export default function AuthCallbackScreen() {
           </Pressable>
         ) : null}
         {status === 'expired-invitation' ? (
-          <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
-            <ThemedText style={styles.buttonText}>Ask for a new invitation</ThemedText>
+          <Pressable testID="callback-back-to-library" accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
+            <ThemedText style={styles.buttonText}>Back to Your Library</ThemedText>
           </Pressable>
         ) : null}
         {status === 'declined-invitation' ? (

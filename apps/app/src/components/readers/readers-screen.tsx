@@ -20,6 +20,7 @@ import {
 
 export function ReadersScreen({
   access,
+  childName,
   available,
   readers,
   loading,
@@ -36,6 +37,7 @@ export function ReadersScreen({
   onViewStories,
 }: {
   access: ReadersAccess;
+  childName?: string;
   available: boolean;
   readers: ReaderInvitation[];
   loading: boolean;
@@ -54,10 +56,11 @@ export function ReadersScreen({
   const [removalTarget, setRemovalTarget] = useState<ReaderInvitation | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ReaderInvitation | null>(null);
   const [actionErrorCardId, setActionErrorCardId] = useState<string>();
+  const subtitle = childName ? `The people who can add Stories to ${childName}’s Bookshelf.` : 'The people who can add Stories to this Bookshelf.';
   if (access !== 'parent') {
     return (
       <ReadersPage>
-        <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+        <ReaderPageHeading title="Readers" subtitle={subtitle} />
         <ReaderAccessMessage access={access} onBack={onBack} />
       </ReadersPage>
     );
@@ -74,7 +77,7 @@ export function ReadersScreen({
   if (!available) {
     return (
       <ReadersPage>
-        <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+        <ReaderPageHeading title="Readers" subtitle={subtitle} />
         <ReaderNotice tone="error">
           Readers need the hosted preview. In local mode, invitations are not available.
         </ReaderNotice>
@@ -85,7 +88,7 @@ export function ReadersScreen({
 
   return (
     <ReadersPage>
-      <ReaderPageHeading title="Readers" subtitle="The people who can add Stories to this Bookshelf." />
+      <ReaderPageHeading title="Readers" subtitle={subtitle} />
 
       {error && canRetryListLoad && (
         <View style={ui.section}>
@@ -133,8 +136,8 @@ export function ReadersScreen({
                       Remove {reader.displayName || reader.email}? They will immediately lose access to this Bookshelf and their past Stories here.
                     </ReaderNotice>
                     <View style={ui.actionRow}>
-                      <ReaderActionButton label="Keep Reader" variant="outline" onPress={() => setRemovalTarget(null)} />
-                      <ReaderActionButton label="Remove Reader" variant="destructive" onPress={() => {
+                      <ReaderActionButton testID="readers-row-active-keep" label="Keep Reader" variant="outline" onPress={() => setRemovalTarget(null)} />
+                      <ReaderActionButton testID="readers-row-active-confirm-remove" label="Remove Reader" variant="destructive" onPress={() => {
                         setRemovalTarget(null);
                         runReaderAction(reader, onRemove);
                       }} />
@@ -144,8 +147,8 @@ export function ReadersScreen({
               </ReaderCard>
             )) : shouldShowReaderEmptyState(active.length > 0, canRetryListLoad) ? (
               <ReaderCard>
-                <ThemedText type="smallBold" style={{ color: Palette.leaf }}>No Readers yet</ThemedText>
-                <ThemedText>Invite someone special to add their own Stories.</ThemedText>
+                <ThemedText type="smallBold" style={{ color: Palette.leaf }}>{childName ? `Who’s reading to ${childName}?` : 'No Readers yet'}</ThemedText>
+                <ThemedText>{childName ? 'Invite family and friends to add their own Stories.' : 'Invite someone special to add their own Stories.'}</ThemedText>
               </ReaderCard>
             ) : null}
           </View>
@@ -163,7 +166,7 @@ export function ReadersScreen({
                     Expires {formatDate(invitation.expiresAt)}
                   </ThemedText>
                 )}
-                <View style={ui.actionRow}>
+                <View style={ui.actionRow} testID={`readers-row-${invitation.status}-action`}>
                   {invitation.status === 'pending' && (
                     <>
                       <ReaderActionButton
@@ -196,8 +199,8 @@ export function ReadersScreen({
                       Cancel the invitation for {invitation.displayName || invitation.email}? They won’t be able to use this link.
                     </ReaderNotice>
                     <View style={ui.actionRow}>
-                      <ReaderActionButton label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
-                      <ReaderActionButton label="Confirm cancel" variant="destructive" onPress={() => {
+                      <ReaderActionButton testID="readers-row-pending-keep" label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
+                      <ReaderActionButton testID="readers-row-pending-confirm-cancel" label="Confirm cancel" variant="destructive" onPress={() => {
                         setCancelTarget(null);
                         runReaderAction(invitation, onCancel);
                       }} />

@@ -69,7 +69,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           onChangeText={(value) => onChangeTitle(Array.from(normalizeStoryTitleInput(value)).slice(0, STORY_TITLE_MAX_LENGTH).join(''))}
           editable={!busy}
           maxLength={STORY_TITLE_MAX_LENGTH}
-          placeholder="Add a Story title"
+          placeholder="Give your Story a name"
           returnKeyType={Platform.OS === 'web' ? undefined : 'done'}
           enterKeyHint="done"
           onSubmitEditing={() => Keyboard.dismiss()}

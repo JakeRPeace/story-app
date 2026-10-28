@@ -67,6 +67,26 @@ try {
   assert.match(inviteRoute, /useEffect\(\(\) => \{\s*if \(available\) consumeInvitePrefill\(bookshelfId\)/);
   assert.match(inviteRoute, /<InviteReaderForBookshelf key=\{JSON\.stringify\(\[bookshelfId, session\?\.identity\.id\]\)\}/, 'changing shelf or account resets the form and prefill');
   assert.match(route, /if \(!available \|\| access !== 'parent' \|\| loading\) return;\s*setInvitePrefill/);
+  const inviteScreen = await readFile(new URL('../src/components/readers/invite-reader-screen.tsx', import.meta.url), 'utf8');
+  assert.match(screen, /childName \? `The people who can add Stories to \$\{childName\}’s Bookshelf\.` : 'The people who can add Stories to this Bookshelf\.'/);
+  assert.match(screen, /childName \? `Who’s reading to \$\{childName\}\?` : 'No Readers yet'/);
+  assert.match(screen, /childName \? 'Invite family and friends to add their own Stories\.' : 'Invite someone special to add their own Stories\.'/);
+  assert.match(inviteScreen, /const childName = initialShelf\?\.childName;/);
+  assert.match(inviteScreen, /childName \? `Invite a loved one to read a Story to \$\{childName\}` : 'Invite a Reader'/);
+  assert.match(inviteScreen, /childName \? `Add someone special to \$\{childName\}’s Bookshelf\.` : `Invite a loved one to read a Story to \$\{firstShelfName\.replace/, 'no child name keeps the neutral subtitle');
+  for (const id of ['readers-invite', 'view-reader-stories-', 'remove-reader-', 'cancel-invitation-', 'resend-invitation-', 'invite-again-', 'readers-row-active-keep', 'readers-row-active-confirm-remove', 'readers-row-pending-keep', 'readers-row-pending-confirm-cancel', 'testID={`readers-row-${invitation.status}-action`}']) assert.ok(screen.includes(id), `Readers control has ${id}`);
+  for (const id of ['reader-name', 'reader-email', 'send-reader-invitation', 'invite-back']) assert.ok(inviteScreen.includes(`testID="${id}"`), `Invite control has ${id}`);
+  assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?setChildName\(shelf\?\.childName\)/, 'Readers route reads the child name for copy');
+  assert.match(route, /<ReadersScreen\s+childName=\{childName\}/);
+  const selection = await readFile(new URL('../src/components/record/story-selection.tsx', import.meta.url), 'utf8');
+  const recordRoute = await readFile(new URL('../src/app/record.tsx', import.meta.url), 'utf8');
+  assert.match(selection, /childName \? `A favorite memory with \$\{childName\}` : 'A favorite memory together'/);
+  assert.match(recordRoute, /childName=\{requestedId \|\| bookshelfOptions\.length === 1 \? selectedBookshelf\.childName : undefined\}/);
+  for (const path of ['../src/components/record/draft-review.tsx', '../src/app/story/[id].tsx']) {
+    const titleScreen = await readFile(new URL(path, import.meta.url), 'utf8');
+    assert.match(titleScreen, /placeholder="Give your Story a name"/);
+    assert.match(titleScreen, /testID="story-title-(?:edit-)?input"/);
+  }
   console.log('Readers UI helper passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

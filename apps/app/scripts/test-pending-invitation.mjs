@@ -128,6 +128,8 @@ try {
   await clearPendingInvitationOnSignOut(storage);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  assert.match(callbackSource, /status === 'expired-invitation' \? \([\s\S]*?testID="callback-back-to-library"[\s\S]*?router\.replace\('\/'\)[\s\S]*?Back to Your Library/);
+  assert.ok(callbackSource.includes('Ask the Parent to send a new invitation.'));
   const readersUnavailableBranch = callbackSource.split("if (status === 'readers-unavailable') {")[1]?.split('\n  return (')[0];
   assert.match(readersUnavailableBranch ?? '', /<Pressable\s+accessibilityRole="button"[^>]*onPress=\{\(\) => router\.replace\('\/'\)\}[^>]*>[\s\S]*?Return to Bookshelf[\s\S]*?<\/Pressable>/, 'readers-unavailable offers an accessible return to Bookshelf button');
   const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.web.ts', import.meta.url), 'utf8');

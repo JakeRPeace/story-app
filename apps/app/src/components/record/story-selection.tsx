@@ -10,7 +10,6 @@ import { books as curatedBooks } from '@/fixtures/family';
 import type { Book, StoryType } from '@/domain/types';
 
 const PERSONAL_STORY_PROMPTS = [
-  'A favorite memory with Bitsy',
   'Something that made you smile today',
   'A story about when you were little',
   'A message for a hard day',
@@ -31,9 +30,11 @@ type SelectionStep = 'type' | 'book' | 'manual-book' | 'personal';
 
 export function StorySelection({
   initialType,
+  childName,
   onContinue,
 }: {
   initialType?: StoryType;
+  childName?: string;
   onContinue: (selection: RecordingSelection) => void;
 }) {
   const [step, setStep] = useState<SelectionStep>(initialType === 'book-reading'
@@ -250,7 +251,7 @@ export function StorySelection({
               selected={selectedPrompt === undefined}
               onPress={() => setSelectedPrompt(undefined)}
             />
-            {PERSONAL_STORY_PROMPTS.map((prompt) => (
+            {[childName ? `A favorite memory with ${childName}` : 'A favorite memory together', ...PERSONAL_STORY_PROMPTS].map((prompt) => (
               <PromptChoice
                 key={prompt}
                 prompt={prompt}

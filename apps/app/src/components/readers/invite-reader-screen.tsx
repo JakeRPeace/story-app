@@ -133,13 +133,15 @@ export function InviteReaderScreen({
     );
   }
 
-  const firstShelfName = bookshelves.find((shelf) => shelf.id === initialBookshelfId)?.name ?? 'this Bookshelf';
+  const initialShelf = bookshelves.find((shelf) => shelf.id === initialBookshelfId);
+  const childName = initialShelf?.childName;
+  const firstShelfName = initialShelf?.name ?? 'this Bookshelf';
 
   return (
     <ReadersPage>
       <ReaderPageHeading
-        title="Invite a Reader"
-        subtitle={`Invite a loved one to read a Story to ${firstShelfName.replace(/’s Bookshelf$/, '')}.`}
+        title={childName ? `Invite a loved one to read a Story to ${childName}` : 'Invite a Reader'}
+        subtitle={childName ? `Add someone special to ${childName}’s Bookshelf.` : `Invite a loved one to read a Story to ${firstShelfName.replace(/’s Bookshelf$/, '')}.`}
       />
 
       {bookshelfError ? (
@@ -248,7 +250,7 @@ export function InviteReaderScreen({
           {error && <ReaderNotice tone="error">{error}</ReaderNotice>}
 
           <View style={ui.actionRow}>
-            <ReaderActionButton label="Back" variant="outline" onPress={onBack} disabled={sending} />
+            <ReaderActionButton testID="invite-back" label="Back" variant="outline" onPress={onBack} disabled={sending} />
             <ReaderActionButton
               label={sending ? 'Sending…' : 'Send Invitation'}
               variant="primary"

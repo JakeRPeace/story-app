@@ -351,6 +351,7 @@ export default function RecordScreen() {
                 <StorySelection
                   key={`${requestedId ?? ''}:${routeStoryType ?? 'choose-type'}`}
                   initialType={routeStoryType}
+                  childName={requestedId || bookshelfOptions.length === 1 ? selectedBookshelf.childName : undefined}
                   onContinue={setRecordingSelection}
                 />
               ) : Platform.OS === 'web' ? (

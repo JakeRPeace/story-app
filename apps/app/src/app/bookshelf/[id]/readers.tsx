@@ -8,6 +8,7 @@ import { ReadersScreen } from '@/components/readers/readers-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import type { ReadersAccess } from '@/components/readers/readers-ui';
+import { storyRepository } from '@/data';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 
 export default function ReadersRoute() {
@@ -23,6 +24,19 @@ export default function ReadersRoute() {
   const [error, setError] = useState<string>();
   const [listLoadFailed, setListLoadFailed] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>();
+
+  const [childName, setChildName] = useState<string>();
+  const viewerId = viewer?.id;
+  const viewerRole = viewer?.role;
+  useEffect(() => {
+    let cancelled = false;
+    if (!viewerId || viewerRole !== 'parent' || !bookshelfId) return;
+    // Best-effort: the child's name personalizes copy; on failure the neutral wording stays.
+    Promise.resolve(storyRepository.getBookshelf(bookshelfId, { id: viewerId, role: viewerRole }))
+      .then((shelf) => { if (!cancelled) setChildName(shelf?.childName); })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [bookshelfId, viewerId, viewerRole]);
 
   useEffect(() => {
     if (!successMessage) return;
@@ -82,6 +96,7 @@ export default function ReadersRoute() {
     <>
       <Stack.Screen options={{ title: 'Readers', headerBackTitle: 'Bookshelf' }} />
       <ReadersScreen
+        childName={childName}
         access={access}
         available={available}
         readers={readers}
