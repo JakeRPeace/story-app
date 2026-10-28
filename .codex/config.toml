@@ -1,5 +1,11 @@
 model = "gpt-6-luna"
 
+# Deny-read globs are snapshotted when each sandboxed process starts; files created later stay readable to that process.
+# Permission profiles are ignored whenever sandbox_mode is set in any loaded config, -s/--sandbox is passed (including reviewers' codex exec -s read-only), or a profile sets sandbox_mode; then only the AGENTS.md rule protects .env files.
+# This also makes the tracked apps/app/.env.example unreadable to sandboxed commands (edit it outside this profile if ever needed).
+# The project config loads only when the project is trusted.
+default_permissions = "family-story"
+
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 6
@@ -19,8 +25,22 @@ ignore_default_excludes = false
 "EXPO_TOKEN" = "exclude"
 "PGPASSWORD" = "exclude"
 "POSTGRES_PASSWORD" = "exclude"
+# Excludes every Supabase variable (URLs, anon, service-role and access keys) because names like SUPABASE_SERVICE_ROLE_KEY carry secrets and none are needed by Codex shells; Codex never runs against hosted Supabase.
 "*SUPABASE*" = "exclude"
+"DATABASE_URL" = "exclude"
+"DIRECT_URL" = "exclude"
 "*SECRET*" = "exclude"
 "*TOKEN*" = "exclude"
 "*PASSWORD*" = "exclude"
 "*KEY*" = "exclude"
+
+[permissions.family-story]
+description = "Workspace edits with .env files unreadable."
+extends = ":workspace"
+
+[permissions.family-story.filesystem]
+glob_scan_max_depth = 6
+
+[permissions.family-story.filesystem.":workspace_roots"]
+"**/.env" = "deny"
+"**/.env.*" = "deny"

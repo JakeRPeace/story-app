@@ -8,8 +8,8 @@ Talk to Zidane in the main chat. Zidane coordinates specialist runs, integrates 
 | Zidane | User conversation, party lead, task coordination, integration, progress and marking fully cleared PRs ready |
 | Vivi | Expo client builder, implementation and fixes; authors draft code PRs |
 | Eiko | QA, testing, browser prototype and reproducible findings |
-| Beatrix | Code correctness and regression review |
-| Freya | Privacy, retention and media review on every code PR; tracks unresolved privacy gates |
+| Beatrix | Correctness and regression review on every code PR |
+| Freya | Privacy, retention and media review when a PR touches a privacy-sensitive area or always-PR privacy docs; tracks unresolved privacy gates |
 | Garnet | Product decisions and docs; aligns the PRD, decision register and docs, records decisions and flags conflicts; optional copy and terminology review on request |
 | Moguo | Read-only plan audit and status tracking |
 
@@ -19,7 +19,7 @@ Only Jake merges code PRs. Agents never merge.
 
 Give the main assistant an ordinary task, for example:
 
-> Zidane, implement the next agreed roadmap item. Have Moguo check its status, Vivi build it and open a draft code PR, and Freya, Beatrix and Eiko review it in parallel at the same head SHA. Ask Garnet to review copy and terminology if relevant. Send findings to Vivi, re-clear all three reviews if the SHA changes, then have Zidane mark it ready and Jake merge it.
+> Zidane, implement the next agreed roadmap item. Have Moguo check its status, Vivi build it and open a draft code PR. Before sending it for review, have Luna self-check against each required reviewer's checklist and fix the findings. Beatrix and Eiko review every code PR; Freya also reviews if it touches a privacy-sensitive area, and the review request says whether Freya is required. Have each required reviewer clear the same head SHA. Ask Garnet to review copy and terminology if relevant. Send findings to Vivi; on later SHAs, reviewers check open blockers and new in-scope changes since their last clearance, then re-clear. Zidane marks it ready and Jake merges it.
 
 The root AGENTS.md tells the main assistant to act as Zidane. The standalone `name`, `description` and `developer_instructions` fields in `.codex/agents/*.toml` define the custom specialist roles for supported runtimes. A Zidane definition is also supplied for clients that explicitly select a coordinator; do not spawn a second coordinator merely to use that name.
 
@@ -29,24 +29,34 @@ Start a fresh supported session after merge so project configuration is loaded. 
 
 Zidane supplies the task, base commit, requirements, files, acceptance criteria and expected evidence. Independent reads can run in parallel; only one agent owns overlapping edits. Specialists may ask each other questions and send findings/fixes through available internal collaboration tools. Zidane remains responsible for coordination and progress.
 
-On every code PR, Freya (privacy), Beatrix (code review) and Eiko (QA) all review in parallel on the same head SHA. Any new head SHA needs all three to clear it again; a reviewer may hold their review until open blockers are fixed. Reviewers send findings to Vivi and send Zidane a one-line verdict with the reviewed SHA: `Ready @ <sha>` or `Blocked @ <sha>: <reason>`. When Vivi or Zidane asks, Garnet reviews user-facing copy and terminology, sends findings to Vivi and a one-line verdict plus SHA to Zidane; this review is optional and is not a ready gate. Zidane marks a PR ready only after Freya, Beatrix and Eiko have cleared the same SHA. Jake then reviews and merges. Agents never merge. Moguo reports plan drift without editing canonical status.
+Beatrix and Eiko review every code PR. Freya also reviews when a PR touches privacy-sensitive areas: migrations, SQL and RLS, Edge Functions, auth, invites, media, Mux and upload, deletion and retention, logging, env and secrets config (including every `.env*` file such as `apps/app/.env.example`, `.github/**`, `apps/app/app.json`, `apps/app/eas.json`, every `.gitignore`, and `package.json` changes that add or upgrade a dependency; lockfile-only changes stay with Beatrix), `.entire` or `.codex` config, new processors, and always-PR privacy docs (every `AGENTS.md`, `docs/development/agent-team.md`, `.codex/**`, `supabase/README.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, `docs/decisions/A-*` and `docs/architecture/decision-register.md`). UI-only PRs need Beatrix and Eiko. Zidane (or Vivi when sending the review request) states whether Freya is required. All required reviewers clear the same head SHA before Zidane marks the draft ready. On a later head SHA, each required reviewer verifies open blockers plus new in-scope changes since its last cleared SHA, not a full re-review, then re-clears the new SHA. A reviewer may hold clearance until open blockers are fixed.
+
+Reviewers use Codex on `gpt-6-luna`, launched as `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only`, to inspect the diff and run checks. They verify Codex findings themselves before reporting. Findings go to Vivi; each reviewer sends Zidane a one-line verdict with the reviewed SHA: `Ready @ <sha>` or `Blocked @ <sha>: <reason>`. This is a review verdict only; reviewers do not mark the PR ready. When Vivi or Zidane asks, Garnet reviews user-facing copy and terminology, sends findings to Vivi and a one-line verdict plus SHA to Zidane; this review is optional and is not a ready gate. Jake then reviews and merges. Agents never merge. Moguo reports plan drift without editing canonical status.
+
+Before sending a PR for review, the author has Codex on Luna self-check against each required reviewer's checklist and fixes the findings. The canonical checklists are:
+
+### Reviewer checklists
+
+- **Freya:** privacy, RLS, secrets, real-recipient gates and processor gates.
+- **Beatrix:** correctness, wiring and env passthrough, abuse limits, and undecided product choices.
+- **Eiko:** flows, URL and history leaks, accessibility, and both states of every flag.
 
 Vivi opens code PRs as drafts with `gh pr create --draft`. Zidane updates `docs/plan/progress.md`; its updates ride along in the code PR they describe. Do not leave reviewers on idle standby; a reviewer may hold their review until open blockers are fixed.
 
 ### Docs-only changes
 
-Jake decided on 2026-10-17 (relayed by Zidane) that the authoring agent (Garnet, or whoever wrote the docs) commits eligible docs-only changes straight to master after running the Luna docs check itself, with no PR. Garnet landed P-10 that way at `9a1af34`, before the 2026-10-23 scope. Docs-only changes skip code review. This is the only exception to the rule that agents never push to master; code, config and changes outside the docs-only scope go through a draft PR.
+Jake decided on 2026-10-17 (relayed by Zidane) that the authoring agent (Garnet, or whoever wrote the docs) commits eligible docs-only changes straight to master after running the Luna docs check itself, with no PR. Garnet landed P-10 that way at `9a1af34`, before the 2026-10-23 scope. Eligible docs-only changes that go straight to master skip PR review. Freya, Beatrix and Eiko never author docs-only commits. This is the only exception to the rule that agents never push to master; code, config and changes outside the docs-only scope go through a draft PR.
 
-The author runs `codex exec -s read-only` on `gpt-6-luna` to review the diff for accuracy against the PRD (`docs/design/product-requirements.md`), the decision register and the repository, and to check for secrets or real family data. Passing means there are no blocking findings. If it fails, fix the problem and rerun the check; if it cannot be fixed, open a draft PR instead. The author records the docs-check commit SHA as a row in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repository).
+The author runs `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only` on `gpt-6-luna` to review the diff for accuracy against the PRD (`docs/design/product-requirements.md`), the decision register and the repository, and to check for secrets or real family data. Passing means there are no blocking findings. If it fails, fix the problem and rerun the check; if it cannot be fixed, open a draft PR instead. The author records the docs-check commit SHA as a row in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repository).
 
 > **Docs-only scope (decided — Jake confirmed, 2026-10-23, relayed by Zidane)**
 >
-> Agent-permission and privacy docs still go through a PR; other docs go straight to master.
+> Agent-permission and privacy docs still go through a PR; other eligible docs go straight to master.
 >
-> - **Straight to master (docs-only):** every other documentation file. The authoring agent pushes it after its own Luna docs check and logs the check SHA.
-> - **Always a draft PR reviewed by Freya:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `docs/development/status-tracker.md`, `.codex/**`, `supabase/README.md`, `docs/README.md`, `docs/plan/README.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md` and `docs/plan/decisions.md`. Always-PR docs PRs follow the normal PR flow (Freya, Beatrix and Eiko clear the same SHA, Zidane marks ready, Jake merges).
+> - **Straight to master (docs-only):** documentation that is neither on the always-PR list nor touches privacy, retention, processors or vendors, recipients, or secrets. The authoring agent pushes it after its own Luna docs check and logs the check SHA.
+> - **Always a draft PR:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `docs/development/status-tracker.md`, `.codex/**`, `supabase/README.md`, `docs/README.md`, `docs/plan/README.md`, `docs/plan/architecture.md`, `docs/plan/roadmap.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md` and `docs/plan/decisions.md`. Any documentation that touches privacy, retention, processors or vendors, recipients, or secrets also goes through a draft PR even if its path is not listed. Always-PR docs are reviewed by Beatrix and Eiko, with Freya on the always-PR privacy docs and whenever they touch a privacy-sensitive area; all required reviewers clear the same head SHA, Zidane marks ready and Jake merges.
 > - **Never docs-only (security-relevant config):** `.github/**`, `.entire/**`, `apps/app/app.json`, `apps/app/eas.json`, package.json files and lockfiles, every `.env*` file (such as `apps/app/.env.example`) and every `.gitignore`. Code, migrations, scripts and `dist/` are never docs-only.
-> - **`docs/plan/progress.md`:** not on the always-PR list; when it describes a code PR it rides in that PR; otherwise, including updates made after a merge, it goes docs-only to master.
+> - **`docs/plan/progress.md`:** not on the path-based always-PR list; when it describes a code PR it rides in that PR; otherwise, if it does not trigger the privacy catch-all, including updates made after a merge, it goes docs-only to master.
 
 ### Codex model
 
@@ -54,15 +64,16 @@ Codex uses `gpt-6-luna`. `.codex/config.toml` sets `model = "gpt-6-luna"` and, u
 
 ### Codex safety
 
-- Codex never gets the GitHub token. Codex prompts and sessions never get secret values: no GitHub token, Supabase service-role key, Mux secret or access tokens. Launch with `env -u GITHUB_TOKEN -u GH_TOKEN` and without `MUX_*` or Supabase keys in the environment. `.codex/config.toml` sets `[shell_environment_policy]` with `ignore_default_excludes = false` (Codex's built-in exclusion of names containing `KEY`, `SECRET` or `TOKEN`) and keyed `filters` that exclude `GITHUB_TOKEN`, `GH_TOKEN`, `MUX_*`, `RESEND_*`, `EXPO_TOKEN`, `PGPASSWORD`, `POSTGRES_PASSWORD`, `*SUPABASE*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and `*KEY*` (case-insensitive). That policy applies only when the project is trusted.
+- Codex never gets the GitHub token. Codex prompts and sessions never get secret values: no GitHub token, Supabase service-role key, Mux secret or access tokens. Launch with `env -u GITHUB_TOKEN -u GH_TOKEN codex exec ...` (unset both) and without `MUX_*` or Supabase keys in the environment. `.codex/config.toml` sets `[shell_environment_policy]` with `ignore_default_excludes = false` (Codex's built-in exclusion of names containing `KEY`, `SECRET` or `TOKEN`) and case-insensitive keyed filters that exclude `GITHUB_TOKEN`, `GH_TOKEN`, `MUX_*`, `RESEND_*`, `EXPO_TOKEN`, `PGPASSWORD`, `POSTGRES_PASSWORD`, `DATABASE_URL`, `DIRECT_URL`, `*SUPABASE*`, `*SECRET*`, `*TOKEN*`, `*PASSWORD*` and `*KEY*`. `DATABASE_URL` and `DIRECT_URL` can embed passwords. `*SUPABASE*` excludes every Supabase variable, including URLs, anon, service-role and access keys, because names such as `SUPABASE_SERVICE_ROLE_KEY` carry secrets and none are needed in Codex shells; Codex never runs against hosted Supabase. Environment filters apply only when the project is trusted.
+- The project config selects permission profile `family-story`, extending `:workspace`, with `glob_scan_max_depth = 6` and deny-read globs `**/.env` and `**/.env.*` under workspace roots. Deny-read globs are snapshotted when each sandboxed process starts; files created later stay readable to that process. Permission profiles are ignored whenever `sandbox_mode` is set in any loaded config, `-s/--sandbox` is passed (including reviewers' `codex exec -s read-only`), or a profile sets `sandbox_mode`; then only the AGENTS.md no-`.env` rule protects those files. The profile also makes the tracked `apps/app/.env.example` unreadable to sandboxed commands; edit it outside this profile if ever needed. The project config loads only when the project is trusted.
 - Synthetic data only; no real family data.
-- Reviewers' Codex runs are read-only: launch with `codex exec -s read-only`, because the sandbox mode is otherwise inherited from the parent session.
+- Reviewers use Codex on `gpt-6-luna`, launched with `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only`, because sandbox mode is otherwise inherited from the parent session. They inspect the diff and run checks, verify Codex findings themselves, never run against hosted Supabase or Mux, and never merge, push or post as Jake.
 - Codex never merges, pushes, or posts as Jake.
-- Never run or paste `env`, `printenv`, `gh auth token` or any secret value.
+- Never run `env`, `printenv`, `set`, `export -p`, `declare -x`, or anything else that prints environment variables (including reading `/proc/*/environ`); never run `gh auth token`, `gh auth status --show-token`, or `git config` commands that read or set `http.*.extraheader`; never read credential files or `.env*` files. Never paste any secret value.
 
 ### Eiko's lean checks
 
-Lean app checks from `apps/app`: `npx tsc --noEmit`, `pnpm lint`, `pnpm run test:sweep`, `pnpm run check:dev-login`, and `pnpm exec expo export --platform web`. From the repository root: `node scripts/prototype-check.cjs`. Run `bash scripts/test-supabase-rls-helpers.sh` and `bash scripts/test-supabase-rls-docker.sh` (the local Docker suite) only when SQL or migrations change; never run the hosted script. Smoke check at 390x844 (portrait) and 844x390 (landscape). Run the full seven-size viewport pass only for layout or player changes.
+Green CI on the same head SHA is relied on for CI-covered checks: Edge Function type checks, app TypeScript, lint, `pnpm run test:sweep`, web export, dev-login bundle check, both SQL/RLS scripts and `node scripts/prototype-check.cjs`. Eiko skips by-hand reruns of these paths unless the PR changes the check, workflow or covered code and a targeted check is needed; then run the relevant command. Never run the hosted SQL script. Smoke check at 390x844 (portrait) and 844x390 (landscape). Run the full seven-size viewport pass only for layout or player changes.
 
 ### GitHub account
 
@@ -75,6 +86,7 @@ Agents on the shared computer use `gh` with Jake's personal access token (accoun
 - Use Codex on `gpt-6-luna` as much as possible to save Grok Bot usage.
 - Agents do not post in the Project Storytime group chat.
 - Send nits directly to Vivi; send verdicts to Zidane in one line.
+- FYI-only messages between bots use priority `false`.
 
 ## Runtime and permissions
 
