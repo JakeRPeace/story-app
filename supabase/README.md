@@ -480,6 +480,8 @@ Supabase project settings before any hosted use.
 
 ## Hosted steps for Zidane
 
+(now Cid)
+
 Operator handoff only: none of these hosted commands were run for this change.
 Use synthetic accounts and short invented/sample media, with no real faces,
 voices, child names, or family content. Keep production's gate closed.
@@ -688,6 +690,8 @@ voices, child names, or family content. Keep production's gate closed.
     secret values in SQL history, logs, or this repository.
 
 ### A-05 cloud deletion handoff for Zidane (stacked on #54)
+
+(now Cid)
 
 These are future hosted steps only; no migration, deployment, secret change, or
 scheduler setup has been run for this worktree. Keep synthetic data only.

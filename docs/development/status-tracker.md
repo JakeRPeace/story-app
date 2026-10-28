@@ -1,6 +1,6 @@
 # Moguo — repository status tracker
 
-Moguo, named after the Final Fantasy IX moogle, is the `moguo` Codex subagent that checks the plans against implementation and verification evidence. Its standalone role and instructions are defined in [the agent config](../../.codex/agents/moguo.toml); [project settings](../../.codex/config.toml) enable agent tools. [Zidane](agent-team.md) coordinates its work.
+Moguo, named after the Final Fantasy IX moogle, is the `moguo` Codex subagent that checks the plans against implementation and verification evidence. Its standalone role and instructions are defined in [the agent config](../../.codex/agents/moguo.toml); [project settings](../../.codex/config.toml) enable agent tools. [Cid](agent-team.md) coordinates its work.
 
 ## Run a check
 

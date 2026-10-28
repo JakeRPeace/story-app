@@ -16,6 +16,6 @@ No blocking items. Resolved 2026-10-16 (Jake, relayed by Zidane): only the ownin
 
 ## Housekeeping for Jake
 
-Not open questions; Zidane will raise these with Jake.
+Not open questions; Cid will raise these with Jake.
 
 - Issues #8, #9, #10 and #13 are still open although their decisions are recorded in the [register](../architecture/decision-register.md). Close them?
