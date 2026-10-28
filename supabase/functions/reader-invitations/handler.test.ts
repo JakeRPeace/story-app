@@ -1454,8 +1454,12 @@ Deno.test('Reader invitation accept limits context to active memberships on the 
     { action: 'accept', ...options }, { authorization: 'Bearer synthetic-user-jwt' });
   const multiple = await run({ acceptedShelves: [bookshelfId, otherId] });
   assertEquals(parsedBody(multiple), { ok: true });
-  const single = await run({ acceptedShelves: [bookshelfId, otherId], memberShelves: [bookshelfId] });
+  const twoLinksOneMember = await run({ acceptedShelves: [bookshelfId, otherId], memberShelves: [bookshelfId] });
+  assertEquals(parsedBody(twoLinksOneMember), { ok: true });
+  const single = await run({ acceptedShelves: [bookshelfId], memberShelves: [bookshelfId] });
   assertEquals(parsedBody(single), { ok: true, bookshelfId, childName: 'Synthetic Child' });
+  const singleNotMember = await run({ acceptedShelves: [bookshelfId], memberShelves: [otherId] });
+  assertEquals(parsedBody(singleNotMember), { ok: true });
   const none = await run({ memberShelves: [] });
   assertEquals(parsedBody(none), { ok: true });
   const fallback = await run({ childName: null });

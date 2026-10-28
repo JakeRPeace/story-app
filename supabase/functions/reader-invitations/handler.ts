@@ -589,12 +589,11 @@ export function createReaderInvitationsHandler(
             const links = await service.from('reader_invitation_bookshelves').select('bookshelf_id').eq('invitation_id', invite.id).eq('status', 'active').eq('reader_id', user.id);
             if (links.error) throw links.error;
             const ids = (links.data ?? []).map((row) => row.bookshelf_id);
-            if (!ids.length) return reply(200, { ok: true });
+            if (ids.length !== 1) return reply(200, { ok: true });
+            const bookshelfId = ids[0];
             const members = await service.from('bookshelf_members').select('bookshelf_id').eq('user_id', user.id).eq('status', 'active').in('bookshelf_id', ids);
             if (members.error) throw members.error;
-            const acceptedIds = [...new Set((members.data ?? []).map((row) => row.bookshelf_id))];
-            if (acceptedIds.length !== 1) return reply(200, { ok: true });
-            const bookshelfId = acceptedIds[0];
+            if (!(members.data ?? []).some((row) => row.bookshelf_id === bookshelfId)) return reply(200, { ok: true });
             const child = await service.from('children').select('name').eq('bookshelf_id', bookshelfId).maybeSingle();
             if (child.error) throw child.error;
             let name = child.data?.name;
