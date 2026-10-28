@@ -128,6 +128,18 @@ try {
   await clearPendingInvitationOnSignOut(storage);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  assert.match(callbackSource, /testID="callback-invited-title"[^\n]*You've been invited to be a Reader! ❤️/);
+  assert.match(callbackSource, /testID="callback-ready-title"[\s\S]*?You're ready to read to \$\{acceptedChildName\}! ❤️[\s\S]*?You're ready to read! ❤️/);
+  for (const id of ['callback-accept', 'callback-record-story', 'callback-open-bookshelf', 'callback-ready-library']) assert.ok(callbackSource.includes(id));
+  const acceptSource = callbackSource.split('async function acceptInvitation()')[1].split('async function openReadyDestination')[0];
+  assert.match(acceptSource, /const \{ data, error \} = await client\.functions\.invoke\('reader-invitations'/);
+  assert.match(acceptSource, /typeof data\?\.childName === 'string' \? data\.childName\.trim\(\)/);
+  assert.match(acceptSource, /childName\.length <= 60/);
+  assert.doesNotMatch(acceptSource, /scheduleBookshelfRedirect/);
+  assert.equal((callbackSource.match(/data\??\.childName/g) ?? []).length, 2);
+  assert.doesNotMatch(callbackSource, /\.from\(['"](?:children|bookshelves|reader_invitation_bookshelves)['"]\)/);
+  assert.match(callbackSource, /await refresh\(\)[\s\S]*?router\.replace\(\{ pathname: '\/record', params: \{ bookshelfId: acceptedBookshelfId \} \}\)/);
+  assert.match(callbackSource, /pathname: '\/bookshelf\/\[id\]', params: \{ id: acceptedBookshelfId \}/);
   assert.match(callbackSource, /status === 'expired-invitation' \? \([\s\S]*?testID="callback-back-to-library"[\s\S]*?router\.replace\('\/'\)[\s\S]*?Back to Your Library/);
   assert.ok(callbackSource.includes('Ask the Parent to send a new invitation.'));
   const readersUnavailableBranch = callbackSource.split("if (status === 'readers-unavailable') {")[1]?.split('\n  return (')[0];
