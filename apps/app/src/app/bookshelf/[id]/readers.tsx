@@ -25,7 +25,7 @@ export default function ReadersRoute() {
   const [listLoadFailed, setListLoadFailed] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>();
 
-  const [childName, setChildName] = useState<string>();
+  const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string }>();
   const viewerId = viewer?.id;
   const viewerRole = viewer?.role;
   useEffect(() => {
@@ -33,7 +33,7 @@ export default function ReadersRoute() {
     if (!viewerId || viewerRole !== 'parent' || !bookshelfId) return;
     // Best-effort: the child's name personalizes copy; on failure the neutral wording stays.
     Promise.resolve(storyRepository.getBookshelf(bookshelfId, { id: viewerId, role: viewerRole }))
-      .then((shelf) => { if (!cancelled) setChildName(shelf?.childName); })
+      .then((shelf) => { if (!cancelled) setChildContext({ bookshelfId, viewerId, name: shelf?.childName }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [bookshelfId, viewerId, viewerRole]);
@@ -96,7 +96,7 @@ export default function ReadersRoute() {
     <>
       <Stack.Screen options={{ title: 'Readers', headerBackTitle: 'Bookshelf' }} />
       <ReadersScreen
-        childName={childName}
+        childName={viewerRole === 'parent' && childContext?.bookshelfId === bookshelfId && childContext.viewerId === viewerId ? childContext.name : undefined}
         access={access}
         available={available}
         readers={readers}

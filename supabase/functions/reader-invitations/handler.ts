@@ -586,7 +586,7 @@ export function createReaderInvitationsHandler(
           });
           if (error || data === -1) return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
           try {
-            const links = await service.from('reader_invitation_bookshelves').select('bookshelf_id').eq('invitation_id', invite.id);
+            const links = await service.from('reader_invitation_bookshelves').select('bookshelf_id').eq('invitation_id', invite.id).eq('status', 'active').eq('reader_id', user.id);
             if (links.error) throw links.error;
             const ids = (links.data ?? []).map((row) => row.bookshelf_id);
             if (!ids.length) return reply(200, { ok: true });

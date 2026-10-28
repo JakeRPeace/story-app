@@ -139,6 +139,8 @@ try {
   assert.equal((callbackSource.match(/data\??\.childName/g) ?? []).length, 2);
   assert.doesNotMatch(callbackSource, /\.from\(['"](?:children|bookshelves|reader_invitation_bookshelves)['"]\)/);
   assert.match(callbackSource, /await refresh\(\)[\s\S]*?router\.replace\(\{ pathname: '\/record', params: \{ bookshelfId: acceptedBookshelfId \} \}\)/);
+  assert.match(callbackSource, /if \(readyNavigationRef\.current\) return;\s*readyNavigationRef\.current = true;[\s\S]*?await refresh\(\)/);
+  assert.match(callbackSource, /testID="callback-ready-title"[^>]*accessibilityRole="header"[^>]*accessibilityLiveRegion="polite"/);
   assert.match(callbackSource, /pathname: '\/bookshelf\/\[id\]', params: \{ id: acceptedBookshelfId \}/);
   assert.match(callbackSource, /status === 'expired-invitation' \? \([\s\S]*?testID="callback-back-to-library"[\s\S]*?router\.replace\('\/'\)[\s\S]*?Back to Your Library/);
   assert.ok(callbackSource.includes('Ask the Parent to send a new invitation.'));

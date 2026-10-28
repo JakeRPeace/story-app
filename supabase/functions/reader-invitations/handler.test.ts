@@ -166,6 +166,8 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
       if (options.lookupFailure === table) return jsonResponse({ message: 'Synthetic lookup failure' }, 500);
       if (table === 'reader_invitation_bookshelves') {
         assertEquals(url.searchParams.get('invitation_id'), `eq.${invitationId}`);
+        assertEquals(url.searchParams.get('status'), 'eq.active');
+        assertEquals(url.searchParams.get('reader_id'), `eq.${readerId}`);
         return jsonResponse((options.acceptedShelves ?? [bookshelfId]).map((id) => ({ bookshelf_id: id })));
       }
       if (table === 'bookshelf_members') {

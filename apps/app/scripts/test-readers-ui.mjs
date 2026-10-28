@@ -73,11 +73,12 @@ try {
   assert.match(screen, /childName \? 'Invite family and friends to add their own Stories\.' : 'Invite someone special to add their own Stories\.'/);
   assert.match(inviteScreen, /const childName = initialShelf\?\.childName;/);
   assert.match(inviteScreen, /childName \? `Invite a loved one to read a Story to \$\{childName\}` : 'Invite a Reader'/);
-  assert.match(inviteScreen, /childName \? `Add someone special to \$\{childName\}’s Bookshelf\.` : `Invite a loved one to read a Story to \$\{firstShelfName\.replace/, 'no child name keeps the neutral subtitle');
+  assert.match(inviteScreen, /childName \? `Add someone special to \$\{childName\}’s Bookshelf\.` : 'Add someone special to this Bookshelf\.'/);
   for (const id of ['readers-invite', 'view-reader-stories-', 'remove-reader-', 'cancel-invitation-', 'resend-invitation-', 'invite-again-', 'readers-row-active-keep', 'readers-row-active-confirm-remove', 'readers-row-pending-keep', 'readers-row-pending-confirm-cancel', 'testID={`readers-row-${invitation.status}-action`}']) assert.ok(screen.includes(id), `Readers control has ${id}`);
   for (const id of ['reader-name', 'reader-email', 'send-reader-invitation', 'invite-back']) assert.ok(inviteScreen.includes(`testID="${id}"`), `Invite control has ${id}`);
-  assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?setChildName\(shelf\?\.childName\)/, 'Readers route reads the child name for copy');
-  assert.match(route, /<ReadersScreen\s+childName=\{childName\}/);
+  assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName \}\)/);
+  assert.match(route, /return \(\) => \{ cancelled = true; \}/);
+  assert.match(route, /childContext\?\.bookshelfId === bookshelfId && childContext\.viewerId === viewerId \? childContext\.name : undefined/);
   const selection = await readFile(new URL('../src/components/record/story-selection.tsx', import.meta.url), 'utf8');
   const recordRoute = await readFile(new URL('../src/app/record.tsx', import.meta.url), 'utf8');
   assert.match(selection, /childName \? `A favorite memory with \$\{childName\}` : 'A favorite memory together'/);

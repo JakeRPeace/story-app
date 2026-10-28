@@ -154,6 +154,7 @@ export default function AuthCallbackScreen() {
   const [declineConfirmation, setDeclineConfirmation] = useState(false);
   const [acceptedBookshelfId, setAcceptedBookshelfId] = useState<string>();
   const [acceptedChildName, setAcceptedChildName] = useState<string>();
+  const readyNavigationRef = useRef(false);
   const status = exchangeStatus;
   const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
   const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
@@ -419,6 +420,8 @@ export default function AuthCallbackScreen() {
   }
 
   async function openReadyDestination(destination: 'record' | 'library') {
+    if (readyNavigationRef.current) return;
+    readyNavigationRef.current = true;
     try { await refresh(); } catch { /* Navigation remains available if access refresh fails. */ }
     if (destination === 'record') {
       if (acceptedBookshelfId) router.replace({ pathname: '/record', params: { bookshelfId: acceptedBookshelfId } });
@@ -474,9 +477,9 @@ export default function AuthCallbackScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ThemedView type="backgroundElement" style={styles.card}>
         {status === 'invitation-confirm' ? (
-          <ThemedText testID="callback-invited-title" type="title" style={styles.title}>{"You've been invited to be a Reader! ❤️"}</ThemedText>
+          <ThemedText testID="callback-invited-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{"You've been invited to be a Reader! ❤️"}</ThemedText>
         ) : status === 'invitation-ready' ? (
-          <ThemedText testID="callback-ready-title" type="title" style={styles.title}>
+          <ThemedText testID="callback-ready-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
             {acceptedChildName ? `You're ready to read to ${acceptedChildName}! ❤️` : "You're ready to read! ❤️"}
           </ThemedText>
         ) : <ThemedText type="title" style={styles.title}>Finishing sign-in</ThemedText>}

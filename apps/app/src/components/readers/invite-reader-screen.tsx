@@ -135,13 +135,12 @@ export function InviteReaderScreen({
 
   const initialShelf = bookshelves.find((shelf) => shelf.id === initialBookshelfId);
   const childName = initialShelf?.childName;
-  const firstShelfName = initialShelf?.name ?? 'this Bookshelf';
 
   return (
     <ReadersPage>
       <ReaderPageHeading
         title={childName ? `Invite a loved one to read a Story to ${childName}` : 'Invite a Reader'}
-        subtitle={childName ? `Add someone special to ${childName}’s Bookshelf.` : `Invite a loved one to read a Story to ${firstShelfName.replace(/’s Bookshelf$/, '')}.`}
+        subtitle={childName ? `Add someone special to ${childName}’s Bookshelf.` : 'Add someone special to this Bookshelf.'}
       />
 
       {bookshelfError ? (
