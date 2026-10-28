@@ -1,11 +1,12 @@
-# Zidane and the Family Story team
+# Cid and the Family Story team
 
-Talk to Zidane in the main chat. Zidane coordinates specialist runs, integrates their work and returns the result. The names describe AI roles, not separate humans or legal approvers. Jake is the human owner who reviews and merges code PRs.
+Talk to Cid in the main chat. Cid coordinates specialist runs, integrates their work and returns the result. The names describe AI roles, not separate humans or legal approvers. Jake is the human owner who reviews and merges code PRs.
 
 | Name | Responsibility |
 |---|---|
 | Jake | Human owner (Jacob Peace, GitHub JakeRPeace); reviews and merges code PRs |
-| Zidane | User conversation, party lead, task coordination, integration, progress and marking fully cleared PRs ready |
+| Zidane | Portfolio lead above Cid |
+| Cid | User conversation, Family Story lead, task coordination, integration, progress and marking fully cleared PRs ready |
 | Vivi | Expo client builder, implementation and fixes; authors draft code PRs |
 | Eiko | QA, testing, browser prototype and reproducible findings |
 | Beatrix | Correctness and regression review on every code PR |
@@ -19,19 +20,19 @@ Only Jake merges code PRs. Agents never merge.
 
 Give the main assistant an ordinary task, for example:
 
-> Zidane, implement the next agreed roadmap item. Have Moguo check its status, Vivi build it and open a draft code PR. Before sending it for review, have Luna self-check against each required reviewer's checklist and fix the findings. Beatrix and Eiko review every code PR; Freya also reviews if it touches a privacy-sensitive area, and the review request says whether Freya is required. Have each required reviewer clear the same head SHA. Ask Garnet to review copy and terminology if relevant. Send findings to Vivi; on later SHAs, reviewers check open blockers and new in-scope changes since their last clearance, then re-clear. Zidane marks it ready and Jake merges it.
+> Cid, implement the next agreed roadmap item. Have Moguo check its status, Vivi build it and open a draft code PR. Before sending it for review, have Luna self-check against each required reviewer's checklist and fix the findings. Beatrix and Eiko review every code PR; Freya also reviews if it touches a privacy-sensitive area, and the review request says whether Freya is required. Have each required reviewer clear the same head SHA. Ask Garnet to review copy and terminology if relevant. Send findings to Vivi; on later SHAs, reviewers check open blockers and new in-scope changes since their last clearance, then re-clear. Cid marks it ready and Jake merges it.
 
-The root AGENTS.md tells the main assistant to act as Zidane. The standalone `name`, `description` and `developer_instructions` fields in `.codex/agents/*.toml` define the custom specialist roles for supported runtimes. A Zidane definition is also supplied for clients that explicitly select a coordinator; do not spawn a second coordinator merely to use that name.
+The root AGENTS.md tells the main assistant to act as Cid. The standalone `name`, `description` and `developer_instructions` fields in `.codex/agents/*.toml` define the custom specialist roles for supported runtimes. A legacy coordinator definition (`.codex/agents/zidane.toml`) is still supplied for clients that explicitly select a coordinator; it predates the lead change and has not been updated yet. Cid is the coordinator: treat that file as Cid's coordinator role, and do not spawn a second coordinator merely to use that name.
 
 Start a fresh supported session after merge so project configuration is loaded. Codex loads the project's `.codex/config.toml` only when the project is trusted (`trust_level = "trusted"` in the user's Codex config); otherwise the project model, subagent model and environment exclusions do not apply. Client support and project trust determine automatic role discovery. In this chat the coordinator can use the available collaboration tools with the role instructions even when TOML roles are not automatically discovered. The configuration does not globally rename ChatGPT or apply to unrelated chats without repository context.
 
 ## Coordination
 
-Zidane supplies the task, base commit, requirements, files, acceptance criteria and expected evidence. Independent reads can run in parallel; only one agent owns overlapping edits. Specialists may ask each other questions and send findings/fixes through available internal collaboration tools. Zidane remains responsible for coordination and progress.
+Cid supplies the task, base commit, requirements, files, acceptance criteria and expected evidence. Independent reads can run in parallel; only one agent owns overlapping edits. Specialists may ask each other questions and send findings/fixes through available internal collaboration tools. Cid remains responsible for coordination and progress.
 
-Beatrix and Eiko review every code PR. Freya also reviews when a PR touches privacy-sensitive areas: migrations, SQL and RLS, Edge Functions, auth, invites, media, Mux and upload, deletion and retention, logging, env and secrets config (including every `.env*` file such as `apps/app/.env.example`, `.github/**`, `apps/app/app.json`, `apps/app/eas.json`, every `.gitignore`, and `package.json` changes that add or upgrade a dependency; lockfile-only changes stay with Beatrix), `.entire` or `.codex` config, new processors, and always-PR privacy docs (every `AGENTS.md`, `docs/development/agent-team.md`, `.codex/**`, `supabase/README.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, `docs/decisions/A-*` and `docs/architecture/decision-register.md`). UI-only PRs need Beatrix and Eiko. Zidane (or Vivi when sending the review request) states whether Freya is required. All required reviewers clear the same head SHA before Zidane marks the draft ready. On a later head SHA, each required reviewer verifies open blockers plus new in-scope changes since its last cleared SHA, not a full re-review, then re-clears the new SHA. A reviewer may hold clearance until open blockers are fixed.
+Beatrix and Eiko review every code PR. Freya also reviews when a PR touches privacy-sensitive areas: migrations, SQL and RLS, Edge Functions, auth, invites, media, Mux and upload, deletion and retention, logging, env and secrets config (including every `.env*` file such as `apps/app/.env.example`, `.github/**`, `apps/app/app.json`, `apps/app/eas.json`, every `.gitignore`, and `package.json` changes that add or upgrade a dependency; lockfile-only changes stay with Beatrix), `.entire` or `.codex` config, new processors, and always-PR privacy docs (every `AGENTS.md`, `docs/development/agent-team.md`, `.codex/**`, `supabase/README.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, `docs/decisions/A-*` and `docs/architecture/decision-register.md`). UI-only PRs need Beatrix and Eiko. Cid (or Vivi when sending the review request) states whether Freya is required. All required reviewers clear the same head SHA before Cid marks the draft ready. On a later head SHA, each required reviewer verifies open blockers plus new in-scope changes since its last cleared SHA, not a full re-review, then re-clears the new SHA. A reviewer may hold clearance until open blockers are fixed.
 
-Reviewers use Codex on `gpt-6-luna`, launched as `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only`, to inspect the diff and run checks. They verify Codex findings themselves before reporting. Findings go to Vivi; each reviewer sends Zidane a one-line verdict with the reviewed SHA: `Ready @ <sha>` or `Blocked @ <sha>: <reason>`. This is a review verdict only; reviewers do not mark the PR ready. When Vivi or Zidane asks, Garnet reviews user-facing copy and terminology, sends findings to Vivi and a one-line verdict plus SHA to Zidane; this review is optional and is not a ready gate. Jake then reviews and merges. Agents never merge. Moguo reports plan drift without editing canonical status.
+Reviewers use Codex on `gpt-6-luna`, launched as `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only`, to inspect the diff and run checks. They verify Codex findings themselves before reporting. Findings go to Vivi; each reviewer sends Cid a one-line verdict with the reviewed SHA: `Ready @ <sha>` or `Blocked @ <sha>: <reason>`. This is a review verdict only; reviewers do not mark the PR ready. When Vivi or Cid asks, Garnet reviews user-facing copy and terminology, sends findings to Vivi and a one-line verdict plus SHA to Cid; this review is optional and is not a ready gate. Jake then reviews and merges. Agents never merge. Moguo reports plan drift without editing canonical status.
 
 Before sending a PR for review, the author has Codex on Luna self-check against each required reviewer's checklist and fixes the findings. The canonical checklists are:
 
@@ -41,7 +42,7 @@ Before sending a PR for review, the author has Codex on Luna self-check against 
 - **Beatrix:** correctness, wiring and env passthrough, abuse limits, and undecided product choices.
 - **Eiko:** flows, URL and history leaks, accessibility, and both states of every flag.
 
-Vivi opens code PRs as drafts with `gh pr create --draft`. Zidane updates `docs/plan/progress.md`; its updates ride along in the code PR they describe. Do not leave reviewers on idle standby; a reviewer may hold their review until open blockers are fixed.
+Vivi opens code PRs as drafts with `gh pr create --draft`. Cid updates `docs/plan/progress.md`; its updates ride along in the code PR they describe. Do not leave reviewers on idle standby; a reviewer may hold their review until open blockers are fixed.
 
 ### Docs-only changes
 
@@ -54,7 +55,7 @@ The author runs `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -s read-only` on `gp
 > Agent-permission and privacy docs still go through a PR; other eligible docs go straight to master.
 >
 > - **Straight to master (docs-only):** documentation that is neither on the always-PR list nor touches privacy, retention, processors or vendors, recipients, or secrets. The authoring agent pushes it after its own Luna docs check and logs the check SHA.
-> - **Always a draft PR:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `docs/development/status-tracker.md`, `.codex/**`, `supabase/README.md`, `docs/README.md`, `docs/plan/README.md`, `docs/plan/architecture.md`, `docs/plan/roadmap.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md` and `docs/plan/decisions.md`. Any documentation that touches privacy, retention, processors or vendors, recipients, or secrets also goes through a draft PR even if its path is not listed. Always-PR docs are reviewed by Beatrix and Eiko, with Freya on the always-PR privacy docs and whenever they touch a privacy-sensitive area; all required reviewers clear the same head SHA, Zidane marks ready and Jake merges.
+> - **Always a draft PR:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `docs/development/status-tracker.md`, `.codex/**`, `supabase/README.md`, `docs/README.md`, `docs/plan/README.md`, `docs/plan/architecture.md`, `docs/plan/roadmap.md`, the PRD `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, the A-* privacy decisions `docs/decisions/A-*`, the decision register `docs/architecture/decision-register.md` and `docs/plan/decisions.md`. Any documentation that touches privacy, retention, processors or vendors, recipients, or secrets also goes through a draft PR even if its path is not listed. Always-PR docs are reviewed by Beatrix and Eiko, with Freya on the always-PR privacy docs and whenever they touch a privacy-sensitive area; all required reviewers clear the same head SHA, Cid marks ready and Jake merges.
 > - **Never docs-only (security-relevant config):** `.github/**`, `.entire/**`, `apps/app/app.json`, `apps/app/eas.json`, package.json files and lockfiles, every `.env*` file (such as `apps/app/.env.example`) and every `.gitignore`. Code, migrations, scripts and `dist/` are never docs-only.
 > - **`docs/plan/progress.md`:** not on the path-based always-PR list; when it describes a code PR it rides in that PR; otherwise, if it does not trigger the privacy catch-all, including updates made after a merge, it goes docs-only to master.
 
@@ -66,7 +67,7 @@ Codex uses `gpt-6-luna`. `.codex/config.toml` sets `model = "gpt-6-luna"` and, u
 
 - Development is Linux-only. Windows support is dropped (Jake, 2026-10-28, relayed by Cid).
 - Codex is limited to the Codex CLI plus the GitHub plugin, with no computer use (Jake, 2026-10-28, relayed by Cid).
-- Orca orchestration is dropped and not adopted. Nothing uses it; the party coordinates through the lead agent (Jake, 2026-10-28, relayed by Cid).
+- Orca orchestration is dropped and not adopted. Nothing uses it; the party coordinates through Cid, the lead (Jake, 2026-10-28, relayed by Cid).
 
 ### Codex safety
 
@@ -91,7 +92,7 @@ Agents on the shared computer use `gh` with Jake's personal access token (accoun
 - Codex does the coding.
 - Use Codex on `gpt-6-luna` as much as possible to save Grok Bot usage.
 - Agents do not post in the Project Storytime group chat.
-- Send nits directly to Vivi; send verdicts to Zidane in one line.
+- Send nits directly to Vivi; send verdicts to Cid in one line.
 - FYI-only messages between bots use priority `false`.
 
 ## Runtime and permissions
