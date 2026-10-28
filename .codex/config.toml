@@ -1,4 +1,7 @@
-model = "gpt-6-luna"
+# Codex model rule (Jake, 2026-10-28): default gpt-6.1-terra at medium reasoning effort;
+# fall back to gpt-6-luna (for example `-m gpt-6-luna`) when usage is above 75%.
+model = "gpt-6.1-terra"
+model_reasoning_effort = "medium"
 
 # Deny-read globs are snapshotted when each sandboxed process starts; files created later stay readable to that process.
 # Permission profiles are ignored whenever sandbox_mode is set in any loaded config, -s/--sandbox is passed (including reviewers' codex exec -s read-only), or a profile sets sandbox_mode; then only the AGENTS.md rule protects .env files.
@@ -9,7 +12,7 @@ default_permissions = "family-story"
 [agents]
 enabled = true
 max_concurrent_threads_per_session = 6
-default_subagent_model = "gpt-6-luna"
+default_subagent_model = "gpt-6.1-terra"
 
 # Secret-shaped variables must never reach Codex shells. Keyed filters (current form;
 # do not mix with the legacy `exclude` array). ignore_default_excludes = false also

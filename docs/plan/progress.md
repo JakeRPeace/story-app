@@ -3,7 +3,7 @@
 ## Process decisions and lead change — draft PR #76
 
 - **Status:** In progress, draft.
-- **Done in this PR:** `.codex/agents/*.toml` now name Cid as lead, ready-marker, Sol approver and report target, and state the Terra-default Codex rule; `zidane.toml` describes Zidane as portfolio lead above Cid. `.codex/config.toml` still sets `gpt-6-luna` as the configured default.
+- **Done in this PR:** `.codex/agents/*.toml` now name Cid as lead, ready-marker, Sol approver and report target, and state the Terra-default Codex rule; `zidane.toml` describes Zidane as portfolio lead above Cid. `.codex/config.toml` now sets `gpt-6.1-terra` at medium reasoning effort for the default model and subagents, with a comment on the Luna fallback above 75% usage.
 
 ## Reader invitation hardening before real recipients — draft PR #75
 

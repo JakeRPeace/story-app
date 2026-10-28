@@ -61,7 +61,7 @@ The author runs `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -m gpt-6.1-terra -c 
 
 ### Codex model
 
-Codex runs on `gpt-6.1-terra` at medium reasoning effort by default and falls back to `gpt-6-luna` when usage is above 75% (Jake, 2026-10-28). `.codex/config.toml` still sets `model = "gpt-6-luna"` and, under `[agents]`, `default_subagent_model = "gpt-6-luna"`; until a separate config PR updates them, pass `-m gpt-6.1-terra -c model_reasoning_effort="medium"` explicitly. Those flags do not change `default_subagent_model`, so spawned subagents still default to Luna until the config is updated. Use `gpt-6.1-sol` only after Cid okays a one-line proof that the default model failed: what was tried, the attempt count, the error and why Sol would fix it.
+Codex runs on `gpt-6.1-terra` at medium reasoning effort by default and falls back to `gpt-6-luna` when usage is above 75% (Jake, 2026-10-28). `.codex/config.toml` sets `model = "gpt-6.1-terra"` and `model_reasoning_effort = "medium"` and, under `[agents]`, `default_subagent_model = "gpt-6.1-terra"` so spawned subagents use Terra instead of inheriting another model. The project config loads only when the project is trusted, so `codex exec` examples still pass `-m gpt-6.1-terra -c model_reasoning_effort="medium"` explicitly; pass `-m gpt-6-luna` when usage is above 75%. Use `gpt-6.1-sol` only after Cid okays a one-line proof that the default model failed: what was tried, the attempt count, the error and why Sol would fix it.
 
 ### Platform and tooling
 
