@@ -1,5 +1,25 @@
 # Progress tracker
 
+## Reader invitations: follow-ups from #75 — draft PR
+
+- **Status:** In progress, draft (branch `vivi/reader-invitations-followup`, based on master `8f4c2e7`).
+- **Result:**
+  - Expired, Declined and Removed rows on Readers no longer call resend. "Send a new invitation" (Expired/Declined)
+    and "Invite again" (Removed) open Invite a Reader for that Bookshelf with the recipient's email and name prefilled
+    (Garnet's decision, 2026-10-28). The prefill is an in-memory one-shot handoff keyed by Bookshelf (60 s expiry,
+    cleared on sign-out); it never goes into the URL, route params or history. Pending rows still resend.
+  - Legacy no-HMAC resend 409 copy: pending keeps "This invitation can't be resent. Cancel it and send a new
+    invitation."; expired/declined now reads "This invitation can't be resent. Invite them again from Invite a Reader."
+  - A stored pending invitation whose `expiresAt` is more than the 1-hour TTL in the future is rejected and removed
+    (clock-skew/tamper guard).
+  - Sign-out (Supabase and local providers) and Supabase `SIGNED_OUT` events (closing the deferred item from #75) bump an
+    invitation epoch, wait for in-flight saves, then clear the pending invitation, so a callback save that resolves after
+    sign-out cannot re-write it. "Use the invited email" re-saves with the current epoch.
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `pnpm run test:sweep` (includes the pending-invitation
+  race/TTL tests and Readers UI checks) and Deno function tests (98/98). Synthetic data only; nothing run against hosted
+  Supabase; dist/ untouched. No device or simulator run.
+- **Remaining:** Garnet copy sign-off on the new 409 copy and prefilled Invite a Reader flow.
+
 ## Reader invitation hardening before real recipients — draft PR #75
 
 - **Status:** In progress, draft.
