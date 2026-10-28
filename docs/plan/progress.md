@@ -3,7 +3,7 @@
 ## Process decisions and lead change — draft PR #76
 
 - **Status:** In progress, draft.
-- **Follow-up:** `.codex/agents/zidane.toml` is a legacy coordinator definition and still needs renaming or updating for Cid as lead. That is a config change, so it goes in a separate PR.
+- **Done in this PR:** `.codex/agents/*.toml` now name Cid as lead, ready-marker, Sol approver and report target, and state the Terra-default Codex rule; `zidane.toml` describes Zidane as portfolio lead above Cid. `.codex/config.toml` still sets `gpt-6-luna` as the configured default.
 
 ## Reader invitation hardening before real recipients — draft PR #75
 
