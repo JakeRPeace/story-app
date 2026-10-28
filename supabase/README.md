@@ -478,9 +478,9 @@ The hosted project must use a US region. `config.toml` configures local CLI
 services only and does not select a hosted region. Confirm the region in the
 Supabase project settings before any hosted use.
 
-## Hosted steps for Zidane
+<a id="hosted-steps-for-zidane"></a>
 
-(now Cid)
+## Hosted steps for Cid
 
 Operator handoff only: none of these hosted commands were run for this change.
 Use synthetic accounts and short invented/sample media, with no real faces,
@@ -689,9 +689,9 @@ voices, child names, or family content. Keep production's gate closed.
     rows are retained for 30 days before the sweep purges them. Never place
     secret values in SQL history, logs, or this repository.
 
-### A-05 cloud deletion handoff for Zidane (stacked on #54)
+<a id="a-05-cloud-deletion-handoff-for-zidane-stacked-on-54"></a>
 
-(now Cid)
+### A-05 cloud deletion handoff for Cid (stacked on #54)
 
 These are future hosted steps only; no migration, deployment, secret change, or
 scheduler setup has been run for this worktree. Keep synthetic data only.
