@@ -31,6 +31,7 @@ export function ReadersScreen({
   onRetry,
   onCancel,
   onResend,
+  onInviteAgain,
   onRemove,
   onViewStories,
 }: {
@@ -46,6 +47,7 @@ export function ReadersScreen({
   onRetry: () => void;
   onCancel: (invitation: ReaderInvitation) => void;
   onResend: (invitation: ReaderInvitation) => void;
+  onInviteAgain: (invitation: ReaderInvitation) => void;
   onRemove: (invitation: ReaderInvitation) => void;
   onViewStories: (invitation: ReaderInvitation) => void;
 }) {
@@ -182,8 +184,9 @@ export function ReadersScreen({
                     <ReaderActionButton
                       label={invitation.status === 'removed' ? 'Invite again' : 'Send a new invitation'}
                       variant="outline"
-                      onPress={() => runReaderAction(invitation, onResend)}
-                      testID={`resend-invitation-${invitation.id}`}
+                      accessibilityHint="Opens Invite a Reader for this Bookshelf."
+                      onPress={() => onInviteAgain(invitation)}
+                      testID={`invite-again-${invitation.id}`}
                     />
                   )}
                 </View>

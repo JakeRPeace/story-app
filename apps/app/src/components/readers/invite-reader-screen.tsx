@@ -23,6 +23,8 @@ export function InviteReaderScreen({
   available,
   bookshelves,
   initialBookshelfId,
+  initialEmail,
+  initialDisplayName,
   loadingBookshelves,
   bookshelfError,
   onBack,
@@ -33,14 +35,16 @@ export function InviteReaderScreen({
   available: boolean;
   bookshelves: BookshelfSummary[];
   initialBookshelfId: string;
+  initialEmail?: string;
+  initialDisplayName?: string;
   loadingBookshelves: boolean;
   bookshelfError?: string;
   onBack: () => void;
   onRetryBookshelves: () => void;
   onSend: (input: { email: string; displayName?: string; bookshelfIds: string[] }) => Promise<void>;
 }) {
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [name, setName] = useState(initialDisplayName ?? '');
+  const [email, setEmail] = useState(initialEmail ?? '');
   const [selectedBookshelfOverride, setSelectedBookshelfOverride] = useState<string[]>();
   const [attemptedSend, setAttemptedSend] = useState(false);
   const [sending, setSending] = useState(false);

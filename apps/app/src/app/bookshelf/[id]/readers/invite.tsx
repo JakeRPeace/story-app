@@ -3,6 +3,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { consumeInvitePrefill, peekInvitePrefill } from '@/data/invite-prefill';
 import { InviteReaderScreen } from '@/components/readers/invite-reader-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -14,11 +15,20 @@ import type { BookshelfSummary } from '@/data/story-repository';
 export default function InviteReaderRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const bookshelfId = typeof id === 'string' ? id : '';
+  const { session } = useAuth();
+  return <InviteReaderForBookshelf key={JSON.stringify([bookshelfId, session?.identity.id])} bookshelfId={bookshelfId} />;
+}
+
+function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
   const { provider, session, status } = useAuth();
   const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const viewer = resolveStoryViewer(session, bookshelfId);
   const access: ReadersAccess = status === 'loading' ? 'loading' : viewer?.role === 'parent' ? 'parent' : 'restricted';
   const available = readersEnabled && provider === 'supabase' && readerInvitationRepository.available;
+  const [prefill] = useState(() => available ? peekInvitePrefill(bookshelfId) : undefined);
+  useEffect(() => {
+    if (available) consumeInvitePrefill(bookshelfId);
+  }, [available, bookshelfId]);
   const [bookshelves, setBookshelves] = useState<BookshelfSummary[]>([]);
   const [loadingBookshelves, setLoadingBookshelves] = useState(true);
   const [bookshelfError, setBookshelfError] = useState<string>();
@@ -59,6 +69,8 @@ export default function InviteReaderRoute() {
         available={available}
         bookshelves={bookshelves}
         initialBookshelfId={bookshelfId}
+        initialEmail={prefill?.email}
+        initialDisplayName={prefill?.displayName}
         loadingBookshelves={loadingBookshelves}
         bookshelfError={bookshelfError}
         onBack={() => router.replace({ pathname: '/bookshelf/[id]/readers', params: { id: bookshelfId } })}

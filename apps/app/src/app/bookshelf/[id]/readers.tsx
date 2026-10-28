@@ -3,6 +3,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { setInvitePrefill } from '@/data/invite-prefill';
 import { ReadersScreen } from '@/components/readers/readers-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -92,9 +93,12 @@ export default function ReadersRoute() {
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
         onRetry={() => { setLoading(true); setError(undefined); setListLoadFailed(false); void loadReaders(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
-        onResend={(invitation) => void runAction(() => invitation.status === 'removed'
-          ? readerInvitationRepository.send({ email: invitation.email, displayName: invitation.displayName, bookshelfIds: [bookshelfId] })
-          : readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
+        onResend={(invitation) => void runAction(() => readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
+        onInviteAgain={(invitation) => {
+          if (!available || access !== 'parent' || loading) return;
+          setInvitePrefill({ bookshelfId, email: invitation.email, displayName: invitation.displayName });
+          router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } });
+        }}
         onRemove={(invitation) => invitation.readerId && void runAction(() => readerInvitationRepository.removeReader(bookshelfId, invitation.readerId!))}
         onViewStories={(invitation) => invitation.readerId && router.push({
           pathname: '/bookshelf/[id]',
