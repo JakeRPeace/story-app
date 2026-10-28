@@ -23,6 +23,7 @@ Deno.test('Reader invitation environment reaches resend handler settings', async
   let fakeKeyBinary = '';
   for (const byte of fakeKeyBytes) fakeKeyBinary += String.fromCharCode(byte);
   const fakeEncryptionKey = btoa(fakeKeyBinary);
+  const fakeRecipientHmacKey = btoa('synthetic-test-hmac-key-000000000000');
   const settings: Record<string, string> = {
     SUPABASE_URL: supabaseUrl,
     SUPABASE_PUBLISHABLE_KEY: 'synthetic-publishable-key',
@@ -32,6 +33,7 @@ Deno.test('Reader invitation environment reaches resend handler settings', async
     READER_INVITATION_RESEND_API_KEY: 'synthetic-resend-api-key',
     READER_INVITATION_EMAIL_FROM: 'Synthetic Reader <readers@example.com>',
     READER_INVITATION_TOKEN_ENCRYPTION_KEY: fakeEncryptionKey,
+    READER_INVITATION_RECIPIENT_HMAC_KEY: fakeRecipientHmacKey,
     READER_INVITATION_RECIPIENT_ALLOWLIST: '*@example.com',
     READER_INVITATION_ALLOWED_PROJECT_REFS: projectRef,
   };

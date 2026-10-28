@@ -4,7 +4,8 @@ create table public.reader_invitation_send_events (
   id bigint generated always as identity primary key,
   invitation_id uuid references public.reader_invitations (id) on delete set null,
   created_by uuid not null,
-  recipient_key_hash text not null check (recipient_key_hash ~ '^[0-9a-f]{64}$'),
+  recipient_key_hmac text not null check (recipient_key_hmac ~ '^[0-9a-f]{64}$'),
+  bookshelf_ids uuid[] not null default '{}',
   kind text not null check (kind in ('create', 'new_batch', 'retry')),
   created_at timestamptz not null default clock_timestamp()
 );
@@ -12,9 +13,11 @@ create table public.reader_invitation_send_events (
 create index reader_invitation_send_events_parent_created_idx
   on public.reader_invitation_send_events (created_by, created_at);
 create index reader_invitation_send_events_recipient_created_idx
-  on public.reader_invitation_send_events (recipient_key_hash, created_at);
+  on public.reader_invitation_send_events (recipient_key_hmac, created_at);
 create index reader_invitation_send_events_invitation_created_idx
   on public.reader_invitation_send_events (invitation_id, created_at);
+create index reader_invitation_send_events_bookshelf_ids_gin_idx
+  on public.reader_invitation_send_events using gin (bookshelf_ids);
 
 alter table public.reader_invitation_send_events enable row level security;
 alter table public.reader_invitation_send_events force row level security;
@@ -22,53 +25,6 @@ revoke all on table public.reader_invitation_send_events from public, anon, auth
 grant all on table public.reader_invitation_send_events to service_role;
 revoke all on sequence public.reader_invitation_send_events_id_seq from public, anon, authenticated;
 grant all on sequence public.reader_invitation_send_events_id_seq to service_role;
-
-create function public.reader_invitation_recipient_key(email text)
-returns text
-language plpgsql
-immutable
-strict
-set search_path = ''
-as $$
-declare
-  normalized text := pg_catalog.lower(pg_catalog.btrim(email));
-  local_part text;
-  domain_part text;
-  at_position integer;
-begin
-  at_position := pg_catalog.strpos(normalized, '@');
-  if at_position = 0 then return normalized; end if;
-
-  local_part := pg_catalog.substr(normalized, 1, at_position - 1);
-  domain_part := pg_catalog.substr(normalized, at_position + 1);
-  local_part := pg_catalog.split_part(local_part, '+', 1);
-  if domain_part in ('gmail.com', 'googlemail.com') then
-    local_part := pg_catalog.replace(local_part, '.', '');
-    domain_part := 'gmail.com';
-  end if;
-  return local_part || '@' || domain_part;
-end;
-$$;
-comment on function public.reader_invitation_recipient_key(text) is
-  'Normalizes plus tags for all domains and Gmail dots/Googlemail aliases; other providers may have aliases this key does not recognize.';
-
-create function public.reader_invitation_recipient_key_hash(email text)
-returns text
-language sql
-immutable
-strict
-set search_path = ''
-as $$
-  select pg_catalog.encode(
-    pg_catalog.sha256(pg_catalog.convert_to(public.reader_invitation_recipient_key(email), 'UTF8')),
-    'hex'
-  );
-$$;
-
-revoke all on function public.reader_invitation_recipient_key(text) from public, anon, authenticated;
-revoke all on function public.reader_invitation_recipient_key_hash(text) from public, anon, authenticated;
-grant execute on function public.reader_invitation_recipient_key(text) to service_role;
-grant execute on function public.reader_invitation_recipient_key_hash(text) to service_role;
 
 comment on column public.reader_invitations.resend_window_started_at is
   'Retained for compatibility; 0015 uses send-event timestamps for rolling resend limits.';
@@ -78,6 +34,8 @@ comment on column public.reader_invitations.last_stage_at is
   'Tracks the most recent send attempt for the invitation cooldown, including retries.';
 
 alter table public.reader_invitations add column closed_at timestamptz;
+alter table public.reader_invitations add column recipient_key_hmac text
+  check (recipient_key_hmac is null or recipient_key_hmac ~ '^[0-9a-f]{64}$');
 update public.reader_invitations i
 set closed_at = coalesce(
   i.accepted_at,
@@ -110,14 +68,16 @@ create trigger reader_invitations_closed_at_before_update
 before update of status on public.reader_invitations
 for each row execute function public.set_reader_invitation_closed_at();
 
--- Lock order for sends: Parent, normalized recipient, then the global Bookshelf
+-- Lock order for sends: Parent, recipient HMAC, then the global Bookshelf
 -- create-limit lock. Resends take the first two locks in the same order.
+drop function public.create_reader_invitation(uuid, text, text, uuid[], text);
 create or replace function public.create_reader_invitation(
   caller_id uuid,
   target_email text,
   target_display_name text,
   target_bookshelf_ids uuid[],
-  target_token_hash text
+  target_token_hash text,
+  target_recipient_key_hmac text
 )
 returns table (invitation_id uuid, expires_at timestamptz)
 language plpgsql
@@ -133,7 +93,7 @@ declare
   daily_count bigint;
   recipient_hourly_count bigint;
   recipient_daily_count bigint;
-  v_recipient_key_hash text;
+  v_recipient_key_hmac text;
   default_hourly_invitation_limit constant integer := 10;
   default_daily_invitation_limit constant integer := 30;
   default_recipient_hourly_limit constant integer := 2;
@@ -146,6 +106,7 @@ begin
   if caller_id is null or target_email is null or target_email <> lower(btrim(target_email))
      or char_length(target_email) < 3 or char_length(target_email) > 320
      or target_token_hash is null or target_token_hash !~ '^[0-9a-f]{64}$'
+     or target_recipient_key_hmac is null or target_recipient_key_hmac !~ '^[0-9a-f]{64}$'
      or target_bookshelf_ids is null or cardinality(target_bookshelf_ids) < 1
      or cardinality(target_bookshelf_ids) > 20 then
     raise exception 'Invitation details unavailable' using errcode = '22023';
@@ -162,10 +123,10 @@ begin
     raise exception 'Invitation details unavailable' using errcode = '42501';
   end if;
 
-  v_recipient_key_hash := public.reader_invitation_recipient_key_hash(target_email);
+  v_recipient_key_hmac := target_recipient_key_hmac;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(caller_id::text, 0));
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    'reader-invitation-recipient:' || v_recipient_key_hash, 0));
+    'reader-invitation-recipient-hmac:' || v_recipient_key_hmac, 0));
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('reader-invitation-create-limits', 0));
   rate_now := clock_timestamp();
   expiry := rate_now + interval '7 days';
@@ -202,13 +163,13 @@ begin
     raise exception 'reader invitation rate limit: daily' using errcode = 'RL429';
   end if;
   select count(*) into recipient_hourly_count from public.reader_invitation_send_events e
-  where e.recipient_key_hash = v_recipient_key_hash
+  where e.recipient_key_hmac = v_recipient_key_hmac
     and e.created_at >= rate_now - interval '1 hour';
   if recipient_hourly_count >= default_recipient_hourly_limit then
     raise exception 'reader invitation rate limit: recipient_hourly' using errcode = 'RL429';
   end if;
   select count(*) into recipient_daily_count from public.reader_invitation_send_events e
-  where e.recipient_key_hash = v_recipient_key_hash
+  where e.recipient_key_hmac = v_recipient_key_hmac
     and e.created_at >= rate_now - interval '24 hours';
   if recipient_daily_count >= default_recipient_daily_limit then
     raise exception 'reader invitation rate limit: recipient_daily' using errcode = 'RL429';
@@ -217,21 +178,24 @@ begin
     select 1 from unnest(target_bookshelf_ids) as requested(id)
     where (
       select count(*)
-      from public.reader_invitation_bookshelves ib
-      join public.reader_invitations i on i.id = ib.invitation_id
-      where ib.bookshelf_id = requested.id and i.created_at >= rate_now - interval '24 hours'
+      from public.reader_invitation_send_events e
+      where e.kind = 'create' and e.bookshelf_ids @> array[requested.id]
+        and e.created_at >= rate_now - interval '24 hours'
     ) >= default_bookshelf_daily_limit
   ) then
     raise exception 'reader invitation rate limit: bookshelf' using errcode = 'RL429';
   end if;
 
-  insert into public.reader_invitations as i (created_by, email, display_name, token_hash, expires_at)
-  values (caller_id, target_email, nullif(btrim(target_display_name), ''), target_token_hash, expiry)
+  insert into public.reader_invitations as i
+    (created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
+  values (caller_id, target_email, nullif(btrim(target_display_name), ''), target_token_hash, expiry,
+    v_recipient_key_hmac)
   returning i.id into new_id;
   insert into public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   select new_id, x.id from unnest(target_bookshelf_ids) as x(id);
-  insert into public.reader_invitation_send_events (invitation_id, created_by, recipient_key_hash, kind, created_at)
-  values (new_id, caller_id, v_recipient_key_hash, 'create', rate_now);
+  insert into public.reader_invitation_send_events
+    (invitation_id, created_by, recipient_key_hmac, bookshelf_ids, kind, created_at)
+  values (new_id, caller_id, v_recipient_key_hmac, target_bookshelf_ids, 'create', rate_now);
   return query select new_id, expiry;
 end;
 $$;
@@ -258,8 +222,7 @@ set search_path = ''
 as $$
 declare
   invite public.reader_invitations%rowtype;
-  invite_email text;
-  v_recipient_key_hash text;
+  v_recipient_key_hmac text;
   rate_now timestamptz;
   next_send_count integer;
   batch_count bigint;
@@ -295,12 +258,15 @@ begin
   end if;
 
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(caller_id::text, 0));
-  select i.email into invite_email from public.reader_invitations i
+  select i.recipient_key_hmac into v_recipient_key_hmac from public.reader_invitations i
   where i.id = target_invitation_id and i.created_by = caller_id;
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
-  v_recipient_key_hash := public.reader_invitation_recipient_key_hash(invite_email);
+  -- Rows created before 0015 have no stored HMAC and cannot be safely staged.
+  if v_recipient_key_hmac is null then
+    raise exception 'Invitation unavailable' using errcode = '22023';
+  end if;
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended(
-    'reader-invitation-recipient:' || v_recipient_key_hash, 0));
+    'reader-invitation-recipient-hmac:' || v_recipient_key_hmac, 0));
 
   perform public.clear_expired_reader_invitation_resend(target_invitation_id);
   select i.* into invite from public.reader_invitations i
@@ -317,6 +283,9 @@ begin
     )
   for update;
   if not found then raise exception 'Invitation unavailable' using errcode = '42501'; end if;
+  if invite.recipient_key_hmac is null then
+    raise exception 'Invitation unavailable' using errcode = '22023';
+  end if;
 
   rate_now := clock_timestamp();
   if (invite.last_stage_at is not null and invite.last_stage_at > rate_now - default_send_cooldown)
@@ -338,13 +307,13 @@ begin
     raise exception 'reader invitation rate limit: daily' using errcode = 'RL429';
   end if;
   select count(*) into recipient_hourly_count from public.reader_invitation_send_events e
-  where e.recipient_key_hash = v_recipient_key_hash
+  where e.recipient_key_hmac = invite.recipient_key_hmac
     and e.created_at >= rate_now - interval '1 hour';
   if recipient_hourly_count >= default_recipient_hourly_limit then
     raise exception 'reader invitation rate limit: recipient_hourly' using errcode = 'RL429';
   end if;
   select count(*) into recipient_daily_count from public.reader_invitation_send_events e
-  where e.recipient_key_hash = v_recipient_key_hash
+  where e.recipient_key_hmac = invite.recipient_key_hmac
     and e.created_at >= rate_now - interval '24 hours';
   if recipient_daily_count >= default_recipient_daily_limit then
     raise exception 'reader invitation rate limit: recipient_daily' using errcode = 'RL429';
@@ -356,8 +325,9 @@ begin
     update public.reader_invitations i
     set staged_send_count = next_send_count, last_stage_at = rate_now
     where i.id = invite.id;
-    insert into public.reader_invitation_send_events (invitation_id, created_by, recipient_key_hash, kind, created_at)
-    values (invite.id, caller_id, v_recipient_key_hash, 'retry', rate_now);
+    insert into public.reader_invitation_send_events
+      (invitation_id, created_by, recipient_key_hmac, kind, created_at)
+    values (invite.id, caller_id, invite.recipient_key_hmac, 'retry', rate_now);
     return query select invite.email, invite.display_name, invite.staged_token_hash,
       invite.staged_token_ciphertext, invite.staged_expires_at, true,
       invite.staged_created_at, next_send_count;
@@ -387,8 +357,9 @@ begin
   where i.id = invite.id;
   update public.reader_invitation_bookshelves ib set status = 'pending'
   where ib.invitation_id = invite.id and ib.status = 'declined';
-  insert into public.reader_invitation_send_events (invitation_id, created_by, recipient_key_hash, kind, created_at)
-  values (invite.id, caller_id, v_recipient_key_hash, 'new_batch', rate_now);
+  insert into public.reader_invitation_send_events
+    (invitation_id, created_by, recipient_key_hmac, kind, created_at)
+  values (invite.id, caller_id, invite.recipient_key_hmac, 'new_batch', rate_now);
   return query select invite.email, invite.display_name, target_token_hash,
     target_token_ciphertext, rate_now + interval '7 days', false, rate_now, 1;
 end;
@@ -556,7 +527,7 @@ $$;
 -- SELECT cron.schedule('purge-closed-reader-invitations', '17 3 * * *',
 --   'SELECT public.purge_closed_reader_invitations();');
 
-revoke all on function public.create_reader_invitation(uuid, text, text, uuid[], text) from public, anon, authenticated;
+revoke all on function public.create_reader_invitation(uuid, text, text, uuid[], text, text) from public, anon, authenticated;
 revoke all on function public.stage_reader_invitation_resend(uuid, uuid, text, text) from public, anon, authenticated;
 revoke all on function public.finalize_reader_invitation_resend(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.discard_staged_reader_invitation_resend(uuid, uuid, text) from public, anon, authenticated;
@@ -567,7 +538,7 @@ revoke all on function public.accept_reader_invitation(text, uuid, text) from pu
 revoke all on function public.clear_expired_reader_invitation_resend(uuid) from public, anon, authenticated;
 revoke all on function public.release_reader_invitation_send(uuid, uuid, text) from public, anon, authenticated;
 revoke all on function public.purge_closed_reader_invitations(interval) from public, anon, authenticated;
-grant execute on function public.create_reader_invitation(uuid, text, text, uuid[], text) to service_role;
+grant execute on function public.create_reader_invitation(uuid, text, text, uuid[], text, text) to service_role;
 grant execute on function public.stage_reader_invitation_resend(uuid, uuid, text, text) to service_role;
 grant execute on function public.finalize_reader_invitation_resend(uuid, uuid, text) to service_role;
 grant execute on function public.discard_staged_reader_invitation_resend(uuid, uuid, text) to service_role;

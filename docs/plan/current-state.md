@@ -8,11 +8,12 @@ This describes checked-in implementation, not proof of hosted deployment. See th
 Reader invitations (migration 0014, the `reader-invitations` Edge Function, and
 Readers management/acceptance UI) are on master from PR #71, merged 2026-10-23
 at `d7fc92c`. This hardening is in an open draft PR (reader invitation
-hardening) #75. Real recipients remain blocked until all four gates are met:
+hardening) #75. Real recipients remain blocked until all five gates are met:
 (1) configure the server-side recipient allowlist; (2) deploy and verify the
 rate limits in this branch; (3) complete A-08 processor sign-off — the Resend
-entry is with Garnet; and (4) counsel sign-off. Provider choice remains pending
-with Jake. Real test-inbox addresses belong only in the server allowlist
+entry is with Garnet; (4) schedule `purge_closed_reader_invitations`; and
+(5) counsel sign-off. Provider choice remains pending with Jake. Real
+test-inbox addresses belong only in the server allowlist
 environment setting (the Edge Function secret), never in the repository, docs,
 or tests.
 
@@ -88,7 +89,7 @@ Next planned work (unblocking most first):
    verify iOS backup exclusion, test interrupted media promotion, and measure
    recording limits. Checksums are implemented; device evidence is still
    required.
-3. Reader invitations/management (10) are on master. Complete the four gates
+3. Reader invitations/management (10) are on master. Complete the five gates
    above before real recipients and review the open draft PR #75 for reader
    invitation hardening. Complete Open Library
    public-domain eligibility and persist Book/Personal Story selection (11),

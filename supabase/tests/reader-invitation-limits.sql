@@ -32,36 +32,28 @@ DO $$
 DECLARE
   invite_a uuid;
   invite_b uuid;
-  normalized_a text;
-  normalized_b text;
   reused boolean;
   denied boolean;
   failure_message text;
 BEGIN
-  normalized_a := public.reader_invitation_recipient_key('Synthetic.Reader+tag@example.com');
-  normalized_b := public.reader_invitation_recipient_key('synthetic.reader@example.com');
-  IF normalized_a <> 'synthetic.reader@example.com' OR normalized_a <> normalized_b
-     OR public.reader_invitation_recipient_key('Synthetic.Parent+tag@example.com') <> 'synthetic.parent@example.com'
-     OR public.reader_invitation_recipient_key('synthetic.parent@example.com') = 'syntheticparent@example.com' THEN
-    RAISE EXCEPTION 'Recipient normalization must fold plus tags while keeping other-domain dots';
-  END IF;
-
   SELECT cr.invitation_id INTO invite_a
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000009001',
     'synthetic.reader+tag@example.com', 'Synthetic Alias Reader', ARRAY['00000000-0000-4000-8000-000000009101'::uuid],
-    encode(sha256(convert_to('limits-gmail-a-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('limits-alias-a-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:limits-cross-parent', 'UTF8')), 'hex')) AS cr;
   SELECT cr.invitation_id INTO invite_b
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000009002',
     'synthetic.reader@example.com', 'Synthetic Alias Reader', ARRAY['00000000-0000-4000-8000-000000009102'::uuid],
-    encode(sha256(convert_to('limits-gmail-b-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('limits-alias-b-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:limits-cross-parent', 'UTF8')), 'hex')) AS cr;
 
   UPDATE public.reader_invitation_send_events
   SET created_at = clock_timestamp() - interval '25 hours'
   WHERE invitation_id IN (invite_a, invite_b);
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009001', invite_a,
-    encode(sha256(convert_to('limits-gmail-a-stage', 'UTF8')), 'hex'), 'synthetic-gmail-a-ciphertext');
+    encode(sha256(convert_to('limits-alias-a-stage', 'UTF8')), 'hex'), 'synthetic-alias-a-ciphertext');
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009002', invite_b,
-    encode(sha256(convert_to('limits-gmail-b-stage', 'UTF8')), 'hex'), 'synthetic-gmail-b-ciphertext');
+    encode(sha256(convert_to('limits-alias-b-stage', 'UTF8')), 'hex'), 'synthetic-alias-b-ciphertext');
 
   UPDATE public.reader_invitation_send_events
   SET created_at = clock_timestamp() - interval '61 seconds'
@@ -71,7 +63,7 @@ BEGIN
   denied := false;
   BEGIN
     PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009001', invite_a,
-      encode(sha256(convert_to('limits-gmail-a-hourly-retry', 'UTF8')), 'hex'), 'synthetic-gmail-a-hourly-ciphertext');
+      encode(sha256(convert_to('limits-alias-a-hourly-retry', 'UTF8')), 'hex'), 'synthetic-alias-a-hourly-ciphertext');
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
@@ -88,7 +80,7 @@ BEGIN
   denied := false;
   BEGIN
     PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009001', invite_a,
-      encode(sha256(convert_to('limits-gmail-a-daily-retry', 'UTF8')), 'hex'), 'synthetic-gmail-a-daily-ciphertext');
+      encode(sha256(convert_to('limits-alias-a-daily-retry', 'UTF8')), 'hex'), 'synthetic-alias-a-daily-ciphertext');
   EXCEPTION WHEN SQLSTATE 'RL429' THEN
     denied := true;
     GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
@@ -96,7 +88,47 @@ BEGIN
   IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_daily' THEN
     RAISE EXCEPTION 'Create and resend events across Parents must count toward recipient daily limits';
   END IF;
-  RAISE NOTICE 'PASS plus-tag aliases and cross-Parent hourly and daily send budgets';
+  RAISE NOTICE 'PASS matching recipient HMACs share hourly and daily budgets across Parents';
+END $$;
+
+DO $$
+DECLARE
+  denied boolean := false;
+  failure_message text;
+  legacy_invite uuid := '00000000-0000-4000-8000-000000009205';
+BEGIN
+  BEGIN
+    PERFORM public.create_reader_invitation('00000000-0000-4000-8000-000000009003',
+      'synthetic-invalid-hmac@example.com', 'Synthetic Invalid HMAC',
+      ARRAY['00000000-0000-4000-8000-000000009103'::uuid],
+      encode(sha256(convert_to('limits-invalid-hmac-token', 'UTF8')), 'hex'), 'invalid-hmac');
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    denied := true;
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+  END;
+  IF NOT denied OR failure_message <> 'Invitation details unavailable'
+     OR EXISTS (SELECT 1 FROM public.reader_invitations WHERE email = 'synthetic-invalid-hmac@example.com') THEN
+    RAISE EXCEPTION 'Create must reject a recipient HMAC that is not 64 lowercase hex characters';
+  END IF;
+
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  VALUES (legacy_invite, '00000000-0000-4000-8000-000000009003', 'synthetic-legacy-stage@example.com',
+    'Synthetic Legacy Stage', encode(sha256(convert_to('limits-legacy-stage-token', 'UTF8')), 'hex'), now() + interval '7 days');
+  INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
+  VALUES (legacy_invite, '00000000-0000-4000-8000-000000009103');
+  denied := false;
+  BEGIN
+    PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009003', legacy_invite,
+      encode(sha256(convert_to('limits-legacy-stage-new-token', 'UTF8')), 'hex'), 'synthetic-legacy-stage-ciphertext');
+  EXCEPTION WHEN SQLSTATE '22023' THEN
+    denied := true;
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+  END;
+  IF NOT denied OR failure_message <> 'Invitation unavailable'
+     OR (SELECT staged_token_hash FROM public.reader_invitations WHERE id = legacy_invite) IS NOT NULL THEN
+    RAISE EXCEPTION 'A legacy invitation without a stored recipient HMAC must not be staged';
+  END IF;
+  RAISE NOTICE 'PASS create validates recipient HMACs and legacy invitations without one cannot be staged';
 END $$;
 
 DO $$
@@ -108,12 +140,13 @@ BEGIN
   SELECT cr.invitation_id INTO invite_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000009003',
     'parent-hourly-target@example.com', 'Synthetic Parent Hourly Target', ARRAY['00000000-0000-4000-8000-000000009103'::uuid],
-    encode(sha256(convert_to('limits-parent-hourly-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('limits-parent-hourly-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('limits-parent-hourly-original', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '61 seconds'
   WHERE invitation_id = invite_id;
-  INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hash, kind, created_at)
+  INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hmac, kind, created_at)
   SELECT '00000000-0000-4000-8000-000000009003',
-    public.reader_invitation_recipient_key_hash('parent-hour-' || n::text || '@example.com'),
+    encode(sha256(convert_to('synthetic-hmac:parent-hour:' || n::text, 'UTF8')), 'hex'),
     'retry', clock_timestamp()
   FROM generate_series(1, 9) AS n;
   denied := false;
@@ -149,12 +182,13 @@ BEGIN
   SELECT cr.invitation_id INTO invite_id
   FROM public.create_reader_invitation('00000000-0000-4000-8000-000000009004',
     'parent-daily-target@example.com', 'Synthetic Parent Daily Target', ARRAY['00000000-0000-4000-8000-000000009104'::uuid],
-    encode(sha256(convert_to('limits-parent-daily-original', 'UTF8')), 'hex')) AS cr;
+    encode(sha256(convert_to('limits-parent-daily-original', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:' || (encode(sha256(convert_to('limits-parent-daily-original', 'UTF8')), 'hex')), 'UTF8')), 'hex')) AS cr;
   UPDATE public.reader_invitation_send_events SET created_at = clock_timestamp() - interval '61 seconds'
   WHERE invitation_id = invite_id;
-  INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hash, kind, created_at)
+  INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hmac, kind, created_at)
   SELECT '00000000-0000-4000-8000-000000009004',
-    public.reader_invitation_recipient_key_hash('parent-daily-' || n::text || '@example.com'),
+    encode(sha256(convert_to('synthetic-hmac:parent-daily:' || n::text, 'UTF8')), 'hex'),
     'new_batch', clock_timestamp() - interval '23 hours'
   FROM generate_series(1, 29) AS n;
   denied := false;
@@ -182,9 +216,10 @@ DECLARE
   denied boolean;
   failure_message text;
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009001', 'cooldown@example.com',
-    'Synthetic Cooldown Reader', encode(sha256(convert_to('limits-cooldown-original', 'UTF8')), 'hex'), now() + interval '7 days');
+    'Synthetic Cooldown Reader', encode(sha256(convert_to('limits-cooldown-original', 'UTF8')), 'hex'), now() + interval '7 days',
+    encode(sha256(convert_to('synthetic-hmac:limits-cooldown', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009101');
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009001', invite_id,
@@ -224,10 +259,10 @@ DECLARE
   prior_status text;
   attempt integer;
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, status, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, status, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009001', 'batch-rollover@example.com',
     'Synthetic Batch Rollover Reader', encode(sha256(convert_to('limits-batch-original', 'UTF8')), 'hex'),
-    'declined', now() - interval '1 day');
+    'declined', now() - interval '1 day', encode(sha256(convert_to('synthetic-hmac:limits-batch-rollover', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id, status)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009101', 'declined');
   FOR attempt IN 1..3 LOOP
@@ -264,7 +299,7 @@ BEGIN
            AND created_at >= clock_timestamp() - interval '24 hours') <> 1 THEN
     RAISE EXCEPTION 'An exhausted batch must roll over to a new token after cooldown and preserve its original status';
   END IF;
-  RAISE NOTICE 'PASS an exhausted resend batch rolls over after cooldown';
+  RAISE NOTICE 'PASS a batch starts a new token after three sends and cooldown';
 END $$;
 
 DO $$
@@ -275,9 +310,10 @@ DECLARE
   denied boolean;
   failure_message text;
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009001', 'release@example.com',
-    'Synthetic Release Reader', encode(sha256(convert_to('limits-release-original', 'UTF8')), 'hex'), now() + interval '7 days');
+    'Synthetic Release Reader', encode(sha256(convert_to('limits-release-original', 'UTF8')), 'hex'), now() + interval '7 days',
+    encode(sha256(convert_to('synthetic-hmac:limits-release', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009101');
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009001', invite_id,
@@ -313,9 +349,10 @@ DECLARE
   invite_id uuid := '00000000-0000-4000-8000-000000009204';
   staged_hash text := encode(sha256(convert_to('limits-discard-stage', 'UTF8')), 'hex');
 BEGIN
-  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at)
+  INSERT INTO public.reader_invitations (id, created_by, email, display_name, token_hash, expires_at, recipient_key_hmac)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009001', 'discard-refund@example.com',
-    'Synthetic Discard Refund Reader', encode(sha256(convert_to('limits-discard-original', 'UTF8')), 'hex'), now() + interval '7 days');
+    'Synthetic Discard Refund Reader', encode(sha256(convert_to('limits-discard-original', 'UTF8')), 'hex'), now() + interval '7 days',
+    encode(sha256(convert_to('synthetic-hmac:limits-discard', 'UTF8')), 'hex'));
   INSERT INTO public.reader_invitation_bookshelves (invitation_id, bookshelf_id)
   VALUES (invite_id, '00000000-0000-4000-8000-000000009101');
   PERFORM public.stage_reader_invitation_resend('00000000-0000-4000-8000-000000009001', invite_id,
@@ -344,9 +381,9 @@ BEGIN
     RAISE EXCEPTION 'Changing back to pending must clear closed_at';
   END IF;
   IF EXISTS (SELECT 1 FROM public.reader_invitation_send_events e WHERE to_jsonb(e)::text LIKE '%@%') THEN
-    RAISE EXCEPTION 'The send-event ledger must not store plain email addresses';
+    RAISE EXCEPTION 'The send-event ledger must store only pseudonymous keyed-HMAC recipient keys';
   END IF;
-  RAISE NOTICE 'PASS closed_at transitions and email-free send-event ledger';
+  RAISE NOTICE 'PASS closed_at transitions and pseudonymous keyed-HMAC send-event ledger';
 END $$;
 
 DO $$
@@ -389,9 +426,9 @@ BEGIN
     ('00000000-0000-4000-8000-000000009406', '00000000-0000-4000-8000-000000009101', 'pending', null),
     ('00000000-0000-4000-8000-000000009407', '00000000-0000-4000-8000-000000009101', 'pending', null),
     ('00000000-0000-4000-8000-000000009408', '00000000-0000-4000-8000-000000009101', 'pending', null);
-  INSERT INTO public.reader_invitation_send_events (invitation_id, created_by, recipient_key_hash, kind, created_at)
+  INSERT INTO public.reader_invitation_send_events (invitation_id, created_by, recipient_key_hmac, kind, created_at)
   VALUES (old_accepted, '00000000-0000-4000-8000-000000009001',
-    public.reader_invitation_recipient_key_hash('purge-old-event@example.com'), 'create', now() - interval '49 hours');
+    encode(sha256(convert_to('synthetic-hmac:purge-old-event', 'UTF8')), 'hex'), 'create', now() - interval '49 hours');
 
   deleted_count := public.purge_closed_reader_invitations();
   IF deleted_count <> 5
@@ -402,7 +439,7 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM public.reader_invitations WHERE id = '00000000-0000-4000-8000-000000009407')
      OR NOT EXISTS (SELECT 1 FROM public.reader_invitations WHERE id = '00000000-0000-4000-8000-000000009408')
      OR EXISTS (SELECT 1 FROM public.reader_invitation_send_events
-       WHERE recipient_key_hash = public.reader_invitation_recipient_key_hash('purge-old-event@example.com'))
+       WHERE recipient_key_hmac = encode(sha256(convert_to('synthetic-hmac:purge-old-event', 'UTF8')), 'hex'))
      OR NOT EXISTS (SELECT 1 FROM public.bookshelf_members
        WHERE bookshelf_id = '00000000-0000-4000-8000-000000009101'
          AND user_id = '00000000-0000-4000-8000-000000009005'
@@ -427,10 +464,6 @@ BEGIN
      OR has_function_privilege('authenticated', 'public.release_reader_invitation_send(uuid, uuid, text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.purge_closed_reader_invitations(interval)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.purge_closed_reader_invitations(interval)', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.reader_invitation_recipient_key(text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.reader_invitation_recipient_key(text)', 'EXECUTE')
-     OR has_function_privilege('anon', 'public.reader_invitation_recipient_key_hash(text)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.reader_invitation_recipient_key_hash(text)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.set_reader_invitation_closed_at()', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.set_reader_invitation_closed_at()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Client roles must not access the event ledger or execute new invitation functions';
@@ -447,7 +480,7 @@ BEGIN
   IF NOT denied THEN RAISE EXCEPTION 'anon read the send-event ledger'; END IF;
   denied := false;
   BEGIN
-    INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hash, kind)
+    INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hmac, kind)
     VALUES ('00000000-0000-4000-8000-000000009001', repeat('a', 64), 'create');
   EXCEPTION WHEN insufficient_privilege THEN denied := true;
   END;
@@ -464,12 +497,6 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.purge_closed_reader_invitations(); EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'anon executed purge_closed_reader_invitations'; END IF;
-  denied := false;
-  BEGIN PERFORM public.reader_invitation_recipient_key('synthetic@example.com'); EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
-  IF NOT denied THEN RAISE EXCEPTION 'anon executed reader_invitation_recipient_key'; END IF;
-  denied := false;
-  BEGIN PERFORM public.reader_invitation_recipient_key_hash('synthetic@example.com'); EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
-  IF NOT denied THEN RAISE EXCEPTION 'anon executed reader_invitation_recipient_key_hash'; END IF;
   RAISE NOTICE 'PASS anon cannot read or write the ledger or execute new functions';
 END $$;
 
@@ -485,7 +512,7 @@ BEGIN
   IF NOT denied THEN RAISE EXCEPTION 'authenticated read the send-event ledger'; END IF;
   denied := false;
   BEGIN
-    INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hash, kind)
+    INSERT INTO public.reader_invitation_send_events (created_by, recipient_key_hmac, kind)
     VALUES ('00000000-0000-4000-8000-000000009005', repeat('b', 64), 'create');
   EXCEPTION WHEN insufficient_privilege THEN denied := true;
   END;
@@ -502,12 +529,6 @@ BEGIN
   denied := false;
   BEGIN PERFORM public.purge_closed_reader_invitations(); EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
   IF NOT denied THEN RAISE EXCEPTION 'authenticated executed purge_closed_reader_invitations'; END IF;
-  denied := false;
-  BEGIN PERFORM public.reader_invitation_recipient_key('synthetic@example.com'); EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
-  IF NOT denied THEN RAISE EXCEPTION 'authenticated executed reader_invitation_recipient_key'; END IF;
-  denied := false;
-  BEGIN PERFORM public.reader_invitation_recipient_key_hash('synthetic@example.com'); EXCEPTION WHEN insufficient_privilege THEN denied := true; END;
-  IF NOT denied THEN RAISE EXCEPTION 'authenticated executed reader_invitation_recipient_key_hash'; END IF;
   RAISE NOTICE 'PASS authenticated cannot read or write the ledger or execute new functions';
 END $$;
 

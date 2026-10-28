@@ -4,10 +4,10 @@
 
 - **Status:** In progress, draft.
 - **Result:**
-  - Migration 0015 adds rolling limits, a send ledger, cooldowns, recipient
-    normalization, provider-failure refunds, and retention purge logic.
-  - The handler adds stable idempotency, 429 handling and honest copy, email
-    normalization, allowlist enforcement, and uncertain 409 handling.
+  - Migration 0015 adds rolling limits, a pseudonymous HMAC send ledger,
+    cooldowns, provider-failure refunds, and retention purge logic.
+  - The handler adds stable idempotency, 429 handling, keyed recipient HMACs,
+    allowlist enforcement, and uncertain delivery handling.
   - The app fixes callback/token handling, notices, and the Readers feature flag.
   - Docs record recipient gates, provider status, and operations.
 - **Validation (local, 2026-10-23, synthetic example.com/resend.dev data only, nothing against hosted Supabase):**
@@ -19,7 +19,8 @@
   no automated test (the SQL test uses example.com plus-tags under the synthetic-address rule).
 - **Remaining:** Before real recipients, configure the server allowlist; deploy
   and verify this branch's rate limits; complete A-08 processor sign-off (the
-  Resend entry is with Garnet); and obtain counsel sign-off. Provider choice
+  Resend entry is with Garnet); schedule `purge_closed_reader_invitations`;
+  and obtain counsel sign-off. Provider choice
   remains pending with Jake. The purge schedule is not enabled, and 30-day
   retention is pending Garnet's A-08. TODO: "PRD copy (§9.7, §10.4, 'already
   waiting' copy) is out of scope here — TODO follow-up".
@@ -82,7 +83,7 @@
     type-checks every function in the apps/app checks job.
   - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
     `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
-- **Remaining:** Reader invitations are on master; complete the four gates in
+- **Remaining:** Reader invitations are on master; complete the five gates in
   [current state](current-state.md) before real recipients, and review the open
   draft PR #75 for reader invitation hardening.
 

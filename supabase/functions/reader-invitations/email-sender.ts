@@ -44,8 +44,8 @@ export async function sendInvitationEmail(
     if (response.ok) return 'sent';
     // Resend 409 means invalid_idempotent_request or concurrent_idempotent_requests; duplicates return the original 2xx.
     if (response.status === 409) return 'uncertain';
-    if (response.status === 408 || response.status >= 500) return 'uncertain';
-    return 'not_sent';
+    if (response.status >= 400 && response.status < 500 && response.status !== 408) return 'not_sent';
+    return 'uncertain';
   } catch {
     return 'uncertain';
   } finally {

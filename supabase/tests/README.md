@@ -36,14 +36,11 @@ Bookshelf requests, acceptance on a shelf where the invitee is already a
 Parent, expired staged-link cleanup, and confirming that a removed Reader loses
 Story access. It runs in a transaction and rolls back its fixtures.
 
-`reader-invitation-limits.sql` checks the email-free send-event ledger, Gmail and
-plus-tag normalization, rolling Parent and recipient budgets, resend cooldown,
-batch rollover, retry/discard refunds, client-role denial, and closed-invitation
-purge retention. Thirty days is a placeholder pending Garnet's A-08 review;
-the migration does not schedule a purge. Normalization strips plus tags for
-every domain and folds Gmail dots and `googlemail.com` into `gmail.com`. Other
-domains keep dots, and provider-specific aliases beyond these rules are not
-recognized.
+`reader-invitation-limits.sql` checks the pseudonymous send-event ledger, rolling
+Parent and recipient budgets, resend cooldown, batch rollover, retry/discard
+refunds, client-role denial, and closed-invitation purge retention. The ledger
+stores a keyed HMAC of the normalized address. Thirty days is a placeholder
+pending A-08 review; migration 0015 documents the `pg_cron` purge example.
 
 The direct Docker runner also calls `scripts/test-reader-invitations-parallel.sh`
 after the SQL suites. It checks concurrent create and resend caps against the

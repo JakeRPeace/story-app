@@ -56,12 +56,19 @@ Deno.test('Invitation email sender treats Resend 409 as uncertain', async () => 
   assert(observedStatus === 409);
 });
 
-Deno.test('Invitation email sender classifies provider responses by status', async () => {
+Deno.test('Invitation email sender treats only definite provider 4xx responses as non-delivery', async () => {
   const cases = [
     [202, 'sent'],
+    [400, 'not_sent'],
+    [401, 'not_sent'],
+    [403, 'not_sent'],
     [408, 'uncertain'],
+    [409, 'uncertain'],
     [422, 'not_sent'],
+    [429, 'not_sent'],
     [500, 'uncertain'],
+    [503, 'uncertain'],
+    [302, 'uncertain'],
   ] as const;
   for (const [status, expected] of cases) {
     const fetcher: typeof fetch = async () => new Response('{}', { status });
@@ -69,4 +76,6 @@ Deno.test('Invitation email sender classifies provider responses by status', asy
   }
   const networkFailure: typeof fetch = async () => { throw new Error('Synthetic network failure'); };
   assert(await sendInvitationEmail(email, config, networkFailure) === 'uncertain');
+  const aborted: typeof fetch = async () => { throw new DOMException('Synthetic request timeout', 'AbortError'); };
+  assert(await sendInvitationEmail(email, config, aborted) === 'uncertain');
 });

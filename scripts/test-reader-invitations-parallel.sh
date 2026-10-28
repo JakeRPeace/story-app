@@ -128,7 +128,8 @@ DO \$\$
 BEGIN
   PERFORM public.create_reader_invitation('$parent_id', 'parallel+tag@example.com',
     'Synthetic Parallel Reader', ARRAY['$bookshelf_id'::uuid],
-    encode(sha256(convert_to('parallel-create-$session_number', 'UTF8')), 'hex'));
+    encode(sha256(convert_to('parallel-create-$session_number', 'UTF8')), 'hex'),
+    encode(sha256(convert_to('synthetic-hmac:parallel-create-recipient', 'UTF8')), 'hex'));
   RAISE NOTICE 'OUTCOME=SUCCESS';
 EXCEPTION WHEN SQLSTATE 'RL429' THEN
   RAISE NOTICE 'OUTCOME=RL429';
@@ -211,7 +212,7 @@ if [[ "$create_successes" -ne 2 || "$create_rate_limits" -ne 6 ]]; then
 fi
 
 recipient_create_count="$(docker exec "$container_name" psql -X -U supabase_admin -d postgres -A -t -v ON_ERROR_STOP=1 \
-  -c "SELECT count(*) FROM public.reader_invitation_send_events WHERE kind = 'create' AND recipient_key_hash = public.reader_invitation_recipient_key_hash('parallel+tag@example.com')")"
+  -c "SELECT count(*) FROM public.reader_invitation_send_events WHERE kind = 'create' AND recipient_key_hmac = encode(sha256(convert_to('synthetic-hmac:parallel-create-recipient', 'UTF8')), 'hex')")"
 if [[ "$recipient_create_count" -gt 3 ]]; then
   echo 'Concurrent create events exceeded the recipient 24-hour cap.' >&2
   exit 1
@@ -224,11 +225,12 @@ SET LOCAL request.jwt.claims = '{"role":"service_role"}';
 SELECT invitation_id FROM public.create_reader_invitation(
   '00000000-0000-4000-8000-000000009508', 'parallel-resend@example.com',
   'Synthetic Parallel Resend Reader', ARRAY['00000000-0000-4000-8000-000000009518'::uuid],
-  encode(sha256(convert_to('parallel-resend-original', 'UTF8')), 'hex'));
+  encode(sha256(convert_to('parallel-resend-original', 'UTF8')), 'hex'),
+  encode(sha256(convert_to('synthetic-hmac:parallel-resend-recipient', 'UTF8')), 'hex'));
 UPDATE public.reader_invitation_send_events
 SET created_at = clock_timestamp() - interval '61 seconds'
 WHERE created_by = '00000000-0000-4000-8000-000000009508'
-  AND recipient_key_hash = public.reader_invitation_recipient_key_hash('parallel-resend@example.com');
+  AND recipient_key_hmac = encode(sha256(convert_to('synthetic-hmac:parallel-resend-recipient', 'UTF8')), 'hex');
 COMMIT;
 SQL
 )"
@@ -277,7 +279,7 @@ BEGIN
   SELECT count(*) INTO create_count
   FROM public.reader_invitation_send_events
   WHERE kind = 'create'
-    AND recipient_key_hash = public.reader_invitation_recipient_key_hash('parallel+tag@example.com');
+    AND recipient_key_hmac = encode(sha256(convert_to('synthetic-hmac:parallel-create-recipient', 'UTF8')), 'hex');
   SELECT count(*) FILTER (WHERE kind = 'new_batch' OR kind = 'retry'),
          count(*) FILTER (WHERE kind = 'retry')
     INTO resend_count, retry_count

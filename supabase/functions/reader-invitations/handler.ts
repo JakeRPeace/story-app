@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2.118.0';
 import type { ReaderInvitationEnv } from './env.ts';
 import { sendInvitationEmail } from './email-sender.ts';
+import { computeRecipientKeyHmac, isValidRecipientHmacKey } from './recipient-key.ts';
 
 type InvitationRow = {
   id: string;
@@ -21,6 +22,7 @@ type InvitationRow = {
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const emailPattern = /^(?!\.)(?!.*\.\.)(?!.*\.$)[a-z0-9._+-]{1,64}$/;
 const domainPattern = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export const DEFAULT_STAGED_SENDS_PER_BATCH = 3;
 
 type RecipientAllowlistEntry = { kind: 'email'; value: string } | { kind: 'domain'; value: string };
 
@@ -43,16 +45,25 @@ function isEmailAddress(value: string): boolean {
 export function parseRecipientAllowlist(value?: string): RecipientAllowlistEntry[] {
   if (!value) return [];
   const entries: RecipientAllowlistEntry[] = [];
+  let skipped = 0;
   for (const rawEntry of value.split(',')) {
+    if (!rawEntry.trim()) continue;
     const entry = normalizeEmailAddress(rawEntry);
-    if (!entry) continue;
+    if (!entry) {
+      skipped += 1;
+      continue;
+    }
     if (entry.startsWith('*@')) {
       const domain = entry.slice(2);
       if (domainPattern.test(domain)) entries.push({ kind: 'domain', value: domain });
+      else skipped += 1;
     } else if (!entry.includes('*') && isEmailAddress(entry)) {
       entries.push({ kind: 'email', value: entry });
+    } else {
+      skipped += 1;
     }
   }
+  if (skipped > 0) console.warn(`Skipped ${skipped} malformed reader invitation allowlist entr${skipped === 1 ? 'y' : 'ies'}`);
   return entries;
 }
 
@@ -193,8 +204,18 @@ export function createReaderInvitationsHandler(
           if (user.email && email === user.email.trim().toLowerCase()) {
             return reply(409, { error: 'You already have Parent access to your own account' });
           }
+          const recipientHmacKey = env.READER_INVITATION_RECIPIENT_HMAC_KEY;
+          if (!isValidRecipientHmacKey(recipientHmacKey)) {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
+          }
           if (!env.READER_INVITATION_REDIRECT_URL || !env.READER_INVITATION_RESEND_API_KEY || !env.READER_INVITATION_EMAIL_FROM) {
             return reply(501, { error: 'Reader invitation email is not configured yet. No invitation was sent.' });
+          }
+          let recipientKeyHmac: string;
+          try {
+            recipientKeyHmac = await computeRecipientKeyHmac(email, recipientHmacKey!);
+          } catch {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
           }
           if (!await ownsBookshelves(callerClient, user.id, bookshelfIds as string[])) {
             return reply(403, { error: 'You can invite Readers only to Bookshelves you own' });
@@ -209,6 +230,7 @@ export function createReaderInvitationsHandler(
             target_display_name: displayName || null,
             target_bookshelf_ids: bookshelfIds,
             target_token_hash: tokenHash,
+            target_recipient_key_hmac: recipientKeyHmac,
           });
           const invitation = Array.isArray(invitationRows) ? invitationRows[0] : invitationRows;
           if (error || !invitation?.invitation_id) {
@@ -277,6 +299,9 @@ export function createReaderInvitationsHandler(
           if (!env.READER_INVITATION_TOKEN_ENCRYPTION_KEY) {
             return reply(501, { error: 'Secure invitation retry is not configured yet. No invitation was sent.' });
           }
+          if (!isValidRecipientHmacKey(env.READER_INVITATION_RECIPIENT_HMAC_KEY)) {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
+          }
           if (typeof body.invitationId !== 'string' || !uuidPattern.test(body.invitationId)) {
             return reply(400, { error: 'Invitation unavailable' });
           }
@@ -295,7 +320,8 @@ export function createReaderInvitationsHandler(
             });
           }
           const hasCurrentStage = !!invitation.staged_token_hash && !!invitation.staged_token_ciphertext &&
-            !!invitation.staged_expires_at && new Date(invitation.staged_expires_at).getTime() > Date.now();
+            !!invitation.staged_expires_at && new Date(invitation.staged_expires_at).getTime() > Date.now() &&
+            (invitation.staged_send_count ?? 1) < DEFAULT_STAGED_SENDS_PER_BATCH;
           let token = hasCurrentStage
             ? await decryptToken(invitation.staged_token_ciphertext!, env.READER_INVITATION_TOKEN_ENCRYPTION_KEY, invitation.id)
             : newInvitationToken();
@@ -364,26 +390,28 @@ export function createReaderInvitationsHandler(
           }
           if (delivery !== 'sent') {
             let discardSucceeded = false;
-            if (delivery === 'not_sent' && reusedStage) {
-              try {
-                await service.rpc('release_reader_invitation_send', {
-                  caller_id: user.id,
-                  target_invitation_id: invitation.id,
-                  target_token_hash: tokenHash,
-                });
-              } catch {
-                // Ignore a failed refund; the provider rejection still controls the response.
-              }
-            } else if (!reusedStage) {
-              try {
-                const { error: discardError } = await service.rpc('discard_staged_reader_invitation_resend', {
-                  caller_id: user.id,
-                  target_invitation_id: invitation.id,
-                  target_token_hash: tokenHash,
-                });
-                discardSucceeded = !discardError;
-              } catch {
-                discardSucceeded = false;
+            if (delivery === 'not_sent') {
+              if (reusedStage) {
+                try {
+                  await service.rpc('release_reader_invitation_send', {
+                    caller_id: user.id,
+                    target_invitation_id: invitation.id,
+                    target_token_hash: tokenHash,
+                  });
+                } catch {
+                  // Ignore a failed refund; the provider rejection still controls the response.
+                }
+              } else {
+                try {
+                  const { error: discardError } = await service.rpc('discard_staged_reader_invitation_resend', {
+                    caller_id: user.id,
+                    target_invitation_id: invitation.id,
+                    target_token_hash: tokenHash,
+                  });
+                  discardSucceeded = !discardError;
+                } catch {
+                  discardSucceeded = false;
+                }
               }
             }
             let latest: {
