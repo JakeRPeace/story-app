@@ -1,16 +1,16 @@
 # Current state
 
-**Snapshot:** 2026-10-23, `origin/master` at `66fafa99d9cbed1d0b4984d9642137899a34792b` (PR #72 merge).
+**Snapshot:** 2026-10-28, `origin/master` at `f6b214e7` (PR #76 merge). Status lines were refreshed for PRs #73–#76; the rest of this page was last fully reviewed at the PR #72 merge (2026-10-23).
 
 This describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
 
 Reader invitations (migration 0014, the `reader-invitations` Edge Function, and
 Readers management/acceptance UI) are on master from PR #71, merged 2026-10-23
-at `d7fc92c`. This hardening is in an open draft PR (reader invitation
-hardening) #75. Real recipients remain blocked until all five gates are met:
+at `d7fc92c`. The invitation hardening (PR #75) merged on 2026-10-28 at
+`8f4c2e7`. Real recipients remain blocked until all five gates are met:
 (1) configure the server-side recipient allowlist; (2) deploy and verify the
-rate limits in this branch; (3) complete A-08 processor sign-off — the Resend
+rate limits added in PR #75; (3) complete A-08 processor sign-off — the Resend
 entry is with Garnet; (4) schedule `purge_closed_reader_invitations`; and
 (5) counsel sign-off. Provider choice remains pending with Jake. Real
 test-inbox addresses belong only in the server allowlist
@@ -19,7 +19,7 @@ or tests.
 
 ## Merged
 
-Merged PRs on master include #2–#7 and #17–#72 (#8–#16 are issues, not PRs).
+Merged PRs on master include #2–#7 and #17–#76 (#8–#16 are issues, not PRs).
 Recent implementation beyond the previous PR #63 snapshot:
 
 - **#51:** Your Library → Bookshelf → Story navigation, optional owner-edited
@@ -50,6 +50,12 @@ Recent implementation beyond the previous PR #63 snapshot:
 - **#71:** Reader invitation persistence/lifecycle, invitation email, and Readers
   management/acceptance UI.
 - **#72:** agent team review and merge workflow.
+- **#73:** Entire tooling lockdown; tooling only.
+- **#74:** agent-team and Entire hardening follow-up; process docs and tooling.
+- **#75:** Reader invitation hardening: `#token=` link capture and URL
+  cleanup, one-hour pending-invitation storage, rate limits, and
+  status-dependent resend errors. Real-recipient gates remain.
+- **#76:** record-process decision updates; docs only.
 - **#48, #52, #56–#58, #60:** related product decisions and planning updates.
 
 Earlier milestones:
@@ -89,9 +95,8 @@ Next planned work (unblocking most first):
    verify iOS backup exclusion, test interrupted media promotion, and measure
    recording limits. Checksums are implemented; device evidence is still
    required.
-3. Reader invitations/management (10) are on master. Complete the five gates
-   above before real recipients and review the open draft PR #75 for reader
-   invitation hardening. Complete Open Library
+3. Reader invitations/management (10) and the PR #75 hardening are on master.
+   Complete the five gates above before real recipients. Complete Open Library
    public-domain eligibility and persist Book/Personal Story selection (11),
    then finish remaining sharing,
    deletion/recovery and notification journeys (12), including Recently
@@ -104,8 +109,8 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 ## Current limits and gates
 
 - The internal preview can use Supabase; production EAS configuration keeps the
-  hosted gate closed. All current test content is synthetic. Migrations 0011–0014
-  are on master; invitation hardening is in open draft PR #75.
+  hosted gate closed. All current test content is synthetic. Migrations 0011–0015
+  are on master; invitation hardening (0015) merged in PR #75.
   Hosted migration history and function deployments have not been verified. A
   merged PR is not evidence of hosted rollout.
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.

@@ -4,9 +4,9 @@
 
 <h1 align="center">Family Story</h1>
 
-<p align="center"><em>A storytime from someone you love, whenever you need it.</em></p>
+<p align="center"><em>Stories from loved ones</em></p>
 
-<p align="center"><strong>Interactive MVP prototype</strong> &nbsp;·&nbsp; Built around the moments families want to keep.
+<p align="center"><strong>Expo app in development, plus an interactive prototype</strong> &nbsp;·&nbsp; Built around the moments families want to keep.
 </p>
 
 ---
@@ -17,7 +17,7 @@ Family Story gives grandparents, relatives, and family friends a simple way to s
 
 **Choose a book or prompt → record a Story → save it to a Bookshelf → read and watch together.**
 
-This repository contains a clickable, browser-based prototype of that experience. It is a way to explore the journeys and language before building the production app.
+This repository contains the Expo app in development ([apps/app](apps/app/)) and a clickable, browser-based prototype of the experience in `dist/`. The prototype holds earlier flow explorations; where it differs from the [PRD](docs/design/product-requirements.md) or the app, the PRD wins.
 
 ## Explore the prototype
 
@@ -123,4 +123,4 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
   </a>
 </p>
 
-> **Note:** This image is an early visual reference, and parts of its copy and styling are out of date. Where it differs from the [PRD](docs/design/product-requirements.md), the PRD wins. Screen 15 still shows the old Bookshelf tagline; the approved line is "Stories from loved ones" (P-07 in the decision register). Screen 12's "You can close the app" is not an MVP promise; follow A-06 and the PRD's current upload guidance.
+> **Note:** This image is an early visual reference, and parts of its copy and styling are out of date. Where it differs from the [PRD](docs/design/product-requirements.md), the PRD wins. Screen 15 still shows the old Bookshelf tagline; the approved line is "Stories from loved ones" (PRD §9.4; see also the [design language](docs/design/design-language.md)). Screen 12's "You can close the app" is not an MVP promise; follow A-06 and the PRD's current upload guidance.

@@ -1,13 +1,13 @@
 # Progress tracker
 
-## Process decisions and lead change — draft PR #76
+## Process decisions and lead change — PR #76
 
-- **Status:** In progress, draft.
+- **Status:** Merged to master on 2026-10-28 at `f6b214e`.
 - **Done in this PR:** `.codex/agents/*.toml` now name Cid as lead, ready-marker, Sol approver and report target, and state the Terra-default Codex rule; `zidane.toml` describes Zidane as portfolio lead above Cid. `.codex/config.toml` now sets `gpt-6.1-terra` at medium reasoning effort for the default model and subagents, with a comment on the Luna fallback above 75% usage.
 
-## Reader invitation hardening before real recipients — draft PR #75
+## Reader invitation hardening before real recipients — PR #75
 
-- **Status:** In progress, draft.
+- **Status:** Merged to master on 2026-10-28 at `8f4c2e7`. The five real-recipient gates in [current state](current-state.md) remain open.
 - **Result:**
   - Migration 0015 adds rolling limits, a pseudonymous HMAC send ledger,
     cooldowns, provider-failure refunds, and retention purge logic.
@@ -114,9 +114,9 @@
     type-checks every function in the apps/app checks job.
   - `apps/app`: `pnpm install --frozen-lockfile`, `tsc --noEmit`, `pnpm lint`,
     `pnpm test:sweep`, and `node scripts/prototype-check.cjs` passed.
-- **Remaining:** Reader invitations are on master; complete the five gates in
-  [current state](current-state.md) before real recipients, and review the open
-  draft PR #75 for reader invitation hardening.
+- **Remaining:** Reader invitations are on master, and the PR #75 hardening
+  merged on 2026-10-28 at `8f4c2e7`; complete the five gates in
+  [current state](current-state.md) before real recipients.
 
 ### Privacy/QA follow-ups (second commit on draft PR #71)
 
@@ -186,7 +186,7 @@
 
 ## Agent-team and Entire hardening follow-up — PR #74
 
-- **Status:** In progress — [draft PR #74](https://github.com/ali-peace/story-app/pull/74) (`vivi/agent-team-followup`).
+- **Status:** Merged — [PR #74](https://github.com/ali-peace/story-app/pull/74) (`vivi/agent-team-followup`), merged 2026-10-23 at `46f172d`.
 - **Review and docs policy:** Adds the privacy catch-all and plan architecture/roadmap paths to always-PR scope; reviewers do not author docs-only commits. Beatrix and Eiko review every code PR; Freya reviews privacy-sensitive changes. It documents blocker-only same-SHA rechecks, author self-checks, checklists, CI-based QA evidence and FYI message priority.
 - **Codex and capture:** `.codex/config.toml` adds the `family-story` `.env` read-deny profile and `DATABASE_URL`/`DIRECT_URL` filters; `.codex/agents/*.toml` align the team roles and review flow; `.codex/hooks.json` pins the capture hook. Documents strict JSON parsing (duplicate and Go case-variant protected keys are rejected because `Push_Sessions` could otherwise override the checked value), the allowlist `commit_linking`, `log_level`, `telemetry`, `sign_checkpoint_commits` and `absolute_git_hook_path` (no `external_agents`), and the one-line stderr notice for local `enabled: false`. The 7 hook pins use `e2f010928d08568f1ee58b5cb42ef855c989909d`. Rule pack v1.4.0 has 25 rules and 87 samples, adding prefixed secret names, EAS secret/env values, JSON-escaped values and PGP private-key blocks.
 - **Hooks and refs:** Documents wrapper refresh into the absolute common-dir hook path, legacy-path repair, preservation of other `core.hooksPath` values and chaining to common-dir `.git/hooks`. The session-data guard matches `full.jsonl`, `transcript.jsonl` and shard `.jsonl` names case-insensitively. The remote check stays quiet on success; on failure it prints a fail-closed line and, for an access error, a fixed diagnostic with details redacted. It never echoes raw Git stderr; the ref cleanup process is above.
@@ -480,7 +480,7 @@ work is deferred and is not a prerequisite for this PR.
 | Roadmap 7: Day-7 reminder and on-device encryption | In progress | [PR #47](https://github.com/ali-peace/story-app/pull/47) (merged) | PR #47 implemented the 3-day warning and day-7 reminder. Define the encryption key lifecycle and test restore/key-loss behavior before enabling encryption; do not encrypt the only copy. |
 | Roadmap 8: Recording and playback validation | Not started | — (no PR yet) | Complete the recovery checklist on physical phones and record browser/accessibility evidence against the A-07 baseline (iOS 17+, Android 10+, current Chrome/Safari/Firefox; scaling and screen-reader labels; no captions in v1). |
 | Roadmap 9: Parent setup and Your Library | In progress | [PR #62](https://github.com/ali-peace/story-app/pull/62) (merged) | Profile setup, atomic Child/Bookshelf creation, multi-Bookshelf Library data, and link-only reuse of existing Stories are implemented. Hosted migration 0012 and account-flow verification remain. See the [Parent setup report](../testing/parent-setup-2026-10-17.md). |
-| Roadmap 10: Reader invitations and management | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) added the preview UI | Draft PR #71 implements persistent per-Bookshelf invitations, seven-day expiry, email delivery through Resend, confirmed-email acceptance/decline, cancel/resend, Reader removal/re-invitation, story counts and filtered Story viewing, Select All, and unavailable/error states. SQL and Edge Function tests added in #71. Hosted configuration, email delivery, and end-to-end acceptance remain open. |
+| Roadmap 10: Reader invitations and management | Merged; real recipients gated | [PR #71](https://github.com/ali-peace/story-app/pull/71) (merged 2026-10-23 at `d7fc92c`; hardening in PR #75, merged 2026-10-28 at `8f4c2e7`); [PR #66](https://github.com/ali-peace/story-app/pull/66) added the preview UI | PR #71 implements persistent per-Bookshelf invitations, seven-day expiry, email delivery through Resend, confirmed-email acceptance/decline, cancel/resend, Reader removal/re-invitation, story counts and filtered Story viewing, Select All, and unavailable/error states. SQL and Edge Function tests added in #71. Hosted configuration, email delivery, and end-to-end acceptance remain open. |
 | Roadmap 11: Book and prompt selection | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) | Added story-type, curated in-app book search, manual public-domain confirmation, and optional personal prompt selection before recording. The Open Library US catalog and saving/publishing the selected metadata remain deferred; current choices are session-only. |
 | Roadmap 12: Story sharing, deletion, and notifications | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) (A-05 cloud deletion, stacked on #54) | Preserve one Story across Bookshelves. PR #55 implements the cloud part of Jake's 2026-10-16 policy: cloud tombstones, owning-Reader soft delete with 30-day restore and purge, Parent remove-from-this-Bookshelf with Undo, last-link purge, and expiry processing. The P-05 confirm-then-Recently-Deleted Undo UI and the in-app-only Parent notification (decided by Jake, 2026-10-15) remain future work. |
 | Roadmap 13: Production operations and real-data readiness | Not started | — | P-06: Jake and Ali own operations; EAS builds/releases; Supabase built-in backups; family email inbox for privacy requests. Runbooks and restore rehearsal still required before real family media. |
@@ -501,10 +501,10 @@ work is deferred and is not a prerequisite for this PR.
 | Use real family media in Supabase/Mux | Blocked | — | Requires Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, signed processor terms, written region/deletion/backup windows, and a restore plan that reapplies tombstones. |
 | A-05 production deletion and retention | Blocked | — | Legal review with A-08 remains required. P-05 confirm-then-Recently-Deleted Undo is decided. |
 | A-07 supported OS/browser/accessibility promise | Not started | — | Baseline decided (iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1). Evidence still needed on Roadmap 8. |
-| P-01 invitation flow | In progress | [draft PR #71](https://github.com/ali-peace/story-app/pull/71) (open, unmerged); [PR #66](https://github.com/ali-peace/story-app/pull/66) (preview UI) | Email and seven-day expiry decided (Jake, 2026-10-15). Draft PR #71 covers persistence, delivery integration, explicit acceptance/decline, cancellation/resend, removal and re-invitation. Validation is recorded in the PR #71 section above. Hosted setup, provider delivery, and end-to-end acceptance remain unverified. Resend/cancel token behavior and invited-account matching are Assumption (logged). |
+| P-01 invitation flow | Merged; real recipients gated | [PR #71](https://github.com/ali-peace/story-app/pull/71) (merged 2026-10-23 at `d7fc92c`; hardening in PR #75, merged 2026-10-28 at `8f4c2e7`); [PR #66](https://github.com/ali-peace/story-app/pull/66) (preview UI) | Email and seven-day expiry decided (Jake, 2026-10-15). PR #71 covers persistence, delivery integration, explicit acceptance/decline, cancellation/resend, removal and re-invitation. Validation is recorded in the PR #71 section above. Hosted setup, provider delivery, and end-to-end acceptance remain unverified. Resend/cancel token behavior and invited-account matching are Assumption (logged). |
 | P-02 public-domain book search | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) (merged UI preview) | Curated fixture search and manual self-attestation exist; Open Library US eligibility and persisted/published metadata remain. |
 | P-03 Parent notification delivery | Not started | — | In-app-only delivery decided (Jake, 2026-10-15); Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
-| P-05 global Story deletion controls | In progress | [PR #55](https://github.com/ali-peace/story-app/pull/55) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |
+| P-05 global Story deletion controls | Merged; follow-ups open | [PR #55](https://github.com/ali-peace/story-app/pull/55) (merged 2026-10-17 at `1aeb2ad`) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |
 | P-06 production operations | Not started | — | Jake and Ali own operations; EAS; Supabase built-in backups; family email inbox for privacy requests (decided). Runbooks still required. |
 | Supabase Free backup/restore fit | Blocked | — | P-06 selects Supabase built-in backups; confirm Free-plan restore/tombstone behavior meets A-05/A-08 before real family data. |
 
