@@ -314,13 +314,13 @@ For a recipient with an account:
 
 Action: **Accept Invitation**.
 
-Before acceptance, this screen does not show the child's name or the Bookshelf name, for privacy: the invitation token stays opaque until the server validates it. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET, relayed by Cid).**
+**Privacy rule:** No child or Bookshelf name appears anywhere before the server records acceptance. This applies to the invitation email (subject, body, sender display name and sender address), the auth callback and confirm screens, link previews and page metadata, and logs, the invitation ledger and staging. Before acceptance, this screen shows neither the child's name nor the Bookshelf name. Validating an invitation token never reveals a child or Bookshelf name; only acceptance the server has recorded does. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET, relayed by Cid); privacy scope per Freya's #78 review, 2026-10-28.**
 
 For a new person, accepting continues through account creation before adding the Bookshelf. On success:
 
 > **You're ready to read to {child}! ❤️**
 
-`{child}` is the child's name, shown only after the server accepts the invitation (for example, “You're ready to read to Bitsy! ❤️”). Primary action: **Record a Story**.
+`{child}` is the child's name, shown only after the server records acceptance (for example, “You're ready to read to Bitsy! ❤️”). Primary action: **Record a Story**.
 
 ### 9.8 Choose Story Type
 

@@ -227,7 +227,8 @@ Configure these names as Edge Function settings/secrets only, never as app
 environment variables:
 
 - `READER_INVITATION_RESEND_API_KEY`
-- `READER_INVITATION_EMAIL_FROM` (verified sender)
+- `READER_INVITATION_EMAIL_FROM` (verified sender; its display name must never
+  contain a child or Bookshelf name, because the email goes out before acceptance)
 - `READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback`
 - `READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol`
 - `READER_INVITATION_RECIPIENT_ALLOWLIST` (comma-separated exact addresses and
@@ -549,6 +550,9 @@ voices, child names, or family content. Keep production's gate closed.
      MUX_UPLOAD_ALLOWED_ORIGIN=https://story.peaces.lol \
      --project-ref "$SUPABASE_PROJECT_REF"
    ```
+
+   Set `READER_INVITATION_EMAIL_FROM` to a verified sender whose display name
+   never contains a child or Bookshelf name; the email goes out before acceptance.
 
    Keep `MUX_UPLOAD_ENABLED` unset/off and `EXPO_PUBLIC_MUX_UPLOAD=off` until
    intentionally running the synthetic Mux smoke check. Mux-upload also

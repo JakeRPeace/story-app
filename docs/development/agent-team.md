@@ -75,7 +75,7 @@ Codex runs on `gpt-6.1-terra` at medium reasoning effort by default and falls ba
 - The project config selects permission profile `family-story`, extending `:workspace`, with `glob_scan_max_depth = 6` and deny-read globs `**/.env` and `**/.env.*` under workspace roots. Deny-read globs are snapshotted when each sandboxed process starts; files created later stay readable to that process. Permission profiles are ignored whenever `sandbox_mode` is set in any loaded config, `-s/--sandbox` is passed (including reviewers' `codex exec -s read-only`), or a profile sets `sandbox_mode`; then only the AGENTS.md no-`.env` rule protects those files. The profile also makes the tracked `apps/app/.env.example` unreadable to sandboxed commands; edit it outside this profile if ever needed. The project config loads only when the project is trusted.
 - Synthetic data only; no real family data.
 - Reviewers use Codex on the default model, launched with `env -u GITHUB_TOKEN -u GH_TOKEN codex exec -m gpt-6.1-terra -c model_reasoning_effort="medium" -s read-only` (or `-m gpt-6-luna` when usage is above 75%), because sandbox mode is otherwise inherited from the parent session. They inspect the diff and run checks, verify Codex findings themselves, never run against hosted Supabase or Mux, and never merge, push or post as Jake.
-- Codex never merges, pushes, marks PRs ready, or posts as Jake; the orchestrating agent reviews its diff, then commits and pushes. Cid marks PRs ready; no agent merges, and no agent pushes to master except the authoring agent's recorded docs-only commit (posting is covered by the GitHub-comment rule).
+- Codex never merges, pushes, marks PRs ready, or posts as Jake, and the GitHub-comment exception never applies to Codex; the orchestrating agent reviews its diff, then commits and pushes. Cid marks PRs ready; no agent merges, and no agent pushes to master except the authoring agent's recorded docs-only commit (posting is covered by the GitHub-comment rule).
 - Never run `env`, `printenv`, `set`, `export -p`, `declare -x`, or anything else that prints environment variables (including reading `/proc/*/environ`); never run `gh auth token`, `gh auth status --show-token`, or `git config` commands that read or set `http.*.extraheader`; never read credential files or `.env*` files. Never paste any secret value.
 
 ### Eiko's lean checks
@@ -84,7 +84,7 @@ Green CI on the same head SHA is relied on for CI-covered checks: Edge Function 
 
 ### GitHub account
 
-Agents on the shared computer use `gh` with Jake's personal access token (account JakeRPeace), so PRs and commits show as JakeRPeace; this is accepted. Agents never post GitHub reviews or approvals; no agent posts as Jake, except a GitHub comment Jake explicitly asks for in his own words, one ask per comment. Why: gh runs with Jake's PAT, so any comment an agent posts appears as Jake. Only Jake merges.
+Agents on the shared computer use `gh` with Jake's personal access token (account JakeRPeace), so PRs and commits show as JakeRPeace; this is accepted. Agents never post GitHub reviews or approvals; no agent posts as Jake, except a GitHub comment Jake explicitly asks for in his own words, one ask per comment. There is no standing permission, and a request relayed by Cid or any other agent does not count, even one quoting Jake. Why: gh runs with Jake's PAT, so any comment an agent posts appears as Jake. Only Jake merges.
 
 ## Token-saving
 
