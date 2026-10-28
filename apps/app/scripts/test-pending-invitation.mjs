@@ -128,8 +128,8 @@ try {
   await clearPendingInvitationOnSignOut(storage);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
-  assert.match(callbackSource, /testID="callback-invited-title"[^\n]*You've been invited to be a Reader! ❤️/);
-  assert.match(callbackSource, /testID="callback-ready-title"[\s\S]*?You're ready to read to \$\{acceptedChildName\}! ❤️[\s\S]*?You're ready to read! ❤️/);
+  assert.match(callbackSource, /testID="callback-invited-title"[^\n]*You’ve been invited to be a Reader! ❤️/);
+  assert.match(callbackSource, /testID="callback-ready-title"[\s\S]*?You’re ready to read to \$\{acceptedChildName\}! ❤️[\s\S]*?You’re ready to read! ❤️/);
   for (const id of ['callback-accept', 'callback-record-story', 'callback-open-bookshelf', 'callback-ready-library']) assert.ok(callbackSource.includes(id));
   const acceptSource = callbackSource.split('async function acceptInvitation()')[1].split('async function openReadyDestination')[0];
   assert.match(acceptSource, /const \{ data, error \} = await client\.functions\.invoke\('reader-invitations'/);
@@ -142,10 +142,10 @@ try {
   assert.match(callbackSource, /if \(readyNavigationRef\.current\) return;\s*readyNavigationRef\.current = true;[\s\S]*?await refresh\(\)/);
   assert.match(callbackSource, /testID="callback-ready-title"[^>]*accessibilityRole="header"[^>]*accessibilityLiveRegion="polite"/);
   assert.match(callbackSource, /pathname: '\/bookshelf\/\[id\]', params: \{ id: acceptedBookshelfId \}/);
-  assert.match(callbackSource, /status === 'expired-invitation' \? \([\s\S]*?testID="callback-back-to-library"[\s\S]*?router\.replace\('\/'\)[\s\S]*?Back to Your Library/);
+  assert.match(callbackSource, /status === 'expired-invitation' \? \([\s\S]*?testID="callback-back-to-library"[\s\S]*?router\.replace\('\/'\)[\s\S]*?Go to Your Library/);
   assert.ok(callbackSource.includes('Ask the Parent to send a new invitation.'));
   const readersUnavailableBranch = callbackSource.split("if (status === 'readers-unavailable') {")[1]?.split('\n  return (')[0];
-  assert.match(readersUnavailableBranch ?? '', /<Pressable\s+accessibilityRole="button"[^>]*onPress=\{\(\) => router\.replace\('\/'\)\}[^>]*>[\s\S]*?Return to Bookshelf[\s\S]*?<\/Pressable>/, 'readers-unavailable offers an accessible return to Bookshelf button');
+  assert.match(readersUnavailableBranch ?? '', /<Pressable\s+accessibilityRole="button"[^>]*onPress=\{\(\) => router\.replace\('\/'\)\}[^>]*>[\s\S]*?Go to Your Library[\s\S]*?<\/Pressable>/, 'readers-unavailable offers an accessible return to Bookshelf button');
   const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.web.ts', import.meta.url), 'utf8');
   const providerSource = await readFile(new URL('../src/auth/supabase-auth-provider.tsx', import.meta.url), 'utf8');
   const localProviderSource = await readFile(new URL('../src/auth/auth-provider.tsx', import.meta.url), 'utf8');

@@ -466,7 +466,7 @@ export default function AuthCallbackScreen() {
         <ThemedView type="backgroundElement" style={styles.card}>
           <ThemedText accessibilityLiveRegion="polite" style={styles.status}>Readers aren&apos;t available yet.</ThemedText>
           <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
-            <ThemedText style={styles.buttonText}>Return to Bookshelf</ThemedText>
+            <ThemedText style={styles.buttonText}>Go to Your Library</ThemedText>
           </Pressable>
         </ThemedView>
       </SafeAreaView>
@@ -477,10 +477,10 @@ export default function AuthCallbackScreen() {
     <SafeAreaView style={styles.safeArea}>
       <ThemedView type="backgroundElement" style={styles.card}>
         {status === 'invitation-confirm' ? (
-          <ThemedText testID="callback-invited-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{"You've been invited to be a Reader! ❤️"}</ThemedText>
+          <ThemedText testID="callback-invited-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>{"You’ve been invited to be a Reader! ❤️"}</ThemedText>
         ) : status === 'invitation-ready' ? (
           <ThemedText testID="callback-ready-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
-            {acceptedChildName ? `You're ready to read to ${acceptedChildName}! ❤️` : "You're ready to read! ❤️"}
+            {acceptedChildName ? `You’re ready to read to ${acceptedChildName}! ❤️` : "You’re ready to read! ❤️"}
           </ThemedText>
         ) : <ThemedText type="title" style={styles.title}>Finishing sign-in</ThemedText>}
         {status === 'loading' ? (
@@ -511,7 +511,7 @@ export default function AuthCallbackScreen() {
               <ThemedText style={styles.buttonText}>Record a Story</ThemedText>
             </Pressable>
             <Pressable testID={acceptedBookshelfId ? 'callback-open-bookshelf' : 'callback-ready-library'} accessibilityRole="button" onPress={() => void openReadyDestination('library')} style={styles.button}>
-              <ThemedText style={styles.buttonText}>{acceptedBookshelfId ? 'Open Bookshelf' : 'Back to Your Library'}</ThemedText>
+              <ThemedText style={styles.buttonText}>{acceptedBookshelfId ? 'Open Bookshelf' : 'Go to Your Library'}</ThemedText>
             </Pressable>
           </View>
         ) : null}
@@ -610,17 +610,17 @@ export default function AuthCallbackScreen() {
               router.replace('/');
             }}
             style={styles.button}>
-            <ThemedText style={styles.buttonText}>Return to Bookshelf</ThemedText>
+            <ThemedText style={styles.buttonText}>Go to Your Library</ThemedText>
           </Pressable>
         ) : null}
         {status === 'expired-invitation' ? (
           <Pressable testID="callback-back-to-library" accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
-            <ThemedText style={styles.buttonText}>Back to Your Library</ThemedText>
+            <ThemedText style={styles.buttonText}>Go to Your Library</ThemedText>
           </Pressable>
         ) : null}
         {status === 'declined-invitation' ? (
           <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
-            <ThemedText style={styles.buttonText}>Return to Bookshelf</ThemedText>
+            <ThemedText style={styles.buttonText}>Go to Your Library</ThemedText>
           </Pressable>
         ) : null}
       </ThemedView>

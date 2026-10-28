@@ -18,10 +18,10 @@
   - Drift-register app fixes (Cid, 2026-10-28): DRIFT-09 personal prompt uses the child's name, else "A favorite
     memory together"; DRIFT-19 title placeholder "Give your Story a name"; DRIFT-05/05b child-named Readers subline,
     empty state and Invite heading/subline with neutral fallbacks ("Invite a Reader" stays the nav title); DRIFT-14 the
-    expired-invitation button is relabelled "Back to Your Library" (no Parent notification); DRIFT-03 duplicate-invite
+    expired-invitation button is relabelled "Go to Your Library" per Garnet (Oct 28) (no Parent notification); DRIFT-03 duplicate-invite
     409 now reads "An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.";
-    DRIFT-01 acceptance shows "You've been invited to be a Reader! ❤️" (no child name before accepting), then a ready
-    screen "You're ready to read to {child}! ❤️" (fallback "You're ready to read! ❤️") with Record a Story and Open
+    DRIFT-01 acceptance shows "You’ve been invited to be a Reader! ❤️" (no child name before accepting), then a ready
+    screen "You’re ready to read to {child}! ❤️" (fallback "You’re ready to read! ❤️") with Record a Story and Open
     Bookshelf. The child name and Bookshelf id come only from the accept response, which returns them only when the
     caller holds exactly one active Reader link on that invitation. Stable testIDs were added for Maestro.
 - **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `pnpm run test:sweep` (includes the pending-invitation
