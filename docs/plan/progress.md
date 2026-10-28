@@ -1,6 +1,6 @@
 # Progress tracker
 
-## Reader invitations: follow-ups from #75 — draft PR
+## Reader invitations: follow-ups from #75 — draft PR #77
 
 - **Status:** In progress, draft (branch `vivi/reader-invitations-followup`, based on master `8f4c2e7`, merged with master `f6b214e`).
 - **Result:**
