@@ -16,7 +16,8 @@
   the ledger; fifth gate (schedule `purge_closed_reader_invitations`); web invitation token captured
   and stripped in the app entry module before Expo Router reads the URL (never written back to URL or
   history; `?token=` stripped and ignored); native `#` fallback kept; legacy rows without an HMAC
-  get a permanent "can't be resent" response; pending invitation storage cleared at app start.
+  get a permanent "can't be resent" response; pending invitation storage cleared at app start
+  (narrowed in recheck round 2, below).
 - **Validation (local, 2026-10-27, synthetic example.com/example.net/resend.dev data only, nothing against hosted Supabase):**
   Docker RLS suite passed (every SQL file PASS, plus the parallel advisory-lock check
   `reader-invitations-parallel: PASS`; RLS forced on all 13 public tables). Deno function tests 98/98;
@@ -24,6 +25,20 @@
   dev-login and prototype checks; web export probes with the Readers flag on and off (no token in the
   URL, history state, or storage); `git diff --check`. dist/ untouched. Gmail dot-folding has no
   automated test (synthetic-address rule).
+- **Recheck round 2 (2026-10-28, Freya N1 + Eiko should-fix):** the web invitation capture is split into
+  `web-invitation-capture.web.ts` (real code, every `window`/`location`/`history`/`addEventListener`/`localStorage`
+  access guarded and all init inside `try`) and a side-effect-free native no-op `web-invitation-capture.ts` with the
+  same exports, which fixes the native launch crash (`global.window = global` in React Native). App start now clears only
+  malformed, invalid or expired pending invitations, so a cross-tab load of `/` or Back/Forward keeps a valid one (fixes
+  the regression where Forward showed "We couldn't complete this sign-in link"). Sign-out (Supabase and local providers)
+  clears the pending invitation, as do accept, decline and unavailable/wrong-email results. Entries have a 1-hour expiry;
+  expired ones are rejected on read and deleted at the next start or read (no background deletion). Tests added for an
+  explicit empty `READER_INVITATION_RECIPIENT_HMAC_KEY` (fails closed), `window = {}` and `window = globalThis` without
+  location/addEventListener; lookalike test address is now `x@resend.dev.example.net`. Native check: Android and iOS
+  `expo export` bundles contain the no-op and no `hashchange`/`popstate` listener code, and a Node harness running the
+  bundle entry with an RN-like global (`window = globalThis`, no location) boots it without throwing. No device or
+  simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths, behavioral (non-source-text)
+  sign-out tests, and a real-navigation Back/Forward test script (covered for now by a local Playwright probe).
 - **Remaining:** Before real recipients, configure the server allowlist; deploy
   and verify this branch's rate limits; complete A-08 processor sign-off (the
   Resend entry is with Garnet); schedule `purge_closed_reader_invitations`;
