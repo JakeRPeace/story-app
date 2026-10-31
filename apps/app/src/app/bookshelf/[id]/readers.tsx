@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
@@ -19,7 +19,14 @@ export default function ReadersRoute() {
   const viewer = resolveStoryViewer(session, bookshelfId);
   const access: ReadersAccess = status === 'loading' ? 'loading' : viewer?.role === 'parent' ? 'parent' : 'restricted';
   const available = readersEnabled && provider === 'supabase' && readerInvitationRepository.available;
-  const [readers, setReaders] = useState<ReaderInvitation[]>([]);
+  const [readerList, setReaderList] = useState<{ bookshelfId: string; rows: ReaderInvitation[] }>();
+  const currentShelf = useRef(bookshelfId);
+  const requestVersion = useRef(0);
+  useEffect(() => {
+    currentShelf.current = bookshelfId;
+    return () => { requestVersion.current += 1; };
+  }, [bookshelfId]);
+  const readers = readerList?.bookshelfId === bookshelfId ? readerList.rows : [];
   const [loading, setLoading] = useState(access === 'parent' && available);
   const [error, setError] = useState<string>();
   const [listLoadFailed, setListLoadFailed] = useState(false);
@@ -30,13 +37,13 @@ export default function ReadersRoute() {
   const viewerRole = viewer?.role;
   useEffect(() => {
     let cancelled = false;
-    if (!viewerId || viewerRole !== 'parent' || !bookshelfId) return;
+    if (!readersEnabled || !viewerId || viewerRole !== 'parent' || !bookshelfId) return;
     // Best-effort: the child's name personalizes copy; on failure the neutral wording stays.
     Promise.resolve(storyRepository.getBookshelf(bookshelfId, { id: viewerId, role: viewerRole }))
       .then((shelf) => { if (!cancelled) setChildContext({ bookshelfId, viewerId, name: shelf?.childName }); })
       .catch(() => undefined);
     return () => { cancelled = true; };
-  }, [bookshelfId, viewerId, viewerRole]);
+  }, [bookshelfId, viewerId, viewerRole, readersEnabled]);
 
   useEffect(() => {
     if (!successMessage) return;
@@ -49,15 +56,19 @@ export default function ReadersRoute() {
       setLoading(false);
       return;
     }
+    const version = ++requestVersion.current;
     try {
-      setReaders(await readerInvitationRepository.listForBookshelf(bookshelfId));
+      const rows = await readerInvitationRepository.listForBookshelf(bookshelfId);
+      if (currentShelf.current !== bookshelfId || version !== requestVersion.current) return;
+      setReaderList({ bookshelfId, rows });
       setError(undefined);
       setListLoadFailed(false);
     } catch {
+      if (currentShelf.current !== bookshelfId || version !== requestVersion.current) return;
       setError('Check your connection, then try again. No access was changed.');
       setListLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (currentShelf.current === bookshelfId && version === requestVersion.current) setLoading(false);
     }
   }, [access, available, bookshelfId]);
 
@@ -110,7 +121,7 @@ export default function ReadersRoute() {
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
         onResend={(invitation) => void runAction(() => readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
         onInviteAgain={(invitation) => {
-          if (!available || access !== 'parent' || loading) return;
+          if (!available || access !== 'parent' || loading || readerList?.bookshelfId !== bookshelfId || !readerList.rows.includes(invitation)) return;
           setInvitePrefill({ bookshelfId, email: invitation.email, displayName: invitation.displayName });
           router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } });
         }}

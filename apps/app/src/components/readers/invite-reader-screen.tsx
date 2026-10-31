@@ -100,7 +100,7 @@ export function InviteReaderScreen({
   if (access !== 'parent') {
     return (
       <ReadersPage>
-        <ReaderPageHeading title="Invite a Reader" subtitle="Choose who can add Stories to this Bookshelf." />
+        <ReaderPageHeading title="Invite a Reader" subtitle="Choose a Reader who can add Stories to this Bookshelf." />
         <ReaderAccessMessage access={access} onBack={onBack} />
       </ReadersPage>
     );
@@ -124,7 +124,7 @@ export function InviteReaderScreen({
   if (!available) {
     return (
       <ReadersPage>
-        <ReaderPageHeading title="Invite a Reader" subtitle="Choose who can add Stories to this Bookshelf." />
+        <ReaderPageHeading title="Invite a Reader" subtitle="Choose a Reader who can add Stories to this Bookshelf." />
         <ReaderNotice tone="error">
           Readers need the hosted preview. In local mode, invitations are not available.
         </ReaderNotice>
