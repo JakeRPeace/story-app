@@ -1,5 +1,26 @@
 # Progress tracker
 
+## Reader invitations: #77 follow-ups (PR A)
+
+- **Status:** Draft (branch `vivi/p77-followups`, based on master `a33da06`, with Garnet's `garnet/drift-doc-fixes` docs merged).
+- **Result:**
+  - Freya: accept handler returns only `{ok}` for zero-link, re-accept and already-accepted cases; membership lookup filtered to `role='reader'`;
+    callback epoch captured at handler start and checked on stored-token loads; pending invitation cleared before `signOut`
+    (failed sign-out shows "We couldn’t sign you out. Try again."); Invite prefill cleared on unmount and on a different
+    user's `SIGNED_IN`.
+  - Beatrix: stale Readers list responses ignored (keyed by Bookshelf id + request version); flag-off skips the Bookshelf
+    load; signed-in unknown Bookshelf and malformed Story id (22P02) show not-found; no-clip card gets "Try Again"
+    (`story-player-no-clip-retry`) that reloads.
+  - Eiko: stable sanitized Readers row testIDs (`readers-row-pending-resend-<rowId>`, hash suffix only on collision),
+    pattern documented in `apps/app/AGENTS.md`; real `ReaderActionButton` render tests incl. Declined/Removed rows.
+  - Garnet: curly ’ in not-found/error copy and story summary; Invite a Reader sublines in PRD terms; draft expiry banner
+    (days 11–13) with "Finish Story" and draft row "Deleted in {n} days" / "Deleted tomorrow".
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `deno check`, `pnpm run test:sweep`. Synthetic data only; nothing run
+  against hosted Supabase; dist/ untouched. No device or simulator run.
+- **Remaining:** 30-day Restore list + local-mode Restore and owner permanent Delete (schema/retention questions, see PR);
+  Eiko S1, DRIFT-14 Parent notification, recorder orientation lock, Record Again; several new tests are source-wiring
+  assertions rather than mounted renders.
+
 ## Reader invitations: follow-ups from #75 — draft PR #77
 
 - **Status:** In progress, draft (branch `vivi/reader-invitations-followup`, based on master `8f4c2e7`, merged with master `f6b214e` and `85031db`).
