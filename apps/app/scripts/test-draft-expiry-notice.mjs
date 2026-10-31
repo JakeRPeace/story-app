@@ -15,6 +15,8 @@ try {
   await writeFile(modulePath, outputText);
   const {
     daysLeft,
+    draftExpiryDays,
+    DRAFT_EXPIRY_COPY,
     draftNotice,
     isDraftReminderDismissed,
     dismissDraftReminder,
@@ -43,6 +45,19 @@ try {
   assert.equal(daysLeft(created(336), baseNow), 0);
 
   const ownerOptions = { dismissedReminderIds: [], viewerIsOwner: true, isParent: false };
+  assert.equal(DRAFT_EXPIRY_COPY.banner(3), 'This draft will be deleted in 3 days. Finish your Story to keep it.');
+  assert.equal(DRAFT_EXPIRY_COPY.banner(2), 'This draft will be deleted in 2 days. Finish your Story to keep it.');
+  assert.equal(DRAFT_EXPIRY_COPY.banner(1), 'This draft will be deleted tomorrow. Finish your Story to keep it.');
+  assert.equal(DRAFT_EXPIRY_COPY.row(3), 'Deleted in 3 days');
+  assert.equal(DRAFT_EXPIRY_COPY.row(1), 'Deleted tomorrow');
+  const expiryDraft = (elapsedHours) => ({ id: 'local-draft-a', state: 'draft', createdAt: created(elapsedHours) });
+  for (const [elapsedHours, expected] of [[263, undefined], [264, 3], [288, 2], [312, 1], [336, undefined]]) {
+    assert.equal(draftExpiryDays(expiryDraft(elapsedHours), baseNow), expected, `row expiry at ${elapsedHours / 24} days`);
+    const notice = draftNotice(expiryDraft(elapsedHours), baseNow, ownerOptions);
+    assert.equal(notice?.kind === 'expiry' ? notice.daysLeft : undefined, expected, `banner expiry at ${elapsedHours / 24} days`);
+  }
+  assert.match(await readFile(new URL('../src/components/bookshelf/bookshelf-screen.tsx', import.meta.url), 'utf8'), /accessibilityRole="button"[\s\S]*?label="Finish Story"[\s\S]*?pathname: '\/record'[\s\S]*?draftId: draft\.id/);
+  assert.match(await readFile(new URL('../src/components/bookshelf/bookshelf-screen.tsx', import.meta.url), 'utf8'), /testID="draft-expiry-row"[\s\S]*?DRAFT_EXPIRY_COPY\.row\(expiryDays\)/);
   assert.deepEqual(draftNotice(ordinaryDraft(0, { updatedAt: created(400) }), baseNow, ownerOptions), null,
     'updatedAt does not affect expiry or reminder timing');
   assert.deepEqual(draftNotice(ordinaryDraft(168), baseNow, ownerOptions), { kind: 'reminder' });

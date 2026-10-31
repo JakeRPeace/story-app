@@ -2,6 +2,12 @@ const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 export const DRAFT_RETENTION_MS = 14 * DAY_MS;
 export const DRAFT_REMINDER_DELAY_MS = 7 * DAY_MS;
+export const DRAFT_EXPIRY_COPY = {
+  banner: (days: number) => days === 1
+    ? 'This draft will be deleted tomorrow. Finish your Story to keep it.'
+    : `This draft will be deleted in ${days} days. Finish your Story to keep it.`,
+  row: (days: number) => days === 1 ? 'Deleted tomorrow' : `Deleted in ${days} days`,
+} as const;
 const REMINDER_STORAGE_PREFIX = 'familystory.draft-reminder-dismissed.';
 
 export type DraftNoticeDraft = {
@@ -13,6 +19,15 @@ export type DraftNoticeDraft = {
 };
 
 export type DraftNotice = { kind: 'expiry'; daysLeft: number } | { kind: 'reminder' };
+
+/** Expiry copy window shared by draft rows and the reminder banner. */
+export function draftExpiryDays(draft: DraftNoticeDraft, now: number | Date): number | undefined {
+  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt) return undefined;
+  const elapsedMs = timeValue(now) - Date.parse(draft.createdAt);
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 11 * DAY_MS || elapsedMs >= DRAFT_RETENTION_MS) return undefined;
+  const remainingDays = daysLeft(draft.createdAt, now);
+  return remainingDays >= 1 && remainingDays <= 3 ? remainingDays : undefined;
+}
 
 export type DraftNoticeOptions = {
   dismissedReminderIds: readonly string[];
@@ -45,14 +60,11 @@ export function draftNotice(
     return null;
   }
 
-  const createdAtMs = Date.parse(draft.createdAt);
-  const elapsedMs = timeValue(now) - createdAtMs;
-  if (!Number.isFinite(elapsedMs) || elapsedMs >= DRAFT_RETENTION_MS) return null;
+  const remainingDays = draftExpiryDays(draft, now);
+  if (remainingDays !== undefined) return { kind: 'expiry', daysLeft: remainingDays };
 
-  const remainingDays = daysLeft(draft.createdAt, now);
-  if (remainingDays >= 1 && remainingDays <= 3) {
-    return { kind: 'expiry', daysLeft: remainingDays };
-  }
+  const elapsedMs = timeValue(now) - Date.parse(draft.createdAt);
+  if (!Number.isFinite(elapsedMs) || elapsedMs >= DRAFT_RETENTION_MS) return null;
 
   if (elapsedMs >= DRAFT_REMINDER_DELAY_MS &&
     !options.dismissedReminderIds.includes(draft.id)) {

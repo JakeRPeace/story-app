@@ -2238,6 +2238,19 @@ export const toggleBookshelfSelection = (selected, id, shelves, reservedId) => {
 };
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
 export const draftNotice = () => null;
+export const DRAFT_EXPIRY_COPY = {
+  banner: days => days === 1
+    ? 'This draft will be deleted tomorrow. Finish your Story to keep it.'
+    : 'This draft will be deleted in ' + days + ' days. Finish your Story to keep it.',
+  row: days => days === 1 ? 'Deleted tomorrow' : 'Deleted in ' + days + ' days',
+};
+export const draftExpiryDays = (draft, now) => {
+  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt) return undefined;
+  const elapsedMs = (now instanceof Date ? now.getTime() : now) - Date.parse(draft.createdAt);
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 11 * 24 * 60 * 60 * 1000 || elapsedMs >= 14 * 24 * 60 * 60 * 1000) return undefined;
+  const remainingDays = Math.ceil((14 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000));
+  return remainingDays >= 1 && remainingDays <= 3 ? remainingDays : undefined;
+};
 export const isDraftReminderDismissed = async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed';
 export const dismissDraftReminder = async (storage, draftId) => storage.setItem(reminderKey(draftId), 'dismissed');
 export const Alert = { alert: (...args) => uiState.alerts.push(args) };

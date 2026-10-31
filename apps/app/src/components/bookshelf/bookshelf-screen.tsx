@@ -29,6 +29,8 @@ import {
 } from '@/data';
 import {
   dismissDraftReminder,
+  DRAFT_EXPIRY_COPY,
+  draftExpiryDays,
   draftNotice,
   isDraftReminderDismissed,
 } from '@/data/draft-expiry-notice';
@@ -101,6 +103,9 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
       isParent: viewer?.role === 'parent',
     })
     : null;
+  const expiryDays = draft && reader && draft.readerId === reader.id && viewer?.role !== 'parent'
+    ? draftExpiryDays(draft, noticeNow)
+    : undefined;
 
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
   useFocusEffect(
@@ -352,22 +357,22 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                     ))}
                   </View>
                 )}
-                {draft && !readerPendingTake && (draft.media || notice) && (
+                {draft && !readerPendingTake && (draft.media || notice || expiryDays !== undefined) && (
                   <View testID="draft-card" style={[styles.list, styles.draftCard]}>
+                    {expiryDays !== undefined && (
+                      <ThemedText testID="draft-expiry-row">{DRAFT_EXPIRY_COPY.row(expiryDays)}</ThemedText>
+                    )}
                     {notice?.kind === 'expiry' ? (
                       <View testID="draft-expiry-notice" style={styles.draftNotice}>
                         <ThemedText accessibilityLiveRegion="polite" style={styles.draftNoticeTitle}>
-                          {notice.daysLeft === 1
-                            ? 'This draft expires tomorrow'
-                            : `This draft expires in ${notice.daysLeft} days`}
+                          {DRAFT_EXPIRY_COPY.banner(notice.daysLeft)}
                         </ThemedText>
-                        <ThemedText style={styles.draftNoticeSubline}>Unsent drafts are removed after 14 days.</ThemedText>
                         <PlayerButton
-                          label="Keep working"
-                          testID="draft-keep-working"
+                          label="Finish Story"
+                          testID={`draft-expiry-finish-${draft.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
                           variant="onMediaSecondary"
                           disabled={busy}
-                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id, draftId: draft.id } })}
                         />
                       </View>
                     ) : notice?.kind === 'reminder' ? (
