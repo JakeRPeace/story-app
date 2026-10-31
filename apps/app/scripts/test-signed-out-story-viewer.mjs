@@ -63,6 +63,20 @@ try {
   assert.equal(resolveStoryViewer({ identity: { ...mixedSession.identity, role: 'parent', bookshelfRoles: {} } }), null,
     'empty hosted membership must not fall back to a local/global role');
 
+  const bookshelfScreen = await readFile(new URL('../src/components/bookshelf/bookshelf-screen.tsx', import.meta.url), 'utf8');
+  assert.match(bookshelfScreen, /Sign in to see this Bookshelf\.[\s\S]*?Your Stories will appear here after you sign in\./,
+    'signed-out Bookshelf has a sign-in prompt');
+  assert.match(bookshelfScreen, /We couldn’t find this Bookshelf\./,
+    'signed-in user without access sees the not-found state');
+  const storyPlayer = await readFile(new URL('../src/components/player/story-player.tsx', import.meta.url), 'utf8');
+  assert.match(storyPlayer, /testID="story-player-no-clip-retry"[\s\S]*?onPress=\{onRetryLoad\}/,
+    'no-clip retry button calls its reload callback');
+  assert.match(storyPlayer, /onRetryLoad && <PlayerButton[\s\S]*?testID="story-player-no-clip-retry"/,
+    'no-clip retry button is hidden without a handler');
+  const storyRoute = await readFile(new URL('../src/app/story/[id].tsx', import.meta.url), 'utf8');
+  assert.match(storyRoute, /const \{ repository, hydrated, loadError, retryLoad, hosted \} = useAppStories\(id\)[\s\S]*?onRetryLoad=\{\(\) => void retryLoad\(\)\}/,
+    'story route wires the no-clip retry button to a load retry');
+
   console.log('Signed-out Story viewer resolution passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });

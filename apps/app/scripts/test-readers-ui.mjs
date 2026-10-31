@@ -161,6 +161,10 @@ try {
   assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName \}\)/);
   assert.match(route, /return \(\) => \{ cancelled = true; \}/);
   assert.match(route, /childContext\?\.bookshelfId === bookshelfId && childContext\.viewerId === viewerId \? childContext\.name : undefined/);
+  assert.match(route, /if \(currentShelf\.current !== bookshelfId \|\| version !== requestVersion\.current\) return;[\s\S]*?setReaderList\(\{ bookshelfId, rows \}\)/,
+    'a late previous Bookshelf response cannot populate rows for the current Bookshelf');
+  assert.match(route, /readerList\?\.bookshelfId === bookshelfId \? readerList\.rows : \[\]/,
+    'rows and Invite-again prefill are scoped to the current Bookshelf');
   const selection = await readFile(new URL('../src/components/record/story-selection.tsx', import.meta.url), 'utf8');
   const recordRoute = await readFile(new URL('../src/app/record.tsx', import.meta.url), 'utf8');
   assert.match(selection, /childName \? `A favorite memory with \$\{childName\}` : 'A favorite memory together'/);

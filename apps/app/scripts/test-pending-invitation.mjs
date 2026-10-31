@@ -195,6 +195,10 @@ try {
   } finally { Module._load = originalLoad; }
   assert.match(localProviderSource, /signOut: async \(\) => \{\s*clearInvitePrefills\(\);\s*const cleanup = clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
   assert.match(callbackSource, /savePendingInvitation\(incomingInvitationToken, storage, Date\.now\(\), invitationEpochRef\.current\)/);
+  assert.match(callbackSource, /useEffect\(\(\) => subscribePendingInvitationEpoch\(\(\) => \{[\s\S]*?setInvitationToken\(undefined\);[\s\S]*?setAcceptedChildName\(undefined\)/,
+    'mounted callback clears token and accepted child context when another tab signs out');
+  assert.match(callbackSource, /const epoch = getPendingInvitationEpoch\(\);[\s\S]*?await loadPendingInvitation\(getPendingInvitationStorage\(\)\)[\s\S]*?if \(!active \|\| epoch !== getPendingInvitationEpoch\(\)\) return/,
+    'stored token load is discarded when the sign-out epoch changes during the await');
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
   assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
   assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');
@@ -203,6 +207,10 @@ try {
   assert.match(captureSource, /replaceState\(window\.history\.state, '', `\$\{url\.pathname\}\$\{url\.search\}`\)/, 'strips the web fragment while retaining auth query params');
   assert.match(captureSource, /addEventListener\('hashchange'/, 'captures same-document fragment navigation');
   assert.match(captureSource, /addEventListener\('popstate'/, 'captures browser history navigation');
+  const inviteRouteSource = await readFile(new URL('../src/app/bookshelf/[id]/readers/invite.tsx', import.meta.url), 'utf8');
+  assert.match(inviteRouteSource, /useState\(\(\) => available \? peekInvitePrefill\(bookshelfId\) : undefined\)/);
+  assert.match(inviteRouteSource, /useEffect\(\(\) => \{\s*if \(available\) consumeInvitePrefill\(bookshelfId\);\s*return \(\) => \{ consumeInvitePrefill\(bookshelfId\); \};/,
+    'Invite consumes its prefill on mount and again on unmount');
   assert.match(callbackSource, /options:\s*\{\s*emailRedirectTo:\s*callback,\s*shouldCreateUser:\s*true/s, 'uses the plain callback URL as emailRedirectTo');
   assert.equal((callbackSource.match(/body:\s*\{\s*action:\s*'(?:accept|decline)',\s*token:\s*invitationToken/g) ?? []).length, 2, 'sends the token in accept and decline request bodies');
 

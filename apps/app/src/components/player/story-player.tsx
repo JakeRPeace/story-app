@@ -287,9 +287,9 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, onRetryLoad }: { stor
             {!hasClip && (
               <>
                 <Text style={styles.errorBody}>This Story may still be getting ready. Try again in a moment.</Text>
-                <PlayerButtonRow center>
+                {onRetryLoad && <PlayerButtonRow center>
                   <PlayerButton label="Try Again" variant="onMediaPrimary" testID="story-player-no-clip-retry" onPress={onRetryLoad} />
-                </PlayerButtonRow>
+                </PlayerButtonRow>}
               </>
             )}
             {hasClip && (
