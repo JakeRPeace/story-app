@@ -74,6 +74,8 @@ type FakeOptions = {
   commitOnFinalizeFailure?: boolean;
   acceptedShelves?: string[];
   memberShelves?: string[];
+  memberRole?: string;
+  acceptResult?: number;
   lookupFailure?: string;
   childName?: string | null;
 };
@@ -173,8 +175,9 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
       if (table === 'bookshelf_members') {
         assertEquals(url.searchParams.get('user_id'), `eq.${readerId}`);
         assertEquals(url.searchParams.get('status'), 'eq.active');
+        assertEquals(url.searchParams.get('role'), 'eq.reader');
         assertEquals(url.searchParams.get('bookshelf_id'), `in.(${(options.acceptedShelves ?? [bookshelfId]).join(',')})`);
-        return jsonResponse((options.memberShelves ?? options.acceptedShelves ?? [bookshelfId]).map((id) => ({ bookshelf_id: id })));
+        return jsonResponse((options.memberShelves ?? options.acceptedShelves ?? [bookshelfId]).filter((id) => (options.acceptedShelves ?? [bookshelfId]).includes(id) && (options.memberRole ?? 'reader') === 'reader').map((id) => ({ bookshelf_id: id })));
       }
       return jsonResponse(options.childName === null ? null : { name: options.childName ?? ' Synthetic Child ' });
     }
@@ -264,7 +267,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
       if ([
         'cancel_reader_invitation', 'decline_reader_invitation', 'remove_bookshelf_reader',
       ].includes(name)) return jsonResponse(true);
-      if (name === 'accept_reader_invitation') return jsonResponse(1);
+      if (name === 'accept_reader_invitation') return jsonResponse(options.acceptResult ?? (invitationState.status === 'accepted' ? 0 : 1));
 
       unexpectedUrls.push(url.toString());
       throw new Error('Unexpected RPC ' + name);
@@ -1460,8 +1463,18 @@ Deno.test('Reader invitation accept limits context to active memberships on the 
   assertEquals(parsedBody(single), { ok: true, bookshelfId, childName: 'Synthetic Child' });
   const singleNotMember = await run({ acceptedShelves: [bookshelfId], memberShelves: [otherId] });
   assertEquals(parsedBody(singleNotMember), { ok: true });
-  const none = await run({ memberShelves: [] });
-  assertEquals(parsedBody(none), { ok: true });
+  const noMembership = await run({ memberShelves: [] });
+  assertEquals(parsedBody(noMembership), { ok: true });
+  const noLinks = await run({ acceptedShelves: [] });
+  assertEquals(parsedBody(noLinks), { ok: true });
+  const nonReader = await run({ memberRole: 'parent' });
+  assertEquals(parsedBody(nonReader), { ok: true });
+  for (const options of [{ failedRpcs: ['accept_reader_invitation'] }, { acceptResult: -1 }]) {
+    const denied = await run(options);
+    assertEquals(denied.status, 403);
+    assertEquals(parsedBody(denied), { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
+    assert(!denied.calls.some((call) => call.url.includes('/reader_invitation_bookshelves')));
+  }
   const fallback = await run({ childName: null });
   assertEquals(parsedBody(fallback), { ok: true, bookshelfId, childName: 'Synthetic fallback' });
   const empty = await run({ childName: '  ' });
@@ -1471,8 +1484,10 @@ Deno.test('Reader invitation accept limits context to active memberships on the 
     assertEquals(failed.status, 200);
     assertEquals(parsedBody(failed), { ok: true });
   }
+  const concurrentAccept = await run({ acceptResult: 0 });
+  assertEquals(parsedBody(concurrentAccept), { ok: true });
   const alreadyAccepted = await run({ initialInvitationState: { status: 'accepted', accepted_by: readerId } });
-  assertEquals(parsedBody(alreadyAccepted), { ok: true, bookshelfId, childName: 'Synthetic Child' });
+  assertEquals(parsedBody(alreadyAccepted), { ok: true });
   const unavailable = await run({ initialInvitationState: { status: 'accepted', accepted_by: parentId } });
   assertEquals(unavailable.status, 403);
   assertEquals(parsedBody(unavailable), { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });

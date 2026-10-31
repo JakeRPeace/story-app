@@ -585,13 +585,14 @@ export function createReaderInvitationsHandler(
             caller_email: user.email,
           });
           if (error || data === -1) return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
+          if (callerAlreadyAccepted || data === 0) return reply(200, { ok: true });
           try {
             const links = await service.from('reader_invitation_bookshelves').select('bookshelf_id').eq('invitation_id', invite.id).eq('status', 'active').eq('reader_id', user.id);
             if (links.error) throw links.error;
             const ids = (links.data ?? []).map((row) => row.bookshelf_id);
             if (ids.length !== 1) return reply(200, { ok: true });
             const bookshelfId = ids[0];
-            const members = await service.from('bookshelf_members').select('bookshelf_id').eq('user_id', user.id).eq('status', 'active').in('bookshelf_id', ids);
+            const members = await service.from('bookshelf_members').select('bookshelf_id').eq('user_id', user.id).eq('status', 'active').eq('role', 'reader').in('bookshelf_id', ids);
             if (members.error) throw members.error;
             if (!(members.data ?? []).some((row) => row.bookshelf_id === bookshelfId)) return reply(200, { ok: true });
             const child = await service.from('children').select('name').eq('bookshelf_id', bookshelfId).maybeSingle();
