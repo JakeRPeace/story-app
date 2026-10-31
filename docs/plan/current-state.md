@@ -96,11 +96,12 @@ Next planned work (unblocking most first):
    recording limits. Checksums are implemented; device evidence is still
    required.
 3. Reader invitations/management (10) and the PR #75 hardening are on master.
-   Complete the five gates above before real recipients. Complete Open Library
-   public-domain eligibility and persist Book/Personal Story selection (11),
-   then finish remaining sharing,
-   deletion/recovery and notification journeys (12), including Recently
-   Deleted and durable local undo.
+   Complete the five gates above before real recipients. Persist
+   Book/Personal Story selection (11), then finish remaining sharing and
+   deletion/recovery journeys (12), including durable local undo. Open
+   Library search, Recently Deleted, and Parent notifications are deferred
+   from MVP (DRIFT-13, 2026-10-31; pending PR A) and stay as later targets;
+   see [decisions](decisions.md).
 4. Rehearse production runbooks, backup/restore and privacy operations, and
    complete real-data approvals (13) before opening any production gate.
 
