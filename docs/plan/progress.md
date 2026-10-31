@@ -93,7 +93,7 @@
   location/addEventListener; lookalike test address is now `x@resend.dev.example.net`. Native check: Android and iOS
   `expo export` bundles contain the no-op and no `hashchange`/`popstate` listener code, and a Node harness running the
   bundle entry with an RN-like global (`window = globalThis`, no location) boots it without throwing. No device or
-  simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths, behavioral (non-source-text)
+  simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths (since done in `8946232`; see the entry above), behavioral (non-source-text)
   sign-out tests, and a real-navigation Back/Forward test script (covered for now by a local Playwright probe).
 - **Recheck round 2, Beatrix items (2026-10-28):** the legacy no-HMAC resend 409 copy now depends on status (pending:
   "Cancel it and send a new invitation."; expired/declined, which have no Cancel button: "Send a new invitation."), tested

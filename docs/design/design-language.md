@@ -94,7 +94,7 @@ Use these exact strings where those screens appear:
 | Record screen (30-minute limit is a working value, deferred until phone measurement) | “Record a Story” / “Stories can be up to 30 minutes.” / “Tap to start” / “Use sample clip” / “Your Story is saved on this phone.” |
 | Recording recovery | “Your Story is still here.” / “We saved part of your Story.” / “Keep” / “Review” / “Record Again” |
 | Upload interruption | “Keep the app open while we add your Story.” Do not use “You can close the app. We'll notify you when it's ready.” in MVP. |
-| Upload failure | “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again” |
+| Upload failure | “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again” (target design, **deferred from MVP** (DRIFT-08); as built, the review screen shows “Your Story is still here. Please try again.” and the add action retries; PRD §9.15) |
 | Story Player | “Up Next” / “Play Next Story” / “Back to Bookshelf” / “The End ❤️” / “Watch Again” |
 | Playback failure | “We couldn't play this Story right now.” / “Check your connection and try again.” / “Try Again” |
 | Story attribution | “Read by [Reader name]”; when the name is unavailable, use “Read by someone special.” |

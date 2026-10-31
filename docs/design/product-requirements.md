@@ -88,12 +88,12 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 - Parent invitation of Readers by email, including invitations to multiple Bookshelves (decided by Jake, 2026-10-15; phone invitations are not in the initial scope).
 - Invitation acceptance for new and existing accounts.
 - Reader and Parent Story creation: choose a Story type, then choose a public-domain book or personal-story prompt, record, review, and add a Story.
-- Public-domain book search and manual public-domain book entry.
+- Public-domain book search and manual public-domain book entry. For MVP, search covers the curated public-domain collection bundled with the app; Open Library search (P-02) is **deferred from MVP** (DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).
 - Personal-story prompts with an option to record without a prompt.
 - Bookshelf browsing, Story playback, and next-Story navigation.
 - Parent management of Readers and Stories.
 - Parent sharing of an existing Story to another of their Bookshelves.
-- Parent notifications when a Story is successfully added.
+- Parent notifications when a Story is successfully added: **deferred from MVP, not built** (§12; DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).
 - Resilient upload states and retry behavior that preserve the original recording.
 
 ### Explicit non-goals for MVP
@@ -101,7 +101,7 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 - Live video calling or group calls.
 - Child accounts or child log-in.
 - Public feeds, public discovery, social sharing, comments, reactions, or in-app messaging.
-- Video editing, filters, music, trimming, or replacement/editing of a submitted Story (exceptions: the owning Reader may edit the Story title (Jake, 2026-10-15) and the listener note (Jake, 2026-10-17); Parents can edit neither).
+- Video editing, filters, music, trimming, or replacement/editing of a submitted Story (exceptions: the owning Reader may edit the Story title (Jake, 2026-10-15) and the listener note (Jake, 2026-10-17); Parents can edit neither on a Story someone else recorded. A Parent who recorded a Story themselves is that Story's owning Reader for these edits (DRIFT-21) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A)).
 - Favorites, playlists, recommendations, analytics for families, or advanced search/sorting.
 - Offline viewing/downloads.
 - Barcode scanning, automatic book recognition, book recommendations, or a copyrighted-book catalog.
@@ -119,7 +119,7 @@ Your Library
   │   ├─ Stories (default)
   │   │   └─ Story Player
   │   ├─ Readers
-  │   │   ├─ Reader details
+  │   │   ├─ Stories from this Reader (the Bookshelf, filtered)
   │   │   └─ Invite a Reader
   │   └─ Add a Story
   ├─ Add a Child
@@ -169,8 +169,8 @@ Your Library is the cross-child starting point. A Bookshelf is always a child-sp
 7. A three-second countdown begins.
 8. Reader records, may pause, stop, or switch camera, then confirms they are finished.
 9. Reader reviews the Story, watches it if desired, and either records again or adds it to Bitsy's Bookshelf.
-10. The Story uploads with clear progress and warm status copy.
-11. On completion, Reader sees: **Your Story is on Bitsy's Bookshelf! ❤️** and taps **Done**.
+10. While the Story is added, the review screen stays in place (progress screens are deferred from MVP; §9.15, DRIFT-08).
+11. On completion, the Story opens in the Story Player on Bitsy’s Bookshelf. (The success screen **Your Story is on Bitsy's Bookshelf! ❤️** with **Done** is deferred from MVP; DRIFT-08 (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).)
 
 ### 8.4 Parent and Bitsy watch a Story
 
@@ -275,7 +275,7 @@ Supporting copy:
 
 > The people who can add Stories to Bitsy's Bookshelf.
 
-Each Reader row shows name and Story count. The Parent can open Reader details, view that Reader's Stories, or remove access.
+Each active Reader row shows the Reader’s name and status, their Story count (“1 Story” or “[N] Stories”), and two actions: **View Stories** and **Remove Reader**. **View Stories** opens the Bookshelf filtered to that Reader’s Stories, under the heading **Stories from this Reader**. **Remove Reader** asks inline: “Remove [name]? They will immediately lose access to this Bookshelf and their past Stories here.” with **Keep Reader** and **Remove Reader**. There is no separate Reader details screen in MVP; a details screen is **deferred from MVP** (DRIFT-05c) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).
 
 The prominent action is **Invite a Reader**.
 
@@ -341,7 +341,7 @@ Actions:
 
 Heading: **Find your book** or **What book are you reading?**
 
-The Reader can search and choose a result from the supported public-domain collection, displaying book cover, title, and author. If unavailable:
+The Reader can search and choose a result from the supported public-domain collection, displaying book cover, title, and author. For MVP the collection is a curated set of public-domain books bundled with the app, searched on the device (“Search the public-domain books available in this app.”; with no match, “No matching books in the public-domain collection.”). Open Library search (P-02) is **deferred from MVP, not built** (DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A). If unavailable:
 
 > **Can't find your public-domain book?**  
 > **Enter it manually**
@@ -367,7 +367,7 @@ The Reader can record freely or select an optional, low-pressure prompt. Example
 - **A story about when you were little**
 - **A message for a hard day**
 
-The Reader may give the Story an optional title. The primary action is **Continue**.
+This screen has no title field. It says “A Story title is optional and can be added after recording.” The Reader can add the optional title on the review screen (§9.14) or later on the Story page (DRIFT-16) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A). The primary action is **Continue**.
 
 ### 9.11 Choose recipient Bookshelves
 
@@ -383,7 +383,7 @@ The record flow decides the recipients. A multi-select Bookshelf picker appears 
 - At least one Bookshelf is required; the add action stays disabled until one is chosen.
 - With exactly one eligible Bookshelf, the picker still appears with that Bookshelf preselected (**Assumption (logged)**).
 - Picks are saved with the draft and restored on relaunch and recovery.
-- Linking happens only at publish: the Story is linked to every picked Bookshelf when it is added, never before. The one exception is restore from Recently Deleted, which re-adds the Story's previous links (Freya's #59 flag).
+- Linking happens only at publish: the Story is linked to every picked Bookshelf when it is added, never before. The one exception is restore, which re-adds the Story's previous links (Freya's #59 flag). Recently Deleted is deferred from MVP (§10.6); as built, restore is offered only on the Story page right after a removal or deletion.
 - One Story is linked to every picked Bookshelf; media is never duplicated (§10.5).
 
 ### 9.12 Recording setup and first-time tips
@@ -458,24 +458,26 @@ Actions: **Cancel**, **Discard**.
 
 **Purpose:** Give the Reader a final, low-pressure check before a Story becomes a keepsake.
 
-Heading:
+Heading (**deferred from MVP, not built**; DRIFT-08 (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A)):
 
 > **Your Story is ready!**
+
+**As built for MVP:** the review stays under the **Record a Story** heading, with the status line “Your Story is saved on this phone.” (after an interrupted recording, “Your Story is still here.”; on web, where recording is not offered, “Your sample Story is ready to finish.”). The preview plays inline with standard player controls.
 
 Show a preview and the selected Story details plus recipients, e.g., **The Tale of Peter Rabbit** / *For Bitsy*, or **A story about when I was little** / *For Bitsy and Jack*. The multi-select Bookshelf picker from §9.11 appears here. With one Bookshelf picked, the add action reads **Add to Bitsy's Bookshelf**; with several, **Add to [N] Bookshelves** (**Assumption (logged)**).
 
 **Optional note to the listener (PR #39):** On the review screen, the Reader may add an optional short note addressed to the child/listener (for example “Note to Bitsy”). Cap at 280 characters; an empty note is omitted. Anyone who can watch the Story on that Bookshelf can see the note on a device that holds it; while notes are local-only (P-10), that is only the device where it was written. When present, show it on Story details and in the Player as a note from the Reader (for example “A note from Grandma”). Deleting the Story removes the note. Notes are family content: do not log note text.
 
-**Editing the note after publishing (Jake, 2026-10-17 12:32 PM ET, relayed by Zidane):** the owning Reader can edit the listener note after the Story is published, on the Story details page. This is a second narrow exception to the rule that submitted Stories can't be edited, alongside title editing. Same 280-character cap. Only the Reader who recorded the Story can edit it, and only while they have an active Reader relationship to a Bookshelf where the Story is available (a removed Reader cannot edit until re-invited), as with titles. **Parents cannot edit notes or titles.** Clearing the note removes it. Privacy is unchanged: note text never goes in logs. A later note edit does not re-notify the Parent (**Assumption (logged)**). Notes stay local-only for now (as #59 implements it): note text is stored only on the device and never leaves it: no sync, the Supabase publish payload never contains note text, and the existing `stories.note` cloud column is always written as null. In hosted mode, people on other devices, including Parents, do not see the note. Copy: label **Note to your listener (optional)**; placeholder **Add a note for this Story**; counter **[count]/280**; button **Save note** / **Saving…**; success **Note saved**; failure **We couldn't save this note. Try again.**; for anyone who isn't the owning Reader, read-only with **Only the Reader who recorded this Story can change its note.**
+**Editing the note after publishing (Jake, 2026-10-17 12:32 PM ET, relayed by Zidane):** the owning Reader can edit the listener note after the Story is published, on the Story details page. This is a second narrow exception to the rule that submitted Stories can't be edited, alongside title editing. Same 280-character cap. Only the Reader who recorded the Story can edit it, and only while they have an active Reader relationship to a Bookshelf where the Story is available (a removed Reader cannot edit until re-invited), as with titles. **Parents cannot edit notes or titles on a Story someone else recorded.** A Parent who recorded a Story themselves is its owning Reader and can edit its title and note under the same rules (DRIFT-21) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A). Clearing the note removes it. Privacy is unchanged: note text never goes in logs. A later note edit does not re-notify the Parent (**Assumption (logged)**). Notes stay local-only for now (as #59 implements it): note text is stored only on the device and never leaves it: no sync, the Supabase publish payload never contains note text, and the existing `stories.note` cloud column is always written as null. In hosted mode, people on other devices, including Parents, do not see the note. Copy: label **Note to your listener (optional)**; placeholder **Add a note for this Story**; counter **[count]/280**; button **Save note** / **Saving…**; success **Note saved**; failure **We couldn't save this note. Try again.**; for anyone who isn't the owning Reader, read-only with **Only the Reader who recorded this Story can change its note.**
 
 **Optional Story title (Jake, 2026-10-15, relayed by Zidane):** On the same review screen, above the note, the Reader may give the Story an optional title. See [decisions](../plan/decisions.md#story-title-behavior-spec) and Roadmap 14.
 
 - **Field copy:** label **Story title (optional)**; placeholder **Give your Story a name**. Light-only, per the Watercolor Garden v1 rule.
-- **Prefill:** a Personal Story title entered on the §9.10 screen prefills this field; the Reader can change or clear it here (**Assumption (logged)**).
+- **Prefill:** none. The §9.10 screen has no title field, so a new Story's title field starts empty (a resumed draft keeps the title saved with it) (DRIFT-16) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A). The earlier prefill assumption no longer applies.
 - **Max length:** 60 characters; trim leading/trailing spaces; an empty or all-space title counts as no title.
 - **Default when there is no title (Freya, 2026-10-16; PRD aligned by Garnet):** a Book Reading shows the Book title; a Personal Story shows its prompt when one was chosen; otherwise **Untitled Story**. The default is display-only and is never saved as the title.
-- **Display:** when present, the Reader's title is the card and Player heading in place of the Book title or default; a Book Reading still shows its book cover and Book title as secondary text (**Assumption (logged)**). The Parent notification uses the title when present.
-- **Editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time: at review, and after the Story is added. This is a narrow exception to the rule that submitted Stories can't be edited (§10.2); the listener note is the only other editable field (P-10, Jake, 2026-10-17); nothing else about a submitted Story becomes editable. After submission, the Reader edits it inline on the Story page, below the Player (**Story title (optional)** and **Save title**); there is no Edit title menu on the card. The same field, limit, and default rules apply, and clearing it restores the default (as built in PRs #51 and #59). Parents and other Readers cannot edit it; a removed Reader cannot edit until re-invited.
+- **Display:** when present, the Reader's title is the card and Player heading in place of the Book title or default; a Book Reading still shows its book cover and Book title as secondary text (**Assumption (logged)**). The Parent notification (deferred from MVP, §12) would use the title when present.
+- **Editing (Jake, 2026-10-15, relayed by Zidane):** the owning Reader can edit the title at any time: at review, and after the Story is added. This is a narrow exception to the rule that submitted Stories can't be edited (§10.2); the listener note is the only other editable field (P-10, Jake, 2026-10-17); nothing else about a submitted Story becomes editable. After submission, the Reader edits it inline on the Story page, below the Player (**Story title (optional)** and **Save title**); there is no Edit title menu on the card. The same field, limit, and default rules apply, and clearing it restores the default (as built in PRs #51 and #59). Parents and other Readers cannot edit it; a removed Reader cannot edit until re-invited. A Parent who recorded the Story themselves is its owning Reader and can edit it, but only while they can still record to a Bookshelf where the Story is available (DRIFT-21) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).
 - **Visibility:** anyone who can watch the Story on that Bookshelf sees the title, like the note. Deleting the Story removes the title.
 - **Privacy (Freya's rule, same as notes):** titles are family content. Logs, error reports, analytics, and Mux metadata carry IDs only, never the title (see the note rule above, the [A-06 memo](../decisions/A-06-recording-upload-recovery.md) “Logs: IDs only… never Story titles”, and the [A-08 memo](../decisions/A-08-region-residency-storage.md) “IDs only (no titles or names)”). Titles are stripped from local recovery backups (Freya, 2026-10-16), so a draft or Story restored from a backup has no title and shows the default.
 
@@ -484,6 +486,8 @@ Actions:
 - **Watch**
 - **Record Again**
 - **Add to Bitsy's Bookshelf** (one pick) or **Add to [N] Bookshelves** (several)
+
+**As built for MVP (DRIFT-08 (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A)):** there is no separate **Watch** button; the inline preview has its own play controls. The actions are **Add to Bitsy’s Bookshelf** (or **Add to [N] Bookshelves**), **Record Again**, and **Discard**.
 
 Choosing Record Again asks:
 
@@ -495,6 +499,13 @@ Actions: **Cancel** and **Record Again**. Confirming returns to recording withou
 ### 9.15 Uploading, retry, and success
 
 **Purpose:** Make progress reassuring and understandable.
+
+**MVP status (DRIFT-08) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A):** the progress, failure, and success screens below are **deferred from MVP, not built**. They stay here as the target design. As built for MVP:
+
+- **While adding:** the review screen stays in place with its controls disabled. There is no progress percentage and there are no rotating status lines.
+- **If adding fails:** the review screen stays, with the recording, title, note, and Bookshelf picks kept, and shows “Your Story is still here. Please try again.” The Reader taps the same **Add to …** action again; nothing sends them back to the camera.
+- **On success:** a success haptic, then the app opens the new Story in the Story Player on one of the picked Bookshelves (the draft’s primary Bookshelf when it received the Story). There is no success screen and no **Done** action.
+- **Try saving again** is a different state: it appears on the recording screen only when a new take could not be saved on the phone, with **Discard**.
 
 Show actual upload progress alongside rotating Reader-perspective status lines such as:
 
@@ -616,7 +627,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - **Decided (Jake, 2026-10-15, relayed by Zidane):** An invitation expires seven days after issue. Token handling below remains **Assumption (logged)** (implemented in PRs #71 and #75). Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
 - **Invitation link privacy (current behavior, PRs #71 and #75; [supabase/README.md](../../supabase/README.md), [edge-functions.md](../architecture/edge-functions.md)).** An invitation link carries a secret token after `#token=` in the address; browsers do not send that fragment in requests, so it does not reach server access logs. On web, the app captures it and removes it from the address bar and browser history before any screen reads the address, and never writes it back. A `?token=` form of the link is different: it still reaches the server, and can land in its access logs, before the app strips it from the address; fixing that is the deferred item from PR #75. Only the `#token=` fragment form stays out of requests. The server uses only a hash of the token for checks, and the app's functions must not log request bodies or invitation URLs.
 - **Pending invitation while signing in (current behavior, PR #75; [supabase/README.md](../../supabase/README.md), [progress](../plan/progress.md)).** If the invitee must sign in first, the app keeps the pending invitation on that device for at most one hour; it survives opening the start page in another tab and Back/Forward navigation. Expired entries are rejected. The stored entry is cleared when the invitation is accepted, declined, or found unavailable, or when the signed-in email does not match. After a wrong-email result the app still holds the invitation in memory; if the invitee then requests a new sign-in link, it is stored again with a new one-hour expiry.
-- **Sign-out (current behavior; [supabase/README.md](../../supabase/README.md), [production readiness](../operations/production-readiness.md)).** Signing out with the app's **Sign out** button clears any pending invitation on that device and clears the remote view, so no Bookshelves or Stories from the signed-out account remain on screen. Clearing a pending invitation after a sign-out that starts elsewhere is a known follow-up.
+- **Sign-out (current behavior; [supabase/README.md](../../supabase/README.md), [production readiness](../operations/production-readiness.md)).** Signing out with the app's **Sign out** button clears any pending invitation on that device and clears the remote view, so no Bookshelves or Stories from the signed-out account remain on screen. For a sign-out that starts outside that button, the app also clears the pending invitation when it receives Supabase's `SIGNED_OUT` event (a best-effort cleanup, as with the button). **Local mode:** A local production build has no sign-in or sign-out (it always shows the signed-out state, e.g. “Sign in to see Your Library.”), because local mode is a local check only and real use will go through Supabase builds once the hosted gates open (see current state); the dev-only test panel provides sign-in and sign-out in development builds (Cid, 2026-10-31, as Family Story lead; pending Jake's merge of Vivi's PR).
 
 ### 10.5 Bookshelf and Story sharing
 
@@ -631,10 +642,12 @@ One account can be both Parent and Reader. There is no permanent role selection.
 
 There are two distinct actions (Jake, 2026-10-16, relayed by Zidane):
 
-1. **Remove from this Bookshelf (Parent):** unlinks the Story from the current child's Bookshelf only (one story_bookshelves row). It never affects other Bookshelves or other families. Jake prefers an undo here if cheap to build: after removal, show **Undo**, which restores the link (**Assumption (logged)**). Confirm copy (**Assumption (logged)**): **Remove this Story from Bitsy's Bookshelf?** / *It stays on any other Bookshelf it's on.* / **Cancel**, **Remove**.
-2. **Delete Story (owning Reader only):** a soft delete. The Story is hidden everywhere right away and listed in the Reader's Recently Deleted, where it can be restored for 30 days (P-05: confirm screen that names the Story first). At day 30 the server sweep begins purging database rows; every Storage object under the Story prefix, including orphaned unpublished segments and objects not listed in media_paths; and Mux assets found by passthrough (the Story ID), including assets never recorded in the database.
+1. **Remove from this Bookshelf (Parent):** unlinks the Story from the current child's Bookshelf only (one story_bookshelves row). It never affects other Bookshelves or other families. Jake prefers an undo here if cheap to build: after removal, show **Undo**, which restores the link (**Assumption (logged)**; superseded for MVP by the as-built note below). Confirm copy (**Assumption (logged)**; superseded for MVP by the as-built note below): **Remove this Story from Bitsy's Bookshelf?** / *It stays on any other Bookshelf it's on.* / **Cancel**, **Remove**.
 
-When a Story's last Bookshelf link is removed, it enters the same 30-day purge. Until day 30 the owning Reader can restore it from Recently Deleted; after day 30 it is erased for good (Jake, 2026-10-16, relayed by Zidane). In Recently Deleted the Reader sees such a Story as “Removed from [child]'s Bookshelf” with “Erased in [N] days” and **Restore**; Restore puts it back on the Bookshelf(s) it was last on where the Reader is still an active Reader. If none remain, Restore still works: the Story returns to the Reader's own Stories marked “Not on a Bookshelf”, kept until the Reader deletes it, and is not swept by the no-link purge. A Story the Reader deleted shows “Deleted” with the same countdown. “Erased in [N] days” counts down to day 30, when the restore window ends and the server sweep begins the purge. A child-erasure (counsel-pending exception) is not listed (**Assumption (logged)**).
+   **As built for MVP (DRIFT-12) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A):** the Parent sees **Remove from this Bookshelf** on the Story page only in hosted (cloud) mode. The confirm reads “Remove “[Story title]” from this Bookshelf?” / “Only you, the Parent, can restore this Story to this Bookshelf within 30 days.” with **Cancel** and **Remove**. It does not include the “It stays on any other Bookshelf it’s on.” line. After removal, the same page shows **Removed from this Bookshelf**, the same 30-day line, **Restore to Bookshelf**, and **Back to Bookshelf**. There is no **Undo** toast. If restore fails: “This Story is no longer available to restore.” The server keeps the link restorable by that Parent for 30 days.
+2. **Delete Story (owning Reader only):** a soft delete. The Story is hidden everywhere right away and listed in the Reader's Recently Deleted (**deferred from MVP, not built**; DRIFT-13 (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A); as built, **Restore Story** is offered only on the Story page right after the delete, and only in hosted (cloud) mode; a local-mode delete removes the Story and its media and cannot be restored), where it can be restored for 30 days (P-05: confirm screen that names the Story first). At day 30 the server sweep begins purging database rows; every Storage object under the Story prefix, including orphaned unpublished segments and objects not listed in media_paths; and Mux assets found by passthrough (the Story ID), including assets never recorded in the database.
+
+When a Story's last Bookshelf link is removed, it enters the same 30-day purge. Until day 30 the owning Reader can restore it from Recently Deleted (the Recently Deleted list below is **deferred from MVP, not built**, so MVP has no Reader path to restore a Story after its last link is removed; only the removing Parent's inline **Restore to Bookshelf** exists; DRIFT-13 (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A)); after day 30 it is erased for good (Jake, 2026-10-16, relayed by Zidane). In Recently Deleted the Reader sees such a Story as “Removed from [child]'s Bookshelf” with “Erased in [N] days” and **Restore**; Restore puts it back on the Bookshelf(s) it was last on where the Reader is still an active Reader. If none remain, Restore still works: the Story returns to the Reader's own Stories marked “Not on a Bookshelf”, kept until the Reader deletes it, and is not swept by the no-link purge. A Story the Reader deleted shows “Deleted” with the same countdown. “Erased in [N] days” counts down to day 30, when the restore window ends and the server sweep begins the purge. A child-erasure (counsel-pending exception) is not listed (**Assumption (logged)**).
 
 **Formal erasure requests by a Parent (Jake, 2026-10-16, relayed by Zidane):** remove the Story only from that Parent's own Bookshelf. Exception, **pending counsel confirmation**: a request about the Parent's own child appearing in the Story erases it everywhere (hidden on every Bookshelf right away, purge begins at day 30, not restorable by the Reader). Removed Readers and other families can do neither.
 
@@ -654,7 +667,7 @@ Destructive action: **Delete Bookshelf**.
 - A Story is either a **Book Reading** associated with one eligible public-domain Book or a **Personal Story** associated with an optional title and prompt.
 - The MVP must not offer, promote, or provide search results for copyrighted books. Any manually entered Book Reading must be limited to a book that is public domain in the product's supported territory.
 - After submission, the Reader can watch their own Story, see Bookshelves it was sent to, and record another Story.
-- A Reader cannot edit a submitted Story (except its Story title and its listener note, which the owning Reader may edit at any time while an active Reader; Jake, 2026-10-15 and 2026-10-17; Parents can edit neither), change its Book or Personal Story details or recipient, remove it from a Bookshelf, or replace it. The owning Reader can delete their own Story (soft delete with 30-day undo, then full purge; Jake, 2026-10-16, relayed by Zidane); a removed Reader cannot.
+- A Reader cannot edit a submitted Story (except its Story title and its listener note, which the owning Reader may edit at any time while an active Reader; Jake, 2026-10-15 and 2026-10-17; Parents can edit neither on a Story someone else recorded, while a Parent who recorded a Story is its owning Reader for these edits, DRIFT-21), change its Book or Personal Story details or recipient, remove it from a Bookshelf, or replace it. The owning Reader can delete their own Story (soft delete with 30-day undo, then full purge; Jake, 2026-10-16, relayed by Zidane); a removed Reader cannot.
 - If a Reader made a mistake, they can delete it and record a new Story. The Parent can remove the incorrect Story from their Bookshelf.
 - Multiple recordings of the same book are allowed and meaningful; the same book does not mean a duplicate Story.
 - Accidental duplicate submission caused by retries/network behavior must result in only one Story and one user-facing success outcome.
@@ -675,11 +688,13 @@ This section describes information the product needs to represent; it does not p
 | **Book** | Title, optional author, public-domain eligibility for the supported territory, book cover when available, and source reference when selected. Manually entered Books require a public-domain confirmation. |
 | **Story** | One recording, Story type (Book Reading or Personal Story), optional associated Book, optional Personal Story title/prompt, optional short note to the listener (PR #39), optional Reader-given Story title (max 60 characters; Jake, 2026-10-15), Reader, creation date, upload/submission state, and Bookshelves where it is available. |
 | **Story–Bookshelf availability** | The relationship that determines which Bookshelves can access a Story. This enables sharing without duplication. |
-| **Notification** | Recipient, trigger, content, delivery/read state, and destination such as a newly added Story. |
+| **Notification** | Recipient, trigger, content, delivery/read state, and destination such as a newly added Story. **Deferred from MVP, not built** (§12; DRIFT-13). |
 
 ## 12. Notifications
 
 ### MVP notification requirements
+
+**MVP status (DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A):** Parent notifications are **deferred from MVP, not built**. The app has no notification center and creates no notification events. The decided requirements below (including in-app-only delivery, Jake, 2026-10-15) stay as the target for when notifications are built. The Reader’s in-app confirmation for MVP is the Story opening in the Story Player (§9.15).
 
 - Notify the owning Parent when a Reader successfully adds a Story to their child's Bookshelf. With several picks (P-09), send one notification per distinct owning Parent per submission, naming each of their children's Bookshelves, deduplicated on (submission ID, Parent) (**Assumption (logged)**). **Decided (Jake, 2026-10-15, relayed by Zidane):** MVP delivery is through an in-app notification center only; do not send push or email notifications.
 - The notification should name the Reader, child, and Book or Personal Story title when known. Example:
@@ -695,7 +710,7 @@ This section describes information the product needs to represent; it does not p
 ### Recording and upload
 
 - If recording is interrupted after it has been saved as a durable draft, preserve it and communicate: **Your Story is still here.** Before that point, preservation is best effort and the app makes no force-quit recovery promise. On returning after a recoverable interruption, direct the Reader to the saved draft.
-- If a Reader loses connectivity while uploading, keep the recording safe and offer **Try Again**. Do not imply it is lost.
+- If a Reader loses connectivity while uploading, keep the recording safe and offer **Try Again**. Do not imply it is lost. As built for MVP, the review screen stays with “Your Story is still here. Please try again.” and the same **Add to …** action retries (§9.15; DRIFT-08).
 - Internet access is required for MVP uploads and playback. Offline downloads are future scope.
 - If a public-domain book search finds no match, eligible manual entry must always be available.
 - A manually entered Book may not have a cover. The product needs a graceful fallback visual treatment rather than a broken or blank Story card.
@@ -721,7 +736,7 @@ The MVP should be judged by whether it creates an ongoing family ritual, not onl
 - New Reader to first completed Story.
 - Recording started to Story successfully added.
 - Upload retry success rate.
-- Parent notification to Story playback.
+- Parent notification to Story playback (once notifications are built; deferred from MVP, §12).
 
 ### Retention and engagement
 
@@ -757,17 +772,17 @@ These decisions are not blockers to the product model but should be resolved bef
 
 1. **Account access options:** Decided 2026-10-14 (A-03): email magic-link sign-in first; Apple and Google sign-in later.
 2. **Invitation channel behavior:** Decided (Jake, 2026-10-15): email invitations with a seven-day expiry; see §10.4.
-3. **Public-domain book source behavior:** Decided 2026-10-15 (P-02): Open Library, US only, with manual entry as the fallback; search and manual entry share the same US public-domain eligibility rule.
+3. **Public-domain book source behavior:** Decided 2026-10-15 (P-02): Open Library, US only, with manual entry as the fallback; search and manual entry share the same US public-domain eligibility rule. Open Library search is **deferred from MVP**; MVP searches a curated in-app public-domain collection (DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).
 4. **Manual-book visual fallback:** Assumption (logged): original watercolor tile with a large initial and “Book” badge; Personal Stories use a heart and “Personal Story” badge.
-5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only (decided by Jake, 2026-10-15), as described in §12.
-6. **Story deletion confirmation:** Decided 2026-10-15 (P-05): confirm screen that names the Story, then 30-day Undo through Recently Deleted. Decided 2026-10-16 (Jake): only the owning Reader deletes a Story (soft delete, 30-day restore, full purge); a Parent removes it from their own Bookshelf; a Story with no links left enters the same 30-day purge, restorable by the owning Reader until day 30; a Parent's formal erasure is limited to their own Bookshelf except for their own child (pending counsel) (§10.6).
+5. **Parent notification detail:** The Reader receives an in-app submission confirmation; a separate Reader notification is not required for MVP. Parent delivery is in-app only (decided by Jake, 2026-10-15), as described in §12. Parent notifications are **deferred from MVP, not built** (DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A).
+6. **Story deletion confirmation:** Decided 2026-10-15 (P-05): confirm screen that names the Story, then 30-day Undo through Recently Deleted. The Recently Deleted list is **deferred from MVP, not built**; MVP offers restore only on the Story page right after removal or deletion (DRIFT-12, DRIFT-13) (Jake, 2026-10-31, as relayed by Cid; pending Jake's merge of PR A). Decided 2026-10-16 (Jake): only the owning Reader deletes a Story (soft delete, 30-day restore, full purge); a Parent removes it from their own Bookshelf; a Story with no links left enters the same 30-day purge, restorable by the owning Reader until day 30; a Parent's formal erasure is limited to their own Bookshelf except for their own child (pending counsel) (§10.6).
 7. **Maximum recording length and size expectations:** A 30-minute, 720p ceiling and 10 Mbps requested capture bitrate are **deferred (Jake, 2026-10-15)** until measured on a physical phone (Roadmap 8); keep them as working values until then; use a clear Reader-facing explanation.
 8. **Privacy and retention policy:** A-05 default approved 2026-10-14; A-08 US-only invite beta with A-05 retention approved 2026-10-15 (Jake), gated on Freya and counsel sign-off before real family media.
 9. **Accessibility and supported-device requirements:** Decided 2026-10-14 / 2026-10-15 (A-07): phones only (no iPad); iOS 17+, Android 10+, current Chrome/Safari/Firefox; system text scaling and screen-reader labels; no captions in v1.
 
 ## 17. Concise End-to-End Happy Path
 
-Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, sees Bitsy's Bookshelf already picked under **Which Bookshelves should this Story go to?**, and taps **Add to Bitsy's Bookshelf**. The app reassures her while adding the Story, then confirms: **Your Story is on Bitsy's Bookshelf! ❤️** Grandma taps **Done**. Ali receives a notification, opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
+Ali creates **Bitsy's Bookshelf** and sees that it is waiting for its first Story. Ali invites Grandma to read to Bitsy. Grandma accepts the invitation, creates an account if needed, and sees Bitsy's Bookshelf in **Your Library**. Grandma taps **Record a Story**, chooses **Tell a Story**, selects the optional prompt **A story about when you were little**, receives a few gentle first-time tips, and starts recording with the front camera after a three-second countdown. She pauses once, finishes, watches the preview, sees Bitsy's Bookshelf already picked under **Which Bookshelves should this Story go to?**, and taps **Add to Bitsy's Bookshelf**. When the Story is added, the app opens it in the Story Player on Bitsy’s Bookshelf (the progress and success screens and the Parent notification are deferred from MVP; DRIFT-08, DRIFT-13). Later, Ali opens Bitsy's Bookshelf with Bitsy, taps Grandma's story card, and they watch together.
 
 ---
 
