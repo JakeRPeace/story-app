@@ -23,7 +23,7 @@ for (const [path, name] of [['bookshelf/story-card', 'StoryCard'], ['player/stor
   script.runInContext(createContext({}))(() => uiHost, exports);
   surfaces.push([name, exports[name]]);
 }
-const recoveryMessage = "Part of this Story couldn't be recovered.";
+const recoveryMessage = "Part of this Story couldn’t be recovered.";
 function assertRecoveryNotice(story, expected, label) {
   for (const [name, render] of surfaces) {
     const tree = render({ story, bookshelfId: prior.bookshelfId, showNote: false });

@@ -2376,7 +2376,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     const next = await launch();
     renderSnapshot(next);
     const dismiss = button(Bookshelf(), 'dismiss-pending-check');
-    const dismissalCopy = "The unsaved recording will be deleted from this phone. This can't be undone.";
+    const dismissalCopy = "The unsaved recording will be deleted from this phone. This can’t be undone.";
     for (const confirmed of [false, true]) {
       consent = confirmed;
       const dismissAction = dismiss.props.onPress();

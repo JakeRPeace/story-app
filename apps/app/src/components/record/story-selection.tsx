@@ -159,7 +159,7 @@ export function StorySelection({
             )}
           </View>
           <View style={styles.manualPrompt}>
-            <ThemedText type="smallBold">Can&apos;t find your public-domain book?</ThemedText>
+            <ThemedText type="smallBold">Can’t find your public-domain book?</ThemedText>
             <PlayerButton
               label="Enter it manually"
               testID="open-manual-book-entry"
@@ -247,7 +247,7 @@ export function StorySelection({
           <ThemedText>Choose an optional prompt, or continue with your own story.</ThemedText>
           <View style={styles.promptList} accessibilityRole="radiogroup" accessibilityLabel="Optional personal story prompt">
             <PromptChoice
-              prompt="No prompt — I'll tell my own story."
+              prompt="No prompt — I’ll tell my own story."
               selected={selectedPrompt === undefined}
               onPress={() => setSelectedPrompt(undefined)}
             />
@@ -281,7 +281,7 @@ export function StorySelection({
 function SelectionDataNotice() {
   return (
     <ThemedText type="small" themeColor="textSecondary" testID="selection-data-notice">
-      Your Story type, book, and prompt guide this recording, but aren&apos;t saved to the Story yet.
+      Your Story type, book, and prompt guide this recording, but aren’t saved to the Story yet.
     </ThemedText>
   );
 }

@@ -131,7 +131,7 @@ export default function NewChildScreen() {
               <ThemedText type="title" accessibilityRole="header" style={styles.title}>Who is this Bookshelf for?</ThemedText>
               <ThemedText>Give your child a place for Stories from the people who love them.</ThemedText>
               <View style={styles.field}>
-                <ThemedText style={styles.fieldLabel}>Child&apos;s name</ThemedText>
+                <ThemedText style={styles.fieldLabel}>Child’s name</ThemedText>
                 <TextInput
                   accessibilityLabel="Child’s name"
                   testID="new-child-name"

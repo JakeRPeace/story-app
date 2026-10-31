@@ -2,7 +2,7 @@ import { Alert } from 'react-native';
 
 export function confirmDismissPendingCheck(): Promise<boolean> {
   return new Promise((resolve) => {
-    Alert.alert('Dismiss this check?', "The unsaved recording will be deleted from this phone. This can't be undone.", [
+    Alert.alert('Dismiss this check?', "The unsaved recording will be deleted from this phone. This can’t be undone.", [
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Dismiss', style: 'destructive', onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) });
@@ -38,7 +38,7 @@ export function confirmFinishStory(): Promise<boolean> {
 
 export function confirmLeaveRecording(): Promise<boolean> {
   return new Promise((resolve) => {
-    Alert.alert("You're still recording", 'Are you sure you want to leave?', [
+    Alert.alert("You’re still recording", 'Are you sure you want to leave?', [
       { text: 'Keep Recording', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Leave Recording', style: 'destructive', onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) });
@@ -56,7 +56,7 @@ export function confirmRecordAgain(): Promise<boolean> {
 
 export function confirmStartFresh(): Promise<boolean> {
   return new Promise((resolve) => {
-    Alert.alert('Start fresh?', "Your older recordings stay saved on this phone, but we'll stop trying to show them.", [
+    Alert.alert('Start fresh?', "Your older recordings stay saved on this phone, but we’ll stop trying to show them.", [
       { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
       { text: 'Start fresh', onPress: () => resolve(true) },
     ], { cancelable: true, onDismiss: () => resolve(false) });

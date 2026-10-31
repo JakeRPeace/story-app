@@ -290,7 +290,7 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
 export const DRAFT_RETENTION_DAYS = 14;
 export const PROTECTION_CHECK_MESSAGE = 'We need to check older recordings before deleting anything.';
 export const PENDING_TAKE_CHECK_MESSAGE = 'A recording needs a check. Nothing was deleted.';
-export const PENDING_TAKE_UNSAVED_MESSAGE = "This take isn't saved yet. If you leave, it may be lost.";
+export const PENDING_TAKE_UNSAVED_MESSAGE = "This take isn’t saved yet. If you leave, it may be lost.";
 export type ProtectionList = 'protected-clips' | 'tombstones';
 
 export class NeedsCheckError extends Error {

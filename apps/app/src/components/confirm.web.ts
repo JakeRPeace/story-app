@@ -1,5 +1,5 @@
 export async function confirmDismissPendingCheck(): Promise<boolean> {
-  return window.confirm("Dismiss this check?\nThe unsaved recording will be deleted from this phone. This can't be undone.");
+  return window.confirm("Dismiss this check?\nThe unsaved recording will be deleted from this phone. This can’t be undone.");
 }
 
 export async function confirmKeepRecovered(): Promise<boolean> {
@@ -15,7 +15,7 @@ export async function confirmFinishStory(): Promise<boolean> {
 }
 
 export async function confirmLeaveRecording(): Promise<boolean> {
-  return window.confirm("You're still recording\nAre you sure you want to leave?");
+  return window.confirm("You’re still recording\nAre you sure you want to leave?");
 }
 
 export async function confirmRecordAgain(): Promise<boolean> {
@@ -23,7 +23,7 @@ export async function confirmRecordAgain(): Promise<boolean> {
 }
 
 export async function confirmStartFresh(): Promise<boolean> {
-  return window.confirm("Start fresh?\nYour older recordings stay saved in this browser, but we'll stop trying to show them.");
+  return window.confirm("Start fresh?\nYour older recordings stay saved in this browser, but we’ll stop trying to show them.");
 }
 
 export async function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {

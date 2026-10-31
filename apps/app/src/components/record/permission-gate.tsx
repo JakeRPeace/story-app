@@ -87,7 +87,7 @@ export function PermissionGate({
       <View style={styles.card}>
         <ThemedText type="subtitle" style={styles.heading}>Before you record</ThemedText>
         <ThemedText>
-          We&apos;ll ask to use your camera and microphone so your family can see and hear you. Your Story is saved on this phone.
+          We’ll ask to use your camera and microphone so your family can see and hear you. Your Story is saved on this phone.
         </ThemedText>
         <PlayerButton
           label="Continue"

@@ -55,7 +55,7 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
 
   result = native.confirmLeaveRecording();
   [title, , buttons] = nativeDialogs.at(-1);
-  assert.equal(title, "You're still recording");
+  assert.equal(title, "You’re still recording");
   assert.equal(nativeDialogs.at(-1)[1], 'Are you sure you want to leave?');
   assert.deepEqual(buttons.map(({ text }) => text), ['Keep Recording', 'Leave Recording']);
   buttons[0].onPress();
@@ -76,7 +76,7 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
   assert.equal(webPrompts.at(-1), 'Finish your Story?');
   webConsent = true;
   assert.equal(await web.confirmLeaveRecording(), true);
-  assert.equal(webPrompts.at(-1), "You're still recording\nAre you sure you want to leave?");
+  assert.equal(webPrompts.at(-1), "You’re still recording\nAre you sure you want to leave?");
   assert.equal(await web.confirmDiscard(), true);
   assert.equal(webPrompts.at(-1), 'Discard this Story?');
   delete globalThis.window;

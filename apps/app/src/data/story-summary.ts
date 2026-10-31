@@ -10,5 +10,5 @@ export function displayStoryTitle(title?: string | null, fallback?: string | nul
 
 /** "Bitsy's Bookshelf", or "Your Bookshelf" when the child's name is missing. */
 export function bookshelfName(childName?: string): string {
-  return childName ? `${childName}'s Bookshelf` : 'Your Bookshelf';
+  return childName ? `${childName}’s Bookshelf` : 'Your Bookshelf';
 }

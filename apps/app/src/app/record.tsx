@@ -314,7 +314,7 @@ export default function RecordScreen() {
             <ThemedText>Sign in to record a Story.</ThemedText>
           ) : unavailableBookshelf ? (
             <View style={styles.messageCard}>
-              <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this Bookshelf.</ThemedText>
+              <ThemedText type="subtitle" accessibilityRole="header">We couldn’t find this Bookshelf.</ThemedText>
               <PlayerLinkButton href="/" label="Back to Your Library" />
             </View>
           ) : !selectedBookshelf ? (

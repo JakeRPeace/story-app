@@ -11,7 +11,7 @@ export default function NotFoundScreen() {
     <>
       <Stack.Screen options={{ title: 'Not found' }} />
       <View style={styles.content}>
-        <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this page.</ThemedText>
+        <ThemedText type="subtitle" accessibilityRole="header">We couldn’t find this page.</ThemedText>
         <PlayerLinkButton href="/" label="Back to Your Library" />
       </View>
     </>

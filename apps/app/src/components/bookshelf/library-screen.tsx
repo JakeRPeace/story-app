@@ -50,12 +50,12 @@ export function LibraryScreen() {
             <PreviewAccountAccess />
             {authLoadError ? (
               <View style={styles.emptyState}>
-                <ThemedText>We couldn&apos;t load your account.</ThemedText>
+                <ThemedText>We couldn’t load your account.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-account-access" onPress={() => { void refresh().catch(() => {}); }} />
               </View>
             ) : loadError ? (
               <View style={styles.list}>
-                <ThemedText>We couldn&apos;t open Your Library.</ThemedText>
+                <ThemedText>We couldn’t open Your Library.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-library" onPress={() => void retryLoad()} />
               </View>
             ) : needsProfile ? (
