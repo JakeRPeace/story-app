@@ -72,6 +72,11 @@ export function shouldClearPendingInvitation(result: unknown): boolean {
 }
 
 let invitationEpoch = 0;
+const epochListeners = new Set<() => void>();
+export function subscribePendingInvitationEpoch(listener: () => void): () => void {
+  epochListeners.add(listener);
+  return () => { epochListeners.delete(listener); };
+}
 const inFlightSaves = new Set<Promise<void>>();
 const inFlightSignOutCleanups = new Set<Promise<void>>();
 
@@ -80,6 +85,7 @@ export function getPendingInvitationEpoch(): number { return invitationEpoch; }
 // Invalidate old callbacks synchronously, then wait for writes before the final clear.
 export async function clearPendingInvitationOnSignOut(storage: PendingInvitationStorage): Promise<void> {
   invitationEpoch += 1;
+  epochListeners.forEach((listener) => listener());
   const previousCleanups = [...inFlightSignOutCleanups];
   const cleanup = (async () => {
     await Promise.allSettled([...inFlightSaves, ...previousCleanups]);

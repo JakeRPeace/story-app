@@ -9,7 +9,7 @@ import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
-import { cleanCallbackUrl, clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation } from '@/auth/pending-invitation';
+import { cleanCallbackUrl, clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation, subscribePendingInvitationEpoch } from '@/auth/pending-invitation';
 import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -141,6 +141,7 @@ export default function AuthCallbackScreen() {
   const [invitationToken, setInvitationToken] = useState(incomingInvitationToken);
   const invitationTokenRef = useRef(incomingInvitationToken);
   const invitationEpochRef = useRef(getPendingInvitationEpoch());
+  const switchingAccountRef = useRef(false);
   const tokenCaptureDoneRef = useRef(Boolean(incomingInvitationToken));
   const pendingInvitationSavedRef = useRef(false);
   const authCallbackHandledRef = useRef(false);
@@ -158,6 +159,16 @@ export default function AuthCallbackScreen() {
   const status = exchangeStatus;
   const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
   const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
+
+  useEffect(() => subscribePendingInvitationEpoch(() => {
+    if (switchingAccountRef.current) return;
+    invitationTokenRef.current = undefined;
+    clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
+    setInvitationToken(undefined);
+    setAcceptedBookshelfId(undefined);
+    setAcceptedChildName(undefined);
+    setExchangeStatus('error');
+  }), []);
 
   useEffect(() => {
     latestWebCaptureSequenceRef.current = webInvitationCapture.sequence;
@@ -210,6 +221,7 @@ export default function AuthCallbackScreen() {
     if (hasAuthParam || authCallbackHandledRef.current) return;
     let active = true;
     void (async () => {
+      const epoch = getPendingInvitationEpoch();
       let activeInvitationToken = invitationTokenRef.current;
       if (!activeInvitationToken) {
         try {
@@ -217,7 +229,7 @@ export default function AuthCallbackScreen() {
         } catch {
           activeInvitationToken = undefined;
         }
-        if (!active) return;
+        if (!active || epoch !== getPendingInvitationEpoch()) return;
         if (activeInvitationToken) {
           nonInvitationStatusAfterCodeClear = undefined;
           invitationTokenRef.current = activeInvitationToken;
@@ -231,13 +243,14 @@ export default function AuthCallbackScreen() {
       }
       if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, true) === 'unavailable') {
         await clearStoredPendingInvitation();
-        if (active) setExchangeStatus('readers-unavailable');
+        if (active && epoch === getPendingInvitationEpoch()) setExchangeStatus('readers-unavailable');
         return;
       }
       try {
         const client = await getSupabaseClient();
         const { data, error } = await client.auth.getSession();
         if (error) throw new Error();
+        if (!active || epoch !== getPendingInvitationEpoch()) return;
         if (!data.session) {
           if (active) {
             setExchangeStatus('invite-signin');
@@ -250,7 +263,7 @@ export default function AuthCallbackScreen() {
           clearCodeFromUrl();
         }
       } catch {
-        if (active) {
+        if (active && epoch === getPendingInvitationEpoch()) {
           setExchangeStatus('invite-signin');
           clearCodeFromUrl();
         }
@@ -266,6 +279,7 @@ export default function AuthCallbackScreen() {
     let authenticated = false;
 
     void (async () => {
+      const epoch = getPendingInvitationEpoch();
       let activeInvitationToken = invitationTokenRef.current;
       if (!activeInvitationToken) {
         try {
@@ -273,7 +287,7 @@ export default function AuthCallbackScreen() {
         } catch {
           activeInvitationToken = undefined;
         }
-        if (!active) return;
+        if (!active || epoch !== getPendingInvitationEpoch()) return;
         if (activeInvitationToken) {
           nonInvitationStatusAfterCodeClear = undefined;
           invitationTokenRef.current = activeInvitationToken;
@@ -283,7 +297,7 @@ export default function AuthCallbackScreen() {
 
       if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(activeInvitationToken)) === 'unavailable') {
         await clearStoredPendingInvitation();
-        if (active) {
+        if (active && epoch === getPendingInvitationEpoch()) {
           setExchangeStatus('readers-unavailable');
           clearCodeFromUrl();
         }
@@ -300,12 +314,13 @@ export default function AuthCallbackScreen() {
 
       try {
         const client = await getSupabaseClient();
+        if (!active || epoch !== getPendingInvitationEpoch()) return;
         const authResult = code
           ? await client.auth.exchangeCodeForSession(code)
           : await client.auth.verifyOtp({ token_hash: tokenHash!, type: verificationType as 'invite' | 'magiclink' });
         if (authResult.error) throw new Error('Sign-in link could not be completed');
         authenticated = true;
-        if (!active) return;
+        if (!active || epoch !== getPendingInvitationEpoch()) return;
 
         if (activeInvitationToken) {
           setExchangeStatus('invitation-confirm');
@@ -318,7 +333,7 @@ export default function AuthCallbackScreen() {
         scheduleBookshelfRedirect();
         clearCodeFromUrl();
       } catch {
-        if (active) {
+        if (active && epoch === getPendingInvitationEpoch()) {
           const nextStatus: CallbackStatus = activeInvitationToken
             ? authenticated ? 'accept-error' : 'invite-signin'
             : 'error';
@@ -335,6 +350,7 @@ export default function AuthCallbackScreen() {
   }, [code, hasAuthParam, tokenHash, verificationType, webInvitationCapture.sequence]);
 
   async function sendSignInLink() {
+    const epoch = getPendingInvitationEpoch();
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
     const normalizedEmail = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
@@ -351,14 +367,17 @@ export default function AuthCallbackScreen() {
         () => Linking.createURL('/auth/callback', { isTripleSlashed: true }),
         __DEV__,
       );
-      await savePendingInvitation(invitationToken, getPendingInvitationStorage(), Date.now(), getPendingInvitationEpoch());
+      await savePendingInvitation(invitationToken, getPendingInvitationStorage(), Date.now(), epoch);
+      if (epoch !== getPendingInvitationEpoch()) return;
       const { error } = await client.auth.signInWithOtp({
         email: normalizedEmail,
         options: { emailRedirectTo: callback, shouldCreateUser: true },
       });
       if (error) throw new Error();
+      if (epoch !== getPendingInvitationEpoch()) return;
       setExchangeStatus('signin-sent');
     } catch {
+      if (epoch !== getPendingInvitationEpoch()) return;
       clearCodeFromUrl();
       setSignInError('We couldn’t send a sign-in link. Check the email address and try again.');
       setExchangeStatus('invite-signin');
@@ -369,19 +388,23 @@ export default function AuthCallbackScreen() {
 
   async function switchAccount() {
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
+    switchingAccountRef.current = true;
     try {
       const client = await getSupabaseClient();
+      await clearPendingInvitationOnSignOut(getPendingInvitationStorage());
       const { error } = await client.auth.signOut();
       if (error) throw error;
-      await clearPendingInvitationOnSignOut(getPendingInvitationStorage());
       invitationEpochRef.current = getPendingInvitationEpoch();
       setExchangeStatus('invite-signin');
     } catch {
       setSignInError('Sign out before continuing with the invited email address.');
+    } finally {
+      switchingAccountRef.current = false;
     }
   }
 
   async function acceptInvitation() {
+    const epoch = getPendingInvitationEpoch();
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled' || !invitationToken || sendingSignInLink) return;
     setSendingSignInLink(true);
     setSignInError('');
@@ -390,9 +413,12 @@ export default function AuthCallbackScreen() {
       const { data, error } = await client.functions.invoke('reader-invitations', {
         body: { action: 'accept', token: invitationToken },
       });
+      if (epoch !== getPendingInvitationEpoch()) return;
       if (error) {
         const details = await readInvitationErrorDetails(error);
+        if (epoch !== getPendingInvitationEpoch()) return;
         await clearPendingInvitationForResult(details.code);
+        if (epoch !== getPendingInvitationEpoch()) return;
         if (details.code === 'INVITATION_UNAVAILABLE') {
           setExchangeStatus('expired-invitation');
           clearCodeFromUrl();
@@ -406,12 +432,14 @@ export default function AuthCallbackScreen() {
         throw error;
       }
       await clearPendingInvitationForResult('accepted');
+      if (epoch !== getPendingInvitationEpoch()) return;
       setAcceptedBookshelfId(typeof data?.bookshelfId === 'string' && data.bookshelfId.trim() ? data.bookshelfId : undefined);
       const childName = typeof data?.childName === 'string' ? data.childName.trim() : '';
       setAcceptedChildName(childName && childName.length <= 60 ? childName : undefined);
       setExchangeStatus('invitation-ready');
       clearCodeFromUrl();
     } catch {
+      if (epoch !== getPendingInvitationEpoch()) return;
       clearCodeFromUrl();
       setSignInError('We couldn’t confirm acceptance. No Bookshelf access was changed. Try again.');
     } finally {
@@ -420,9 +448,11 @@ export default function AuthCallbackScreen() {
   }
 
   async function openReadyDestination(destination: 'record' | 'library') {
+    const epoch = getPendingInvitationEpoch();
     if (readyNavigationRef.current) return;
     readyNavigationRef.current = true;
     try { await refresh(); } catch { /* Navigation remains available if access refresh fails. */ }
+    if (epoch !== getPendingInvitationEpoch()) return;
     if (destination === 'record') {
       if (acceptedBookshelfId) router.replace({ pathname: '/record', params: { bookshelfId: acceptedBookshelfId } });
       else router.replace('/record');
@@ -432,6 +462,7 @@ export default function AuthCallbackScreen() {
   }
 
   async function declineInvitation() {
+    const epoch = getPendingInvitationEpoch();
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled' || !invitationToken || sendingSignInLink) return;
     setSendingSignInLink(true);
     setSignInError('');
@@ -440,15 +471,19 @@ export default function AuthCallbackScreen() {
       const { error } = await client.functions.invoke('reader-invitations', {
         body: { action: 'decline', token: invitationToken },
       });
+      if (epoch !== getPendingInvitationEpoch()) return;
       if (error) throw error;
       await clearPendingInvitationForResult('declined');
+      if (epoch !== getPendingInvitationEpoch()) return;
       setExchangeStatus('declined-invitation');
       clearCodeFromUrl();
     } catch (cause) {
       const details = await readInvitationErrorDetails(cause);
+      if (epoch !== getPendingInvitationEpoch()) return;
       clearCodeFromUrl();
       const unavailable = declineFailureMapsToExpiredInvitation(details.code, details.message);
       await clearPendingInvitationForResult(unavailable ? 'INVITATION_UNAVAILABLE' : details.code);
+      if (epoch !== getPendingInvitationEpoch()) return;
       if (unavailable) {
         setExchangeStatus('expired-invitation');
         setSignInError('');
@@ -464,7 +499,7 @@ export default function AuthCallbackScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ThemedView type="backgroundElement" style={styles.card}>
-          <ThemedText accessibilityLiveRegion="polite" style={styles.status}>Readers aren&apos;t available yet.</ThemedText>
+          <ThemedText accessibilityLiveRegion="polite" style={styles.status}>Readers aren’t available yet.</ThemedText>
           <Pressable accessibilityRole="button" onPress={() => router.replace('/')} style={styles.button}>
             <ThemedText style={styles.buttonText}>Go to Your Library</ThemedText>
           </Pressable>
@@ -482,7 +517,7 @@ export default function AuthCallbackScreen() {
           <ThemedText testID="callback-ready-title" type="title" accessibilityRole="header" accessibilityLiveRegion="polite" style={styles.title}>
             {acceptedChildName ? `You’re ready to read to ${acceptedChildName}! ❤️` : "You’re ready to read! ❤️"}
           </ThemedText>
-        ) : <ThemedText type="title" style={styles.title}>Finishing sign-in</ThemedText>}
+        ) : <ThemedText type="title" accessibilityRole="header" style={styles.title}>Finishing sign-in</ThemedText>}
         {status === 'loading' ? (
           <ActivityIndicator color={Palette.sageButton} />
         ) : null}

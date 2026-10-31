@@ -52,7 +52,7 @@ export function PreviewAccountAccess() {
           <ThemedText type="subtitle" accessibilityRole="header">
             {mode === 'create' ? 'Create an Account' : 'Log In'}
           </ThemedText>
-          <ThemedText>We&apos;ll email you a link to sign in.</ThemedText>
+          <ThemedText>We’ll email you a link to sign in.</ThemedText>
           <TextInput
             accessibilityLabel="Email address"
             testID="preview-sign-in-email"
@@ -90,7 +90,7 @@ export function PreviewAccountAccess() {
           />
         </>
       )}
-      {error && <ThemedText accessibilityLiveRegion="polite">We couldn&apos;t send your sign-in link. Try again.</ThemedText>}
+      {error && <ThemedText accessibilityLiveRegion="polite">{status === 'signed-in' ? 'We couldn’t sign you out. Try again.' : 'We couldn’t send your sign-in link. Try again.'}</ThemedText>}
     </View>
   );
 }

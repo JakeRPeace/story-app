@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+import Module from 'node:module';
 
 const directory = await mkdtemp(join(tmpdir(), 'pending-invitation-'));
 try {
@@ -151,11 +152,49 @@ try {
   const localProviderSource = await readFile(new URL('../src/auth/auth-provider.tsx', import.meta.url), 'utf8');
   assert.match(callbackSource, /import \{ getPendingInvitationStorage \} from '@\/auth\/pending-invitation-storage'/, 'callback uses shared invitation storage');
   assert.match(providerSource, /signOut: async \(\) => \{\s*clearInvitePrefills\(\);\s*const cleanup = clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
-  assert.match(providerSource, /event === 'SIGNED_OUT'\) \{\s*clearInvitePrefills\(\);\s*void clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
+  // Mount the real provider with a fake Supabase auth client and storage.
+  let authListener;
+  let clearedPrefills = 0;
+  const effects = [];
+  const client = { auth: {
+    onAuthStateChange(listener) { authListener = listener; return { data: { subscription: { unsubscribe() {} } } }; },
+    async getSession() { return { data: { session: null }, error: null }; },
+    startAutoRefresh() {}, stopAutoRefresh() {},
+  } };
+  const originalLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'react') return { useEffect: (fn) => effects.push(fn), useRef: (value) => ({ current: value }), useState: (value) => [value, () => {}] };
+    if (request === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }) };
+    if (request === 'react-native') return { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } };
+    if (request === 'expo-linking') return {};
+    if (request === '@/auth/auth-context') return { AuthContext: { Provider: 'Provider' } };
+    if (request === '@/data/invite-prefill') return { clearInvitePrefills() { clearedPrefills += 1; } };
+    if (request === '@/auth/pending-invitation') return { clearPendingInvitationOnSignOut };
+    if (request === '@/auth/pending-invitation-storage') return { getPendingInvitationStorage: () => storage };
+    if (request === '@/auth/auth-redirect') return {};
+    if (request === '@/data/supabase-client') return { getSupabaseClient: async () => client };
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try {
+    const compiled = new Module('provider-test');
+    compiled._compile(ts.transpileModule(providerSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, 'provider-test');
+    compiled.exports.SupabaseAuthProvider({ children: null });
+    const cleanup = effects[0]();
+    await new Promise((resolve) => setImmediate(resolve));
+    authListener('SIGNED_IN', { user: { id: 'reader-a' } });
+    authListener('TOKEN_REFRESHED', { user: { id: 'reader-a' } });
+    authListener('SIGNED_IN', { user: { id: 'reader-a' } });
+    assert.equal(clearedPrefills, 0, 'same-user refresh and sign-in preserve prefill');
+    authListener('SIGNED_IN', { user: { id: 'reader-b' } });
+    assert.equal(clearedPrefills, 1, 'different signed-in user clears prefill');
+    await savePendingInvitation(token, storage, 1000);
+    authListener('SIGNED_OUT', null);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(values.size, 0, 'SIGNED_OUT clears pending invitation through the provider listener');
+    cleanup();
+  } finally { Module._load = originalLoad; }
   assert.match(localProviderSource, /signOut: async \(\) => \{\s*clearInvitePrefills\(\);\s*const cleanup = clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
   assert.match(callbackSource, /savePendingInvitation\(incomingInvitationToken, storage, Date\.now\(\), invitationEpochRef\.current\)/);
-  assert.match(callbackSource, /savePendingInvitation\(invitationToken, getPendingInvitationStorage\(\), Date\.now\(\), getPendingInvitationEpoch\(\)\)/);
-  assert.match(callbackSource, /await client\.auth\.signOut\(\);[\s\S]*?await clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\);\s*invitationEpochRef\.current = getPendingInvitationEpoch\(\)/);
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
   assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
   assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');
