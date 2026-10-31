@@ -61,7 +61,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
   const allStories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const stories = readerId && viewer?.role === 'parent' ? allStories.filter((story) => story.readerId === readerId) : allStories;
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
-  const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
+  const restoreFailed = `We couldn’t bring back your older Stories yet. They’re still saved ${savedLocation}.`;
 
   const refreshBookshelf = useCallback(async () => {
     if (refreshing) return;
@@ -221,7 +221,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
             {DevLoginPanel && authProvider === 'local' && <DevLoginPanel />}
             {loadError && (
               <View style={styles.list}>
-                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
+                <ThemedText>We couldn’t open your saved Stories.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
@@ -230,7 +230,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                 {pendingStoryRemovalRepair ? (
                   <>
                     <ThemedText>{`The removal log has ${pendingStoryRemovalRepair.validEntryIds.length} readable ${pendingStoryRemovalRepair.validEntryIds.length === 1 ? 'request' : 'requests'} and ${pendingStoryRemovalRepair.unreadableCount} unreadable ${pendingStoryRemovalRepair.unreadableCount === 1 ? 'entry' : 'entries'}. Nothing will be restored while this check is open.`}</ThemedText>
-                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won&apos;t delete recordings.</ThemedText>
+                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won’t delete recordings.</ThemedText>
                   </>
                 ) : <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>}
                 <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>
@@ -271,7 +271,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
             )}
             {!needsCheck && (recoveryNotice || (recoveryPending && showRecovery)) && (
               <View style={styles.list}>
-                <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>
+                <ThemedText>{`Some older Stories couldn’t be shown. They’re saved ${savedLocation} and nothing was deleted.`}</ThemedText>
                 <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
                   if (!bookshelf) return;
                   setBusy(true);
@@ -298,13 +298,13 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
             {!!restoreMessage && <ThemedText>{restoreMessage}</ThemedText>}
             {!hydrated || authStatus === 'loading' ? (
               <ThemedText>Opening your Bookshelf…</ThemedText>
-            ) : !viewer ? (
+            ) : !session ? (
               <View testID="signed-out-bookshelf" style={styles.list}>
                 <ThemedText type="subtitle" accessibilityRole="header">Sign in to see this Bookshelf.</ThemedText>
                 <ThemedText themeColor="textSecondary">Your Stories will appear here after you sign in.</ThemedText>
                 <PlayerLinkButton href="/" label="Back to Your Library" />
               </View>
-            ) : bookshelf ? (
+            ) : bookshelf && viewer ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
@@ -454,7 +454,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </>
             ) : (
               <View style={styles.list}>
-                <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this Bookshelf.</ThemedText>
+                <ThemedText type="subtitle" accessibilityRole="header">We couldn’t find this Bookshelf.</ThemedText>
                 <PlayerLinkButton href="/" label="Back to Your Library" testID="back-to-library" />
               </View>
             )}

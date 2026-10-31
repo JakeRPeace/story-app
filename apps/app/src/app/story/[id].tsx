@@ -128,7 +128,7 @@ export default function StoryPlayerScreen() {
               </View>
             ) : loadError && (
               <View style={styles.meta}>
-                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
+                <ThemedText>We couldn’t open your saved Stories.</ThemedText>
                 <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
               </View>
             )}
@@ -137,7 +137,7 @@ export default function StoryPlayerScreen() {
             ) : story ? (
               <View style={styles.storyLayout}>
                   <View style={styles.player}>
-                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} showNote={false} />
+                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} showNote={false} onRetryLoad={() => void retryLoad()} />
                 </View>
                 <View style={[styles.meta, styles.details]}>
                   <ThemedText type="subtitle" accessibilityRole="header">
@@ -183,7 +183,7 @@ export default function StoryPlayerScreen() {
                             disabled={removeBusy}
                             onPress={() => void removeStory()}
                           />
-                          {removeError && <ThemedText>We couldn&apos;t remove this Story. Please try again.</ThemedText>}
+                          {removeError && <ThemedText>We couldn’t remove this Story. Please try again.</ThemedText>}
                         </>
                       )
                       : null
@@ -193,7 +193,7 @@ export default function StoryPlayerScreen() {
             ) : (
               <View style={styles.meta}>
                 <ThemedText type="subtitle" accessibilityRole="header">
-                  We couldn&apos;t find this Story.
+                  We couldn’t find this Story.
                 </ThemedText>
                 <ThemedText themeColor="textSecondary">
                   {viewer
@@ -255,7 +255,7 @@ function StoryTitleEditor({ currentTitle, onSave }: {
           void onSave(value.trim()).catch(() => setError(true)).finally(() => setBusy(false));
         }}
       />
-      {error && <ThemedText>We couldn&apos;t save this Story title. Try again.</ThemedText>}
+      {error && <ThemedText>We couldn’t save this Story title. Try again.</ThemedText>}
     </View>
   );
 }
@@ -309,7 +309,7 @@ function StoryNoteEditor({ currentNote, onSave }: {
         }}
       />
       {saved && <ThemedText accessibilityLiveRegion="polite">Note saved</ThemedText>}
-      {error && <ThemedText>We couldn&apos;t save this note. Try again.</ThemedText>}
+      {error && <ThemedText>We couldn’t save this note. Try again.</ThemedText>}
     </View>
   );
 }

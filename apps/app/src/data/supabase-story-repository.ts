@@ -247,6 +247,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         .eq('story_id', storyId)
         .is('removed_at', null)
         .maybeSingle();
+      if (error?.code === '22P02') return undefined;
       if (error) throw new Error('Could not load this Story');
       const linked = data as SupabaseStoryLinkRecord | null;
       const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
@@ -261,6 +262,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       .eq('id', storyId)
       .maybeSingle();
 
+    if (error?.code === '22P02') return undefined;
     if (error) throw new Error('Could not load this Story');
     if (!data) return undefined;
     const [playableRow] = await addMuxProviders(client, [data]);

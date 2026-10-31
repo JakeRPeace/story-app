@@ -68,7 +68,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   assert.deepEqual(mapBookshelfRecord({ id: 'shelf-a', child_name: 'Test Child A' }), {
     id: 'shelf-a',
     childName: 'Test Child A',
-    name: "Test Child A's Bookshelf",
+    name: "Test Child A’s Bookshelf",
   });
   assert.deepEqual(mapBookshelfRecord({
     id: 'shelf-parent',
@@ -81,7 +81,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
     childId: 'child-a',
     childAvatarKey: 'flower',
     childName: 'Current Name',
-    name: "Current Name's Bookshelf",
+    name: "Current Name’s Bookshelf",
   }, 'normalized Child profile data takes precedence while legacy rows stay readable');
   assert.deepEqual(mapBookshelfRecord({
     id: 'shelf-bad-avatar',
@@ -91,7 +91,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
     id: 'shelf-bad-avatar',
     childId: 'child-b',
     childName: 'Test Child',
-    name: "Test Child's Bookshelf",
+    name: "Test Child’s Bookshelf",
   }, 'unknown avatars and blank normalized names fail closed to the legacy name');
   assert.deepEqual(mapBookshelfRecord({ id: 'shelf-b', child_name: '  ' }), {
     id: 'shelf-b',
@@ -422,6 +422,15 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   assert.deepEqual(await supabaseStoryRepository.publishStory({ ...upload, fileCount: 20 }), { storyId: hostedId, linkedBookshelfIds });
   assert.equal(uploadEvents.find(([name]) => name === 'publish_story_upload_to_bookshelves')[1].target_media_paths.length, 20,
     'the client accepts the twenty-segment boundary');
+
+  let storyResult = { data: null, error: { code: '22P02' } };
+  setClient({ from() { return { select() { return this; }, eq() { return this; }, is() { return this; }, async maybeSingle() { return storyResult; } }; } });
+  assert.equal(await supabaseStoryRepository.getStory('malformed-id', reader), undefined);
+  assert.equal(await supabaseStoryRepository.getStory('malformed-id', reader, 'shelf'), undefined);
+  storyResult = { data: null, error: null };
+  assert.equal(await supabaseStoryRepository.getStory('01234567-89ab-cdef-0123-456789abcdef', reader), undefined);
+  storyResult = { data: null, error: { code: '500' } };
+  await assert.rejects(supabaseStoryRepository.getStory('01234567-89ab-cdef-0123-456789abcdef', reader), /Could not load this Story/);
 
   let signingError = false;
   let signedCalls = 0;
