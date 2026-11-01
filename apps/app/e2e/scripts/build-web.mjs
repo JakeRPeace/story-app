@@ -3,7 +3,18 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
 const appRoot = process.cwd();
-const mockUrl = 'http://127.0.0.1:4394';
+const configuredMockPort = process.env.E2E_MOCK_PORT;
+let mockPort = 4394;
+if (configuredMockPort !== undefined && configuredMockPort !== '') {
+  if (!/^\d+$/.test(configuredMockPort)) {
+    throw new Error('E2E_MOCK_PORT must be an integer port between 1024 and 65535.');
+  }
+  mockPort = Number(configuredMockPort);
+  if (!Number.isInteger(mockPort) || mockPort < 1024 || mockPort > 65535) {
+    throw new Error('E2E_MOCK_PORT must be an integer port between 1024 and 65535.');
+  }
+}
+const mockUrl = `http://127.0.0.1:${mockPort}`;
 const safeEnvironment = {
   ...(process.env.PATH ? { PATH: process.env.PATH } : {}),
   ...(process.env.HOME ? { HOME: process.env.HOME } : {}),

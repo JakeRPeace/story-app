@@ -3,10 +3,11 @@ import { createReadStream, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const variant = process.argv[2];
-const port = Number(process.argv[3]);
+const portArgument = process.argv[3];
+const port = portArgument && /^\d+$/.test(portArgument) ? Number(portArgument) : Number.NaN;
 const variants = new Set(['local', 'hosted-on', 'hosted-off']);
-if (!variant || !variants.has(variant) || !Number.isInteger(port) || port < 4391 || port > 4399) {
-  throw new Error('Usage: node e2e/scripts/serve-web.mjs <local|hosted-on|hosted-off> <port 4391-4399>');
+if (!variant || !variants.has(variant) || !Number.isInteger(port) || port < 1024 || port > 65535) {
+  throw new Error('Usage: node e2e/scripts/serve-web.mjs <local|hosted-on|hosted-off> <port 1024-65535>');
 }
 
 const root = path.resolve('e2e/.build', variant);

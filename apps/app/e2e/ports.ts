@@ -1,5 +1,16 @@
 function configuredPort(name: string, fallback: number): number {
-  return Number(process.env[name] || fallback);
+  const configured = process.env[name];
+  if (configured === undefined || configured === '') return fallback;
+
+  if (!/^\d+$/.test(configured)) {
+    throw new Error(`${name} must be an integer port between 1024 and 65535.`);
+  }
+
+  const port = Number(configured);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error(`${name} must be an integer port between 1024 and 65535.`);
+  }
+  return port;
 }
 
 export const localPort = configuredPort('E2E_LOCAL_PORT', 4391);
