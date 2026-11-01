@@ -100,8 +100,9 @@ Next planned work (unblocking most first):
    Book/Personal Story selection (11), then finish remaining sharing and
    deletion/recovery journeys (12), including durable local undo. Open
    Library search, Recently Deleted, and Parent notifications are deferred
-   from MVP (DRIFT-13; Jake, 2026-10-31, as relayed by Cid; pending Jake's
-   merge of PR A) and stay as later targets; see [decisions](decisions.md).
+   from MVP under DRIFT-13 (Jake, 2026-10-31, as relayed by Cid; pending
+   Jake's merge of PR A) and stay as later targets; see
+   [decisions](decisions.md).
 4. Rehearse production runbooks, backup/restore and privacy operations, and
    complete real-data approvals (13) before opening any production gate.
 
