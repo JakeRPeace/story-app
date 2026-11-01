@@ -444,14 +444,17 @@ only: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
 database access stays server-side; no vendor receives anything beyond stored
 Mux ids.
 
-Schedule `{ action: "sweep" }` every 15 minutes. A hosted `pg_cron` job using
-`pg_net` must send `STORY_CLEANUP_CRON_SECRET` from Supabase Vault in the
-`x-story-cleanup-cron-secret` header. The Edge Function also needs that name
-configured at runtime; missing runtime configuration returns 503, and a missing
-or incorrect header returns 401. Do not send a service-role bearer for sweeps.
-An external scheduler can send the same request and header. Migration 0008 does
-not install or enable either extension and does not create a schedule
-automatically.
+**Required release step:** schedule `{ action: "sweep" }` every 15 minutes. A
+hosted `pg_cron` job using `pg_net` must send `STORY_CLEANUP_CRON_SECRET` from
+Supabase Vault in the `x-story-cleanup-cron-secret` header. The Edge Function
+also needs that name configured at runtime; missing runtime configuration
+returns 503, and a missing or incorrect header returns 401. Do not send a
+service-role bearer for sweeps. An external scheduler can send the same request
+and header. Migration 0008 does not install or enable either extension and does
+not create a schedule automatically. The schedule drives the day-30 Storage and
+Mux media purge and calls `purge_story_deletions`; that RPC also purges
+`story_deletion_events` older than 90 days, and the audit purge runs only inside
+that RPC.
 
 The handler tests use mocked Fetch responses and synthetic identifiers:
 
@@ -657,8 +660,11 @@ voices, child names, or family content. Keep production's gate closed.
    same 30-day purge. The inline action only schedules work; provider bytes are
    removed by the sweep after the undo window.
 
-12. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
-    `pg_net`. The `net.http_post` request must include the Vault-sourced
+12. **Required release step:** schedule `{ "action": "sweep" }` every 15 minutes
+    using `pg_cron` with `pg_net`. This drives the day-30 Storage/Mux media purge
+    and calls `purge_story_deletions`, which also purges
+    `story_deletion_events` older than 90 days; that audit purge only runs inside
+    this RPC. The `net.http_post` request must include the Vault-sourced
     `STORY_CLEANUP_CRON_SECRET` in `x-story-cleanup-cron-secret`. For example,
     replace `<PROJECT_REF>` and use the same named secret configured on the Edge
     Function:
