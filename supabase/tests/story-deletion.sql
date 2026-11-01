@@ -87,7 +87,7 @@ BEGIN
       ('story-media', published_path);
 END $$;
 
--- A Parent, a non-owning active Reader, and a removed Reader cannot delete the Story.
+-- A non-creator Parent, a non-owning active Reader, and a removed Reader cannot delete the Story.
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
@@ -96,7 +96,7 @@ DECLARE denied boolean := false;
 BEGIN
   BEGIN PERFORM public.request_story_deletion('00000000-0000-4000-8000-000000000020');
   EXCEPTION WHEN SQLSTATE '42501' THEN denied := true; END;
-  IF NOT denied THEN RAISE EXCEPTION 'Parent must not delete a whole Story'; END IF;
+  IF NOT denied THEN RAISE EXCEPTION 'A non-creator Parent must not delete a whole Story'; END IF;
 END $$;
 RESET ROLE;
 SET LOCAL ROLE authenticated;
@@ -203,7 +203,9 @@ DECLARE deletion_id uuid;
 BEGIN
   SELECT id INTO deletion_id FROM public.story_deletions
     WHERE story_id = '00000000-0000-4000-8000-000000000020';
-  UPDATE public.story_deletions SET next_attempt_at = now() WHERE id = deletion_id;
+  UPDATE public.story_deletions
+    SET requested_at = now() - interval '31 days', next_attempt_at = now() - interval '1 day'
+    WHERE id = deletion_id;
   IF NOT EXISTS (SELECT 1 FROM public.claim_story_deletion(deletion_id)) THEN
     RAISE EXCEPTION 'Due tombstone must be claimable';
   END IF;

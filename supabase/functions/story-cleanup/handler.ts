@@ -9,6 +9,7 @@ type Deletion = {
   bookshelf_id: string | null;
   media_bookshelf_ids: string[] | null;
   status: 'pending' | 'bytes_deleted' | 'done' | 'failed' | 'abandoned';
+  reason: string;
   media_paths: string[] | null;
   mux_asset_id: string | null;
   mux_upload_id: string | null;
@@ -106,7 +107,7 @@ export function createStoryCleanupHandler(
     const readDeletion = async (id: string): Promise<Deletion> => {
       const url = restUrl('story_deletions');
       url.search = new URLSearchParams({
-        select: 'id,story_id,bookshelf_id,media_bookshelf_ids,status,media_paths,mux_asset_id,mux_upload_id,mux_search_page,requested_at,claimed_at,lease_until',
+        select: 'id,story_id,bookshelf_id,media_bookshelf_ids,status,reason,media_paths,mux_asset_id,mux_upload_id,mux_search_page,requested_at,claimed_at,lease_until',
         id: 'eq.' + id,
       }).toString();
       let response: Response;
@@ -224,6 +225,12 @@ export function createStoryCleanupHandler(
       if (deletion.status === 'done') return { completed: true, abandoned: false };
       if (deletion.status === 'abandoned') return { completed: false, abandoned: true };
       try {
+        if ((deletion.reason === 'story_deleted' || deletion.reason === 'last_link_removed') &&
+            Date.parse(deletion.requested_at) + 30 * 24 * 60 * 60 * 1000 > Date.now()) {
+          await rpc('requeue_story_deletion', { target_deletion_id: deletion.id });
+          logger('[story-cleanup] deferred deletion=' + deletion.id);
+          return { completed: false, abandoned: false };
+        }
         if (deletion.status !== 'bytes_deleted') {
           // The tombstone's bookshelf_id is the link that was removed, not
           // necessarily the shelf that owns the uploaded media.

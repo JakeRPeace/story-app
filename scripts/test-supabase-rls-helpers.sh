@@ -56,7 +56,8 @@ elif os.environ.get('RLS_MOCK_VALID') == 'true':
         names = ['is_current_user_bookshelf_member','can_current_user_access_story',
                  'is_current_user_bookshelf_reader','can_read_story_media','can_write_story_media',
                  'can_publish_story_upload','lock_story_upload_reservation','cleanup_expired_story_uploads',
-                 'enqueue_expired_story_uploads','finish_story_deletion','can_current_user_record_to_bookshelf']
+                 'enqueue_expired_story_uploads','finish_story_deletion','can_current_user_record_to_bookshelf',
+                 'can_current_user_read_reader_profile','audit_story_deletion_queue']
         rows = [{'schema_name':'private','function_name':name,'prosecdef':True,
                  'empty_search_path':True,'owner_bypasses_rls':True} for name in names]
     elif 'WITH required_tables' in query:
@@ -71,7 +72,7 @@ elif os.environ.get('RLS_MOCK_VALID') == 'true':
         rows = [{'migration_versions':['0010','0011'],'cleanup_cron_available':False,
                  'cleanup_job_count':None,'cleanup_active_15_minute_jobs':None,
                  'cleanup_header_job_count':None,'cleanup_sweep_body_job_count':None,
-                 'pg_net_installed':False,'cleanup_rpc_count':15,'private_helper_count':11}]
+                 'pg_net_installed':False,'cleanup_rpc_count':15,'private_helper_count':13}]
     print(json.dumps({'rows':rows}))
 else:
     # Deliberately fail metadata, with a canary that must never reach stdout.
