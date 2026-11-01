@@ -19,9 +19,10 @@
     pattern documented in `apps/app/AGENTS.md`; real `ReaderActionButton` render tests incl. Declined/Removed rows.
   - Garnet: curly ’ in not-found/error copy and story summary; Invite a Reader sublines in PRD terms; draft expiry banner
     (days 11–13) with "Finish Story" and draft row "Deleted in {n} days" / "Deleted tomorrow".
-- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `deno check`, `pnpm run test:sweep`. Docker RLS suite: all 12 suites pass locally.
+- **Validation:** Node 22; `tsc --noEmit`, `expo lint --max-warnings 0`, `deno check`, and the full `pnpm run test:sweep` pass. Docker RLS suite: all 12 suites pass locally.
   Synthetic data only; nothing run against hosted Supabase; dist/ untouched. No device or simulator run.
 - **Review round on a199aa4:** corrected Story delete/restore states and copy, Recently Deleted loading and retry behavior, local backup recovery coverage, invitation cleanup coverage, and migration 0016 retention, requeue, and audit behavior; release steps now require 0016 before deploying `story-cleanup`.
+- **Follow-up batch (2026-11-01):** “Jake, 2026-11-01: last-link removals are restored only by the removing Parent inline; this supersedes the 2026-10-16 owning-Reader restore.” is cited in the last-link docs; soft delete writes a separate id-plus-removedAt removal marker (kept out of backups, written before the manifest); a backup restore rebuilds a marked Story only as Recently Deleted within 30 days and skips it after; tombstones still mean gone for good; the 15-minute `story-cleanup` schedule is required at release; the SQL deletion-list title fallback follows the app cards; the cleanup RPC receives `720 hours` for done-row retention, while audit events retain their 90-day policy.
 - **Test scope caveat:** `test-pending-invitation.mjs` checks `callback.tsx`’s `switchAccount` call site by source wiring, and `test-signed-out-story-viewer.mjs` checks the Story route’s Player retry wiring by source; neither mounts its route. `test-story-title-owner.mjs` invokes the real Story and Library screen functions in a mocked React Native harness; it does not mount the Expo app.
 - **Remaining:** Eiko S1, DRIFT-14 Parent notification, recorder orientation lock, Record Again.
 
