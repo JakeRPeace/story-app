@@ -176,6 +176,7 @@ export const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && v
 export const canEditStoryDetails = canEditStoryTitle;
 export const canDeleteStory = (story, viewer) => Boolean(story && viewer && viewer.id && story.readerId === viewer.id);
 export const canUnlinkStoryFromBookshelf = (story, viewer, hosted) => Boolean(hosted && viewer?.role === 'parent' && story && !canDeleteStory(story, viewer));
+export const displayStoryTitle = (title, fallback) => title?.trim() || fallback?.trim() || 'Untitled Story';
 export const confirmDiscard = async () => true, confirmLeaveRecording = async () => true, confirmRecordAgain = async () => true;
 export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};

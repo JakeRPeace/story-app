@@ -191,6 +191,14 @@ try {
     });
     assert.equal(expiredAtRoot.values.has(key), false, 'root startup on plain / clears an expired invite');
     assert.equal(expiredAtRoot.removals, 1);
+    for (const platform of ['ios', 'android']) {
+      const nativeExpiredAtRoot = await runRootStartup({
+        platform, flag: 'on', pathname: '/',
+        storedValue: JSON.stringify({ token, expiresAt: Date.now() - 1 }),
+      });
+      assert.equal(nativeExpiredAtRoot.values.has(key), false, `${platform} root mount clears an expired stored invite`);
+      assert.equal(nativeExpiredAtRoot.removals, 1);
+    }
     const freshAtRoot = await runRootStartup({
       platform: 'web', flag: 'on', pathname: '/',
       storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
@@ -305,6 +313,9 @@ try {
   await clearPendingInvitationOnSignOut(storage);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  const switchAccountSource = callbackSource.split('async function switchAccount() {')[1]?.split('\n  async function acceptInvitation()')[0];
+  assert.match(switchAccountSource ?? '', /await switchInvitationAccount\(\s*\(\) => clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/,
+    'callback switchAccount is wired to the clear-first helper');
   assert.match(callbackSource, /testID="callback-invited-title"[^\n]*You’ve been invited to be a Reader! ❤️/);
   assert.match(callbackSource, /testID="callback-ready-title"[\s\S]*?You’re ready to read to \$\{acceptedChildName\}! ❤️[\s\S]*?You’re ready to read! ❤️/);
   for (const id of ['callback-accept', 'callback-record-story', 'callback-open-bookshelf', 'callback-ready-library']) assert.ok(callbackSource.includes(id));

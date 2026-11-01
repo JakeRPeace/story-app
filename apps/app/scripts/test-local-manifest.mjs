@@ -1014,6 +1014,29 @@ export class Directory {
     assert.ok(files.has(`document/${readerMediaPath}`), 'Reader creator delete also retains media for restore');
     assert.deepEqual(local.localStoryRepository.listDeletedStories(readerOwner).map(row => row.id), [readerStoryId]);
 
+    // A pre-delete recovery backup may restore the Story during its 30-day
+    // local recovery window if the live manifest is lost. This is an explicit
+    // recovery action; day-30 cleanup tombstones the id before older backups
+    // can restore it.
+    const backupRecoveryId = 'local-soft-delete-backup-recovery';
+    const backupRecoveryPath = `stories/${backupRecoveryId}-take.mp4`;
+    const backupRecoveryStory = { ...story, id: backupRecoveryId,
+      media: { kind: 'file', relativePath: backupRecoveryPath } };
+    fresh([backupRecoveryPath], [[backupName, JSON.stringify({ version: 2, stories: [backupRecoveryStory] })]],
+      JSON.stringify({ version: 2, stories: [backupRecoveryStory] }));
+    const beforeLostManifest = await launch();
+    await beforeLostManifest.deleteStory(backupRecoveryId, owner, story.bookshelfId);
+    assert.ok(JSON.parse(await store.readManifest()).stories[0].removedAt,
+      'the live manifest records the soft delete before recovery');
+    files.delete(manifest);
+    const afterLostManifest = await launch();
+    const recoveredWithinWindow = await afterLostManifest.restoreOlderStories(story.bookshelfId);
+    assert.equal(recoveredWithinWindow.restored, 1,
+      'a pre-delete backup remains recoverable after manifest loss inside the 30-day window');
+    assert.ok(afterLostManifest.localStoryRepository.getStory(backupRecoveryId, owner, story.bookshelfId),
+      'the explicit backup recovery restores visibility during the retained window');
+    assert.ok(files.has(`document/${backupRecoveryPath}`), 'backup recovery keeps the retained Story media');
+
     // A failed tombstone write keeps the hidden record and clip until startup can retry.
     const expiredId = 'local-soft-delete-expired';
     const expiredPath = `stories/${expiredId}-take.mp4`;

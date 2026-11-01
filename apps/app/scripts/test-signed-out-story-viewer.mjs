@@ -75,8 +75,8 @@ try {
   assert.match(storyPlayer, /onRetryLoad && <PlayerButton[\s\S]*?testID="story-player-no-clip-retry"/,
     'no-clip retry button is hidden without a handler');
   const storyRoute = await readFile(new URL('../src/app/story/[id].tsx', import.meta.url), 'utf8');
-  assert.match(storyRoute, /const \{ repository, hydrated, loadError, retryLoad, hosted \} = useAppStories\(id\)[\s\S]*?onRetryLoad=\{\(\) => void retryLoad\(\)\}/,
-    'story route wires the no-clip retry button to a load retry');
+  assert.match(storyRoute, /const \{ repository, hydrated, loadError, retryLoad, hosted \} = useAppStories\(id\)[\s\S]*?const retryStoryLoad = async \(\) => \{[\s\S]*?await retryLoad\(\);[\s\S]*?isReloading=\{storyRetryBusy\}[\s\S]*?onRetryLoad=\{\(\) => void retryStoryLoad\(\)\}/,
+    'story route wires the no-clip retry button through its load-busy wrapper');
 
   // Render the real Bookshelf screen with an account loading error and exercise its retry control.
   {
