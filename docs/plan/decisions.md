@@ -59,15 +59,17 @@ Source: Jake, 2026-10-15 (relayed by Zidane). Copy is for Vivi to implement.
 - **Expiry:** an unsent ordinary draft, including one with a recorded take, expires 14 days after it was created.
 - **Never expires automatically:** restored/recovered drafts (only the Reader's explicit action removes them).
 - **Protected from expiry:** the pending take, and any draft touched in the last 10 minutes.
-- **Warning:** from 3 days before expiry, the draft card shows a non-destructive banner. Expiry only ever removes the draft's own accounted media through the existing tombstone path.
+- **Warning:** starts on day 11 (264 hours after creation), 3 days before expiry; the draft card shows a non-destructive banner. Expiry only ever removes the draft's own accounted media through the existing tombstone path.
 
 | State | Banner copy | Action |
 |---|---|---|
-| 3 days left | This draft expires in 3 days | **Keep working** (opens the draft) |
-| 2 days left | This draft expires in 2 days | **Keep working** |
-| 1 day left | This draft expires tomorrow | **Keep working** |
+| 3 days left (day 11) | This draft will be deleted in 3 days. Finish your Story to keep it. | **Finish Story** (opens the draft) |
+| 2 days left (day 12) | This draft will be deleted in 2 days. Finish your Story to keep it. | **Finish Story** |
+| 1 day left (day 13) | This draft will be deleted tomorrow. Finish your Story to keep it. | **Finish Story** |
 
-Optional subline under the banner: “Unsent drafts are removed after 14 days.”
+Draft row: “Deleted in {n} days” / “Deleted tomorrow” (last day).
+
+Copy updated 2026-10-31 (approved by Jake, as relayed by Cid; pending Jake's merge of PR A). The 2026-10-15 A-06 row in the dated index above keeps the original copy as history.
 
 - **Assumption (logged): editing does not reset the clock.** Existing docs and the PR #45 sweep count expiry from createdAt; “touched” (updatedAt) only feeds the 10-minute guard. Opening, editing, or re-recording does not restart the 14 days.
 - **Assumption (logged): day counting.** “Days left” is whole days remaining, rounded up from elapsed hours since createdAt (3 days left from 264 hours); the banner shows on the next Bookshelf visit.
