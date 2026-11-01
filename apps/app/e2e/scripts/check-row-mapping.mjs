@@ -1,15 +1,14 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(scriptDir, '../..');
-const repoRoot = path.resolve(appRoot, '../..');
-const specPath = process.argv[2] || path.resolve(repoRoot, '../../story-app-docs/behavior-test-spec.md');
 const mappingPath = path.resolve(appRoot, 'e2e/ROW-MAPPING.md');
-const spec = readFileSync(specPath, 'utf8');
 const mapping = readFileSync(mappingPath, 'utf8');
+const explicitSpecPath = process.argv[2] ?? process.env.ROW_MAPPING_SPEC;
+const externalSpecPath = explicitSpecPath ? path.resolve(process.cwd(), explicitSpecPath) : undefined;
 const statuses = new Set(['automated', 'clock', 'web-limited', 'not built', 'doc-conflict', 'fixme', 'partial', 'dropped']);
 const failures = [];
 
@@ -39,7 +38,8 @@ function readTestCases(source, file) {
     const start = match.index;
     const end = declarations[index + 1]?.index ?? source.length;
     const block = source.slice(start, end);
-    const optionText = block.slice(0, Math.min(block.indexOf('async') < 0 ? 800 : block.indexOf('async'), 800));
+    const asyncIndex = block.indexOf('async');
+    const optionText = block.slice(0, Math.min(asyncIndex < 0 ? 800 : asyncIndex, 800));
     const tagMatch = optionText.match(/\btag\s*:\s*\[([^\]]*)\]/);
     const tags = tagMatch
       ? [...tagMatch[1].matchAll(/['"]@((?:DB|LIB|REC|PLY|TTL|EXP|INV|ORI|TRM|A11Y)-\d+[a-z]?)['"]/g)].map((item) => item[1])
@@ -57,24 +57,34 @@ function directiveCount(cases, pattern) {
   return cases.reduce((total, item) => total + [...item.block.matchAll(pattern)].length, 0);
 }
 
-const sourceIds = firstCellRowIds(spec);
 const rows = parseMappingRows(mapping);
-const sourceSet = new Set(sourceIds);
 const mappedIds = rows.map((row) => row.id);
 const mappedSet = new Set(mappedIds);
-if (sourceIds.length !== 131) failures.push(`Expected 131 source rows; found ${sourceIds.length}.`);
-for (const id of sourceSet) {
-  const count = sourceIds.filter((candidate) => candidate === id).length;
-  if (count !== 1) failures.push(`${id} appears ${count} times in the spec tables.`);
-  if (!mappedSet.has(id)) failures.push(`${id} is missing from ROW-MAPPING.`);
+for (const row of rows) {
+  const count = mappedIds.filter((candidate) => candidate === row.id).length;
+  if (count !== 1) failures.push(`${row.id} appears ${count} times in ROW-MAPPING.`);
 }
-for (const id of mappedSet) {
-  const count = mappedIds.filter((candidate) => candidate === id).length;
-  if (count !== 1) failures.push(`${id} appears ${count} times in ROW-MAPPING.`);
-  if (!sourceSet.has(id)) failures.push(`${id} is not a source spec row.`);
-}
-if (rows.length !== 131) failures.push(`Expected 131 mapping rows; found ${rows.length}.`);
 if (/\(planned\)/i.test(mapping)) failures.push('ROW-MAPPING still contains a (planned) entry.');
+
+if (externalSpecPath) {
+  if (!existsSync(externalSpecPath)) {
+    failures.push(`External behavior spec was explicitly requested but does not exist: ${externalSpecPath}`);
+  } else {
+    const sourceIds = firstCellRowIds(readFileSync(externalSpecPath, 'utf8'));
+    const sourceSet = new Set(sourceIds);
+    for (const id of sourceSet) {
+      const count = sourceIds.filter((candidate) => candidate === id).length;
+      if (count !== 1) failures.push(`${id} appears ${count} times in the external spec tables.`);
+      if (!mappedSet.has(id)) failures.push(`${id} is missing from ROW-MAPPING.`);
+    }
+    for (const id of mappedSet) {
+      if (!sourceSet.has(id)) failures.push(`${id} is not an external spec row.`);
+    }
+    if (rows.length !== sourceIds.length) {
+      failures.push(`External spec has ${sourceIds.length} source rows but ROW-MAPPING has ${rows.length}.`);
+    }
+  }
+}
 
 const specFiles = (await readdir(path.resolve(appRoot, 'e2e'))).filter((file) => file.endsWith('.spec.ts')).sort();
 const cases = [];
@@ -93,11 +103,15 @@ for (const row of rows) {
     if (cases.some((item) => item.tags.includes(row.id))) failures.push(`${row.id} is dropped but a Playwright test is still tagged for it.`);
     continue;
   }
+
   const files = row.files.split(';').map((file) => file.trim()).filter(Boolean);
   const titles = row.titles.split(/<br\s*\/?>/i).map((title) => title.trim()).filter(Boolean);
   if (!files.length || files.some((file) => file === '—')) failures.push(`${row.id} has no test file.`);
   if (!titles.length || titles.some((title) => title === '—')) failures.push(`${row.id} has no exact test title.`);
   const mappedCases = [];
+  for (const file of files) {
+    if (!casesByFile.has(file)) failures.push(`${row.id} lists a spec file that does not exist: ${file}`);
+  }
   for (const title of titles) {
     const matches = files.map((file) => casesByTitle.get(`${file}\n${title}`)).filter(Boolean);
     if (!matches.length) {
@@ -111,26 +125,31 @@ for (const row of rows) {
       failures.push(`${row.id} title must start with a spec row ID: ${title}`);
     }
   }
+
   const blocks = mappedCases.map((item) => item.block).join('\n');
-  if (row.status === 'fixme' && !/\btest\.fixme\(true\s*,/.test(blocks)) failures.push(`${row.id} is fixme in the map but has no test.fixme reason.`);
-  if (row.status === 'not built' && !/\btest\.skip\(true\s*,/.test(blocks)) failures.push(`${row.id} is not built but has no test.skip reason.`);
-  if (row.status === 'web-limited' && !/\btest\.skip\(true\s*,/.test(blocks) && !/type:\s*['"]web-limited['"]/.test(blocks)) {
+  const hasFixme = /\btest\.fixme\(true\s*,/.test(blocks);
+  const hasSkip = /\btest\.skip\(true\s*,/.test(blocks);
+  const hasFail = /\btest\.fail\(/.test(blocks);
+  if (row.status === 'fixme' && !hasFixme) failures.push(`${row.id} is fixme in the map but has no test.fixme reason.`);
+  if (row.status === 'not built' && !hasSkip) failures.push(`${row.id} is not built but has no test.skip reason.`);
+  if (row.status === 'web-limited' && !hasSkip && !/type:\s*['"]web-limited['"]/.test(blocks)) {
     failures.push(`${row.id} is web-limited but has neither test.skip nor a web-limited annotation.`);
   }
   if (row.status === 'clock' && !/page\.clock\./.test(blocks)) failures.push(`${row.id} is clock status but has no page.clock call.`);
   if (row.status === 'doc-conflict' && !/type:\s*['"]doc-conflict['"]|annotations\.push\(\{\s*type:\s*['"]doc-conflict['"]/.test(blocks)) {
     failures.push(`${row.id} is doc-conflict but has no matching annotation.`);
   }
-  if (row.status === 'partial' && !/\btest\.fail\(|\btest\.fixme\(true\s*,/.test(blocks)) {
-    failures.push(`${row.id} is partial but has no test.fail or test.fixme annotation.`);
+  if (row.status === 'partial' && !hasFail && !hasFixme) failures.push(`${row.id} is partial but has no test.fail or test.fixme annotation.`);
+  if (row.status === 'automated' && (hasFixme || hasSkip || hasFail)) {
+    failures.push(`${row.id} is automated but its mapped tests contain test.fixme, test.skip, or test.fail.`);
   }
-  if (row.status === 'automated' && /\btest\.fixme\(true\s*,/.test(blocks)) failures.push(`${row.id} has an open fixme but is marked automated.`);
 }
 
 for (const item of cases) {
   for (const id of item.tags) {
-    if (!mappedSet.has(id)) failures.push(`${item.title} is tagged ${id}, which is absent from ROW-MAPPING.`);
-    else if (!rows.find((row) => row.id === id)?.titles.split(/<br\s*\/?>/i).map((title) => title.trim()).includes(item.title)) {
+    const row = rows.find((candidate) => candidate.id === id);
+    if (!row) failures.push(`${item.title} is tagged ${id}, which is absent from ROW-MAPPING.`);
+    else if (!row.titles.split(/<br\s*\/?>/i).map((title) => title.trim()).includes(item.title)) {
       failures.push(`${item.title} is tagged ${id} but is missing from that mapping row.`);
     }
   }
@@ -142,6 +161,9 @@ for (const [status, count] of counts) {
   if (!new RegExp(`\\|\\s*${status.replace(' ', '\\s+')}\\s*\\|\\s*${count}\\s*\\|`).test(summarySection)) {
     failures.push(`Counts summary does not report ${status}=${count}.`);
   }
+}
+if (!new RegExp(`\\|\\s*\\*\\*Total\\*\\*\\s*\\|\\s*\\*\\*${rows.length}\\*\\*\\s*\\|`).test(summarySection)) {
+  failures.push(`Counts summary does not report Total=${rows.length}.`);
 }
 
 const skipCount = directiveCount(cases, /\btest\.skip\(true\s*,/g);

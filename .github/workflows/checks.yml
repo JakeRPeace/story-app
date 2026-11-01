@@ -75,6 +75,8 @@ jobs:
         working-directory: apps/app
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
         with:
           version: 10

@@ -43,6 +43,7 @@ test('DB-07: legacy invitation cannot be resent', { tag: ['@DB-07', '@INV-07'] }
 });
 
 test('DB-14: invitee receives only the selected Bookshelves', { tag: ['@DB-14'] }, async ({ loginAs, gotoApp, page, mock }) => {
+  mock.readers = [];
   await openInvite(loginAs, gotoApp, page);
   const shelves = page.getByRole('checkbox');
   await expect(shelves).toHaveCount(3);
@@ -51,12 +52,28 @@ test('DB-14: invitee receives only the selected Bookshelves', { tag: ['@DB-14'] 
   await expect(shelves.nth(1)).toHaveAttribute('aria-checked', 'true');
   await expect(shelves.nth(2)).toHaveAttribute('aria-checked', 'false');
   await page.getByTestId(readersTestIds.readerName).fill('Friend Synthetic');
-  await page.getByTestId(readersTestIds.readerEmail).fill('friend.qa@example.com');
+  await page.getByTestId(readersTestIds.readerEmail).fill('reader.qa@example.com');
   await page.getByTestId(readersTestIds.sendReaderInvitation).click();
 
   await expect(page.getByRole('heading', { name: 'Invitation sent' })).toBeVisible();
   const sendCall = mock.calls.find((call) => call.action === 'send');
   expect(sendCall?.bookshelfIds).toEqual([SHELF_ID, 'cccccccc-0000-4000-8000-000000000012']);
+
+  const invitationUrl = mock.emailPayloads.at(-1)?.invitationUrl;
+  expect(invitationUrl).toBeDefined();
+  const invitationToken = new URL(invitationUrl!).hash.slice('#token='.length);
+  await loginAs('reader');
+  await gotoApp(`/auth/callback#token=${invitationToken}`);
+  await page.getByTestId('callback-accept').click();
+  await expect(page.getByTestId('callback-ready-title')).toBeVisible();
+  await page.getByTestId('callback-open-bookshelf').click();
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf") })).toBeVisible();
+
+  await gotoApp('/');
+  await expect(page.getByRole('heading', { name: 'Your Library' })).toBeVisible();
+  await expect(page.getByText(apos("Test Child A's Bookshelf", { exact: true }))).toBeVisible();
+  await expect(page.getByText(apos("Test Child B's Bookshelf", { exact: true }))).toBeVisible();
+  await expect(page.getByText(apos("Test Child C's Bookshelf", { exact: true }))).toHaveCount(0);
 });
 
 test('DB-16: Parent can cancel a pending invitation inline', { tag: ['@DB-16', '@INV-05'] }, async ({ loginAs, gotoApp, page, mock }) => {

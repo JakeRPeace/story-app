@@ -1,5 +1,6 @@
 import { test, expect, EXPIRED_TOKEN, SHELF_ID, VALID_TOKEN } from './fixtures';
 import { apos } from './helpers/text';
+import { hostedOnBaseURL } from './ports';
 
 function invitationLink(): string {
   return '/auth/callback?token_hash=qa-synthetic-auth-hash&type=invite';
@@ -127,9 +128,9 @@ test('DB-10: pending invitation survives a new tab and reload, then expires afte
   await expect(page.getByText(apos('Enter the email address that received this invitation. We’ll send a sign-in link so you can accept it.'))).toBeVisible();
   const newTab = await page.context().newPage();
   await newTab.clock.install({ time: issuedAt });
-  await newTab.goto('http://127.0.0.1:4392/');
+  await newTab.goto(`${hostedOnBaseURL}/`);
   await expect.poll(() => newTab.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).not.toBeNull();
-  await newTab.goto('http://127.0.0.1:4392/auth/callback');
+  await newTab.goto(`${hostedOnBaseURL}/auth/callback`);
   await expect(newTab.getByText(apos('Enter the email address that received this invitation. We’ll send a sign-in link so you can accept it.'))).toBeVisible();
   await newTab.close();
 

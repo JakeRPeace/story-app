@@ -5,48 +5,79 @@ import { readersTestIds } from './helpers/readers-selectors';
 const parentId = 'aaaaaaaa-0000-4000-8000-000000000001';
 const storyId = 'eeeeeeee-0000-4000-8000-000000000131';
 const readersPath = `/bookshelf/${SHELF_ID}/readers`;
+const INTERACTIVE_CONTROL_SELECTOR = [
+  'button', 'a[href]', 'input:not([type="hidden"])', 'select', 'textarea',
+  '[role="button"]', '[role="link"]', '[role="tab"]', '[role="checkbox"]',
+  '[role="switch"]', '[role="radio"]', '[role="combobox"]', '[role="searchbox"]',
+  '[contenteditable="true"]',
+].join(', ');
 
 async function assertVisibleControlsHaveNames(page: import('@playwright/test').Page) {
-  const controls = [
-    page.getByRole('button'),
-    page.getByRole('link'),
-    page.getByRole('textbox'),
-    page.getByRole('checkbox'),
-    page.getByRole('radio'),
-  ];
-  for (const group of controls) {
-    for (const control of await group.all()) {
-      if (await control.isVisible()) await expect(control).toHaveAccessibleName(/\S/);
-    }
+  for (const control of await page.locator(INTERACTIVE_CONTROL_SELECTOR).all()) {
+    if (await control.isVisible()) await expect(control).toHaveAccessibleName(/\S/);
   }
 }
 
 test('A11Y-01: interactive controls and the Story video have accessible names and roles', { tag: ['@A11Y-01', '@layout'] }, async ({ mock, page, loginAs, gotoApp }) => {
   await loginAs('parent');
   await gotoApp(`${readersPath}/invite`);
+  await expect(page.getByRole('heading', { name: /Invite a loved one to read a Story to Test Child A/ })).toBeVisible();
+  await expect(page.getByTestId(readersTestIds.readerEmail)).toBeVisible();
   await assertVisibleControlsHaveNames(page);
   await expect(page.getByRole('textbox', { name: /email/i })).toBeVisible();
 
   mock.stories = [{ id: storyId, bookshelf_id: SHELF_ID, created_by: parentId, story_type: 'personal', title: 'A Synthetic Story', author: null, prompt: null, created_at: '2026-09-03T12:00:00.000Z', media_paths: ['qa.webm'], media_provider: 'storage' }];
   await gotoApp(`/story/${storyId}?bookshelfId=${SHELF_ID}`);
-  await assertVisibleControlsHaveNames(page);
+  await expect(page.getByRole('heading', { name: 'A Synthetic Story' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'A Synthetic Story, read by Parent Synthetic' })).toBeVisible();
+  await assertVisibleControlsHaveNames(page);
 });
 
 test('A11Y-02: visible tap targets meet forty-four CSS pixels', {
   tag: ['@A11Y-02', '@layout'],
   annotation: { type: 'app-bug', description: 'The default native-stack Readers and Invite header Back button is 30×30 CSS pixels.' },
-}, async ({ page, loginAs, gotoApp, checkA11y }) => {
+}, async ({ page, loginAs, gotoApp }) => {
   await loginAs('parent');
   await gotoApp(`${readersPath}/invite`);
-  const back = page.getByRole('button', { name: /back/i }).first();
-  await expect(back).toBeVisible();
-  const box = await back.boundingBox();
-  expect(box).not.toBeNull();
-  test.fail(box?.width === 30 && box.height === 30, 'Known app bug: the default native-stack header Back button on Readers and Invite is 30×30 CSS pixels.');
-  await checkA11y({ excludeAccessibleNames: [/back/i] });
-  expect(box?.width).toBeGreaterThanOrEqual(44);
-  expect(box?.height).toBeGreaterThanOrEqual(44);
+  await expect(page.getByRole('heading', { name: /Invite a loved one to read a Story to Test Child A/ })).toBeVisible();
+
+  // This Invite form has no inline sentence links, so no controls use WCAG 2.5.8's inline-link exception.
+  // Only the known 30×30 native-stack header Back link is named here; it still has its own size assertion below.
+  const TAP_TARGET_GAP_ALLOWLIST = [{
+    id: 'readers-invite-native-stack-header-back-link',
+    locator: page.getByRole('link', { name: 'Readers, back', exact: true }).filter({ visible: true }),
+  }] as const;
+  const knownGap = TAP_TARGET_GAP_ALLOWLIST[0];
+  await expect(knownGap.locator).toHaveCount(1);
+  await expect(knownGap.locator).toBeVisible();
+  const knownGapHandle = await knownGap.locator.elementHandle();
+  expect(knownGapHandle).not.toBeNull();
+  if (!knownGapHandle) throw new Error(`Allow-listed control not found: ${knownGap.id}`);
+
+  let knownGapBox: { width: number; height: number } | null = null;
+  for (const control of await page.locator(INTERACTIVE_CONTROL_SELECTOR).all()) {
+    if (!await control.isVisible()) continue;
+    await expect(control).toHaveAccessibleName(/\S/);
+    const box = await control.boundingBox();
+    expect(box, 'Visible interactive control must have a measurable tap target.').not.toBeNull();
+    if (!box) throw new Error('Visible interactive control has no bounding box.');
+
+    const isKnownGap = await control.evaluate((element, known) => element === known, knownGapHandle);
+    if (isKnownGap) {
+      knownGapBox = box;
+      continue;
+    }
+    const name = await control.getAttribute('aria-label') || (await control.textContent())?.trim() || 'unnamed control';
+    expect(box.width, `Tap target "${name}" must be at least 44 CSS pixels wide.`).toBeGreaterThanOrEqual(44);
+    expect(box.height, `Tap target "${name}" must be at least 44 CSS pixels tall.`).toBeGreaterThanOrEqual(44);
+  }
+
+  expect(knownGapBox, `Allow-listed control was not included in ${knownGap.id}.`).not.toBeNull();
+  if (!knownGapBox) throw new Error(`Allow-listed control was not measured: ${knownGap.id}`);
+  const knownGapIsUndersized = knownGapBox.width < 44 || knownGapBox.height < 44;
+  test.fail(knownGapIsUndersized, 'Known app bug: the default native-stack header Back button on Readers and Invite is 30×30 CSS pixels.');
+  expect(knownGapBox.width, `${knownGap.id} must be at least 44 CSS pixels wide.`).toBeGreaterThanOrEqual(44);
+  expect(knownGapBox.height, `${knownGap.id} must be at least 44 CSS pixels tall.`).toBeGreaterThanOrEqual(44);
 });
 
 test('A11Y-03: key screens have no horizontal overflow at each viewport', { tag: ['@A11Y-03', '@layout'] }, async ({ page, loginAs, gotoApp }) => {

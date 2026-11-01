@@ -1,8 +1,5 @@
 import { defineConfig } from '@playwright/test';
-
-const localPort = Number(process.env.E2E_LOCAL_PORT || 4391);
-const hostedOnPort = Number(process.env.E2E_HOSTED_ON_PORT || 4392);
-const hostedOffPort = Number(process.env.E2E_HOSTED_OFF_PORT || 4393);
+import { hostedOffBaseURL, hostedOnBaseURL, localBaseURL, hostedOffPort, hostedOnPort, localPort } from './ports';
 
 export default defineConfig({
   testDir: '.',
@@ -14,7 +11,7 @@ export default defineConfig({
   reporter: [['list'], ['html', { outputFolder: '../playwright-report', open: 'never' }]],
   outputDir: '../test-results',
   use: {
-    baseURL: `http://127.0.0.1:${hostedOnPort}`,
+    baseURL: hostedOnBaseURL,
     browserName: 'chromium',
     isMobile: true,
     hasTouch: true,
@@ -32,21 +29,21 @@ export default defineConfig({
     {
       cwd: '..',
       command: `node e2e/scripts/serve-web.mjs local ${localPort}`,
-      url: `http://127.0.0.1:${localPort}`,
+      url: localBaseURL,
       reuseExistingServer: false,
       timeout: 30_000,
     },
     {
       cwd: '..',
       command: `node e2e/scripts/serve-web.mjs hosted-on ${hostedOnPort}`,
-      url: `http://127.0.0.1:${hostedOnPort}`,
+      url: hostedOnBaseURL,
       reuseExistingServer: false,
       timeout: 30_000,
     },
     {
       cwd: '..',
       command: `node e2e/scripts/serve-web.mjs hosted-off ${hostedOffPort}`,
-      url: `http://127.0.0.1:${hostedOffPort}`,
+      url: hostedOffBaseURL,
       reuseExistingServer: false,
       timeout: 30_000,
     },

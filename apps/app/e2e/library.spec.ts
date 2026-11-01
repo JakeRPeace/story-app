@@ -18,11 +18,13 @@ test('LIB-02: local dev build shows Your Library and its tagline', { tag: ['@LIB
   await expect(page.getByText('Stories from loved ones', { exact: true })).toBeVisible();
 });
 
-test('LIB-03: Parent Bookshelf rows show Story and Reader counts', { tag: ['@LIB-03'] }, async ({ page, gotoApp }) => {
-  await gotoApp('/', 'local');
-  await page.getByTestId('dev-login-parent').click();
+test('LIB-03: Parent Bookshelf rows show Story and Reader counts', { tag: ['@LIB-03'] }, async ({ page, loginAs, gotoApp }) => {
+  await loginAs('parent');
+  await gotoApp('/', 'hosted-on');
 
-  await expect(page.getByText(/^\d+ Stor(?:y|ies) · \d+ Readers?$/).first()).toBeVisible();
+  const bookshelfRow = page.getByRole('link', { name: apos("Test Child A's Bookshelf") });
+  await expect(bookshelfRow).toBeVisible();
+  await expect(bookshelfRow.getByText(/^\d+ Stor(?:y|ies) · \d+ Readers?$/)).toBeVisible();
 });
 
 test('LIB-04: Parent can open Add a Child from Your Library', { tag: ['@LIB-04', '@layout'] }, async ({ page, loginAs, gotoApp }) => {
@@ -32,7 +34,7 @@ test('LIB-04: Parent can open Add a Child from Your Library', { tag: ['@LIB-04',
   await expect(page.getByRole('heading', { name: 'Who is this Bookshelf for?' })).toBeVisible();
 });
 
-test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-05', '@layout'] }, async ({ page, loginAs, gotoApp }) => {
+test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-05', '@layout'] }, async ({ page, loginAs, gotoApp, mock }) => {
   await loginAs('parent');
   await gotoApp('/child/new');
   const create = page.getByTestId('create-child-bookshelf');
@@ -42,13 +44,18 @@ test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-0
   await page.getByTestId('new-child-name').fill('Test Child C');
   await expect(create).toBeEnabled();
   await create.click();
-  await expect(page.getByRole('heading', { name: apos("Test Child C's Bookshelf is ready. ❤️") })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child C's Bookshelf is ready. ❤️", { exact: true }) })).toBeVisible();
+  const createRequest = mock.requests.find((request) => new URL(request.url).pathname === '/rest/v1/rpc/create_child_bookshelf');
+  expect(createRequest).toBeDefined();
+  expect(JSON.parse(createRequest!.body)).toMatchObject({ target_child_name: 'Test Child C', target_avatar_key: null });
   const doThisLater = page.getByTestId('defer-child-setup');
   await expect(doThisLater).toBeEnabled();
   await doThisLater.click();
-  const childLinks = page.getByRole('link', { name: apos("Test Child C's Bookshelf") });
-  await expect(childLinks).toHaveCount(2);
-  await expect(childLinks.last()).toBeVisible();
+  const serverCreatedChildRow = page.getByRole('link', {
+    name: /^Server Created Child['’]s Bookshelf, \d+ Stor(?:y|ies), \d+ Readers?$/,
+  });
+  await expect(serverCreatedChildRow).toHaveCount(1);
+  await expect(serverCreatedChildRow).toBeVisible();
 });
 
 test('LIB-06: Bookshelf header shows the child name and selected tagline', { tag: ['@LIB-06', '@layout'] }, async ({ page, loginAs, gotoApp }) => {

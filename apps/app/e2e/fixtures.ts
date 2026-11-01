@@ -1,5 +1,6 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test';
 import { checkA11y, type A11yOptions } from './helpers/a11y';
+import { hostedOffBaseURL, hostedOffPort, hostedOnBaseURL, hostedOnPort, localBaseURL, localPort, mockBaseURL, mockPort } from './ports';
 
 export { expect };
 
@@ -10,6 +11,14 @@ export const EXPIRED_TOKEN = 'e'.repeat(64);
 const MOCK_NOW = Date.parse('2026-11-01T12:00:00.000Z');
 const parentId = 'aaaaaaaa-0000-4000-8000-000000000001';
 const readerId = 'bbbbbbbb-0000-4000-8000-000000000002';
+export const READER_ROW_IDS = {
+  active: `reader:${readerId}`,
+  pending: 'inv-p1',
+  pending2: 'inv-p2',
+  expired: 'inv-x1',
+  declined: 'inv-d1',
+  removed: 'reader:r4',
+} as const;
 const users = {
   parent: { id: parentId, email: 'parent.qa@example.com', name: 'Parent Synthetic' },
   reader: { id: readerId, email: 'reader.qa@example.com', name: 'Reader Synthetic' },
@@ -34,7 +43,7 @@ type MockScenario =
   | 'actionFail'
   | 'signOutFail';
 
-type RequestRecord = { url: string; method: string; body: string; referer: string };
+type RequestRecord = { url: string; method: string; body: string; referer: string; headers: Record<string, string> };
 type EmailPayload = { to: string; subject: string; text: string; invitationUrl: string };
 type InvitationAssignment = { invitationId?: string; email: string; bookshelfIds: string[] };
 
@@ -79,12 +88,12 @@ function makeShelves(): MockRow[] {
 
 function makeReaders(): MockRow[] {
   return [
-    { id: `reader:${readerId}`, reader_id: readerId, email: users.reader.email, display_name: 'Reader Synthetic', status: 'active', bookshelf_ids: [SHELF_ID], story_count: 3 },
-    { id: 'inv-p1', email: 'pending.qa@example.com', display_name: 'Pending Synthetic', status: 'pending', bookshelf_ids: [SHELF_ID], expires_at: expiry(5) },
-    { id: 'inv-p2', email: 'second.qa@example.com', display_name: 'Second Synthetic', status: 'pending', bookshelf_ids: [SHELF_ID], expires_at: expiry(7) },
-    { id: 'inv-x1', email: 'expired.qa@example.com', display_name: 'Expired Synthetic', status: 'expired', bookshelf_ids: [SHELF_ID], expires_at: expiry(-1) },
-    { id: 'inv-d1', email: 'declined.qa@example.com', display_name: 'Declined Synthetic', status: 'declined', bookshelf_ids: [SHELF_ID] },
-    { id: 'reader:r4', reader_id: 'bbbbbbbb-0000-4000-8000-000000000004', email: 'removed.qa@example.com', display_name: 'Removed Synthetic', status: 'removed', bookshelf_ids: [SHELF_ID] },
+    { id: READER_ROW_IDS.active, reader_id: readerId, email: users.reader.email, display_name: 'Reader Synthetic', status: 'active', bookshelf_ids: [SHELF_ID], story_count: 3 },
+    { id: READER_ROW_IDS.pending, email: 'pending.qa@example.com', display_name: 'Pending Synthetic', status: 'pending', bookshelf_ids: [SHELF_ID], expires_at: expiry(5) },
+    { id: READER_ROW_IDS.pending2, email: 'second.qa@example.com', display_name: 'Second Synthetic', status: 'pending', bookshelf_ids: [SHELF_ID], expires_at: expiry(7) },
+    { id: READER_ROW_IDS.expired, email: 'expired.qa@example.com', display_name: 'Expired Synthetic', status: 'expired', bookshelf_ids: [SHELF_ID], expires_at: expiry(-1) },
+    { id: READER_ROW_IDS.declined, email: 'declined.qa@example.com', display_name: 'Declined Synthetic', status: 'declined', bookshelf_ids: [SHELF_ID] },
+    { id: READER_ROW_IDS.removed, reader_id: 'bbbbbbbb-0000-4000-8000-000000000004', email: 'removed.qa@example.com', display_name: 'Removed Synthetic', status: 'removed', bookshelf_ids: [SHELF_ID] },
   ];
 }
 
@@ -136,10 +145,6 @@ type Fixtures = {
   tokenLeakGuard: (token: string) => Promise<void>;
 };
 
-const localPort = Number(process.env.E2E_LOCAL_PORT || 4391);
-const hostedOnPort = Number(process.env.E2E_HOSTED_ON_PORT || 4392);
-const hostedOffPort = Number(process.env.E2E_HOSTED_OFF_PORT || 4393);
-const mockPort = Number(process.env.E2E_MOCK_PORT || 4394);
 const staticPorts = new Set([String(localPort), String(hostedOnPort), String(hostedOffPort)]);
 
 function requestRows(rows: MockRow[], url: URL): MockRow[] {
@@ -188,7 +193,8 @@ export const test = base.extend<Fixtures>({
       const request = route.request();
       const url = new URL(request.url());
       const body = request.postData() || '';
-      mock.requests.push({ url: request.url(), method: request.method(), body, referer: request.headers().referer || '' });
+      const headers = request.headers();
+      mock.requests.push({ url: request.url(), method: request.method(), body, referer: headers.referer || '', headers });
 
       if (url.hostname === '127.0.0.1' && staticPorts.has(url.port)) {
         if (url.pathname === '/__qa/calls') {
@@ -247,7 +253,7 @@ export const test = base.extend<Fixtures>({
         if (url.pathname === '/storage/v1/object/sign/story-media' && request.method() === 'POST') {
           const paths = parseRecord(body).paths;
           const requestedPaths = Array.isArray(paths) ? paths : [];
-          await reply(200, requestedPaths.map((item) => ({ error: null, path: item, signedURL: `http://127.0.0.1:${mockPort}/mock/story-media/qa-synthetic.webm` })));
+          await reply(200, requestedPaths.map((item) => ({ error: null, path: item, signedURL: `${mockBaseURL}/mock/story-media/qa-synthetic.webm` })));
           return;
         }
         await reply(404, { message: 'Synthetic media unavailable' });
@@ -256,8 +262,9 @@ export const test = base.extend<Fixtures>({
 
       if (url.pathname.startsWith('/rest/v1/')) {
         if (url.pathname === '/rest/v1/rpc/create_child_bookshelf' && request.method() === 'POST') {
+          // Keep the persisted mock name independent of the request so UI assertions cannot pass by echoing it.
+          const childName = 'Server Created Child';
           const input = parseRecord(body);
-          const childName = typeof input.target_child_name === 'string' ? input.target_child_name.trim() : 'Test Child C';
           const avatarKey = typeof input.target_avatar_key === 'string' ? input.target_avatar_key : 'initials';
           const shelfIndex = mock.shelves.length + 1;
           const shelfId = `cccccccc-0000-4000-8000-${String(shelfIndex).padStart(12, '0')}`;
@@ -390,7 +397,7 @@ export const test = base.extend<Fixtures>({
             to: email,
             subject: 'You’re invited to read a Story',
             text: 'This invitation expires in seven days.',
-            invitationUrl: `http://127.0.0.1:${hostedOnPort}/auth/callback#token=${token}`,
+            invitationUrl: `${hostedOnBaseURL}/auth/callback#token=${token}`,
           });
           await reply(200, { ok: true });
           return;
@@ -482,7 +489,7 @@ export const test = base.extend<Fixtures>({
   loginAs: async ({ mock, page }, use) => {
     await use(async (role) => {
       mock.role = role;
-      await page.goto(`http://127.0.0.1:${hostedOnPort}/`);
+      await page.goto(`${hostedOnBaseURL}/`);
       await page.evaluate((session) => {
         localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
       }, makeSession(role, mock.emailConfirmed));
@@ -490,7 +497,7 @@ export const test = base.extend<Fixtures>({
   },
   prepareInvitation: async ({ page }, use) => {
     await use(async (token) => {
-      await page.goto(`http://127.0.0.1:${hostedOnPort}/`);
+      await page.goto(`${hostedOnBaseURL}/`);
       await page.evaluate((pendingToken) => {
         localStorage.setItem('family-story.pending-invitation', JSON.stringify({ token: pendingToken, expiresAt: Date.now() + 30 * 60 * 1000 }));
       }, token);
@@ -498,8 +505,12 @@ export const test = base.extend<Fixtures>({
   },
   gotoApp: async ({ page }, use) => {
     await use(async (path, variant = 'hosted-on') => {
-      const ports: Record<BuildVariant, number> = { local: localPort, 'hosted-on': hostedOnPort, 'hosted-off': hostedOffPort };
-      await page.goto(`http://127.0.0.1:${ports[variant]}${path}`);
+      const baseURLs: Record<BuildVariant, string> = {
+        local: localBaseURL,
+        'hosted-on': hostedOnBaseURL,
+        'hosted-off': hostedOffBaseURL,
+      };
+      await page.goto(`${baseURLs[variant]}${path}`);
     });
   },
   failLocalStoryNoteSave: async ({ page }, use) => {
@@ -535,6 +546,9 @@ export const test = base.extend<Fixtures>({
       for (const request of mock.requests) {
         expect(request.url).not.toContain(token);
         expect(request.referer).not.toContain(token);
+        for (const [name, value] of Object.entries(request.headers)) {
+          expect(value, `Invitation token leaked in request header "${name}" for ${request.url}`).not.toContain(token);
+        }
         if (!new URL(request.url).pathname.startsWith('/functions/v1/reader-invitations')) {
           expect(request.body).not.toContain(token);
         }

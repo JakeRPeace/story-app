@@ -1,18 +1,16 @@
-import { test, expect, SHELF_ID } from './fixtures';
+import { test, expect, READER_ROW_IDS, SHELF_ID } from './fixtures';
 import { readersRowAction, readersRowPendingResend, viewReaderStories } from './helpers/readers-selectors';
 
 const readersPath = `/bookshelf/${SHELF_ID}/readers`;
-const readerId = 'bbbbbbbb-0000-4000-8000-000000000002';
-const activeRowId = `reader:${readerId}`;
 
 test('DB-22: active Reader row offers direct story and removal actions', { tag: ['@DB-22'] }, async ({ loginAs, gotoApp, page }) => {
   test.fixme(true, 'needs #79: sanitized Readers row testIDs');
   await loginAs('parent');
   await gotoApp(readersPath);
 
-  await expect(page.getByTestId(viewReaderStories(activeRowId))).toBeVisible();
-  await expect(page.getByTestId(readersRowAction('active', activeRowId))).toBeVisible();
-  await page.getByTestId(viewReaderStories(activeRowId)).click();
+  await expect(page.getByTestId(viewReaderStories(READER_ROW_IDS.active))).toBeVisible();
+  await expect(page.getByTestId(readersRowAction('active', READER_ROW_IDS.active))).toBeVisible();
+  await page.getByTestId(viewReaderStories(READER_ROW_IDS.active)).click();
   await expect(page.getByRole('heading', { name: 'Stories from this Reader' })).toBeVisible();
 });
 
@@ -21,13 +19,13 @@ test('INV-17: Reader rows display statuses, expiry, and story actions', { tag: [
   await loginAs('parent');
   await gotoApp(readersPath);
 
-  await expect(page.getByTestId(readersRowAction('active', activeRowId))).toBeVisible();
-  await expect(page.getByTestId(viewReaderStories(activeRowId))).toBeVisible();
-  await expect(page.getByTestId(readersRowAction('pending', 'inv-p1'))).toBeVisible();
-  await expect(page.getByTestId(readersRowPendingResend('inv-p1'))).toBeVisible();
-  await expect(page.getByTestId(readersRowAction('expired', 'inv-x1'))).toBeVisible();
-  await expect(page.getByTestId(readersRowAction('declined', 'inv-d1'))).toBeVisible();
-  await expect(page.getByTestId(readersRowAction('removed', 'reader:bbbbbbbb-0000-4000-8000-000000000004'))).toBeVisible();
+  await expect(page.getByTestId(readersRowAction('active', READER_ROW_IDS.active))).toBeVisible();
+  await expect(page.getByTestId(viewReaderStories(READER_ROW_IDS.active))).toBeVisible();
+  await expect(page.getByTestId(readersRowAction('pending', READER_ROW_IDS.pending))).toBeVisible();
+  await expect(page.getByTestId(readersRowPendingResend(READER_ROW_IDS.pending))).toBeVisible();
+  await expect(page.getByTestId(readersRowAction('expired', READER_ROW_IDS.expired))).toBeVisible();
+  await expect(page.getByTestId(readersRowAction('declined', READER_ROW_IDS.declined))).toBeVisible();
+  await expect(page.getByTestId(readersRowAction('removed', READER_ROW_IDS.removed))).toBeVisible();
   await expect(page.getByText('Active', { exact: true })).toBeVisible();
   await expect(page.getByText('Pending', { exact: true })).toHaveCount(2);
   await expect(page.getByText('Expired', { exact: true })).toBeVisible();

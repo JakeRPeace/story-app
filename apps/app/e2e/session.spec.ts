@@ -1,5 +1,6 @@
 import { test, expect, SHELF_ID, VALID_TOKEN } from './fixtures';
 import { apos } from './helpers/text';
+import { hostedOnBaseURL } from './ports';
 
 test('DB-11: Supabase SIGNED_OUT clears a pending invitation started elsewhere', { tag: ['@DB-11'] }, async ({ loginAs, prepareInvitation, gotoApp, page }) => {
   await loginAs('reader');
@@ -8,7 +9,7 @@ test('DB-11: Supabase SIGNED_OUT clears a pending invitation started elsewhere',
   await expect(page.getByText('Your Library', { exact: true })).toBeVisible();
 
   const otherTab = await page.context().newPage();
-  await otherTab.goto('http://127.0.0.1:4392/');
+  await otherTab.goto(`${hostedOnBaseURL}/`);
   await expect(otherTab.getByRole('button', { name: 'Sign out' })).toBeVisible();
   await otherTab.evaluate(() => {
     const authEvents = new BroadcastChannel('sb-127-auth-token');

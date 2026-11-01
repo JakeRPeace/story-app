@@ -1,6 +1,6 @@
 # Web UI behavior row mapping
 
-This table maps every row in the read-only [behavior test spec](/workspace/story-app-docs/behavior-test-spec.md) to its exact Playwright test title and final status. Row order follows the source spec. Shared tests appear under every row tag they cover. The sample web review retains its reachable browser assertions and documents the missing browser video element in a web-limited annotation.
+This table maps behavior test rows to their exact Playwright test title and final status. Shared tests appear under every row tag they cover. The sample web review retains its reachable browser assertions and documents the missing browser video element in a web-limited annotation. From `apps/app`, run `node e2e/scripts/check-row-mapping.mjs` to check this table against in-repository tagged tests. External spec comparison is optional: pass its path as an argument or set `ROW_MAPPING_SPEC`.
 
 | Row | Spec category (from Web test) | Spec file | Test title(s) | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
@@ -39,7 +39,7 @@ This table maps every row in the read-only [behavior test spec](/workspace/story
 | DB-32 | web-limited | e2e/readers-invite.spec.ts | DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link | web-limited | Partial web assertion: Checks the mock-captured email payload; no inbox or external mail delivery is used. |
 | LIB-01 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-01: signed-out welcome offers account actions | automated | Automated Playwright assertion. |
 | LIB-02 | Playwright web (local) | e2e/library.spec.ts | LIB-02: local dev build shows Your Library and its tagline | automated | Automated Playwright assertion. |
-| LIB-03 | Playwright web (local) | e2e/library.spec.ts | LIB-03: Parent Bookshelf rows show Story and Reader counts | automated | Automated Playwright assertion. |
+| LIB-03 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-03: Parent Bookshelf rows show Story and Reader counts | automated | Automated Playwright assertion. |
 | LIB-04 | Playwright web (local) | e2e/library.spec.ts | LIB-04: Parent can open Add a Child from Your Library | automated | Automated Playwright assertion. |
 | LIB-05 | Playwright web (local) | e2e/library.spec.ts | LIB-05: child name is required and avatar can be skipped | automated | Automated Playwright assertion. |
 | LIB-06 | Playwright web (local) | e2e/library.spec.ts | LIB-06: Bookshelf header shows the child name and selected tagline<br>LIB-06 (spec flagged item F7): signed-in unknown Bookshelf shows not-found | fixme | test.fixme: Vivi's PR: unknown Bookshelf while signed in should show not-found. |
@@ -132,7 +132,7 @@ This table maps every row in the read-only [behavior test spec](/workspace/story
 | TRM-05 | Playwright web (local) | e2e/terminology.spec.ts | TRM-05: product nouns follow the capitalization rule | automated | Scans visible text from independent authenticated captures of Your Library, Bookshelf, the Record type, populated and empty search, manual-book, personal-selection, and draft-review screens, Story, Readers, and Invite on all three viewport projects. Flags lowercase Bookshelf(s), Reader(s), Parent(s), Book(s), Story/Stories, and incorrect Your Library casing after stripping email addresses and the explicit generic public-domain-book, personal/family-story, and record-form prompt copy allowlist. |
 | TRM-06 | Playwright web (local) | e2e/terminology.spec.ts | TRM-06: example names stay out of synthetic customer-facing copy | automated | Automated Playwright assertion. |
 | A11Y-01 | Playwright web | e2e/a11y.spec.ts | A11Y-01: interactive controls and the Story video have accessible names and roles | automated | Automated Playwright assertion. |
-| A11Y-02 | Playwright web | e2e/a11y.spec.ts | A11Y-02: visible tap targets meet forty-four CSS pixels | partial | test.fail documents the 30×30 CSS-pixel default native-stack Back button on Readers and Invite; the remaining visible controls are checked. |
+| A11Y-02 | Playwright web | e2e/a11y.spec.ts | A11Y-02: visible tap targets meet forty-four CSS pixels | partial | test.fail marks only the named 30×30 CSS-pixel native-stack header Back target; all other visible interactive controls are checked. |
 | A11Y-03 | Playwright web | e2e/a11y.spec.ts | A11Y-03: key screens have no horizontal overflow at each viewport | automated | Automated Playwright assertion. |
 | A11Y-04 | Playwright web | e2e/a11y.spec.ts | A11Y-04: keyboard reaches primary actions and cannot focus covered video | automated | Automated Playwright assertion. |
 

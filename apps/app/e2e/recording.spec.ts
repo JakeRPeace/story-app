@@ -162,9 +162,13 @@ test('REC-18: success screen and Done action', { tag: ['@REC-18'] }, async () =>
 
 test('REC-18a: successful add opens the Story Player on the selected Bookshelf', { tag: ['@REC-18a'] }, async ({ page }) => {
   await sampleReview(page);
+  const storyTitle = 'Synthetic Published Story';
+  await page.getByTestId('story-title-input').fill(storyTitle);
   await page.getByTestId('publish-bookshelf-picker').getByRole('checkbox').first().check();
   await page.getByTestId('finish-story').click();
   await expect(page).toHaveURL(/\/story\//);
+  await expect(page.getByRole('heading', { name: storyTitle, exact: true })).toBeVisible();
+  await expect(page.getByRole('group', { name: new RegExp(`^${storyTitle}, read by `) })).toBeVisible();
 });
 
 test('REC-19: durable draft remains available after reload', { tag: ['@REC-19'] }, async ({ page, gotoApp }) => {
