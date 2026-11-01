@@ -119,7 +119,7 @@ test('DB-19: Parent can keep or remove an active Reader', { tag: ['@DB-19', '@IN
   await page.getByRole('button', { name: 'Remove Reader' }).click();
   await page.getByTestId(readersTestIds.activeConfirmRemove).click();
 
-  await expect(page.getByText('Removed', { exact: true })).toBeVisible();
+  await expect(page.getByText('Reader Synthetic', { exact: true }).locator('..')).toContainText('Removed');
   expect(mock.calls.some((call) => call.action === 'remove' && call.readerId === 'bbbbbbbb-0000-4000-8000-000000000002')).toBe(true);
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
@@ -217,7 +217,7 @@ test('DB-24: current Bookshelf starts selected and none selected blocks sending'
   expect(mock.calls.some((call) => call.action === 'send')).toBe(false);
 });
 
-test('DB-25: a new invitation shows its deterministic seven-day expiry', { tag: ['@DB-25'] }, async ({ loginAs, gotoApp, page, mock }) => {
+test('DB-25: a new invitation shows its deterministic seven-day expiry', { tag: ['@DB-25', '@EXP-08'] }, async ({ loginAs, gotoApp, page, mock }) => {
   await page.clock.install({ time: new Date('2026-11-01T12:00:00.000Z') });
   mock.readers = [];
   await openInvite(loginAs, gotoApp, page);
@@ -241,7 +241,10 @@ test('DB-31: self-invite error is shown from the synthetic server response', { t
   test.info().annotations.push({ type: 'doc-conflict', description: 'The self-invite response is server-only and its copy is currently undocumented (DRIFT-17).' });
 });
 
-test('DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link', { tag: ['@DB-32'] }, async ({ loginAs, gotoApp, page, mock }) => {
+test('DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link', {
+  tag: ['@DB-32'],
+  annotation: { type: 'web-limited', description: 'Checks the mock-captured email payload; no inbox or external mail delivery is used.' },
+}, async ({ loginAs, gotoApp, page, mock }) => {
   await openInvite(loginAs, gotoApp, page);
   await page.getByTestId(readersTestIds.readerEmail).fill('friend.qa@example.com');
   await page.getByTestId(readersTestIds.sendReaderInvitation).click();

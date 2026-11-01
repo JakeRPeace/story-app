@@ -59,7 +59,7 @@ test('INV-21: hosted sign-out clears the pending invitation and shows signed-out
 });
 
 test('INV-21 (spec flagged item F5#6): failed sign-out shows its own copy and clears pending invitation', { tag: ['@INV-21'] }, async ({ loginAs, prepareInvitation, gotoApp, page, mock }) => {
-  test.fixme(true, "Vivi's PR: failed sign-out needs its own copy while clearing the pending invitation");
+  test.fixme(true, "Vivi's PR: failed sign-out shows “We couldn’t sign you out. Try again.” and still clears the pending invitation.");
   mock.scenario = 'signOutFail';
   await loginAs('parent');
   await prepareInvitation(VALID_TOKEN);

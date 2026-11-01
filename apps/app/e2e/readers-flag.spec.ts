@@ -57,7 +57,7 @@ test('INV-23: flag-off callback clears unavailable pending invitations', { tag: 
 });
 
 test('INV-23 (spec flagged item F6): stale pending invitation lifetime on a plain slash load', { tag: ['@INV-23'] }, async ({ gotoApp, page }) => {
-  test.fixme(true, "Freya: decide the stale pending invitation lifetime on a plain '/' load");
+  test.fixme(true, "Freya's call: stale pending invite lifetime on plain '/' load.");
   await gotoApp('/', 'hosted-off');
   await page.evaluate((token) => {
     localStorage.setItem('family-story.pending-invitation', JSON.stringify({ token, expiresAt: Date.now() + 30 * 60 * 1000 }));

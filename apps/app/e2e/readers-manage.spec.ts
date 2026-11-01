@@ -35,3 +35,7 @@ test('INV-17: Reader rows display statuses, expiry, and story actions', { tag: [
   await expect(page.getByText('Removed', { exact: true })).toBeVisible();
   await expect(page.getByText(/^Expires /)).toHaveCount(2);
 });
+
+test('INV-13: Reader details screen is deferred from MVP', { tag: ['@INV-13'] }, async () => {
+  test.skip(true, 'Not built: Reader details screen is deferred from MVP (DRIFT-05c).');
+});

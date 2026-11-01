@@ -1,5 +1,5 @@
 import { test as base, expect, type Page, type Route } from '@playwright/test';
-import { checkA11y } from './helpers/a11y';
+import { checkA11y, type A11yOptions } from './helpers/a11y';
 
 export { expect };
 
@@ -131,7 +131,7 @@ type Fixtures = {
   loginAs: (role: MockRole) => Promise<void>;
   prepareInvitation: (token: string) => Promise<void>;
   gotoApp: (path: string, variant?: BuildVariant) => Promise<void>;
-  checkA11y: () => Promise<void>;
+  checkA11y: (options?: A11yOptions) => Promise<void>;
   tokenLeakGuard: (token: string) => Promise<void>;
 };
 
@@ -254,8 +254,26 @@ export const test = base.extend<Fixtures>({
       }
 
       if (url.pathname.startsWith('/rest/v1/')) {
+        if (url.pathname === '/rest/v1/rpc/create_child_bookshelf' && request.method() === 'POST') {
+          const input = parseRecord(body);
+          const childName = typeof input.target_child_name === 'string' ? input.target_child_name.trim() : 'Test Child C';
+          const avatarKey = typeof input.target_avatar_key === 'string' ? input.target_avatar_key : 'initials';
+          const shelfIndex = mock.shelves.length + 1;
+          const shelfId = `cccccccc-0000-4000-8000-${String(shelfIndex).padStart(12, '0')}`;
+          const childId = `dddddddd-0000-4000-8000-${String(shelfIndex).padStart(12, '0')}`;
+          mock.shelves.push({
+            id: shelfId,
+            child_name: childName,
+            owner_id: parentId,
+            child: { id: childId, name: childName, avatar_key: avatarKey },
+          });
+          await reply(200, [{ bookshelf_id: shelfId, child_id: childId }]);
+          return;
+        }
         const table = url.pathname.slice('/rest/v1/'.length);
-        const hostedShelves = mock.role === 'parent' ? mock.shelves : mock.shelves.slice(0, 1);
+        const hostedShelves = mock.role === 'parent' ? mock.shelves : mock.shelves.filter((shelf) =>
+          mock.readers.some((reader) => reader.status === 'active' && reader.reader_id === me.id &&
+            Array.isArray(reader.bookshelf_ids) && reader.bookshelf_ids.includes(String(shelf.id))));
         const visibleStories = mock.role === 'parent'
           ? mock.stories
           : mock.stories.filter((story) => story.created_by === me.id);
@@ -275,9 +293,19 @@ export const test = base.extend<Fixtures>({
           rows = visibleStories.map((story) => ({ story_id: story.id, bookshelf_id: story.bookshelf_id || SHELF_ID, stories: story }));
         }
         if (request.method() === 'POST') {
-          const inserted = parseRows(body).map((row, index) => ({ ...row, id: row.id || `eeeeeeee-0000-4000-8000-${String(mock.stories.length + index + 1).padStart(12, '0')}` }));
+          const inserted: MockRow[] = parseRows(body).map((row, index) => ({ ...row, id: row.id || `eeeeeeee-0000-4000-8000-${String(mock.stories.length + index + 1).padStart(12, '0')}` }));
           if (table === 'stories') mock.stories.push(...inserted);
           if (table === 'story_bookshelves') rows.push(...inserted);
+          if (table === 'bookshelves') {
+            mock.shelves.push(...inserted.map((row, index) => {
+              const childName = typeof row.child_name === 'string' ? row.child_name : `Test Child ${String.fromCharCode(68 + index)}`;
+              return {
+                ...row,
+                child_name: childName,
+                child: { id: `dddddddd-0000-4000-8000-${String(mock.shelves.length + index + 1).padStart(12, '0')}`, name: childName, avatar_key: row.avatar_key ?? 'initials' },
+              };
+            }));
+          }
           const representation = request.headers()['prefer']?.includes('return=representation');
           await reply(representation ? 201 : 201, representation ? inserted : null);
           return;
@@ -285,7 +313,14 @@ export const test = base.extend<Fixtures>({
         rows = requestRows(rows, url);
         if (request.method() === 'PATCH') {
           const updates = parseRecord(body);
-          for (const row of rows) Object.assign(row, updates);
+          const updateTargets = table === 'stories'
+            ? mock.stories.filter((story) => rows.some((row) => row.id === story.id))
+            : rows;
+          for (const row of updateTargets) {
+            Object.assign(row, updates);
+            const nestedStory = row.stories;
+            if (nestedStory && typeof nestedStory === 'object' && !Array.isArray(nestedStory)) Object.assign(nestedStory, updates);
+          }
           await reply(200, request.headers()['prefer']?.includes('return=representation') ? rows : null);
           return;
         }
@@ -467,7 +502,7 @@ export const test = base.extend<Fixtures>({
     });
   },
   checkA11y: async ({ page }, use) => {
-    await use(async () => checkA11y(page));
+    await use(async (options) => checkA11y(page, options));
   },
   tokenLeakGuard: async ({ page, mock }, use) => {
     await use(async (token) => {

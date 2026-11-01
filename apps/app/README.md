@@ -43,4 +43,4 @@ pnpm run test:e2e
 Run one viewport with `pnpm run test:e2e -- --project phone-390` or a behavior row with
 `pnpm run test:e2e -- --grep @DB-01`. The tests use synthetic data and a per-test mock;
 all requests outside the three local test servers and local mock are blocked. See the
-[row mapping](e2e/ROW-MAPPING.md) for planned coverage, web-limited cases, and known fixmes.
+[row mapping](e2e/ROW-MAPPING.md) for final row coverage, web-limited cases, and known fixmes.
