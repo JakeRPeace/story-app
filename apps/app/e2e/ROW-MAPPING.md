@@ -92,10 +92,10 @@ This table maps every row in the read-only [behavior test spec](/workspace/story
 | TTL-07 | Playwright web (local) | e2e/story-player.spec.ts | TTL-07: only the Reader who recorded a Story can edit its title | automated | Automated Playwright assertion. |
 | TTL-08 | Playwright web (hosted mock) | e2e/story-player.spec.ts | TTL-08: removed Reader loses Story access until re-invited | automated | Automated Playwright assertion. |
 | EXP-01 | clock | e2e/expiry.spec.ts | EXP-01: unsent draft expires fourteen days after creation | clock | Uses page.clock with a fixed synthetic start time. |
-| EXP-02 | clock | e2e/expiry.spec.ts | EXP-02: expiry warning counts down, shows Finish Story, and opens the draft | fixme | Pending PR #79: new draft expiry copy (“This draft will be deleted in {n} days. Finish your Story to keep it.”, Finish Story button, “Deleted in {n} days” row label) is not on master yet. |
+| EXP-02 | clock | e2e/expiry.spec.ts | EXP-02: expiry warning counts down, shows Finish Story, and opens the draft | fixme | Pending PR #79: expiry warning copy and Finish Story button are not on master yet; the expiry row is hidden while the banner shows. |
 | EXP-03 | dropped | — | — | dropped | Dropped per Garnet: the 14-day subline was removed from the product. |
 | EXP-04 | clock | e2e/expiry.spec.ts | EXP-04: day-seven reminder appears at the correct time with all actions | clock | Uses page.clock with a fixed synthetic start time. |
-| EXP-05 | clock | e2e/expiry.spec.ts | EXP-05: expiry warning replaces a dismissed reminder per draft | fixme | Pending PR #79: new draft expiry copy (“This draft will be deleted in {n} days. Finish your Story to keep it.”, Finish Story button, “Deleted in {n} days” row label) is not on master yet. |
+| EXP-05 | clock | e2e/expiry.spec.ts | EXP-05: expiry warning replaces a dismissed reminder per draft | fixme | Pending PR #79: expiry warning copy and Finish Story button are not on master yet; the expiry row is hidden while the banner shows. |
 | EXP-06 | clock | e2e/expiry.spec.ts | EXP-06: Parent-owned drafts expire on day fourteen without a warning | fixme | test.fixme: Awaiting Jake: a Parent's drafts expire on day 14 with no warning. |
 | EXP-07 | clock | e2e/expiry.spec.ts | EXP-07: restored draft does not auto-expire | clock | Uses page.clock with a fixed synthetic start time. |
 | EXP-08 | clock | e2e/readers-invite.spec.ts | DB-25: a new invitation shows its deterministic seven-day expiry | clock | Uses page.clock with a fixed synthetic start time. |
