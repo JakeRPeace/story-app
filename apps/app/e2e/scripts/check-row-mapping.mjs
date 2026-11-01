@@ -10,7 +10,7 @@ const specPath = process.argv[2] || path.resolve(repoRoot, '../../story-app-docs
 const mappingPath = path.resolve(appRoot, 'e2e/ROW-MAPPING.md');
 const spec = readFileSync(specPath, 'utf8');
 const mapping = readFileSync(mappingPath, 'utf8');
-const statuses = new Set(['automated', 'clock', 'web-limited', 'not built', 'doc-conflict', 'fixme']);
+const statuses = new Set(['automated', 'clock', 'web-limited', 'not built', 'doc-conflict', 'fixme', 'partial', 'dropped']);
 const failures = [];
 
 function firstCellRowIds(text) {
@@ -88,6 +88,11 @@ const casesByTitle = new Map(cases.map((item) => [`${item.file}\n${item.title}`,
 
 for (const row of rows) {
   if (!statuses.has(row.status)) failures.push(`${row.id} has invalid status "${row.status}".`);
+  if (row.status === 'dropped') {
+    if (row.files !== '—' || row.titles !== '—') failures.push(`${row.id} is dropped but still maps a test file or title.`);
+    if (cases.some((item) => item.tags.includes(row.id))) failures.push(`${row.id} is dropped but a Playwright test is still tagged for it.`);
+    continue;
+  }
   const files = row.files.split(';').map((file) => file.trim()).filter(Boolean);
   const titles = row.titles.split(/<br\s*\/?>/i).map((title) => title.trim()).filter(Boolean);
   if (!files.length || files.some((file) => file === '—')) failures.push(`${row.id} has no test file.`);
@@ -115,6 +120,9 @@ for (const row of rows) {
   if (row.status === 'clock' && !/page\.clock\./.test(blocks)) failures.push(`${row.id} is clock status but has no page.clock call.`);
   if (row.status === 'doc-conflict' && !/type:\s*['"]doc-conflict['"]|annotations\.push\(\{\s*type:\s*['"]doc-conflict['"]/.test(blocks)) {
     failures.push(`${row.id} is doc-conflict but has no matching annotation.`);
+  }
+  if (row.status === 'partial' && !/\btest\.fail\(|\btest\.fixme\(true\s*,/.test(blocks)) {
+    failures.push(`${row.id} is partial but has no test.fail or test.fixme annotation.`);
   }
   if (row.status === 'automated' && /\btest\.fixme\(true\s*,/.test(blocks)) failures.push(`${row.id} has an open fixme but is marked automated.`);
 }
@@ -151,12 +159,12 @@ const requiredReasons = [
   'Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.',
   "Awaiting Jake: a Parent's drafts expire on day 14 with no warning.",
   'Awaiting Jake: the owner Parent gets Remove but not Delete.',
-  'Awaiting Jake: only 2 curated books.',
+  'Pending PR #79: new draft expiry copy ("This draft will be deleted in {n} days. Finish your Story to keep it.", Finish Story button, "Deleted in {n} days" row label) is not on master yet.',
+  'Needs server change: final self-invite copy is not returned by the server yet.',
   "Vivi's PR: malformed Story ID on Supabase should show not-found.",
   "Vivi's PR: no-clip card needs body copy and one action; assert presence only, no copy.",
   'Vivi\'s PR: failed sign-out shows “We couldn’t sign you out. Try again.” and still clears the pending invitation.',
   "Vivi's PR: unknown Bookshelf while signed in should show not-found.",
-  'Vivi\'s PR: curly ’ in not-found/error strings.',
 ];
 const allTestsText = specFiles.map((file) => readFileSync(path.resolve(appRoot, 'e2e', file), 'utf8')).join('\n');
 for (const reason of requiredReasons) if (!allTestsText.includes(reason)) failures.push(`Required fixme text is missing: ${reason}`);

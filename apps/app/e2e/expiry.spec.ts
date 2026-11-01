@@ -44,30 +44,29 @@ test('EXP-01: unsent draft expires fourteen days after creation', { tag: ['@EXP-
   await expect(page.getByTestId('draft-card')).toHaveCount(0);
 });
 
-test('EXP-02: expiry warning counts down and Keep working opens the draft', { tag: ['@EXP-02'] }, async ({ page, gotoApp }) => {
+test('EXP-02: expiry warning counts down, shows Finish Story, and opens the draft', { tag: ['@EXP-02'] }, async ({ page, gotoApp }) => {
+  test.fixme(true, 'Pending PR #79: new draft expiry copy ("This draft will be deleted in {n} days. Finish your Story to keep it.", Finish Story button, "Deleted in {n} days" row label) is not on master yet.');
   await page.clock.install({ time: startTime });
   const createdAt = await createLocalDraft(page, gotoApp);
   await page.clock.setSystemTime(new Date(createdAt.getTime() + 11 * day + clockBoundaryMargin));
   await reopenLocalShelf(page, gotoApp);
-  await expect(page.getByText('This draft expires in 3 days')).toBeVisible();
+  await expect(page.getByText('This draft will be deleted in 3 days. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('draft-expiry-row')).toHaveText('Deleted in 3 days');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
   await page.clock.setSystemTime(new Date(createdAt.getTime() + 12 * day + clockBoundaryMargin));
   await page.reload();
   await reopenLocalShelf(page, gotoApp);
-  await expect(page.getByText('This draft expires in 2 days')).toBeVisible();
+  await expect(page.getByText('This draft will be deleted in 2 days. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('draft-expiry-row')).toHaveText('Deleted in 2 days');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
   await page.clock.setSystemTime(new Date(createdAt.getTime() + 13 * day + clockBoundaryMargin));
   await page.reload();
   await reopenLocalShelf(page, gotoApp);
-  await expect(page.getByText('This draft expires tomorrow')).toBeVisible();
-  await page.getByTestId('draft-keep-working').click();
+  await expect(page.getByText('This draft will be deleted tomorrow. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('draft-expiry-row')).toHaveText('Deleted tomorrow');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
+  await page.getByRole('button', { name: 'Finish Story' }).click();
   await expect(page).toHaveURL(/\/record/);
-});
-
-test('EXP-03: expiry warning explains the fourteen-day removal period', { tag: ['@EXP-03'] }, async ({ page, gotoApp }) => {
-  await page.clock.install({ time: startTime });
-  const createdAt = await createLocalDraft(page, gotoApp);
-  await page.clock.setSystemTime(new Date(createdAt.getTime() + 11 * day + clockBoundaryMargin));
-  await reopenLocalShelf(page, gotoApp);
-  await expect(page.getByText('Unsent drafts are removed after 14 days.')).toBeVisible();
 });
 
 test('EXP-04: day-seven reminder appears at the correct time with all actions', { tag: ['@EXP-04'] }, async ({ page, gotoApp }) => {
@@ -87,6 +86,7 @@ test('EXP-04: day-seven reminder appears at the correct time with all actions', 
 });
 
 test('EXP-05: expiry warning replaces a dismissed reminder per draft', { tag: ['@EXP-05'] }, async ({ page, gotoApp }) => {
+  test.fixme(true, 'Pending PR #79: new draft expiry copy ("This draft will be deleted in {n} days. Finish your Story to keep it.", Finish Story button, "Deleted in {n} days" row label) is not on master yet.');
   await page.clock.install({ time: startTime });
   const firstCreatedAt = await createLocalDraft(page, gotoApp);
   await createLocalDraft(page, gotoApp, 'reader', 'bookshelf-sample-b');
@@ -100,7 +100,21 @@ test('EXP-05: expiry warning replaces a dismissed reminder per draft', { tag: ['
   await expect(page.getByTestId('draft-day-7-reminder')).toBeVisible();
   await page.clock.setSystemTime(new Date(firstCreatedAt.getTime() + 11 * day + clockBoundaryMargin));
   await reopenLocalShelf(page, gotoApp);
-  await expect(page.getByText('This draft expires in 3 days')).toBeVisible();
+  await expect(page.getByText('This draft will be deleted in 3 days. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('draft-expiry-row')).toHaveText('Deleted in 3 days');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
+  await page.clock.setSystemTime(new Date(firstCreatedAt.getTime() + 12 * day + clockBoundaryMargin));
+  await page.reload();
+  await reopenLocalShelf(page, gotoApp);
+  await expect(page.getByText('This draft will be deleted in 2 days. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('draft-expiry-row')).toHaveText('Deleted in 2 days');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
+  await page.clock.setSystemTime(new Date(firstCreatedAt.getTime() + 13 * day + clockBoundaryMargin));
+  await page.reload();
+  await reopenLocalShelf(page, gotoApp);
+  await expect(page.getByText('This draft will be deleted tomorrow. Finish your Story to keep it.', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('draft-expiry-row')).toHaveText('Deleted tomorrow');
+  await expect(page.getByRole('button', { name: 'Finish Story' })).toBeVisible();
 });
 
 test('EXP-06: Parent-owned drafts expire on day fourteen without a warning', { tag: ['@EXP-06'] }, async ({ page }) => {

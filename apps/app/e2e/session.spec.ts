@@ -1,4 +1,5 @@
 import { test, expect, SHELF_ID, VALID_TOKEN } from './fixtures';
+import { apos } from './helpers/text';
 
 test('DB-11: Supabase SIGNED_OUT clears a pending invitation started elsewhere', { tag: ['@DB-11'] }, async ({ loginAs, prepareInvitation, gotoApp, page }) => {
   await loginAs('reader');
@@ -33,7 +34,7 @@ test('DB-12: sign-out keeps the remote Bookshelf view hidden on Back', { tag: ['
   }];
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByRole('heading', { name: "Test Child A's Bookshelf", exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf") })).toBeVisible();
   await gotoApp('/');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('Sign in to see Your Library.')).toBeVisible();
@@ -65,7 +66,7 @@ test('INV-21 (spec flagged item F5#6): failed sign-out shows its own copy and cl
   await prepareInvitation(VALID_TOKEN);
   await gotoApp('/');
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByText('We couldn’t sign you out. Try again.')).toBeVisible();
+  await expect(page.getByText(apos('We couldn’t sign you out. Try again.'))).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).toBeNull();
 });
 

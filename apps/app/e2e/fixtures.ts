@@ -131,6 +131,7 @@ type Fixtures = {
   loginAs: (role: MockRole) => Promise<void>;
   prepareInvitation: (token: string) => Promise<void>;
   gotoApp: (path: string, variant?: BuildVariant) => Promise<void>;
+  failLocalStoryNoteSave: (note: string) => Promise<void>;
   checkA11y: (options?: A11yOptions) => Promise<void>;
   tokenLeakGuard: (token: string) => Promise<void>;
 };
@@ -499,6 +500,28 @@ export const test = base.extend<Fixtures>({
     await use(async (path, variant = 'hosted-on') => {
       const ports: Record<BuildVariant, number> = { local: localPort, 'hosted-on': hostedOnPort, 'hosted-off': hostedOffPort };
       await page.goto(`http://127.0.0.1:${ports[variant]}${path}`);
+    });
+  },
+  failLocalStoryNoteSave: async ({ page }, use) => {
+    await use(async (note) => {
+      await page.evaluate((noteToFail) => {
+        const storage = Storage.prototype;
+        const originalSetItem = storage.setItem;
+        storage.setItem = function (key, value) {
+          let shouldFail = false;
+          if (key === 'familystory.localStories.v1') {
+            try {
+              const manifest = JSON.parse(value) as { stories?: Array<{ note?: unknown }> };
+              shouldFail = manifest.stories?.some((story) => story.note === noteToFail) ?? false;
+            } catch { /* Leave unrelated or malformed storage writes alone. */ }
+          }
+          if (shouldFail) {
+            storage.setItem = originalSetItem;
+            throw new Error('Synthetic QA note save failure');
+          }
+          originalSetItem.call(this, key, value);
+        };
+      }, note);
     });
   },
   checkA11y: async ({ page }, use) => {

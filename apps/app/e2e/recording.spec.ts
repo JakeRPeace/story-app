@@ -1,4 +1,5 @@
 import { test, expect, SHELF_ID, type Page } from './fixtures';
+import { apos } from './helpers/text';
 
 async function personalSelection(page: Page) {
   await page.getByTestId('choose-personal-story').click();
@@ -26,7 +27,7 @@ test('REC-01: record flow offers book or personal Story', { tag: ['@REC-01', '@l
 test('REC-02: book search and manual entry have the required actions', { tag: ['@REC-02'] }, async ({ page }) => {
   await page.getByTestId('choose-book-reading').click();
   await expect(page.getByText('Find your book')).toBeVisible();
-  await expect(page.getByText("Can't find your public-domain book?")).toBeVisible();
+  await expect(page.getByText(apos("Can't find your public-domain book?"))).toBeVisible();
   await page.getByTestId('open-manual-book-entry').click();
   await expect(page.getByText('What book are you reading?')).toBeVisible();
   const next = page.getByTestId('continue-manual-book');
@@ -41,8 +42,21 @@ test('REC-03: Open Library book search', { tag: ['@REC-03'] }, async () => {
   test.skip(true, 'Not built: Open Library search is deferred from MVP (DRIFT-13).');
 });
 
-test('REC-03a: curated in-app public-domain search filters results', { tag: ['@REC-03a'] }, async () => {
-  test.fixme(true, 'Awaiting Jake: only 2 curated books.');
+test('REC-03a: curated in-app public-domain search filters results', { tag: ['@REC-03a'] }, async ({ page }) => {
+  await page.getByTestId('choose-book-reading').click();
+  const search = page.getByTestId('public-domain-book-search');
+  await expect(search).toBeVisible();
+  await expect(page.getByText('The Tale of Peter Rabbit', { exact: true })).toBeVisible();
+  await expect(page.getByText('The Velveteen Rabbit', { exact: true })).toBeVisible();
+
+  await search.fill('Peter Rabbit');
+  await expect(page.getByText('The Tale of Peter Rabbit', { exact: true })).toBeVisible();
+  await expect(page.getByText('The Velveteen Rabbit', { exact: true })).toHaveCount(0);
+
+  await search.fill('no curated match');
+  await expect(page.getByTestId('book-search-empty')).toHaveText('No matching books in the public-domain collection.');
+  await expect(page.getByText('The Tale of Peter Rabbit', { exact: true })).toHaveCount(0);
+  await expect(page.getByText('The Velveteen Rabbit', { exact: true })).toHaveCount(0);
 });
 
 test('REC-04: personal prompts use the selected child’s name', { tag: ['@REC-04'] }, async ({ page, loginAs, gotoApp }) => {
@@ -162,8 +176,37 @@ test('REC-19: durable draft remains available after reload', { tag: ['@REC-19'] 
   await expect(page.getByTestId('draft-finish')).toBeVisible();
 });
 
-test('REC-20: note label, length limit, save, and error copy are covered', { tag: ['@REC-20'] }, async () => {
-  test.fixme(true, 'Garnet: confirm the draft note label and expected error copy before asserting either copy.');
+test('REC-20: note label, length limit, save, and error copy are covered', { tag: ['@REC-20'] }, async ({ page, failLocalStoryNoteSave }) => {
+  await sampleReview(page);
+
+  const recipients = page.getByTestId('publish-bookshelf-picker').getByRole('checkbox');
+  await recipients.first().check();
+  await expect(page.getByText(apos('Note to Bitsy (optional)'))).toBeVisible();
+
+  const extraRecipient = recipients.nth(1);
+  await extraRecipient.check();
+  await expect(page.getByText(apos('Note to your listener (optional)'))).toBeVisible();
+  await extraRecipient.uncheck();
+
+  const draftNote = page.getByTestId('story-note-input');
+  await draftNote.fill('n'.repeat(281));
+  await expect(draftNote).toHaveValue('n'.repeat(280));
+  await expect(page.getByTestId('story-note-counter')).toHaveText('280/280');
+  await page.getByTestId('finish-story').click();
+  await expect(page).toHaveURL(/\/story\//);
+
+  const noteInput = page.getByTestId('story-note-edit-input');
+  await expect(noteInput).toBeVisible();
+  await expect(page.getByText(apos('Note to your listener (optional)'))).toBeVisible();
+  await noteInput.fill('Saved synthetic note');
+  await page.getByTestId('save-story-note').click();
+  await expect(page.getByText('Note saved')).toBeVisible();
+
+  const failingNote = 'Synthetic note save failure';
+  await failLocalStoryNoteSave(failingNote);
+  await noteInput.fill(failingNote);
+  await page.getByTestId('save-story-note').click();
+  await expect(page.getByText(apos("We couldn't save this note. Try again."))).toBeVisible();
 });
 
 test('REC-21: non-owner cannot change a Story note', { tag: ['@REC-21'] }, async () => {

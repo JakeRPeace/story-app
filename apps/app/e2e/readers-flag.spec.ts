@@ -1,4 +1,5 @@
 import { test, expect, SHELF_ID, VALID_TOKEN } from './fixtures';
+import { apos } from './helpers/text';
 
 const readersPath = `/bookshelf/${SHELF_ID}/readers`;
 
@@ -8,7 +9,7 @@ test('DB-13: Readers availability follows the flag and hosted provider', { tag: 
   await expect(page.getByRole('button', { name: 'Invite a Reader' })).toBeVisible();
 
   await gotoApp(readersPath, 'hosted-off');
-  await expect(page.getByText("Readers aren't available yet.")).toBeVisible();
+  await expect(page.getByText(apos("Readers aren't available yet."))).toBeVisible();
 
   await gotoApp('/', 'local');
   await page.getByTestId('dev-login-parent').click();
@@ -45,13 +46,13 @@ test('INV-23: flag-off callback clears unavailable pending invitations', { tag: 
   }, VALID_TOKEN);
   await gotoApp('/auth/callback?code=qa-synthetic-code', 'hosted-off');
 
-  await expect(page.getByText("Readers aren't available yet.")).toBeVisible();
+  await expect(page.getByText(apos("Readers aren't available yet."))).toBeVisible();
   await expect(page.getByRole('button', { name: 'Go to Your Library' })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).toBeNull();
   expect(mock.calls.filter((call) => call.action !== undefined)).toHaveLength(0);
 
   await gotoApp(`/auth/callback#token=${VALID_TOKEN}`, 'hosted-off');
-  await expect(page.getByText("Readers aren't available yet.")).toBeVisible();
+  await expect(page.getByText(apos("Readers aren't available yet."))).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).toBeNull();
   expect(mock.calls.filter((call) => call.action !== undefined)).toHaveLength(0);
 });

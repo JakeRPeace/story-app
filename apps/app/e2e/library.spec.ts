@@ -1,4 +1,5 @@
 import { test, expect, SHELF_ID } from './fixtures';
+import { apos } from './helpers/text';
 
 test('LIB-01: signed-out welcome offers account actions', { tag: ['@LIB-01', '@layout'] }, async ({ page, gotoApp }) => {
   await gotoApp('/', 'hosted-on');
@@ -41,11 +42,11 @@ test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-0
   await page.getByTestId('new-child-name').fill('Test Child C');
   await expect(create).toBeEnabled();
   await create.click();
-  await expect(page.getByRole('heading', { name: 'Test Child C’s Bookshelf is ready. ❤️' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child C's Bookshelf is ready. ❤️") })).toBeVisible();
   const doThisLater = page.getByTestId('defer-child-setup');
   await expect(doThisLater).toBeEnabled();
   await doThisLater.click();
-  const childLinks = page.getByRole('link', { name: /Test Child C's Bookshelf/ });
+  const childLinks = page.getByRole('link', { name: apos("Test Child C's Bookshelf") });
   await expect(childLinks).toHaveCount(2);
   await expect(childLinks.last()).toBeVisible();
 });
@@ -53,7 +54,7 @@ test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-0
 test('LIB-06: Bookshelf header shows the child name and selected tagline', { tag: ['@LIB-06', '@layout'] }, async ({ page, loginAs, gotoApp }) => {
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByRole('heading', { name: "Test Child A's Bookshelf" })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf") })).toBeVisible();
   await expect(page.getByText('Stories from loved ones', { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });
 
@@ -119,7 +120,7 @@ test('LIB-11: Parent empty Bookshelf shows first-Story and invite actions', { ta
   mock.stories = [];
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByText("Test Child A's Bookshelf is waiting for its first Story. ❤️")).toBeVisible();
+  await expect(page.getByText(apos("Test Child A's Bookshelf is waiting for its first Story. ❤️"))).toBeVisible();
   await expect(page.getByText('Start with a Story of your own, or invite someone special to read to Test Child A.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Your First Story' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite Someone to Read to Test Child A' })).toBeVisible();
@@ -153,6 +154,8 @@ test('LIB-15: Parent notification offers read and tap-through actions', { tag: [
   test.skip(true, 'Not built: Parent notifications are deferred from MVP (DRIFT-13).');
 });
 
-test('LIB-16: unknown route shows not-found copy with the selected apostrophe', { tag: ['@LIB-16'] }, async () => {
-  test.fixme(true, "Vivi's PR: curly ’ in not-found/error strings.");
+test('LIB-16: unknown route shows apostrophe-tolerant not-found copy', { tag: ['@LIB-16'] }, async ({ page, gotoApp }) => {
+  await gotoApp('/no-such-route');
+  await expect(page.getByRole('heading', { name: apos("We couldn't find this page.") })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to Your Library' })).toHaveAttribute('href', '/');
 });

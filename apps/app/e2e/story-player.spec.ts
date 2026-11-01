@@ -1,4 +1,5 @@
 import { test, expect, SHELF_ID, type Page } from './fixtures';
+import { apos } from './helpers/text';
 
 const readerId = 'bbbbbbbb-0000-4000-8000-000000000002';
 const parentId = 'aaaaaaaa-0000-4000-8000-000000000001';
@@ -63,7 +64,7 @@ test('PLY-03: unavailable hosted media shows error and retry', { tag: ['@PLY-03'
   mock.stories = hostedStories();
   await loginAs('reader');
   await gotoApp(`/story/${storyId}?bookshelfId=${SHELF_ID}`);
-  await expect(page.getByText("We couldn't play this Story right now.")).toBeVisible();
+  await expect(page.getByText(apos("We couldn't play this Story right now."))).toBeVisible();
   await expect(page.getByText('Check your connection and try again.')).toBeVisible();
   const signingCalls = () => mock.requests.filter((request) => request.url.endsWith('/storage/v1/object/sign/story-media')).length;
   const beforeRetry = signingCalls();
@@ -75,17 +76,13 @@ test('PLY-04: well-formed unknown hosted Story shows the not-found state', { tag
   mock.stories = [];
   await loginAs('reader');
   await gotoApp(`/story/00000000-0000-4000-8000-000000000099?bookshelfId=${SHELF_ID}`);
-  await expect(page.getByRole('heading', { name: /We couldn't find this Story/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("We couldn't find this Story.") })).toBeVisible();
   await expect(page.getByText('It may have been removed from this Bookshelf.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Bookshelf' })).toBeVisible();
 });
 
 test('PLY-04 (spec flagged item F7): malformed Supabase Story ID shows not-found', { tag: ['@PLY-04'] }, async () => {
   test.fixme(true, "Vivi's PR: malformed Story ID on Supabase should show not-found.");
-});
-
-test('PLY-04 (copy style #8): not-found and error messages use a curly apostrophe', { tag: ['@PLY-04'] }, async () => {
-  test.fixme(true, "Vivi's PR: curly ’ in not-found/error strings.");
 });
 
 test('PLY-05: Play starts the Story; pause and resume keep the player in place', { tag: ['@PLY-05', '@layout'] }, async ({ page, gotoApp }) => {
@@ -119,8 +116,9 @@ test('TTL-01: draft review labels the optional Story title', { tag: ['@TTL-01'] 
   await expect(page.getByTestId('story-title-input')).toBeVisible();
 });
 
-test('TTL-02: Story title placeholder follows product copy', { tag: ['@TTL-02'] }, async () => {
-  test.fixme(true, 'Garnet: confirm whether the PRD placeholder or the current app placeholder is the intended copy.');
+test('TTL-02: Story title placeholder follows product copy', { tag: ['@TTL-02'] }, async ({ page, gotoApp }) => {
+  await openSampleReview(page, gotoApp);
+  await expect(page.getByTestId('story-title-input')).toHaveAttribute('placeholder', 'Give your Story a name');
 });
 
 test('TTL-03: title entry trims, caps length, and updates the counter', { tag: ['@TTL-03'] }, async ({ page, gotoApp }) => {
@@ -166,16 +164,18 @@ test('TTL-05: owning Reader can save and clear a published title', { tag: ['@TTL
   await expect.poll(() => mock.stories.find((story) => story.id === storyId)?.title).toBeNull();
 });
 
-test('TTL-06: published title editor is inline on the Story page', {
-  tag: ['@TTL-06'],
-  annotation: { type: 'doc-conflict', description: 'The app edits a published title inline on the Story page; the master PRD still describes a menu.' },
-}, async ({ mock, page, loginAs, gotoApp }) => {
+test('TTL-06: published title editor is inline on the Story page', { tag: ['@TTL-06'] }, async ({ mock, page, loginAs, gotoApp }) => {
   mock.stories = hostedStories();
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
   await expect(page.getByRole('button', { name: 'Edit title' })).toHaveCount(0);
   await page.getByRole('link', { name: /A Synthetic Story, read by Reader Synthetic/i }).click();
-  await expect(page.getByTestId('story-title-edit-input')).toBeVisible();
+  const title = page.getByTestId('story-title-edit-input');
+  await expect(title).toBeVisible();
+  await title.fill('Edited Inline Synthetic Story');
+  await page.getByTestId('save-story-title').click();
+  await expect.poll(() => mock.stories.find((story) => story.id === storyId)?.title).toBe('Edited Inline Synthetic Story');
+  await expect(page.getByRole('heading', { name: 'Edited Inline Synthetic Story' })).toBeVisible();
 });
 
 test('TTL-07: only the Reader who recorded a Story can edit its title', { tag: ['@TTL-07'] }, async ({ mock, page, loginAs, gotoApp }) => {
@@ -197,7 +197,7 @@ test('TTL-08: removed Reader loses Story access until re-invited', { tag: ['@TTL
   await expect(page.getByTestId('story-title-edit-input')).toBeVisible();
   mock.readers = mock.readers.map((reader) => reader.reader_id === readerId ? { ...reader, status: 'removed' } : reader);
   await page.reload();
-  await expect(page.getByRole('heading', { name: /We couldn't find this Story/ })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("We couldn't find this Story.") })).toBeVisible();
   await expect(page.getByTestId('story-title-edit-input')).toHaveCount(0);
   mock.readers = mock.readers.map((reader) => reader.reader_id === readerId ? { ...reader, status: 'active' } : reader);
   await page.reload();

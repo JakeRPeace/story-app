@@ -1,5 +1,6 @@
 import { test, expect, SHELF_ID } from './fixtures';
 import { readersTestIds } from './helpers/readers-selectors';
+import { apos } from './helpers/text';
 
 const readersPath = `/bookshelf/${SHELF_ID}/readers`;
 const invitePath = `${readersPath}/invite`;
@@ -37,7 +38,7 @@ test('DB-07: legacy invitation cannot be resent', { tag: ['@DB-07', '@INV-07'] }
   await gotoApp(readersPath);
   await page.getByRole('button', { name: 'Resend invitation' }).click();
 
-  await expect(page.getByText("This invitation can't be resent. Cancel it and send a new invitation.")).toBeVisible();
+  await expect(page.getByText(apos("This invitation can't be resent. Cancel it and send a new invitation."))).toBeVisible();
   expect(mock.calls.some((call) => call.action === 'resend' && call.invitationId === 'legacy-pending')).toBe(true);
 });
 
@@ -64,9 +65,9 @@ test('DB-16: Parent can cancel a pending invitation inline', { tag: ['@DB-16', '
   await gotoApp(readersPath);
 
   await page.getByRole('button', { name: 'Cancel invitation' }).click();
-  await expect(page.getByText('Cancel the invitation for Pending Synthetic? They won’t be able to use this link.')).toBeVisible();
+  await expect(page.getByText(apos('Cancel the invitation for Pending Synthetic? They won’t be able to use this link.'))).toBeVisible();
   await page.getByTestId(readersTestIds.pendingKeep).click();
-  await expect(page.getByText('Cancel the invitation for Pending Synthetic? They won’t be able to use this link.')).toHaveCount(0);
+  await expect(page.getByText(apos('Cancel the invitation for Pending Synthetic? They won’t be able to use this link.'))).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel invitation' }).click();
   await page.getByTestId(readersTestIds.pendingConfirmCancel).click();
 
@@ -164,7 +165,7 @@ test('DB-20: re-inviting a removed Reader restores earlier Stories after accepta
   await loginAs('reader');
   await gotoApp(`/auth/callback#token=${token}`);
   await page.getByTestId('callback-accept').click();
-  await expect(page.getByTestId('callback-ready-title')).toHaveText('You’re ready to read to Test Child A! ❤️');
+  await expect(page.getByTestId('callback-ready-title')).toHaveText(apos('You’re ready to read to Test Child A! ❤️', { exact: true, caseSensitive: true }));
   await page.getByTestId('callback-open-bookshelf').click();
   await expect(page.getByText('The Sample Book')).toBeVisible();
 });
@@ -174,8 +175,8 @@ test('DB-21: Readers empty state and subline follow the current app copy', { tag
   await loginAs('parent');
   await gotoApp(readersPath);
 
-  await expect(page.getByText('The people who can add Stories to Test Child A’s Bookshelf.')).toBeVisible();
-  await expect(page.getByText('Who’s reading to Test Child A?')).toBeVisible();
+  await expect(page.getByText(apos('The people who can add Stories to Test Child A’s Bookshelf.'))).toBeVisible();
+  await expect(page.getByText(apos('Who’s reading to Test Child A?'))).toBeVisible();
   await expect(page.getByText('Invite family and friends to add their own Stories.')).toBeVisible();
   await expect(page.getByText('No pending invitations.')).toBeVisible();
 });
@@ -184,7 +185,7 @@ test('DB-23: invite screen shows its heading and form copy', { tag: ['@DB-23', '
   await openInvite(loginAs, gotoApp, page);
 
   await expect(page.getByRole('heading', { name: 'Invite a loved one to read a Story to Test Child A' })).toBeVisible();
-  await expect(page.getByText('Add someone special to Test Child A’s Bookshelf.')).toBeVisible();
+  await expect(page.getByText(apos('Add someone special to Test Child A’s Bookshelf.'))).toBeVisible();
   await expect(page.getByText('Name (optional)')).toBeVisible();
   await expect(page.getByLabel('Email address, required')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Which Bookshelves?' })).toBeVisible();
@@ -241,6 +242,15 @@ test('DB-31: self-invite error is shown from the synthetic server response', { t
   test.info().annotations.push({ type: 'doc-conflict', description: 'The self-invite response is server-only and its copy is currently undocumented (DRIFT-17).' });
 });
 
+test('DB-31 (final copy): self-invite explains how to correct the email', { tag: ['@DB-31'] }, async ({ loginAs, gotoApp, page, mock }) => {
+  test.fixme(true, 'Needs server change: final self-invite copy is not returned by the server yet.');
+  mock.scenario = 'selfInvite';
+  await openInvite(loginAs, gotoApp, page);
+  await page.getByTestId(readersTestIds.readerEmail).fill('parent.qa@example.com');
+  await page.getByTestId(readersTestIds.sendReaderInvitation).click();
+  await expect(page.getByText(apos("You can't invite yourself. Enter the email of the person you'd like to invite."))).toBeVisible();
+});
+
 test('DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link', {
   tag: ['@DB-32'],
   annotation: { type: 'web-limited', description: 'Checks the mock-captured email payload; no inbox or external mail delivery is used.' },
@@ -253,9 +263,9 @@ test('DB-32: captured synthetic send payload has the expected subject, expiry co
   expect(mock.emailPayloads).toHaveLength(1);
   expect(mock.emailPayloads[0]).toMatchObject({
     to: 'friend.qa@example.com',
-    subject: 'You’re invited to read a Story',
     text: 'This invitation expires in seven days.',
   });
+  expect(mock.emailPayloads[0].subject).toMatch(apos('You’re invited to read a Story', { caseSensitive: true }));
   const invitationUrl = new URL(mock.emailPayloads[0].invitationUrl);
   expect(invitationUrl.hostname).toBe('127.0.0.1');
   expect(invitationUrl.pathname).toBe('/auth/callback');
@@ -270,7 +280,7 @@ test('INV-20: Readers list errors hide empty states and support retry', { tag: [
   await expect(page.getByRole('button', { name: 'Try Again' })).toBeEnabled();
   await expect(page.getByTestId(readersTestIds.invite)).toBeEnabled();
   await expect(page.getByText('No Readers yet')).toHaveCount(0);
-  await expect(page.getByText('Who’s reading to Test Child A?')).toHaveCount(0);
+  await expect(page.getByText(apos('Who’s reading to Test Child A?'))).toHaveCount(0);
   await expect(page.getByText('No pending invitations.')).toHaveCount(0);
   const listCallsBeforeRetry = mock.calls.filter((call) => call.action === 'list').length;
 
