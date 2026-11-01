@@ -30,6 +30,7 @@ let loadError = false;
 let recoveryNotice = false;
 let recoveryPending = false;
 let protectionUnreadable = false;
+let removalMarkersUnreadable = false;
 let pendingTake: PendingTake | null = null;
 let pendingTakeNeedsCheck = false;
 let needsCheck = false;
@@ -159,6 +160,7 @@ async function readRecords() {
   recoveryNotice = loaded.recoveryNotice;
   recoveryPending = loaded.recoveryPending;
   protectionUnreadable = loaded.protectionUnreadable;
+  removalMarkersUnreadable = loaded.removalMarkersUnreadable;
   needsCheck = loaded.needsCheck;
   storageNeedsCheck = loaded.storageNeedsCheck;
   pendingStoryRemovalRepair = loaded.pendingRemovalRepair;
@@ -792,7 +794,18 @@ export async function deleteStory(id: string, viewer: StoryViewer, _bookshelfId?
     if (!record) throw new Error('Saved Story unavailable');
     if (record.readerId !== viewer.id) throw new Error('Could not delete this Story. Please try again.');
     if (record.removedAt) return;
-    await persist(stories.map((item) => item === record ? { ...item, removedAt: new Date().toISOString() } : item));
+    const removedAt = new Date().toISOString();
+    await localStore.addRemovalMarker({ id, removedAt });
+    try {
+      await persist(stories.map((item) => item === record ? { ...item, removedAt } : item));
+    } catch (error) {
+      try { await localStore.clearRemovalMarker(id); }
+      catch {
+        stories = stories.map((item) => item === record ? { ...item, removedAt } : item);
+        notify();
+      }
+      throw error;
+    }
     log('deleted', id);
   });
 }
@@ -827,6 +840,13 @@ export async function restoreDeletedStory(id: string, viewer: StoryViewer): Prom
     }
     const { removedAt: _removedAt, ...restored } = record;
     await persist(stories.map((item) => item === record ? { ...restored, updatedAt: new Date().toISOString() } : item));
+    try {
+      await localStore.clearRemovalMarker(id);
+    } catch (error) {
+      stories = stories.map((item) => item.id === id ? { ...item, removedAt: record.removedAt } : item);
+      notify();
+      throw error;
+    }
     log('restored', id);
   });
 }
@@ -905,15 +925,15 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
       const contextualViewer = { id: viewer.id, role };
       return [
         ...fixtureStoryRepository.listStories(bookshelfId, contextualViewer),
-        ...records
+        ...(removalMarkersUnreadable ? [] : records
           .filter((s) => !s.removedAt && s.state === 'finished' && (s.bookshelfIds ?? [s.bookshelfId]).includes(bookshelfId) && isStoryVisibleToViewer(s.readerId, contextualViewer))
-          .map(localSummary),
+          .map(localSummary)),
       ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
 
     getStory(id, viewer, bookshelfId) {
       if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return undefined;
-      const local = records.find((s) => s.id === id && s.state === 'finished' && !s.removedAt);
+      const local = removalMarkersUnreadable ? undefined : records.find((s) => s.id === id && s.state === 'finished' && !s.removedAt);
       if (local) {
         const visible = (local.bookshelfIds ?? [local.bookshelfId]).some((id) => {
           if (bookshelfId && id !== bookshelfId) return false;

@@ -78,7 +78,7 @@ export class File {
   textSync() { events.push('read:' + this.name); if (readFaults.has(this.uri)) throw new Error('File unreadable'); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
   open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
-  write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
+  write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.removalMarkerWrite && this.name === 'story-removals.json.tmp') throw new Error('Story removal marker write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
   delete() { events.push('delete:' + this.name); if (deleteFaults.has(this.name)) throw new Error('Synthetic delete interrupted'); files.delete(this.uri); }
   async copy(target, options = {}) {
     events.push('copy:' + this.name);
@@ -122,6 +122,7 @@ export class Directory {
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
   const tombstones = 'document/stories/tombstones.json';
+  const removalMarkers = 'document/stories/story-removals.json';
   const seed = (json, bad = false) => {
     reset(bad);
     if (json !== null) files.set(manifest, json);
@@ -994,6 +995,12 @@ export class Directory {
     assert.equal(local.localStoryRepository.listStories(story.bookshelfId, owner).some(row => row.id === id), false,
       'soft delete hides the Story immediately from Bookshelf lists');
     assert.ok(files.has(`document/${mediaPath}`), 'soft delete keeps media through the restore window');
+    assert.equal(store.tombstones().includes(id), false, 'soft delete never adds the Story id to tombstones');
+    const initialRemovalMarker = JSON.parse(files.get(removalMarkers));
+    assert.deepEqual(initialRemovalMarker, [{ id, removedAt: JSON.parse(await store.readManifest()).stories[0].removedAt }]);
+    assert.deepEqual(Object.keys(initialRemovalMarker[0]).sort(), ['id', 'removedAt'], 'the marker stores only id and removedAt');
+    assert.ok(events.indexOf('write:story-removals.json.tmp') < events.indexOf('write:manifest.json.tmp'),
+      'the removal marker is atomically staged before the soft-deleted manifest');
     assert.deepEqual(local.localStoryRepository.listDeletedStories(owner).map(row => row.id), [id]);
     assert.ok(logs.every(args => args.length <= 2 && !args.map(String).join(' ').includes('Juniper Test')),
       'local deletion logs contain only action text and the Story id');
@@ -1007,6 +1014,8 @@ export class Directory {
     await local.restoreDeletedStory(id, owner);
     assert.ok(local.localStoryRepository.getStory(id, owner, story.bookshelfId), 'creator can restore on day 29');
     assert.equal(local.localStoryRepository.listDeletedStories(owner).length, 0);
+    assert.equal(store.tombstones().includes(id), false, 'in-app Restore leaves the Story id out of tombstones');
+    assert.equal(store.removalMarkers().some(marker => marker.id === id), false, 'in-app Restore clears the removal marker after saving the live Story');
 
     await local.deleteStory(readerStoryId, readerOwner, story.bookshelfId);
     assert.equal(local.localStoryRepository.getStory(readerStoryId, readerOwner, story.bookshelfId), undefined,
@@ -1014,10 +1023,9 @@ export class Directory {
     assert.ok(files.has(`document/${readerMediaPath}`), 'Reader creator delete also retains media for restore');
     assert.deepEqual(local.localStoryRepository.listDeletedStories(readerOwner).map(row => row.id), [readerStoryId]);
 
-    // A pre-delete recovery backup may restore the Story during its 30-day
-    // local recovery window if the live manifest is lost. This is an explicit
-    // recovery action; day-30 cleanup tombstones the id before older backups
-    // can restore it.
+    // A pre-delete recovery backup must not make a soft-deleted Story live
+    // again after the live manifest is lost. The durable removal-time marker
+    // lets recovery keep a deleted-only record for in-app Restore until expiry.
     const backupRecoveryId = 'local-soft-delete-backup-recovery';
     const backupRecoveryPath = `stories/${backupRecoveryId}-take.mp4`;
     const backupRecoveryStory = { ...story, id: backupRecoveryId,
@@ -1026,23 +1034,82 @@ export class Directory {
       JSON.stringify({ version: 2, stories: [backupRecoveryStory] }));
     const beforeLostManifest = await launch();
     await beforeLostManifest.deleteStory(backupRecoveryId, owner, story.bookshelfId);
+    const day29RemovalAt = new Date(Date.now() - 29 * 86400000).toISOString();
+    await store.writeRemovalMarkers([{ id: backupRecoveryId, removedAt: day29RemovalAt }]);
+    const deletedManifest = JSON.parse(await store.readManifest());
+    await persistManifest(store, deletedManifest.stories.map(row => row.id === backupRecoveryId ? { ...row, removedAt: day29RemovalAt } : row),
+      [], undefined, deletedManifest.stories);
     assert.ok(JSON.parse(await store.readManifest()).stories[0].removedAt,
       'the live manifest records the soft delete before recovery');
+    assert.equal(store.tombstones().includes(backupRecoveryId), false,
+      'a soft-deleted Story id is never written to tombstones');
     files.delete(manifest);
     const afterLostManifest = await launch();
     const recoveredWithinWindow = await afterLostManifest.restoreOlderStories(story.bookshelfId);
-    assert.equal(recoveredWithinWindow.restored, 1,
-      'a pre-delete backup remains recoverable after manifest loss inside the 30-day window');
+    assert.equal(recoveredWithinWindow.restored, 0,
+      'a pre-delete backup cannot resurrect a soft-deleted Story inside the 30-day window');
+    const recoveredDeletedRecord = JSON.parse(await store.readManifest()).stories
+      .find(row => row.id === backupRecoveryId);
+    assert.ok(recoveredDeletedRecord?.removedAt,
+      'backup recovery retains the Story as removed metadata, not as a live record');
+    for (const viewer of [owner, { id: 'reader-test', role: 'reader' }]) {
+      assert.equal(afterLostManifest.localStoryRepository.getStory(backupRecoveryId, viewer, story.bookshelfId), undefined,
+        'a tombstoned Story stays unavailable to every viewer after backup recovery');
+      assert.equal(afterLostManifest.localStoryRepository.listStories(story.bookshelfId, viewer)
+        .some(row => row.id === backupRecoveryId), false,
+      'a tombstoned Story is not re-added to any viewer’s live listing');
+    }
+    assert.deepEqual(afterLostManifest.localStoryRepository.listDeletedStories(owner).map(row => row.id), [backupRecoveryId],
+      'the creator can still reach in-app Restore after backup recovery');
+    assert.deepEqual(afterLostManifest.localStoryRepository.listDeletedStories({ id: 'reader-test', role: 'reader' }), [],
+      'backup recovery does not expose the removed Story to another user');
+    assert.deepEqual(store.removalMarkers(), [{ id: backupRecoveryId, removedAt: day29RemovalAt }],
+      'backup recovery leaves the separate removal marker intact');
+    assert.ok((await store.listCorruptBackups(true)).every(backup => !backup.json.includes(day29RemovalAt)),
+      'manifest recovery copies never contain the separate removal marker timestamp');
+    assert.ok(files.has(`document/${backupRecoveryPath}`),
+      'backup recovery retains media during the original restore window');
+    await afterLostManifest.restoreDeletedStory(backupRecoveryId, owner);
     assert.ok(afterLostManifest.localStoryRepository.getStory(backupRecoveryId, owner, story.bookshelfId),
-      'the explicit backup recovery restores visibility during the retained window');
-    assert.ok(files.has(`document/${backupRecoveryPath}`), 'backup recovery keeps the retained Story media');
+      'only the creator’s in-app Restore makes the Story live again');
+    assert.equal(store.removalMarkers().some(entry => entry.id === backupRecoveryId), false,
+      'in-app Restore clears the removal marker after saving the live Story');
+
+    const corruptMarkerId = 'local-soft-delete-corrupt-marker';
+    const corruptMarkerStory = { ...story, id: corruptMarkerId, media: null };
+    fresh([], [], JSON.stringify({ version: 2, stories: [corruptMarkerStory] }));
+    files.set(removalMarkers, '{broken');
+    const corruptMarkerLaunch = await launch();
+    assert.equal(corruptMarkerLaunch.useLocalStories().needsCheck, true, 'a corrupt committed marker requires Repair');
+    assert.equal(corruptMarkerLaunch.localStoryRepository.getStory(corruptMarkerId, owner, story.bookshelfId), undefined,
+      'a Story is never shown live while the marker file is unreadable');
+    assert.equal(store.tombstones().includes(corruptMarkerId), false,
+      'reading a corrupt marker alone does not write a soft-delete tombstone');
+
+    const failedMarkerId = 'local-soft-delete-marker-write-failed';
+    const failedMarkerPath = `stories/${failedMarkerId}-take.mp4`;
+    const failedMarkerStory = { ...story, id: failedMarkerId, media: { kind: 'file', relativePath: failedMarkerPath } };
+    fresh([failedMarkerPath], [], JSON.stringify({ version: 2, stories: [failedMarkerStory] }));
+    const beforeFailedMarker = await launch();
+    const beforeFailedMarkerManifest = await store.readManifest();
+    moveFaults.removalMarkerWrite = true;
+    await assert.rejects(beforeFailedMarker.deleteStory(failedMarkerId, owner, story.bookshelfId), /Story removal marker write failed/);
+    delete moveFaults.removalMarkerWrite;
+    assert.equal(await store.readManifest(), beforeFailedMarkerManifest, 'failed marker writes leave the live manifest unchanged');
+    assert.equal(beforeFailedMarker.localStoryRepository.getStory(failedMarkerId, owner, story.bookshelfId)?.id, failedMarkerId,
+      'failed marker writes leave the Story live');
+    assert.equal(store.tombstones().includes(failedMarkerId), false, 'failed marker writes never tombstone a soft-deleted Story');
 
     // A failed tombstone write keeps the hidden record and clip until startup can retry.
     const expiredId = 'local-soft-delete-expired';
     const expiredPath = `stories/${expiredId}-take.mp4`;
     const expired = { ...story, id: expiredId, media: { kind: 'file', relativePath: expiredPath },
       removedAt: new Date(Date.now() - 30 * 86400000 - 10).toISOString() };
-    fresh([expiredPath], [[backupName, JSON.stringify([expired])]], JSON.stringify({ version: 2, stories: [expired] }));
+    const expiredBackupStory = { ...expired };
+    delete expiredBackupStory.removedAt;
+    fresh([expiredPath], [[backupName, JSON.stringify({ version: 2, stories: [expiredBackupStory] })]],
+      JSON.stringify({ version: 2, stories: [expired] }));
+    files.set(removalMarkers, JSON.stringify([{ id: expiredId, removedAt: expired.removedAt }]));
     moveFaults.tombstoneWrite = true;
     const beforeTombstone = await launch();
     assert.ok(files.has(`document/${expiredPath}`), 'media remains when the tombstone write is interrupted');
@@ -1053,13 +1120,51 @@ export class Directory {
     assert.equal(beforeTombstone.localStoryRepository.getStory(expiredId, owner, story.bookshelfId), undefined,
       'an expired soft delete stays hidden while cleanup retries');
     delete moveFaults.tombstoneWrite;
+    events.length = 0;
     const afterTombstone = await launch();
     assert.equal(JSON.parse(await store.readManifest()).stories.some(row => row.id === expiredId), false);
     assert.equal(files.has(`document/${expiredPath}`), false, 'day-30 app startup purges the Story clip');
     assert.ok(store.tombstones().includes(expiredId));
     assert.ok(store.tombstones().includes(expiredPath));
+    const tombstoneCommit = events.indexOf('move:tombstones.json.tmp');
+    const mediaDelete = events.indexOf(`delete:${expiredPath.split('/').at(-1)}`);
+    const markerClear = events.lastIndexOf('move:story-removals.json.tmp');
+    assert.ok(tombstoneCommit >= 0 && tombstoneCommit < mediaDelete && mediaDelete < markerClear,
+      'purge commits tombstones, removes media, then clears the removal marker');
+    assert.equal(store.removalMarkers().some(marker => marker.id === expiredId), false);
     await assert.rejects(afterTombstone.restoreDeletedStory(expiredId, owner), /already restored, or is no longer available/,
       'restore is unavailable at day 30');
+    files.delete(manifest);
+    const afterExpiredManifestLoss = await launch();
+    const recoveredAfterDay30 = await afterExpiredManifestLoss.restoreOlderStories(story.bookshelfId);
+    assert.equal(recoveredAfterDay30.restored, 0, 'a pre-delete backup cannot resurrect a Story after day 30');
+    assert.equal(JSON.parse(await store.readManifest()).stories.some(row => row.id === expiredId), false);
+    assert.equal(afterExpiredManifestLoss.localStoryRepository.getStory(expiredId, owner, story.bookshelfId), undefined);
+    assert.equal(afterExpiredManifestLoss.localStoryRepository.listStories(story.bookshelfId, owner)
+      .some(row => row.id === expiredId), false);
+    assert.equal(files.has(`document/${expiredPath}`), false, 'day-30 purge removes media after its tombstone is durable');
+
+    const lostExpiredId = 'local-soft-delete-lost-after-day-30';
+    const lostExpiredPath = `stories/${lostExpiredId}-take.mp4`;
+    const lostExpiredStory = { ...story, id: lostExpiredId,
+      media: { kind: 'file', relativePath: lostExpiredPath } };
+    const lostExpiredAt = new Date(Date.now() - 30 * 86400000 - 10).toISOString();
+    fresh([lostExpiredPath], [[backupName, JSON.stringify({ version: 2, stories: [lostExpiredStory] })]], null);
+    files.set(removalMarkers, JSON.stringify([{ id: lostExpiredId, removedAt: lostExpiredAt }]));
+    assert.deepEqual(store.removalMarkers(), [{ id: lostExpiredId, removedAt: lostExpiredAt }], 'the expired removal marker is readable before backup recovery');
+    const beforeExpiredBackupRestore = await launch();
+    const expiredBackupRestore = await beforeExpiredBackupRestore.restoreOlderStories(story.bookshelfId);
+    assert.equal(expiredBackupRestore.restored, 0, 'an expired removal marker prevents backup restoration after manifest loss');
+    assert.equal(beforeExpiredBackupRestore.localStoryRepository.getStory(lostExpiredId, owner, story.bookshelfId), undefined);
+    assert.equal(beforeExpiredBackupRestore.localStoryRepository.listDeletedStories(owner)
+      .some(row => row.id === lostExpiredId), false);
+    assert.equal(files.has(`document/${lostExpiredPath}`), false,
+      'expired backup recovery tombstones and purges retained media after day 30');
+    assert.ok(store.tombstones().includes(lostExpiredPath),
+      'the retained media path is tombstoned before backup-recovery purge');
+    assert.equal(store.tombstones().includes(lostExpiredId), true, 'expired removal recovery tombstones the Story id');
+    assert.equal(store.removalMarkers().some(marker => marker.id === lostExpiredId), false,
+      'expired backup recovery clears the marker only after tombstone-first purge');
 
     const expiredDraftId = 'local-soft-delete-draft-expired';
     const expiredDraftPath = `stories/${expiredDraftId}-take.mp4`;
@@ -1068,6 +1173,7 @@ export class Directory {
       removedAt: new Date(Date.now() - 86400000).toISOString(),
       media: { kind: 'file', relativePath: expiredDraftPath } };
     fresh([expiredDraftPath], [], JSON.stringify({ version: 2, stories: [expiredDraft] }));
+    files.set(removalMarkers, JSON.stringify([{ id: expiredDraftId, removedAt: expiredDraft.removedAt }]));
     await launch();
     assert.equal(JSON.parse(await store.readManifest()).stories.some(row => row.id === expiredDraftId), false,
       'a removed draft purges at its earlier 14-day draft expiry');

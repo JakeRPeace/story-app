@@ -5,7 +5,7 @@ public class StoryMediaBackupModule: Module {
   public func definition() -> ModuleDefinition {
     Name("StoryMediaBackup")
     Function("apply") { () throws -> [[String: Any]] in
-      return try self.mediaFiles().map { file in
+      return try self.excludedFiles().map { file in
         var url = file
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
@@ -14,7 +14,7 @@ public class StoryMediaBackupModule: Module {
       }
     }
     Function("status") { () throws -> [[String: Any]] in
-      return try self.mediaFiles().map { try self.readback($0) }
+      return try self.excludedFiles().map { try self.readback($0) }
     }
     Function("applySource") { (uri: String) throws -> [String: Any] in
       guard let source = URL(string: uri), source.isFileURL else { throw NSError(domain: "StoryMediaBackup", code: 2) }
@@ -38,9 +38,12 @@ public class StoryMediaBackupModule: Module {
     }
   }
 
-  // The shared stories directory also contains recovery manifests. Exclude only
-  // media files, never Documents, the directory, manifests, or unrelated data.
-  // JS invokes apply on every store load and after every media promotion.
+  // Exclude media and removal-authority files, never Documents, the directory,
+  // manifests, or unrelated data. JS applies these exclusions after marker writes.
+  private func excludedFiles() throws -> [URL] {
+    return try mediaFiles() + removalMarkerFiles()
+  }
+
   private func mediaFiles() throws -> [URL] {
     let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
                                                appropriateFor: nil, create: false)
@@ -56,6 +59,23 @@ public class StoryMediaBackupModule: Module {
         guard name.range(of: "^[a-z0-9-]+\\.mp4(\\.tmp)?$", options: .regularExpression) != nil else { return false }
         let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         return values.isRegularFile == true && values.isSymbolicLink != true
+      }
+  }
+
+  private func removalMarkerFiles() throws -> [URL] {
+    let documents = try FileManager.default.url(for: .documentDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: false)
+    let root = documents.appendingPathComponent("stories", isDirectory: true)
+    guard FileManager.default.fileExists(atPath: root.path) else { return [] }
+    guard root.resolvingSymlinksInPath().standardizedFileURL == documents.resolvingSymlinksInPath().appendingPathComponent("stories", isDirectory: true).standardizedFileURL else {
+      throw NSError(domain: "StoryMediaBackup", code: 1)
+    }
+    return try FileManager.default.contentsOfDirectory(at: root,
+      includingPropertiesForKeys: [.isRegularFileKey, .isSymbolicLinkKey], options: []).filter { url in
+        guard url.lastPathComponent.hasPrefix("story-removals.json") else { return false }
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        return values.isRegularFile == true && values.isSymbolicLink != true &&
+          url.resolvingSymlinksInPath().standardizedFileURL == url.standardizedFileURL
       }
   }
 

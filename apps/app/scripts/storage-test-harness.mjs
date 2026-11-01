@@ -99,7 +99,8 @@ class Disk {
   checkedReplacement(path, replacement) {
     const before = this.data.get(path);
     // Every manifest/backup overwrite must have a read-back AND parsed stage.
-    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) || path.includes('pending-story-removals.bad-');
+    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) ||
+      path.includes('pending-story-removals.bad-') || path.includes('story-removals');
     if (before !== undefined && document && replacement !== undefined) {
       const staged = [...this.data].some(([other, text]) => other !== path && text === replacement && this.verified.get(other) === text);
       if (!staged) this.violations.push(`I1: ${path} overwritten without a verified stage`);

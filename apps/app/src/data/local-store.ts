@@ -1,8 +1,8 @@
 import { File, Directory, Paths, FileMode } from 'expo-file-system';
-import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStringListJson, validCameraCacheFileName, validManifestRecord, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval } from './local-manifest-core';
+import { backupCovers, backupWithoutStoryContent, capTombstones, checkProtection, fileReferences, inspectPendingStoryRemovals, pruneTombstones, rebuildTombstones, validateBackupJson, validateManifestJson, validateStoryRemovalMarkersJson, validateStringListJson, validCameraCacheFileName, validManifestRecord, validPendingTake, type PendingTake, type ProtectionList, type StoryRemoval, type StoryRemovalMarker } from './local-manifest-core';
 
 import { hashMediaAsync, validSha256 } from './media-sha256';
-import { applyStoryBackupExclusion, storyBackupExclusionStatus } from './story-backup-exclusion';
+import { applyStoryBackupExclusion, applyStoryRemovalBackupExclusion, storyBackupExclusionStatus } from './story-backup-exclusion';
 
 const directory = () => new Directory(Paths.document, 'stories');
 const clip = (path: string) =>
@@ -179,6 +179,7 @@ async function writeVerified(file: File, json: string, validate: (json: string) 
     if (!file.name.startsWith('manifest.') && file.name !== 'pending-take.json') retained = aside;
   }
   temporary.write(json);
+  if (file.name === 'story-removals.json') applyStoryRemovalBackupExclusion();
   await replaceWithVerified(temporary, file, json, validate, message);
   if (retained?.exists) retained.delete();
 }
@@ -309,9 +310,9 @@ function pendingProtectionLists(): ProtectionList[] {
   if (!listExists('protection-needs-check')) return [];
   try {
     const names = readList('protection-needs-check');
-    if (Array.isArray(names) && names.length && names.every((name) => name === 'protected-clips' || name === 'tombstones')) return names;
+    if (Array.isArray(names) && names.length && names.every((name) => name === 'protected-clips' || name === 'tombstones' || name === 'story-removals')) return names;
   } catch { /* An unreadable marker requires both lists to be repaired. */ }
-  return ['protected-clips', 'tombstones'];
+  return ['protected-clips', 'tombstones', 'story-removals'];
 }
 
 function readList(name: string): string[] | null {
@@ -329,6 +330,25 @@ function readList(name: string): string[] | null {
     for (const value of stored) values.add(value);
   }
   return readable ? [...values] : null;
+}
+
+function removalMarkerCandidates() {
+  const candidates = [new File(directory(), 'story-removals.json'), new File(directory(), 'story-removals.json.tmp'),
+    ...quarantinedFiles('story-removals')];
+  const markers: StoryRemovalMarker[] = [];
+  let invalid = false, invalidMain = false, invalidTemporary = false;
+  for (const file of candidates) {
+    if (!file.exists) continue;
+    try {
+      const values: unknown = JSON.parse(file.textSync());
+      validateStoryRemovalMarkersJson(JSON.stringify(values));
+      markers.push(...values as StoryRemovalMarker[]);
+    } catch {
+      if (file.name.includes('.tmp')) invalidTemporary = true;
+      else { invalid = true; invalidMain = true; }
+    }
+  }
+  return { markers, invalid, invalidMain, invalidTemporary };
 }
 
 async function writeList(name: string, values: string[]) {
@@ -709,11 +729,11 @@ export const localStore = {
 
   needsCheck(): boolean {
     return manifestNeedsCheck || backupMigrationNeedsCheck || backupMigrationCheckFile().exists || listExists('protection-needs-check') ||
-      unreadableLists.has('protected-clips') || unreadableLists.has('tombstones');
+      unreadableLists.has('protected-clips') || unreadableLists.has('tombstones') || unreadableLists.has('story-removals');
   },
 
   unreadableProtectionLists(): ProtectionList[] {
-    return [...unreadableLists].filter((name): name is ProtectionList => name === 'protected-clips' || name === 'tombstones');
+    return [...unreadableLists].filter((name): name is ProtectionList => name === 'protected-clips' || name === 'tombstones' || name === 'story-removals');
   },
 
   async quarantineProtection(names: ProtectionList[]): Promise<void> {
@@ -738,20 +758,37 @@ export const localStore = {
   async repairProtection(current: unknown[]): Promise<void> {
     await this.migrateBackups(true);
     const referenced = fileReferences(current);
-    const pending = [...pendingProtectionLists(), ...[...unreadableLists].filter((name): name is ProtectionList => name === 'tombstones' || name === 'protected-clips')];
+    const markerHealth = removalMarkerCandidates();
+    const pending = [...pendingProtectionLists(), ...[...unreadableLists].filter((name): name is ProtectionList => name === 'tombstones' || name === 'protected-clips' || name === 'story-removals')];
     // Retain the current skip list too, so a failed repair can be retried.
-    await this.quarantineProtection([...new Set<ProtectionList>([...pending, 'tombstones'])]);
+    await this.quarantineProtection([...new Set<ProtectionList>([...pending, 'tombstones', 'story-removals'])]);
     await this.writeProtectedClips(this.listClipPaths().filter((path) => !referenced.has(path)));
     const quarantined = quarantinedFiles('tombstones').map((file) => {
       try { return { json: file.textSync() }; } catch { return { json: '' }; }
     });
-    await this.writeTombstones(rebuildTombstones(current, this.tombstones(), quarantined, await this.listCorruptBackups(true)), false, current);
+    const backups = await this.listCorruptBackups(true);
+    const rebuiltTombstones = rebuildTombstones(current, this.tombstones(), quarantined, backups);
+    await this.writeTombstones(rebuiltTombstones, false, current);
+    const rebuiltMarkers = new Map<string, StoryRemovalMarker>();
+    const currentMarkers = current.flatMap(record => {
+      const item = record as { id?: unknown; removedAt?: unknown } | null;
+      if (typeof item?.id !== 'string') return [];
+      if (typeof item.removedAt === 'string') return [{ id: item.id, removedAt: item.removedAt }];
+      return markerHealth.invalidMain ? [{ id: item.id, removedAt: new Date().toISOString() }] : [];
+    });
+    for (const marker of [...markerHealth.markers, ...currentMarkers]) {
+      const prior = rebuiltMarkers.get(marker.id);
+      if (!prior || Date.parse(marker.removedAt) > Date.parse(prior.removedAt)) rebuiltMarkers.set(marker.id, marker);
+    }
+    await this.writeRemovalMarkers([...rebuiltMarkers.values()]);
     this.tombstones();
     const protectedPaths = new Set(this.protectedClipPaths());
     if (this.listClipPaths().some((path) => !referenced.has(path) && !protectedPaths.has(path))) throw new Error('Clip protection verification failed');
-    for (const name of ['tombstones', 'protected-clips'] as const) for (const file of quarantinedFiles(name)) file.delete();
+    for (const name of ['tombstones', 'protected-clips', 'story-removals'] as const) for (const file of quarantinedFiles(name)) file.delete();
     unreadableLists.delete('tombstones');
     unreadableLists.delete('protected-clips');
+    unreadableLists.delete('story-removals');
+    this.removalMarkers();
     for (const name of ['protection-needs-check.json.tmp', 'protection-needs-check.json']) {
       const marker = new File(directory(), name);
       if (marker.exists) marker.delete();
@@ -813,6 +850,51 @@ export const localStore = {
     const values = readList('tombstones');
     if (!values && ['tombstones.json', 'tombstones.json.tmp'].some((name) => new File(directory(), name).exists)) throw new Error('Invalid tombstones');
     return values ?? [];
+  },
+
+  removalMarkers(): StoryRemovalMarker[] {
+    unreadableLists.delete('story-removals');
+    const result = removalMarkerCandidates();
+    if (result.invalid) unreadableLists.add('story-removals');
+    if (result.invalid) throw new Error('Invalid Story removal markers');
+    const newest = new Map<string, StoryRemovalMarker>();
+    for (const marker of result.markers) {
+      const previous = newest.get(marker.id);
+      if (!previous || Date.parse(marker.removedAt) > Date.parse(previous.removedAt)) newest.set(marker.id, marker);
+    }
+    return [...newest.values()];
+  },
+
+  async writeRemovalMarkers(markers: StoryRemovalMarker[]): Promise<void> {
+    const newest = new Map<string, StoryRemovalMarker>();
+    for (const marker of markers) {
+      validateStoryRemovalMarkersJson(JSON.stringify([marker]));
+      const previous = newest.get(marker.id);
+      if (!previous || Date.parse(marker.removedAt) > Date.parse(previous.removedAt)) {
+        newest.set(marker.id, { id: marker.id, removedAt: new Date(marker.removedAt).toISOString() });
+      }
+    }
+    const file = new File(directory(), 'story-removals.json');
+    applyStoryRemovalBackupExclusion();
+    await writeVerified(file, JSON.stringify([...newest.values()]), validateStoryRemovalMarkersJson, 'Story removal marker verification failed');
+    for (const quarantined of quarantinedFiles('story-removals')) if (quarantined.exists) quarantined.delete();
+    applyStoryRemovalBackupExclusion();
+  },
+
+  async addRemovalMarker(marker: StoryRemovalMarker): Promise<void> {
+    const current = this.removalMarkers();
+    const previous = current.find((entry) => entry.id === marker.id);
+    try {
+      await this.writeRemovalMarkers([...current.filter((entry) => entry.id !== marker.id),
+        previous && Date.parse(previous.removedAt) > Date.parse(marker.removedAt) ? previous : marker]);
+    } catch (error) {
+      try { if (this.removalMarkers().some((entry) => entry.id === marker.id)) return; } catch { /* Fail closed. */ }
+      throw error;
+    }
+  },
+
+  async clearRemovalMarker(id: string): Promise<void> {
+    await this.writeRemovalMarkers(this.removalMarkers().filter((marker) => marker.id !== id));
   },
 
   async writeTombstones(values: string[], prune = false, current: unknown[] = []): Promise<void> {

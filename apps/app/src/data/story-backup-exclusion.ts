@@ -17,6 +17,14 @@ export function applyStoryBackupExclusion(sourceUri?: string): void {
   } catch { lastApplySucceeded = false; }
 }
 
+/** The marker is recovery authority and must never be copied into device backups. */
+export function applyStoryRemovalBackupExclusion(): void {
+  try {
+    const result = native?.apply();
+    lastApplySucceeded = !!result && result.every(file => file.excluded);
+  } catch { lastApplySucceeded = false; }
+}
+
 /** Development-build read-back seam. IDs/paths must not be sent to telemetry. */
 export function storyBackupExclusionStatus() {
   try {
