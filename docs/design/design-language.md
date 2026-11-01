@@ -96,7 +96,7 @@ Use these exact strings where those screens appear:
 | Upload interruption | “Keep the app open while we add your Story.” Do not use “You can close the app. We'll notify you when it's ready.” in MVP. |
 | Upload failure | “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again” (target design, **deferred from MVP** (DRIFT-08); as built, the review screen shows “Your Story is still here. Please try again.” and the add action retries; PRD §9.15) |
 | Story Player | “Up Next” / “Play Next Story” / “Back to Bookshelf” / “The End ❤️” / “Watch Again” |
-| Playback failure | “We couldn't play this Story right now.” / “Check your connection and try again.” / “Try Again” |
+| Playback failure | “We couldn’t play this Story right now.” / “Check your connection and try again.” / “Try Again”. When the Story has no clip yet: “We couldn’t play this Story right now.” / “This Story may still be getting ready. Try again in a moment.” / “Try Again” |
 | Story attribution | “Read by [Reader name]”; when the name is unavailable, use “Read by someone special.” |
 
 The A-06 line “Keep the app open while we add your Story.” is the honest MVP upload instruction. No copy may claim that a recording will survive force-quit before it is durable or that background upload will finish after the app closes.
