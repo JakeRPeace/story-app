@@ -402,7 +402,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
     const client = await getSupabaseClient();
     const { data, error } = await client.rpc('list_my_story_deletions');
-    if (error || !Array.isArray(data)) throw new Error('We couldn’t load recently deleted Stories.');
+    if (error || !Array.isArray(data)) throw new Error('We couldn’t load Recently Deleted Stories.');
     return data.flatMap((row: unknown) => {
       if (!row || typeof row !== 'object') return [];
       const value = row as Record<string, unknown>;

@@ -38,6 +38,7 @@ export function LibraryScreen() {
   const [restoringId, setRestoringId] = useState<string>();
   const deletedStories = deletedStoriesState.viewerId === viewer?.id ? deletedStoriesState.rows : [];
   const deletedError = deletedErrorState.viewerId === viewer?.id ? deletedErrorState.message : '';
+  const deletedLoaded = !!viewer && (deletedStoriesState.viewerId === viewer.id || deletedErrorState.viewerId === viewer.id);
   const refreshDeletedStories = useCallback(async (preserveError = false) => {
     const request = ++deletedRequest.current;
     if (!viewer) return;
@@ -50,7 +51,7 @@ export function LibraryScreen() {
         setDeletedNow(Date.now());
       }
     } catch {
-      if (deletedRequest.current === request) setDeletedErrorState({ viewerId: viewer.id, message: 'We couldn’t load recently deleted Stories.' });
+      if (deletedRequest.current === request) setDeletedErrorState({ viewerId: viewer.id, message: 'We couldn’t load Recently Deleted Stories.' });
     } finally {
       if (deletedRequest.current === request) setDeletedLoading(false);
     }
@@ -73,7 +74,13 @@ export function LibraryScreen() {
       await repository.restoreDeletedStory(story.id, viewer);
       await refreshDeletedStories();
     } catch (error) {
-      setDeletedErrorState({ viewerId: viewer.id, message: error instanceof Error ? error.message : 'We couldn’t restore this Story. Try again.' });
+      const unavailable = error instanceof Error && (
+        error.message === 'Story unavailable' ||
+        error.message === 'This Story was already restored, or is no longer available.'
+      );
+      setDeletedErrorState({ viewerId: viewer.id, message: unavailable
+        ? 'This Story was already restored, or is no longer available.'
+        : 'We couldn’t restore this Story. Try again.' });
       // 42501 means it may have been restored or claimed while this list was open.
       await refreshDeletedStories(true);
     } finally {
@@ -176,9 +183,12 @@ export function LibraryScreen() {
                 variant="onMediaPrimary"
               />
             )}
-            {viewer && (deletedStories.length > 0 || deletedError !== '') && (
+            {viewer && (deletedLoading || !deletedLoaded || deletedStories.length > 0 || deletedError !== '') && (
               <View style={styles.list}>
-                <ThemedText type="subtitle" accessibilityRole="header">Recently deleted</ThemedText>
+                <ThemedText type="subtitle" accessibilityRole="header">Recently Deleted</ThemedText>
+                {(deletedLoading || !deletedLoaded) && (
+                  <ThemedText testID="library-recently-deleted-loading">Loading…</ThemedText>
+                )}
                 {deletedError ? (
                   <View style={styles.deletedError}>
                     <ThemedText>{deletedError}</ThemedText>

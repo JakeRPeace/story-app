@@ -15,7 +15,7 @@ import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/con
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
-import { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf, type StorySummary } from '@/data/story-repository';
+import { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf, displayStoryTitle, type StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
@@ -47,7 +47,8 @@ export default function StoryPlayerScreen() {
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const { session, provider: authProvider, status: authStatus } = useAuth();
+  const [storyRetryBusy, setStoryRetryBusy] = useState(false);
+  const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
   const libraryViewer = resolveStoryViewer(session);
   const bookshelves = libraryViewer ? repository.listBookshelves(libraryViewer) : [];
   const bookshelf = libraryViewer && id
@@ -57,10 +58,19 @@ export default function StoryPlayerScreen() {
     : undefined;
   const viewer = resolveStoryViewer(session, bookshelf?.id);
   const story = id && viewer && bookshelf ? repository.getStory(id, viewer, bookshelf.id) : undefined;
+  const storyDisplayTitle = story ? displayStoryTitle(story.title) : '';
+  const isStoryCreator = story && viewer ? canDeleteStory(story, viewer) : false;
   const nextStory =
     story && bookshelf && viewer
       ? repository.getNextStory(bookshelf.id, story.id, viewer)
       : undefined;
+
+  const retryStoryLoad = async () => {
+    if (storyRetryBusy) return;
+    setStoryRetryBusy(true);
+    try { await retryLoad(); }
+    finally { setStoryRetryBusy(false); }
+  };
 
   const removeStory = async () => {
     if (!story || !viewer || !bookshelf) return;
@@ -120,7 +130,7 @@ export default function StoryPlayerScreen() {
                       : 'This Story was deleted from this device.'}
                 </ThemedText>
                 {hostedDeletion && <PlayerButton
-                  label={removeBusy ? 'Restoring…' : viewer?.role === 'parent' ? 'Restore to Bookshelf' : 'Restore Story'}
+                  label={removeBusy ? 'Restoring…' : 'Restore to Bookshelf'}
                   testID="restore-removed-story"
                   disabled={removeBusy || !bookshelf}
                   onPress={() => void restoreRemovedStory()}
@@ -128,18 +138,23 @@ export default function StoryPlayerScreen() {
                 {removeError && <ThemedText>This Story is no longer available to restore.</ThemedText>}
                 {bookshelf && <PlayerLinkButton href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} label="Back to Bookshelf" />}
               </View>
-            ) : loadError && (
+            ) : authLoadError ? (
+              <View style={styles.meta}>
+                <ThemedText>We couldn’t load your account.</ThemedText>
+                <PlayerButton label="Try Again" testID="retry-account-access" onPress={() => { void refresh().catch(() => {}); }} />
+              </View>
+            ) : loadError ? (
               <View style={styles.meta}>
                 <ThemedText>We couldn’t open your saved Stories.</ThemedText>
-                <PlayerButton label="Try Again" testID="retry-load" onPress={() => void retryLoad()} />
+                <PlayerButton label={storyRetryBusy ? 'Trying Again…' : 'Try Again'} testID="retry-load" disabled={storyRetryBusy} onPress={() => void retryStoryLoad()} />
               </View>
-            )}
-            {!removedStory && !loadError && (!story && (!hydrated || (authProvider !== 'local' && authStatus === 'loading')) ? (
+            ) : null}
+            {!removedStory && !authLoadError && !loadError && (!story && (!hydrated || (authProvider !== 'local' && authStatus === 'loading')) ? (
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
                   <View style={styles.player}>
-                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} showNote={false} isReloading={!hydrated} onRetryLoad={() => void retryLoad()} />
+                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} showNote={false} isReloading={storyRetryBusy} onRetryLoad={() => void retryStoryLoad()} />
                 </View>
                 <View style={[styles.meta, styles.details]}>
                   <ThemedText type="subtitle" accessibilityRole="header">
@@ -179,10 +194,10 @@ export default function StoryPlayerScreen() {
                       ? (
                         <>
                           <PlayerButton
-                            label={removeBusy ? 'Deleting…' : canDeleteStory(story, viewer) ? 'Delete Story' : 'Remove from this Bookshelf'}
+                            label={removeBusy ? isStoryCreator ? 'Deleting…' : 'Removing…' : isStoryCreator ? 'Delete Story' : 'Remove from this Bookshelf'}
                             variant="destructive"
                             testID="remove-story"
-                            accessibilityLabel={canDeleteStory(story, viewer) ? 'Delete Story' : 'Remove from this Bookshelf'}
+                            accessibilityLabel={isStoryCreator ? `Delete ${storyDisplayTitle}` : 'Remove from this Bookshelf'}
                             disabled={removeBusy}
                             onPress={() => {
                               if (canDeleteStory(story, viewer)) setConfirmingDelete(true);
@@ -191,7 +206,7 @@ export default function StoryPlayerScreen() {
                           />
                           {confirmingDelete && canDeleteStory(story, viewer) && (
                             <View style={styles.deleteConfirmation}>
-                              <ThemedText type="subtitle" accessibilityRole="header">Delete this Story?</ThemedText>
+                              <ThemedText type="subtitle" accessibilityRole="header">{`Delete “${storyDisplayTitle}”?`}</ThemedText>
                               <ThemedText>It will be deleted from every Bookshelf, for everyone. You can restore it for 30 days.</ThemedText>
                               <PlayerButton
                                 label="Delete Story"
@@ -208,7 +223,9 @@ export default function StoryPlayerScreen() {
                               />
                             </View>
                           )}
-                          {removeError && <ThemedText>We couldn’t remove this Story. Please try again.</ThemedText>}
+                          {removeError && <ThemedText>{isStoryCreator
+                            ? 'We couldn’t delete this Story. Try again.'
+                            : 'We couldn’t remove this Story. Try again.'}</ThemedText>}
                         </>
                       )
                       : null
