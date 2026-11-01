@@ -9,7 +9,9 @@
     (failed sign-out shows "We couldn’t sign you out. Try again."); Invite prefill cleared on unmount and on a different
     user's `SIGNED_IN`.
   - Freya: app-start cleanup removes expired or invalid invites on web and native; fresh invites survive only when Readers is on.
-  - Delete for Story owners: deferred to ship with Restore after Freya signs off on an RLS migration (the creator can delete or restore whatever their role, plus a SQL test).
+  - Freya: Delete + 30-day Restore in 0016 for creators of any role, with day-30 claim/requeue guards, a minimal list RPC, ids-only 90-day audit, and local soft delete plus app-start purge.
+  - Garnet: retry buttons read “Try Again”; the days 11–13 expiry banner hides the duplicate draft row. Beatrix: UUID precheck, Bookshelf auth retry, and error states no longer show not-found.
+  - Freya: `switchAccount` clears the pending invitation before auth-client loading and sign-out.
   - Beatrix: stale Readers list responses ignored (keyed by Bookshelf id + request version); flag-off skips the Bookshelf
     load; signed-in unknown Bookshelf and malformed Story id (22P02) show not-found; no-clip card gets "Try Again"
     (`story-player-no-clip-retry`) that reloads.
@@ -17,11 +19,9 @@
     pattern documented in `apps/app/AGENTS.md`; real `ReaderActionButton` render tests incl. Declined/Removed rows.
   - Garnet: curly ’ in not-found/error copy and story summary; Invite a Reader sublines in PRD terms; draft expiry banner
     (days 11–13) with "Finish Story" and draft row "Deleted in {n} days" / "Deleted tomorrow".
-- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `deno check`, `pnpm run test:sweep`. Synthetic data only; nothing run
-  against hosted Supabase; dist/ untouched. No device or simulator run.
-- **Remaining:** 30-day Restore list + local-mode Restore and owner permanent Delete (schema/retention questions, see PR);
-  Eiko S1, DRIFT-14 Parent notification, recorder orientation lock, Record Again; several new tests are source-wiring
-  assertions rather than mounted renders.
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `deno check`, `pnpm run test:sweep`. Docker RLS suite: all 12 suites pass locally.
+  Synthetic data only; nothing run against hosted Supabase; dist/ untouched. No device or simulator run.
+- **Remaining:** Eiko S1, DRIFT-14 Parent notification, recorder orientation lock, Record Again.
 
 ## Reader invitations: follow-ups from #75 — draft PR #77
 
