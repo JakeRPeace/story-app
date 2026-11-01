@@ -43,6 +43,7 @@
   },
   "devDependencies": {
     "@expo/ngrok": "^4.1.0",
+    "@playwright/test": "1.64.1",
     "@types/react": "~19.2.2",
     "eslint": "^9.39.5",
     "eslint-config-expo": "~57.0.2",
@@ -63,7 +64,10 @@
     "test:recipients": "node scripts/test-recipient-flow.mjs",
     "test:integrity": "node scripts/test-media-integrity.mjs",
     "check:backup-exclusion": "node scripts/test-story-backup-exclusion.mjs",
-    "test:recording-reliability": "STORY_STORAGE_ONLY=1 node scripts/test-local-manifest.mjs && node scripts/test-media-integrity.mjs && node scripts/test-story-backup-exclusion.mjs && node scripts/test-story-notes.mjs && node scripts/test-take-lifecycle.mjs && node scripts/test-storage-crash.mjs"
+    "test:recording-reliability": "STORY_STORAGE_ONLY=1 node scripts/test-local-manifest.mjs && node scripts/test-media-integrity.mjs && node scripts/test-story-backup-exclusion.mjs && node scripts/test-story-notes.mjs && node scripts/test-take-lifecycle.mjs && node scripts/test-storage-crash.mjs",
+    "e2e:build": "node e2e/scripts/build-web.mjs",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts",
+    "test:e2e:report": "playwright show-report playwright-report"
   },
   "private": true
 }
