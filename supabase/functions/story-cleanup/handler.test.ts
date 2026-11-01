@@ -659,6 +659,9 @@ Deno.test('Sweep reports abandoned rows and retained-row purge count', async () 
     'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
   }));
   assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 0, abandoned: 2, purged: 3 });
+  const purgeCall = state.calls.find(({ url }) => url.pathname.endsWith('/purge_story_deletions'));
+  assert(purgeCall, 'the sweep calls purge_story_deletions');
+  assertEquals(JSON.parse(purgeCall.body ?? '{}'), { older_than: '720 hours' });
   assertEquals(log.filter((message) => message.includes('abandoned deletion=')), [
     '[story-cleanup] abandoned deletion=' + deletionId,
     '[story-cleanup] abandoned deletion=' + anotherDeletionId,

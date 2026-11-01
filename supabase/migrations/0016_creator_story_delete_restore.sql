@@ -169,7 +169,14 @@ create or replace function public.list_my_story_deletions()
 returns table (story_id uuid, title text, requested_at timestamptz, restore_until timestamptz)
 language sql stable security definer set search_path = '' as $$
   select s.id,
-    coalesce(nullif(pg_catalog.btrim(s.title), ''), nullif(pg_catalog.btrim(s.book_title), ''), 'Untitled Story')::text,
+    coalesce(
+      nullif(pg_catalog.btrim(pg_catalog.left(
+        pg_catalog.btrim(pg_catalog.regexp_replace(s.title, '[[:cntrl:][:space:]]+', ' ', 'g')), 60
+      )), ''),
+      case when s.story_type = 'personal' then nullif(pg_catalog.btrim(s.prompt), '')
+        else nullif(pg_catalog.btrim(s.book_title), '') end,
+      'Untitled Story'
+    )::text,
     d.requested_at,
     d.requested_at + interval '720 hours'
   from public.story_deletions d

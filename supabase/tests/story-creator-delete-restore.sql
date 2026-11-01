@@ -43,7 +43,9 @@ VALUES
   ('20000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000001', 'personal', 'Requested By Guard Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000110/0000.mp4']),
   ('20000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000001', 'book-reading', '   ', '  The Test Book  ', null, null),
   ('20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'book-reading', '  ', '   ', null, null),
-  ('20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'book-reading', '  The Test Story  ', '  Other Book  ', null, null)
+  ('20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'book-reading', '  The   Test Story  ', '  Other Book  ', null, null),
+  ('20000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000001', 'personal', '  ', null, '  A personal   prompt  ', null),
+  ('20000000-0000-4000-8000-000000000115', '00000000-0000-4000-8000-000000000001', 'personal', '  ', '  Ignored Book Title  ', '   ', null)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.story_bookshelves (story_id, bookshelf_id)
@@ -99,13 +101,16 @@ INSERT INTO public.story_deletions (id, story_id, requested_by, reason, status, 
 VALUES
   ('30000000-0000-4000-8000-000000000208', '20000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
   ('30000000-0000-4000-8000-000000000209', '20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
-  ('30000000-0000-4000-8000-000000000212', '20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours');
+  ('30000000-0000-4000-8000-000000000212', '20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000213', '20000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000214', '20000000-0000-4000-8000-000000000115', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
 DO $$
 DECLARE rows_found integer; fields text[]; book_title text; untitled text; trimmed_title text;
+  personal_prompt text; personal_untitled text;
 BEGIN
   SELECT count(*) INTO rows_found FROM public.list_my_story_deletions()
     WHERE story_id = '20000000-0000-4000-8000-000000000101';
@@ -124,8 +129,14 @@ BEGIN
     WHERE story_id = '20000000-0000-4000-8000-000000000112';
   SELECT title INTO trimmed_title FROM public.list_my_story_deletions()
     WHERE story_id = '20000000-0000-4000-8000-000000000113';
-  IF book_title <> 'The Test Book' OR untitled <> 'Untitled Story' OR trimmed_title <> 'The Test Story' THEN
-    RAISE EXCEPTION 'Deleted Story titles must prefer trimmed title, then trimmed Book title, then Untitled Story';
+  SELECT title INTO personal_prompt FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000114';
+  SELECT title INTO personal_untitled FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000115';
+  IF book_title <> 'The Test Book' OR untitled <> 'Untitled Story'
+     OR trimmed_title <> 'The Test Story' OR personal_prompt <> 'A personal   prompt'
+     OR personal_untitled <> 'Untitled Story' THEN
+    RAISE EXCEPTION 'Deleted Story titles must normalize stored titles and use the matching Story-type fallback';
   END IF;
   PERFORM public.restore_story_deletion('20000000-0000-4000-8000-000000000101');
   BEGIN

@@ -519,7 +519,7 @@ export function createStoryCleanupHandler(
           else pending += 1;
         }
         abandoned += await abandonExhausted();
-        const purgedResult = await rpc('purge_story_deletions', { older_than: '30 days' });
+        const purgedResult = await rpc('purge_story_deletions', { older_than: '720 hours' });
         if (typeof purgedResult !== 'number' && typeof purgedResult !== 'string') {
           throw new CleanupFailure('database_invalid');
         }
