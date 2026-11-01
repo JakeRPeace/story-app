@@ -97,12 +97,12 @@ Next planned work (unblocking most first):
    required.
 3. Reader invitations/management (10) and the PR #75 hardening are on master.
    Complete the five gates above before real recipients. Persist
-   Book/Personal Story selection (11), then finish remaining sharing and
-   deletion/recovery journeys (12), including durable local undo. Open
-   Library search, Recently Deleted, and Parent notifications are deferred
-   from MVP under DRIFT-13 (Jake, 2026-10-31, as relayed by Cid; pending
-   Jake's merge of PR A) and stay as later targets; see
-   [decisions](decisions.md).
+   Book/Personal Story selection (11), then finish the remaining sharing and
+   deletion/recovery work (12). Recently Deleted is built in PR #79, per
+   Freya’s design: Your Library lists creator-deleted Stories with title, days
+   remaining, and Restore; Parent removal restore stays on the Story page.
+   Library search and Parent notifications remain deferred from MVP under
+   DRIFT-13; see [decisions](decisions.md).
 4. Rehearse production runbooks, backup/restore and privacy operations, and
    complete real-data approvals (13) before opening any production gate.
 
