@@ -1,42 +1,42 @@
 # Web UI behavior row mapping
 
-This is the planned final-suite map for the 131 rows in the read-only [behavior test spec](/workspace/story-app-docs/behavior-test-spec.md), in source order. Rows implemented in this scaffold pass are marked in Notes; other planned tests remain unwritten. Each row has exactly one of the six allowed statuses.
+This is the final-suite map for the 131 rows in the read-only [behavior test spec](/workspace/story-app-docs/behavior-test-spec.md), in source order. Each row has exactly one of the six allowed statuses. Pass 1 implemented the first callback and library checks; Pass 2a adds the DB and invitation coverage listed below.
 
 | Row | Spec category (from Web test) | Spec file | Test title(s) | Status | Notes |
 | --- | --- | --- | --- | --- | --- |
-| DB-01 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-01: hosted callback hides family details before acceptance | automated | Implemented in this pass. |
-| DB-02 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-02: acceptance opens the invited Reader's Bookshelf | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-03 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-03: invitation acceptance requires the invited confirmed email | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-04 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-04: declining leaves the invited account without access | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-05 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-05: expired invitation displays recovery instructions | automated | Implemented in this pass. |
-| DB-06 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: duplicate invitation copy matches the current response | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; active duplicate response differs from PRD wording. |
-| DB-07 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-07: legacy invitation cannot be resent | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-08 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-08: invitation fragment is removed from the callback URL and history; DB-08: query token is ignored and stripped | automated | Implemented in this pass. |
-| DB-09 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-09: invitation token stays out of logs and unrelated requests | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-10 | clock | e2e/callback.spec.ts | DB-10: pending invitation lasts one hour across tabs and reloads | clock | (planned) Use page.clock before first navigation and deterministic mock dates. |
-| DB-11 | Playwright web (hosted mock) | e2e/session.spec.ts | DB-11: Supabase sign-out clears a pending invitation | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-12 | Playwright web (hosted mock) | e2e/session.spec.ts | DB-12: sign-out keeps the remote Bookshelf view hidden on Back | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-13 | Playwright web (flag variants) | e2e/readers-flag.spec.ts | DB-13: Readers availability follows the feature flag and provider | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-14 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-14: invitee receives only selected Bookshelves | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-15 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-15: accepted Reader sees the ready message after server acceptance | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-16 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-16: Parent can cancel a pending invitation inline | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-17 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-17: resending issues a replacement invitation token | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-17a | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-17a: old invitation link stops working after resend | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-18 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-18: expired, declined, and removed rows prefill a new invitation | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-19 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-19: Parent can keep or remove an active Reader | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-20 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-20: re-inviting a removed Reader restores earlier Stories | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-21 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-21: Readers empty state and subline follow the app copy | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; Readers subline/empty-state copy differs from PRD. |
-| DB-22 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-22: active Reader row offers direct story and removal actions | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-23 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; invite heading differs from PRD. |
-| DB-24 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-24: current Bookshelf starts selected and none selected blocks sending | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-25 | clock | e2e/readers-invite.spec.ts | DB-25: new invitation shows a deterministic seven-day expiry date | clock | (planned) Use page.clock before first navigation and deterministic mock dates. |
-| DB-26 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-26: invitee confirms before declining | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-27 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-27: wrong signed-in email cannot accept the invitation | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-28 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-28: signed-out invitee can request a sign-in link | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-29 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-29: non-Parent cannot manage Bookshelf Readers | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-30 | Playwright web (local) | e2e/readers-flag.spec.ts | DB-30: local mode explains that Readers require the hosted preview | automated | (planned) Add the tagged test in the listed spec file. |
-| DB-31 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-31: self-invite error is shown from the mock response | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; self-invite response copy is undocumented (DRIFT-17). |
-| DB-32 | web-limited | e2e/readers-invite.spec.ts | DB-32: synthetic send payload contains the expected subject and expiry copy | web-limited | (planned) Assert the mock-captured email payload; never send email or use a real inbox. |
+| DB-01 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-01: hosted callback hides family details before acceptance | automated | Implemented in Pass 1. |
+| DB-02 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-02: accepted Reader opens the invited Bookshelf | automated | Checks server acceptance, the ready message, and the opened Bookshelf. |
+| DB-03 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-03: an unconfirmed invited email cannot accept | automated | Unconfirmed synthetic account is rejected; DB-02 covers the confirmed invitee. |
+| DB-04 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-04: invitee confirms before declining and receives no Bookshelf access | automated | Also covers DB-26 and INV-10. |
+| DB-05 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-05: expired invitation displays recovery instructions | automated | Implemented in Pass 1; the recovery button destination remains a Garnet question. |
+| DB-06 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: active duplicate invitation shows the current server response | doc-conflict | Asserts the current active-duplicate response verbatim; PRD wording differs. |
+| DB-07 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-07: legacy invitation cannot be resent | automated | Uses a synthetic legacy 409 response. |
+| DB-08 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-08: invitation fragment is removed from the callback URL and history; DB-08: query token is ignored and stripped | automated | Both callback URL forms are checked. |
+| DB-09 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-09: invitation token stays out of logs and unrelated requests | automated | The token appears only in the reader-invitations request body. |
+| DB-10 | clock | e2e/callback.spec.ts | DB-10: pending invitation survives a new tab and reload, then expires after one hour | clock | Uses page.clock before navigation and a synthetic pending entry. |
+| DB-11 | Playwright web (hosted mock) | e2e/session.spec.ts | DB-11: Supabase SIGNED_OUT clears a pending invitation started elsewhere | automated | Sends a synthetic SIGNED_OUT broadcast from another tab. |
+| DB-12 | Playwright web (hosted mock) | e2e/session.spec.ts | DB-12: sign-out keeps the remote Bookshelf view hidden on Back | automated | Verifies signed-out Bookshelf copy and hidden Stories after browser Back. |
+| DB-13 | Playwright web (flag variants) | e2e/readers-flag.spec.ts | DB-13: Readers availability follows the flag and hosted provider | automated | Covers hosted flag on/off and local provider behavior. |
+| DB-14 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-14: invitee receives only the selected Bookshelves | automated | Asserts the mock send payload contains only selected shelf IDs. |
+| DB-15 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-02: accepted Reader opens the invited Bookshelf | automated | Shared with DB-02; the ready message is shown only after server acceptance. |
+| DB-16 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-16: Parent can cancel a pending invitation inline | automated | Checks inline confirmation, Back, and confirmation of cancel. |
+| DB-17 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-17: resending issues a replacement invitation token | automated | Reads the synthetic replacement token from mock state. |
+| DB-17a | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-17a: the old invitation link expires after resend | automated | Resends, then tries the old synthetic link. |
+| DB-18 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-18: expired, declined, and removed rows prefill a new invitation | automated | Covers all three statuses and both invitation action labels. |
+| DB-19 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-19: Parent can keep or remove an active Reader | automated | Checks inline keep/remove confirmation and loss of Reader access. |
+| DB-20 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-20: re-inviting a removed Reader restores earlier Stories after acceptance | automated | The previously shared synthetic Story reappears after re-invite and acceptance. |
+| DB-21 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-21: Readers empty state and subline follow the current app copy | automated | Current app copy matches the expected subline and empty state. |
+| DB-22 | Playwright web (hosted mock) | e2e/readers-manage.spec.ts | DB-22: active Reader row offers direct story and removal actions | fixme | needs #79: sanitized Readers row testIDs. |
+| DB-23 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | automated | Current app heading and subline match expected copy. |
+| DB-24 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-24: current Bookshelf starts selected and none selected blocks sending | automated | Verifies no send request is made when the selection is empty. |
+| DB-25 | clock | e2e/readers-invite.spec.ts | DB-25: a new invitation shows its deterministic seven-day expiry | clock | Uses page.clock; the mock expiry date is seven days after issue. |
+| DB-26 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-04: invitee confirms before declining and receives no Bookshelf access | automated | Shared with DB-04 and INV-10. |
+| DB-27 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-27: a different signed-in email cannot accept the invitation | automated | Uses a second synthetic account. |
+| DB-28 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-28: a signed-out invitee can request a sign-in link | automated | Asserts the sign-in link request against the local mock; no email is sent. |
+| DB-29 | Playwright web (hosted mock) | e2e/readers-flag.spec.ts | DB-29: non-Parent cannot manage Readers from a direct route | automated | Checks the direct route and hidden Bookshelf entry for a Reader. |
+| DB-30 | Playwright web (local) | e2e/readers-flag.spec.ts | DB-30: local mode explains that Readers require the hosted preview | automated | Navigates through the local dev identity and Bookshelf screens. |
+| DB-31 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-31: self-invite error is shown from the synthetic server response | doc-conflict | Asserts undocumented server response copy verbatim (DRIFT-17). |
+| DB-32 | web-limited | e2e/readers-invite.spec.ts | DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link | web-limited | Asserts the mock-captured payload only; no inbox or email delivery is used. |
 | LIB-01 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-01: signed-out welcome offers account actions | automated | Implemented in this pass. |
 | LIB-02 | Playwright web (local) | e2e/library.spec.ts | LIB-02: local dev build shows Your Library and its tagline | automated | Implemented in this pass. |
 | LIB-03 | Playwright web (local) | e2e/library.spec.ts | LIB-03: Parent Bookshelf rows show Story and Reader counts | automated | Checks a plural local Parent row; (planned) add zero, one, and many singular/plural cases. |
@@ -99,29 +99,29 @@ This is the planned final-suite map for the 131 rows in the read-only [behavior 
 | EXP-06 | clock | e2e/expiry.spec.ts | EXP-06: expiry warning is hidden from Parents, including for their drafts | fixme | (planned) test.fixme with the stated blocker: awaiting Jake: Parent-owned drafts currently expire on day 14 without a warning. |
 | EXP-07 | clock | e2e/expiry.spec.ts | EXP-07: restored drafts do not auto-expire | clock | (planned) Use page.clock before first navigation and deterministic mock dates. |
 | EXP-08 | clock | e2e/expiry.spec.ts | EXP-08: invitation expiry is seven days after issue | clock | (planned) Use page.clock before first navigation and deterministic mock dates. |
-| INV-01 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-01: hosted callback hides family details before acceptance | automated | Implemented this pass with DB-01. |
-| INV-02 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-15: accepted Reader sees the ready message after server acceptance | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-03 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: duplicate invitation copy matches the current response | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; active duplicate response differs from PRD wording. |
-| INV-04 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: duplicate invitation copy matches the current response | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-05 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-16: Parent can cancel a pending invitation inline | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-06 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-17: resending issues a replacement invitation token | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-07 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-07: legacy invitation cannot be resent | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-08 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-18: expired, declined, and removed rows prefill a new invitation | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-09 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-05: expired invitation displays recovery instructions | automated | Implemented this pass with DB-05. |
-| INV-10 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-26: invitee confirms before declining | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-11 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-03: invitation acceptance requires the invited confirmed email | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-12 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-21: Readers empty state and subline follow the app copy | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; Readers subline/empty-state copy differs from PRD. |
+| INV-01 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-01: hosted callback hides family details before acceptance | automated | Shared with DB-01. |
+| INV-02 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-02: accepted Reader opens the invited Bookshelf | automated | Shared with DB-02 and DB-15. |
+| INV-03 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: active duplicate invitation shows the current server response | doc-conflict | PRD wording differs from the current active-duplicate response. |
+| INV-04 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-04: pending duplicate invitation offers resend or cancel | automated | Asserts the current pending-duplicate response. |
+| INV-05 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-16: Parent can cancel a pending invitation inline | automated | Shared with DB-16. |
+| INV-06 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts; e2e/callback.spec.ts | DB-17: resending issues a replacement invitation token; DB-17a: the old invitation link expires after resend | automated | Covers both issuance and invalidation of the old link. |
+| INV-07 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-07: legacy invitation cannot be resent | automated | Shared with DB-07. |
+| INV-08 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-18: expired, declined, and removed rows prefill a new invitation | automated | Shared with DB-18. |
+| INV-09 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-05: expired invitation displays recovery instructions | automated | Shared with DB-05. |
+| INV-10 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-04: invitee confirms before declining and receives no Bookshelf access | automated | Shared with DB-04 and DB-26. |
+| INV-11 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-03: an unconfirmed invited email cannot accept; DB-27: a different signed-in email cannot accept the invitation | automated | Covers unconfirmed and wrong-email accounts. |
+| INV-12 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-21: Readers empty state and subline follow the current app copy | automated | Current app copy matches expected subline and empty state. |
 | INV-13 | not built | — | — | not built | Not built in the app; no Playwright test. |
-| INV-14 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | doc-conflict | (planned) Assert current app behavior and add a doc-conflict annotation; invite heading differs from PRD. |
-| INV-15 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-16 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-19: Parent can keep or remove an active Reader | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-17 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-17: Reader rows display status, expiry, and story actions | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-18 | clock | e2e/callback.spec.ts | DB-08: invitation fragment is removed from the callback URL and history; DB-10: pending invitation survives reload and expires after one hour | clock | DB-08 URL/history portion implemented this pass; (planned) add cross-tab/new-tab persistence and one-hour expiry clock cases. |
-| INV-19 | Playwright web (flag variants) | e2e/readers-flag.spec.ts | INV-19: Readers visibility follows the flag and hosted provider | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-20 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-20: Readers list error hides empty states and supports retry | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-21 | Playwright web (hosted mock) | e2e/session.spec.ts | INV-21: hosted sign-out clears pending invitation and invite prefills | fixme | (planned) test.fixme with the stated blocker: Vivi's PR / spec flagged item F5 #6: sign-out failure needs its own copy while clearing the pending invite. |
-| INV-22 | Playwright web (local) | e2e/session.spec.ts | INV-22: local dev sign-out clears pending invitation and invite prefills | automated | (planned) Add the tagged test in the listed spec file. |
-| INV-23 | Playwright web (hosted mock) | e2e/readers-flag.spec.ts | INV-23: flag-off callback clears unavailable pending invitations | fixme | (planned) test.fixme with the stated blocker: Freya's call / spec flagged item F6: stale pending-invitation lifetime on a plain '/' load is unresolved. |
+| INV-14 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | automated | Current app heading and subline match expected copy. |
+| INV-15 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-15: invite form exposes its fields and Select All action | automated | Checks name/email fields, shelf checkboxes, and Select All. |
+| INV-16 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-19: Parent can keep or remove an active Reader | automated | Shared with DB-19. |
+| INV-17 | Playwright web (hosted mock) | e2e/readers-manage.spec.ts | INV-17: Reader rows display statuses, expiry, and story actions | fixme | needs #79: sanitized Readers row testIDs. |
+| INV-18 | clock | e2e/callback.spec.ts | DB-08: invitation fragment is removed from the callback URL and history; DB-08: query token is ignored and stripped; DB-10: pending invitation survives a new tab and reload, then expires after one hour | clock | Includes URL/history checks and the one-hour clock case. |
+| INV-19 | Playwright web (flag variants) | e2e/readers-flag.spec.ts | DB-13: Readers availability follows the flag and hosted provider | automated | Shared with DB-13. |
+| INV-20 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-20: Readers list errors hide empty states and support retry | automated | Checks retry call count and empty-state suppression. |
+| INV-21 | Playwright web (hosted mock) | e2e/session.spec.ts | INV-21: hosted sign-out clears the pending invitation and shows signed-out copy; INV-21 (spec flagged item F5#6): failed sign-out shows its own copy and clears pending invitation | fixme | Vivi's PR: failed sign-out message needs its own copy; the successful path is automated. |
+| INV-22 | Playwright web (local) | e2e/session.spec.ts | INV-22: local dev sign-out clears the pending invitation | automated | Checks the local dev sign-out flow. |
+| INV-23 | Playwright web (hosted mock) | e2e/readers-flag.spec.ts | INV-23: flag-off callback clears unavailable pending invitations; INV-23 (spec flagged item F6): stale pending invitation lifetime on a plain slash load | fixme | Freya: stale pending invitation lifetime on plain / is unresolved; callback cleanup is automated. |
 | ORI-01 | Playwright web | e2e/a11y.spec.ts | ORI-01: key screens work in portrait and landscape | automated | (planned) Add the tagged test in the listed spec file. |
 | ORI-02 | web-limited | — | — | web-limited | Native camera, microphone, orientation, or device path; no web test for this behavior. |
 | ORI-03 | web-limited | — | — | web-limited | Native camera, microphone, orientation, or device path; no web test for this behavior. |
@@ -138,8 +138,8 @@ This is the planned final-suite map for the 131 rows in the read-only [behavior 
 
 ## Flagged items
 
-- **F5 — sign-out:** DB-11 will cover Supabase SIGNED_OUT clearing the pending invite; INV-21 and INV-22 cover hosted and local sign-out. The failed-sign-out message is a fixme under INV-21 until Vivi's change lands.
-- **F6 — pending invite cleanup:** INV-23 covers flag-off callback cleanup. Stale-entry lifetime on a plain slash route remains a Freya fixme under INV-23.
+- **F5 — sign-out:** DB-11 tests Supabase SIGNED_OUT clearing the pending invite from another tab. INV-21 and INV-22 cover successful hosted and local sign-out; INV-21 also has the F5#6 fixme for failed-sign-out copy and pending-entry cleanup until Vivi's change lands.
+- **F6 — pending invite cleanup:** INV-23 tests callback cleanup for flag-off query and fragment links. Stale-entry lifetime on a plain slash route remains a Freya fixme under INV-23.
 - **F7 — unknown routes and list errors:** LIB-16 covers an unknown route; LIB-06 carries the signed-in unknown Bookshelf fixme; PLY-04 carries the malformed hosted Story ID fixme; INV-20 covers Readers list errors and retry.
 - **F8 — no-clip Story:** PLY-05 covers play/pause normally and carries a fixme for the missing no-clip body/action. After implementation, assert body and one action without locking the copy.
 - **Copy style #8:** LIB-16 and PLY-04 carry fixmes for curly apostrophes in not-found/error messages.
@@ -148,12 +148,12 @@ This is the planned final-suite map for the 131 rows in the read-only [behavior 
 
 | Status | Rows |
 | --- | ---: |
-| automated | 81 |
+| automated | 83 |
 | clock | 10 |
 | web-limited | 9 |
 | not built | 7 |
-| doc-conflict | 9 |
-| fixme | 15 |
+| doc-conflict | 5 |
+| fixme | 17 |
 | **Total** | **131** |
 
 ## Rows needing Garnet

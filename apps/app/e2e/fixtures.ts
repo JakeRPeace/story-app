@@ -31,16 +31,18 @@ type MockScenario =
   | 'acceptLong'
   | 'wrongEmail'
   | 'exchangeFail'
-  | 'actionFail';
+  | 'actionFail'
+  | 'signOutFail';
 
 type RequestRecord = { url: string; method: string; body: string; referer: string };
 type EmailPayload = { to: string; subject: string; text: string; invitationUrl: string };
+type InvitationAssignment = { invitationId?: string; email: string; bookshelfIds: string[] };
 
 function encoded(value: object): string {
   return btoa(JSON.stringify(value)).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
-function makeSession(role: MockRole) {
+function makeSession(role: MockRole, emailConfirmed = true) {
   const me = users[role];
   const expiresAt = Math.floor(MOCK_NOW / 1000) + 86_400;
   const user = {
@@ -48,7 +50,7 @@ function makeSession(role: MockRole) {
     email: me.email,
     aud: 'authenticated',
     role: 'authenticated',
-    email_confirmed_at: '2026-01-01T00:00:00Z',
+    email_confirmed_at: emailConfirmed ? '2026-01-01T00:00:00Z' : null,
     user_metadata: { display_name: me.name },
     app_metadata: {},
   };
@@ -112,6 +114,13 @@ export class MockBackend {
   requests: RequestRecord[] = [];
   emailPayloads: EmailPayload[] = [];
   oldTokenInvalidated = false;
+  emailConfirmed = true;
+  resendTokens: string[] = [];
+  readonly validInvitationTokens = new Set([VALID_TOKEN, 'b'.repeat(64)]);
+  readonly invitationAssignments = new Map<string, InvitationAssignment>([
+    [VALID_TOKEN, { invitationId: 'inv-p1', email: users.reader.email, bookshelfIds: [SHELF_ID] }],
+    ['b'.repeat(64), { invitationId: 'inv-p1', email: users.reader.email, bookshelfIds: [SHELF_ID] }],
+  ]);
   shelves = makeShelves();
   stories: MockRow[] = [];
   readers = makeReaders();
@@ -205,19 +214,19 @@ export const test = base.extend<Fixtures>({
         return;
       }
       if (url.pathname === '/auth/v1/user') {
-        await reply(200, makeSession(mock.role).user);
+          await reply(200, makeSession(mock.role, mock.emailConfirmed).user);
         return;
       }
       if (url.pathname === '/auth/v1/token') {
         await reply(mock.scenario === 'exchangeFail' ? 400 : 200, mock.scenario === 'exchangeFail'
           ? { error: 'invalid_grant', error_description: 'QA mock exchange failure' }
-          : makeSession(mock.role));
+          : makeSession(mock.role, mock.emailConfirmed));
         return;
       }
       if (url.pathname === '/auth/v1/verify') {
         await reply(mock.scenario === 'exchangeFail' ? 400 : 200, mock.scenario === 'exchangeFail'
           ? { error: 'invalid_grant', error_description: 'QA mock verification failure' }
-          : makeSession(mock.role));
+          : makeSession(mock.role, mock.emailConfirmed));
         return;
       }
       if (url.pathname === '/auth/v1/otp') {
@@ -225,7 +234,7 @@ export const test = base.extend<Fixtures>({
         return;
       }
       if (url.pathname === '/auth/v1/logout') {
-        await reply(204);
+        await reply(mock.scenario === 'signOutFail' ? 500 : 204, mock.scenario === 'signOutFail' ? { message: 'QA mock sign-out failure' } : undefined);
         return;
       }
       if (url.pathname.startsWith('/auth/v1/')) {
@@ -253,7 +262,12 @@ export const test = base.extend<Fixtures>({
         let rows: MockRow[] = [];
         if (table === 'bookshelves') rows = hostedShelves;
         if (table === 'bookshelf_members') {
-          rows = hostedShelves.map((shelf) => ({ bookshelf_id: shelf.id, user_id: me.id, role: mock.role === 'parent' ? 'parent' : 'reader', status: 'active' }));
+          rows = hostedShelves.flatMap((shelf) => {
+            if (mock.role === 'parent') return [{ bookshelf_id: shelf.id, user_id: me.id, role: 'parent', status: 'active' }];
+            const activeReader = mock.readers.some((reader) => reader.status === 'active' && reader.reader_id === me.id &&
+              Array.isArray(reader.bookshelf_ids) && reader.bookshelf_ids.includes(shelf.id));
+            return activeReader ? [{ bookshelf_id: shelf.id, user_id: me.id, role: 'reader', status: 'active' }] : [];
+          });
         }
         if (table === 'profiles') rows = [{ user_id: me.id, display_name: me.name, avatar_key: 'flower' }];
         if (table === 'stories') rows = visibleStories;
@@ -316,7 +330,26 @@ export const test = base.extend<Fixtures>({
             return;
           }
           const token = `qa-${String(mock.calls.length).padStart(4, '0')}-synthetic-invitation-token`;
-          mock.readers.push({ id: `inv-new-${mock.calls.length}`, email, display_name: call.displayName, status: 'pending', bookshelf_ids: call.bookshelfIds, expires_at: expiry(7) });
+          const bookshelfIds = Array.isArray(call.bookshelfIds) ? call.bookshelfIds.filter((id): id is string => typeof id === 'string') : [];
+          const existing = mock.readers.find((reader) => reader.email === email && reader.status === 'removed');
+          const invitationId = typeof existing?.id === 'string' ? existing.id : `inv-new-${mock.calls.length}`;
+          const pendingRow = {
+            ...(existing ?? {}),
+            id: invitationId,
+            email,
+            display_name: call.displayName ?? existing?.display_name,
+            status: 'pending',
+            bookshelf_ids: bookshelfIds,
+            expires_at: expiry(7),
+          };
+          if (existing) mock.readers = mock.readers.map((reader) => reader === existing ? pendingRow : reader);
+          else mock.readers.push(pendingRow);
+          mock.validInvitationTokens.add(token);
+          mock.invitationAssignments.set(token, {
+            invitationId,
+            email,
+            bookshelfIds,
+          });
           mock.emailPayloads.push({
             to: email,
             subject: 'You’re invited to read a Story',
@@ -336,7 +369,16 @@ export const test = base.extend<Fixtures>({
             return;
           }
           if (call.invitationId === 'inv-p1') mock.oldTokenInvalidated = true;
-          await reply(200, { ok: true, expiresAt: expiry(7), token: `qa-resend-${mock.calls.length}-synthetic-token` });
+          const token = `qa-resend-${mock.calls.length}-synthetic-token`;
+          mock.resendTokens.push(token);
+          mock.validInvitationTokens.add(token);
+          const invitation = mock.readers.find((reader) => reader.id === call.invitationId);
+          mock.invitationAssignments.set(token, {
+            invitationId: typeof call.invitationId === 'string' ? call.invitationId : undefined,
+            email: typeof invitation?.email === 'string' ? invitation.email : users.reader.email,
+            bookshelfIds: Array.isArray(invitation?.bookshelf_ids) ? invitation.bookshelf_ids.filter((id): id is string => typeof id === 'string') : [SHELF_ID],
+          });
+          await reply(200, { ok: true, expiresAt: expiry(7), token });
           return;
         }
         if (action === 'cancel') {
@@ -359,19 +401,34 @@ export const test = base.extend<Fixtures>({
         }
         if (action === 'accept' || action === 'decline') {
           const token = typeof call.token === 'string' ? call.token : '';
-          if (token === EXPIRED_TOKEN || (token === VALID_TOKEN && mock.oldTokenInvalidated) || (token !== VALID_TOKEN && token !== 'b'.repeat(64))) {
+          if (token === EXPIRED_TOKEN || (token === VALID_TOKEN && mock.oldTokenInvalidated) || !mock.validInvitationTokens.has(token)) {
             await fail(403, 'This invitation expired or is no longer available.', 'INVITATION_UNAVAILABLE');
             return;
           }
-          if (mock.scenario === 'wrongEmail' || me.email !== users.reader.email) {
+          if (mock.scenario === 'wrongEmail' || !mock.emailConfirmed || me.email !== (mock.invitationAssignments.get(token)?.email ?? users.reader.email)) {
             await fail(403, 'Sign in with the invited email address.', 'EMAIL_MISMATCH');
             return;
           }
-          if (action === 'decline' || mock.scenario === 'acceptNoShelf') {
+          const assignment = mock.invitationAssignments.get(token);
+          if (action === 'decline') {
+            if (assignment?.invitationId) {
+              mock.readers = mock.readers.map((reader) => reader.id === assignment.invitationId ? { ...reader, status: 'declined' } : reader);
+            }
             await reply(200, { ok: true });
             return;
           }
-          await reply(200, { ok: true, bookshelfId: SHELF_ID, childName: mock.scenario === 'acceptLong' ? 'X'.repeat(61) : 'Test Child A' });
+          if (assignment?.invitationId) {
+            mock.readers = mock.readers.map((reader) => reader.id === assignment.invitationId
+              ? { ...reader, id: `reader:${me.id}`, reader_id: me.id, status: 'active' }
+              : reader);
+          }
+          const acceptedShelfId = mock.scenario === 'acceptNoShelf' ? undefined : assignment?.bookshelfIds[0] ?? SHELF_ID;
+          const acceptedShelf = acceptedShelfId ? mock.shelves.find((shelf) => shelf.id === acceptedShelfId) : undefined;
+          await reply(200, {
+            ok: true,
+            ...(acceptedShelfId ? { bookshelfId: acceptedShelfId } : {}),
+            childName: mock.scenario === 'acceptLong' ? 'X'.repeat(61) : acceptedShelf?.child_name,
+          });
           return;
         }
         await fail(400, 'Invitation action unavailable');
@@ -386,9 +443,13 @@ export const test = base.extend<Fixtures>({
     });
     await use(mock);
   }, { auto: true }],
-  loginAs: async ({ mock }, use) => {
+  loginAs: async ({ mock, page }, use) => {
     await use(async (role) => {
       mock.role = role;
+      await page.goto(`http://127.0.0.1:${hostedOnPort}/`);
+      await page.evaluate((session) => {
+        localStorage.setItem('sb-127-auth-token', JSON.stringify(session));
+      }, makeSession(role, mock.emailConfirmed));
     });
   },
   prepareInvitation: async ({ page }, use) => {
