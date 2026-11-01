@@ -60,11 +60,12 @@ export default {
 export const files = new Map();
 export const events = [];
 export const moveFaults = {};
+export const deleteFaults = new Set();
 export const readFaults = new Set();
 export const modificationTimes = new Map();
 export const lastModifiedTimes = new Map();
 export let wrongSize = false;
-export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); modificationTimes.clear(); lastModifiedTimes.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
+export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); deleteFaults.clear(); modificationTimes.clear(); lastModifiedTimes.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
 export const Paths = { document: 'document', cache: { uri: 'cache' } };
 export const FileMode = { ReadOnly: 'r' };
 export class File {
@@ -78,7 +79,7 @@ export class File {
   open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
   write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
-  delete() { events.push('delete:' + this.name); files.delete(this.uri); }
+  delete() { events.push('delete:' + this.name); if (deleteFaults.has(this.name)) throw new Error('Synthetic delete interrupted'); files.delete(this.uri); }
   async copy(target, options = {}) {
     events.push('copy:' + this.name);
     if (moveFaults.clipCopy) throw new Error('Clip copy interrupted');
@@ -113,11 +114,11 @@ export class Directory {
   }
 }
 `);
-  const { MANIFEST_VERSION, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, sanitizeStoryTitle, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
+  const { MANIFEST_VERSION, backupWithoutStoryContent, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, sanitizeStoryTitle, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
   const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
   const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
   const { values: reminderValues } = await import(pathToFileURL(join(directory, 'async-storage.mjs')));
-  const { files, events, moveFaults, readFaults, modificationTimes, lastModifiedTimes, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
+  const { files, events, moveFaults, deleteFaults, readFaults, modificationTimes, lastModifiedTimes, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
   const tombstones = 'document/stories/tombstones.json';
@@ -454,7 +455,7 @@ export class Directory {
     await repo.retryLoad();
     assert.deepEqual(repo.getActiveDraft(draft.readerId, draft.bookshelfId).media, previousMedia);
   }
-  // Finished replacement expiry retains the earlier take; deliberate removal releases both takes.
+  // Finished replacement expiry retains the earlier take; discard removes media while Story delete keeps it restorable.
   for (const reason of ['expired', 'duplicate', 'missing file', 'finished missing segment', 'persist removal', 'persist removal with stale journal', 'discard', 'delete']) {
     const previousPaths = ['stories/local-preserve-prior-a1.mp4', 'stories/local-preserve-prior-a2.mp4'];
     const draft = { ...valid, id: 'local-preserve-prior', state: ['expired', 'finished missing segment', 'delete'].includes(reason) ? 'finished' : 'draft',
@@ -467,7 +468,7 @@ export class Directory {
       previousMedia: { kind: 'segments', relativePaths: previousPaths } };
     const newer = { ...valid, id: 'local-preserve-newer', state: 'draft', updatedAt: new Date(now - 12 * 60 * 1000).toISOString(),
       media: { kind: 'file', relativePath: 'stories/local-preserve-newer-take.mp4' } };
-    const deliberate = ['persist removal', 'persist removal with stale journal', 'discard', 'delete'].includes(reason);
+    const deliberate = ['persist removal', 'persist removal with stale journal', 'discard'].includes(reason);
     // Incomplete previousMedia cannot be restored, but its surviving files remain referenced.
     const existing = reason.includes('missing') ? [previousPaths[0]] : previousPaths;
     const current = reason === 'missing file' ? [] : ['stories/local-preserve-prior-new.mp4'];
@@ -485,7 +486,8 @@ export class Directory {
     await loadManifest(mock);
     await clean(mock);
     for (const path of existing) {
-      assert.equal(files.get(`document/${path}`), deliberate ? undefined : 'clip', `${reason}: earlier media follows its owner's lifecycle`);
+      assert.equal(files.get(`document/${path}`), deliberate ? undefined : 'clip',
+        `${reason}: Story deletion retains media for restore; discard and committed removal delete it`);
       assert.equal(events.includes('delete:' + path.split('/').at(-1)), deliberate, `${reason}: only deliberate removal deletes earlier media`);
       if (!deliberate) {
         assert.equal(mock.tombstones().includes(path), false, `${reason}: no deletion intent for earlier media`);
@@ -962,6 +964,115 @@ export class Directory {
     await next.hydrateLocalStories();
     return next;
   };
+  {
+    const owner = { id: 'person-parent', role: 'parent' };
+    const id = 'local-soft-delete-owner';
+    const mediaPath = `stories/${id}-take.mp4`;
+    const story = { ...valid, id, readerId: owner.id, bookshelfId: 'bookshelf-test', title: 'Juniper Test',
+      state: 'finished', media: { kind: 'file', relativePath: mediaPath } };
+    const readerOwner = { id: 'reader-test', role: 'reader' };
+    const readerStoryId = 'local-soft-delete-reader';
+    const readerMediaPath = `stories/${readerStoryId}-take.mp4`;
+    const readerStory = { ...story, id: readerStoryId, readerId: readerOwner.id, title: 'Reader Story',
+      media: { kind: 'file', relativePath: readerMediaPath } };
+    const hiddenBackup = backupWithoutStoryContent(JSON.stringify({ version: 2, stories: [
+      { ...story, removedAt: new Date(now).toISOString() }, story,
+    ] }));
+    assert.deepEqual(JSON.parse(hiddenBackup).stories.map(row => row.id), [id], 'recovery backups omit removed records');
+
+    fresh([mediaPath, readerMediaPath], [], JSON.stringify({ version: 2, stories: [story, readerStory] }));
+    const local = await launch();
+    assert.ok(local.localStoryRepository.getStory(id, owner, story.bookshelfId));
+    const info = console.info;
+    const logs = [];
+    globalThis.__DEV__ = true;
+    console.info = (...args) => logs.push(args);
+    try { await local.deleteStory(id, owner, story.bookshelfId); }
+    finally { console.info = info; globalThis.__DEV__ = false; }
+    assert.equal(local.localStoryRepository.getStory(id, owner, story.bookshelfId), undefined,
+      'soft delete hides the Story immediately from player queries');
+    assert.equal(local.localStoryRepository.listStories(story.bookshelfId, owner).some(row => row.id === id), false,
+      'soft delete hides the Story immediately from Bookshelf lists');
+    assert.ok(files.has(`document/${mediaPath}`), 'soft delete keeps media through the restore window');
+    assert.deepEqual(local.localStoryRepository.listDeletedStories(owner).map(row => row.id), [id]);
+    assert.ok(logs.every(args => args.length <= 2 && !args.map(String).join(' ').includes('Juniper Test')),
+      'local deletion logs contain only action text and the Story id');
+
+    const beforeRestore = JSON.parse(await store.readManifest()).stories;
+    let current = beforeRestore[0];
+    current = { ...current, removedAt: new Date(Date.now() - 29 * 86400000).toISOString() };
+    await persistManifest(store, [current, ...beforeRestore.slice(1)], [], undefined, beforeRestore);
+    await local.retryLoad();
+    assert.equal(local.localStoryRepository.listDeletedStories(owner).length, 1);
+    await local.restoreDeletedStory(id, owner);
+    assert.ok(local.localStoryRepository.getStory(id, owner, story.bookshelfId), 'creator can restore on day 29');
+    assert.equal(local.localStoryRepository.listDeletedStories(owner).length, 0);
+
+    await local.deleteStory(readerStoryId, readerOwner, story.bookshelfId);
+    assert.equal(local.localStoryRepository.getStory(readerStoryId, readerOwner, story.bookshelfId), undefined,
+      'a Reader creator can soft-delete their own Story');
+    assert.ok(files.has(`document/${readerMediaPath}`), 'Reader creator delete also retains media for restore');
+    assert.deepEqual(local.localStoryRepository.listDeletedStories(readerOwner).map(row => row.id), [readerStoryId]);
+
+    // A failed tombstone write keeps the hidden record and clip until startup can retry.
+    const expiredId = 'local-soft-delete-expired';
+    const expiredPath = `stories/${expiredId}-take.mp4`;
+    const expired = { ...story, id: expiredId, media: { kind: 'file', relativePath: expiredPath },
+      removedAt: new Date(Date.now() - 30 * 86400000 - 10).toISOString() };
+    fresh([expiredPath], [[backupName, JSON.stringify([expired])]], JSON.stringify({ version: 2, stories: [expired] }));
+    moveFaults.tombstoneWrite = true;
+    const beforeTombstone = await launch();
+    assert.ok(files.has(`document/${expiredPath}`), 'media remains when the tombstone write is interrupted');
+    assert.ok(JSON.parse(await store.readManifest()).stories.some(row => row.id === expiredId),
+      'the record remains durable until its tombstones can be committed');
+    assert.equal(store.tombstones().includes(expiredId), false,
+      'the Story is not purged before tombstones are durable');
+    assert.equal(beforeTombstone.localStoryRepository.getStory(expiredId, owner, story.bookshelfId), undefined,
+      'an expired soft delete stays hidden while cleanup retries');
+    delete moveFaults.tombstoneWrite;
+    const afterTombstone = await launch();
+    assert.equal(JSON.parse(await store.readManifest()).stories.some(row => row.id === expiredId), false);
+    assert.equal(files.has(`document/${expiredPath}`), false, 'day-30 app startup purges the Story clip');
+    assert.ok(store.tombstones().includes(expiredId));
+    assert.ok(store.tombstones().includes(expiredPath));
+    await assert.rejects(afterTombstone.restoreDeletedStory(expiredId, owner), /already restored, or is no longer available/,
+      'restore is unavailable at day 30');
+
+    const expiredDraftId = 'local-soft-delete-draft-expired';
+    const expiredDraftPath = `stories/${expiredDraftId}-take.mp4`;
+    const expiredDraft = { ...story, id: expiredDraftId, state: 'draft',
+      createdAt: new Date(Date.now() - 14 * 86400000 - 10).toISOString(),
+      removedAt: new Date(Date.now() - 86400000).toISOString(),
+      media: { kind: 'file', relativePath: expiredDraftPath } };
+    fresh([expiredDraftPath], [], JSON.stringify({ version: 2, stories: [expiredDraft] }));
+    await launch();
+    assert.equal(JSON.parse(await store.readManifest()).stories.some(row => row.id === expiredDraftId), false,
+      'a removed draft purges at its earlier 14-day draft expiry');
+    assert.equal(files.has(`document/${expiredDraftPath}`), false);
+
+    // A crash after tombstone commit but before clip deletion replays the same journal.
+    const replayId = 'local-soft-delete-replay';
+    const replayPath = `stories/${replayId}-take.mp4`;
+    const replayStory = { ...expired, id: replayId, media: { kind: 'file', relativePath: replayPath } };
+    fresh([replayPath], [], JSON.stringify({ version: 2, stories: [replayStory] }));
+    deleteFaults.add(`${replayId}-take.mp4`);
+    await launch();
+    assert.ok(store.tombstones().includes(replayId) && store.tombstones().includes(replayPath),
+      'the day-30 tombstone is durable before clip deletion');
+    assert.ok(files.has(`document/${replayPath}`), 'clip deletion may safely retry after a crash');
+    deleteFaults.clear();
+    await launch();
+    assert.equal(files.has(`document/${replayPath}`), false, 'startup replays the pending clip deletion');
+
+    // An old recovery archive cannot bring a removed Story back after its cutoff.
+    const staleBackupStory = { ...story, id: 'local-soft-delete-backup',
+      media: { kind: 'file', relativePath: 'stories/local-soft-delete-backup-take.mp4' },
+      removedAt: new Date(Date.now() - 31 * 86400000).toISOString() };
+    fresh([], [[backupName, JSON.stringify([staleBackupStory])]], JSON.stringify({ version: 2, stories: [] }));
+    const restored = await restoreFromNewestBackup(store, [], Date.now(), story.bookshelfId);
+    assert.equal(restored.restored, 0, 'backup restore does not resurrect a Story after removedAt plus 30 days');
+    assert.equal(JSON.parse(await store.readManifest()).stories.some(row => row.id === staleBackupStory.id), false);
+  }
   const pending = { draftId: valid.id, readerId: valid.readerId, bookshelfId: valid.bookshelfId, cacheFileName: 'take.mov', durationMs: 1234, createdAt: valid.createdAt };
   {
     fresh([valid.media.relativePath], [], JSON.stringify({ version: 1, stories: [{ ...valid, state: 'draft' }] }));
@@ -2244,6 +2355,7 @@ export const DRAFT_EXPIRY_COPY = {
     : 'This draft will be deleted in ' + days + ' days. Finish your Story to keep it.',
   row: days => days === 1 ? 'Deleted tomorrow' : 'Deleted in ' + days + ' days',
 };
+export const shouldShowDraftExpiryRow = (days, notice) => days !== undefined && notice?.kind !== 'expiry';
 export const draftExpiryDays = (draft, now) => {
   if (draft.state !== 'draft' || draft.recovered || draft.restoredAt) return undefined;
   const elapsedMs = (now instanceof Date ? now.getTime() : now) - Date.parse(draft.createdAt);

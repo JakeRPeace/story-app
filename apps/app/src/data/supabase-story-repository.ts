@@ -1,5 +1,5 @@
 import { canEditStoryTitle } from './story-title-permissions';
-import type { StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer } from '@/data/story-repository';
+import type { StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer, DeletedStorySummary } from '@/data/story-repository';
 import { isFamilyAvatarKey } from '@/domain/family-setup';
 import { getSupabaseClient } from '@/data/supabase-client';
 import {
@@ -16,6 +16,7 @@ import { READER_FALLBACK_NAME } from './story-summary';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
 const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key)';
+const STORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key: string | null };
 
@@ -238,6 +239,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
   },
 
   async getStory(storyId: string, _viewer: StoryViewer, bookshelfId?: string): Promise<StorySummary | undefined> {
+    if (!STORY_UUID.test(storyId)) return undefined;
     const client = await getSupabaseClient();
     if (bookshelfId) {
       const { data, error } = await client
@@ -247,7 +249,6 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         .eq('story_id', storyId)
         .is('removed_at', null)
         .maybeSingle();
-      if (error?.code === '22P02') return undefined;
       if (error) throw new Error('Could not load this Story');
       const linked = data as SupabaseStoryLinkRecord | null;
       const row = Array.isArray(linked?.stories) ? linked.stories[0] : linked?.stories;
@@ -262,7 +263,6 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       .eq('id', storyId)
       .maybeSingle();
 
-    if (error?.code === '22P02') return undefined;
     if (error) throw new Error('Could not load this Story');
     if (!data) return undefined;
     const [playableRow] = await addMuxProviders(client, [data]);
@@ -357,11 +357,11 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (error || !data) throw new Error('Could not save this Story title');
   },
 
-  async deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): Promise<void> {
+  async deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string, creator = false): Promise<void> {
     if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
     try {
       const client = await getSupabaseClient();
-      if (viewer.role === 'reader') {
+      if (viewer.role === 'reader' || creator) {
         const { data, error } = await client.functions.invoke('story-cleanup', {
           body: { action: 'delete', storyId },
         });
@@ -376,7 +376,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         if (error) throw new Error();
       }
     } catch {
-      throw new Error(viewer.role === 'reader'
+      throw new Error(viewer.role === 'reader' || creator
         ? 'Could not delete this Story. Please try again.'
         : 'Could not remove this Story from this Bookshelf. Please try again.');
     }
@@ -396,6 +396,31 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     } catch {
       throw new Error('Story unavailable');
     }
+  },
+
+  async listDeletedStories(viewer: StoryViewer): Promise<DeletedStorySummary[]> {
+    if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
+    const client = await getSupabaseClient();
+    const { data, error } = await client.rpc('list_my_story_deletions');
+    if (error || !Array.isArray(data)) throw new Error('We couldn’t load recently deleted Stories.');
+    return data.flatMap((row: unknown) => {
+      if (!row || typeof row !== 'object') return [];
+      const value = row as Record<string, unknown>;
+      if (typeof value.story_id !== 'string' || !STORY_UUID.test(value.story_id) ||
+          typeof value.title !== 'string' || typeof value.requested_at !== 'string' ||
+          typeof value.restore_until !== 'string' || !Number.isFinite(Date.parse(value.restore_until))) return [];
+      return [{ id: value.story_id, title: value.title, requestedAt: value.requested_at, restoreUntil: value.restore_until }];
+    });
+  },
+
+  async restoreDeletedStory(storyId: string, viewer: StoryViewer): Promise<void> {
+    if ((viewer?.role !== 'reader' && viewer?.role !== 'parent') || !STORY_UUID.test(storyId)) {
+      throw new Error('This Story was already restored, or is no longer available.');
+    }
+    const client = await getSupabaseClient();
+    const { error } = await client.rpc('restore_story_deletion', { target_story_id: storyId });
+    if (error?.code === '42501') throw new Error('This Story was already restored, or is no longer available.');
+    if (error) throw new Error('We couldn’t restore this Story. Try again.');
   },
 
   async listStoryIds(): Promise<string[]> {

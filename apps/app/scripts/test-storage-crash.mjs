@@ -180,7 +180,8 @@ function scenarios(platform) {
       };
     }),
     ...['discard', 'delete'].map(kind => ({
-      name: kind, seed: seed([one, two, { ...removed, state: kind === 'discard' ? 'draft' : 'finished' }], [[backup, json([removed, older])]]), removed: [removed.id],
+      name: kind, seed: seed([one, two, { ...removed, state: kind === 'discard' ? 'draft' : 'finished' }], [[backup, json([removed, older])]]),
+      removed: kind === 'discard' ? [removed.id] : [],
       run: async world => {
         await world.repo.hydrateLocalStories();
         if (kind === 'discard' && world.repo.getActiveDraft(removed.readerId, removed.bookshelfId)) await world.repo.discardDraft(removed.id);
@@ -189,7 +190,28 @@ function scenarios(platform) {
         }
         else await world.core.loadManifest(world.store);
       },
-      final: async (world, disk) => { await final(world, disk, [one.id, two.id], [removed.id]); assert.ok(![...disk.data.values()].join('').includes(privateNote)); assert.ok(world.store.tombstones().includes(removed.id)); if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false); },
+      final: async (world, disk) => {
+        await world.repo.retryLoad();
+        assert.equal(world.repo.useLocalStories().loadError, false);
+        const current = realParse(disk.data.get(manifest));
+        assert.ok(current.stories.some(story => story.id === one.id));
+        assert.ok(current.stories.some(story => story.id === two.id));
+        const removedRecord = current.stories.find(story => story.id === removed.id);
+        if (kind === 'discard') {
+          assert.equal(removedRecord, undefined);
+          assert.ok(![...disk.data.values()].join('').includes(privateNote));
+          assert.ok(world.store.tombstones().includes(removed.id));
+          if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
+        } else {
+          assert.ok(removedRecord, 'a deleted Story remains recoverable during its retention period');
+          assert.equal(removedRecord.note, privateNote);
+          assert.ok(!removedRecord.removedAt || Number.isFinite(Date.parse(removedRecord.removedAt)));
+          if (removedRecord.removedAt) assert.equal(world.repo.localStoryRepository.getStory(removed.id, testParentViewer), undefined);
+          else assert.ok(world.repo.localStoryRepository.getStory(removed.id, testParentViewer));
+          assert.equal(world.store.tombstones().includes(removed.id), false);
+          if (platform === 'native') assert.equal(disk.data.get(`document/${removed.media.relativePath}`), `video-${removed.id}`);
+        }
+      },
     })),
     {
       name: 'expiry and dedupe', seed: seed([one, two,
@@ -363,7 +385,7 @@ function scenarios(platform) {
           seed: [[manifest, json([draft, one])], [backup, json([{ ...draft, note: undefined, title: undefined }])],
             ...earlierPaths.map(path => [`document/${path}`, 'intact-earlier-take']),
             ...currentPaths.map(path => [`document/${path}`, 'newer-take']), [`document/${one.media.relativePath}`, 'unrelated-video']],
-          run: async world => {
+          run: async (world, disk) => {
             await world.repo.hydrateLocalStories();
             const active = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
             const saved = world.repo.localStoryRepository.getStory(draft.id, testParentViewer);
@@ -378,6 +400,10 @@ function scenarios(platform) {
             } else if (action === 'delete finished with previous') {
               if (saved) await world.repo.deleteStory(draft.id, { id: draft.readerId, role: 'reader' });
             } else if (active) await world.repo.finishDraft(draft.id);
+            if (action.startsWith('delete ')) {
+              disk.clockOffsetMs = 31 * 86400000;
+              await world.repo.cleanupExpiredDrafts();
+            }
           },
           final: async (world, disk) => {
             await final(world, disk, action === 'finish newer' ? [one.id, draft.id] : [one.id], action === 'finish newer' ? [] : [draft.id]);

@@ -10,6 +10,7 @@ import {
   isStoryVisibleToViewer,
   READER_FALLBACK_NAME,
   type LocalStoryRepository,
+  type DeletedStorySummary,
   type StorySummary,
   type StoryDetailsTarget,
   type StoryTitleTarget,
@@ -290,7 +291,7 @@ export class DraftExistsError extends Error {
 /** A-06: find the one active draft for a Reader on this Bookshelf. */
 const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId?: string) =>
   records.filter(
-    (s) => s.state === 'draft' && !s.recovered && s.readerId === readerId && (bookshelfId === undefined || s.bookshelfId === bookshelfId),
+    (s) => s.state === 'draft' && !s.removedAt && !s.recovered && s.readerId === readerId && (bookshelfId === undefined || s.bookshelfId === bookshelfId),
   ).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))[0];
 export const getActiveDraft = (readerId: string, bookshelfId?: string) => newestDraft(stories, readerId, bookshelfId);
 export const listRecoveredRecordings = () => snapshot.listRecoveredRecordings();
@@ -391,7 +392,7 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
       return previous;
     }
     const draft = { ...newDraft(readerId, bookshelfId), ...(options?.selectedBookshelfIds !== undefined ? { selectedBookshelfIds: [...new Set(options.selectedBookshelfIds)] } : {}) };
-    const replaced = stories.filter((s) => !needsCheck && s.state === 'draft' && !s.recovered &&
+    const replaced = stories.filter((s) => !needsCheck && !s.removedAt && s.state === 'draft' && !s.recovered &&
       s.readerId === readerId && s.bookshelfId === bookshelfId);
     await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
     for (const record of replaced) await deleteMedia(record);
@@ -401,7 +402,7 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
 }
 
 function draftById(id: string) {
-  const draft = stories.find((s) => s.id === id && s.state === 'draft');
+  const draft = stories.find((s) => s.id === id && s.state === 'draft' && !s.removedAt);
   if (!draft || (!draft.recovered && getActiveDraft(draft.readerId, draft.bookshelfId) !== draft)) throw new Error('Draft unavailable');
   return draft;
 }
@@ -782,17 +783,51 @@ export function discardDraftReplacement(id: string): Promise<void> {
   });
 }
 
-/** Remove the entire Story, including its note, before deleting its media. */
+/** Hide the creator’s Story immediately and retain its data for the restore window. */
 export async function deleteStory(id: string, viewer: StoryViewer, _bookshelfId?: string): Promise<void> {
-  if (viewer?.role !== 'reader') throw new Error('Only a Reader can delete a Story');
+  if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const record = stories.find((s) => s.id === id);
     if (!record) throw new Error('Saved Story unavailable');
     if (record.readerId !== viewer.id) throw new Error('Could not delete this Story. Please try again.');
-    await persist(stories.filter((s) => s !== record));
-    await deleteMedia(record);
+    if (record.removedAt) return;
+    await persist(stories.map((item) => item === record ? { ...item, removedAt: new Date().toISOString() } : item));
     log('deleted', id);
+  });
+}
+
+function deletedSummary(record: LocalStoryRecord): DeletedStorySummary {
+  const removedAt = Date.parse(record.removedAt!);
+  const restoreUntil = Math.min(removedAt + 30 * 86400000,
+    record.state === 'draft' ? Date.parse(record.createdAt) + 14 * 86400000 : Infinity);
+  return {
+    id: record.id,
+    title: displayStoryTitle(record.title),
+    requestedAt: record.removedAt!,
+    restoreUntil: new Date(restoreUntil).toISOString(),
+  };
+}
+
+export function listDeletedStories(viewer: StoryViewer): DeletedStorySummary[] {
+  if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
+  return stories.filter((record) => record.readerId === viewer.id && record.removedAt)
+    .map(deletedSummary)
+    .filter((record) => Date.parse(record.restoreUntil) > Date.now())
+    .sort((left, right) => Date.parse(right.requestedAt) - Date.parse(left.requestedAt));
+}
+
+export async function restoreDeletedStory(id: string, viewer: StoryViewer): Promise<void> {
+  if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const record = stories.find((item) => item.id === id && item.removedAt);
+    if (!record || record.readerId !== viewer.id || Date.now() >= Date.parse(deletedSummary(record).restoreUntil)) {
+      throw new Error('This Story was already restored, or is no longer available.');
+    }
+    const { removedAt: _removedAt, ...restored } = record;
+    await persist(stories.map((item) => item === record ? { ...restored, updatedAt: new Date().toISOString() } : item));
+    log('restored', id);
   });
 }
 
@@ -812,7 +847,7 @@ function recordingPlaybackSource(record: LocalStoryRecord): StorySummary['playba
 
 /** Resolve saved takes through the data boundary, including bundled web samples. */
 export function getDraftPlaybackSource(id: string): StorySummary['playbackSource'] {
-  const draft = stories.find((record) => record.id === id && record.state === 'draft');
+  const draft = stories.find((record) => record.id === id && record.state === 'draft' && !record.removedAt);
   return draft ? recordingPlaybackSource(draft) : undefined;
 }
 
@@ -849,6 +884,8 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
     ...fixtureStoryRepository,
     deleteStory,
     restoreStory,
+    listDeletedStories: (viewer) => listDeletedStories(viewer),
+    restoreDeletedStory,
     updateStoryTitle,
     updateStoryNote,
     listBookshelves(viewer) {
@@ -869,14 +906,14 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
       return [
         ...fixtureStoryRepository.listStories(bookshelfId, contextualViewer),
         ...records
-          .filter((s) => s.state === 'finished' && (s.bookshelfIds ?? [s.bookshelfId]).includes(bookshelfId) && isStoryVisibleToViewer(s.readerId, contextualViewer))
+          .filter((s) => !s.removedAt && s.state === 'finished' && (s.bookshelfIds ?? [s.bookshelfId]).includes(bookshelfId) && isStoryVisibleToViewer(s.readerId, contextualViewer))
           .map(localSummary),
       ].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
     },
 
     getStory(id, viewer, bookshelfId) {
       if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return undefined;
-      const local = records.find((s) => s.id === id && s.state === 'finished');
+      const local = records.find((s) => s.id === id && s.state === 'finished' && !s.removedAt);
       if (local) {
         const visible = (local.bookshelfIds ?? [local.bookshelfId]).some((id) => {
           if (bookshelfId && id !== bookshelfId) return false;
@@ -903,7 +940,7 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
   return {
     repository,
     getActiveDraft: (readerId, bookshelfId) => newestDraft(records, readerId, bookshelfId),
-    listRecoveredRecordings: () => records.filter((s) => s.state === 'draft' && s.recovered),
+    listRecoveredRecordings: () => records.filter((s) => s.state === 'draft' && !s.removedAt && s.recovered),
     olderRecordingsBytes,
     hydrated,
     loadError,
@@ -932,6 +969,8 @@ export const localStoryRepository: LocalStoryRepository = {
   ...fixtureStoryRepository,
   deleteStory,
   restoreStory,
+  listDeletedStories,
+  restoreDeletedStory,
   updateStoryTitle,
   updateStoryNote,
   getBookshelf: (bookshelfId, viewer) => snapshot.repository.getBookshelf(bookshelfId, viewer),

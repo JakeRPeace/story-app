@@ -174,6 +174,8 @@ export const toggleBookshelfSelection = (selected, id, shelves, reservedId) => {
 };
 export const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id);
 export const canEditStoryDetails = canEditStoryTitle;
+export const canDeleteStory = (story, viewer) => Boolean(story && viewer && viewer.id && story.readerId === viewer.id);
+export const canUnlinkStoryFromBookshelf = (story, viewer, hosted) => Boolean(hosted && viewer?.role === 'parent' && story && !canDeleteStory(story, viewer));
 export const confirmDiscard = async () => true, confirmLeaveRecording = async () => true, confirmRecordAgain = async () => true;
 export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};
@@ -379,18 +381,26 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     assert.equal(allPersisted(), afterMigration);
     fault(false, backupPath + '.tmp');
 
-    // Deletion removes the live note; retained backups already contain none.
+    // Soft deletion hides the Story while retaining its note for restoration;
+    // recovery copies never include that note.
     await assert.rejects(migrated.localStoryRepository.deleteStory(draft.id), {
-      message: 'Only a Reader can delete a Story',
+      message: 'Story unavailable',
     });
     await assert.rejects(migrated.localStoryRepository.deleteStory(draft.id, testParentViewer), {
-      message: 'Only a Reader can delete a Story',
+      message: 'Could not delete this Story. Please try again.',
     });
     await assert.rejects(migrated.localStoryRepository.deleteStory(draft.id, { id: 'person-other-reader', role: 'reader' }), {
       message: 'Could not delete this Story. Please try again.',
     });
+    const parentCreator = { id: draft.readerId, role: 'parent' };
+    await migrated.localStoryRepository.deleteStory(draft.id, parentCreator);
+    assert.equal(migrated.localStoryRepository.getStory(draft.id, parentCreator), undefined);
+    assert.equal(allPersisted().includes(privateNote), true);
+    assertBackupsNoteFree();
+    await migrated.localStoryRepository.restoreDeletedStory(draft.id, parentCreator);
+    assert.equal(migrated.localStoryRepository.getStory(draft.id, parentCreator).note, privateNote);
     await migrated.localStoryRepository.deleteStory(draft.id, readerViewerFor(draft));
-    assert.equal(allPersisted().includes(privateNote), false);
+    assert.equal(allPersisted().includes(privateNote), true);
     assertBackupsNoteFree();
     assert.equal((await launch()).localStoryRepository.getStory(draft.id, testParentViewer), undefined);
     await migrated.restoreOlderStories(base.bookshelfId);
@@ -563,7 +573,8 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     if (platform === 'native') assert.equal(files.has('document/' + failingRecord.media.relativePath), true);
     fault(false);
     await failing.localStoryRepository.deleteStory(base.id, readerViewerFor(base));
-    assert.equal(allPersisted().includes(privateNote), false);
+    assert.equal(allPersisted().includes(privateNote), true);
+    assert.equal(failing.localStoryRepository.getStory(base.id, readerViewerFor(base)), undefined);
     assertBackupsNoteFree();
 
     // Migration write failures keep the original and its Stories, surface a
@@ -595,7 +606,13 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       const removing = await launch();
       if (action === 'discard') await removing.discardDraft(base.id);
       if (action === 'delete') await removing.localStoryRepository.deleteStory(base.id, readerViewerFor(base));
-      assert.equal(JSON.parse(persisted()).stories.some(record => record.id === base.id), false);
+      const removed = JSON.parse(persisted()).stories.find(record => record.id === base.id);
+      if (action === 'delete') {
+        assert.equal(typeof removed?.removedAt, 'string');
+        assert.equal(removing.localStoryRepository.getStory(base.id, readerViewerFor(base)), undefined);
+      } else {
+        assert.equal(removed, undefined);
+      }
       assert.equal(backupText(), undefined);
       const entries = platform === 'native' ? [...files] : Object.entries(storage);
       const badPrefix = platform === 'native' ? backupPath + '.bad-' : backupPath + '.json.bad-';
@@ -696,9 +713,10 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       await segmented.finishDraft(draft.id, base.readerId, { title: 'Two camera angles' });
       assert.deepEqual(segmented.localStoryRepository.getStory(draft.id, testParentViewer).playbackSource, playback);
       await segmented.localStoryRepository.deleteStory(draft.id, readerViewerFor(draft));
-      assert.ok(record.media.relativePaths.every(path => store.tombstones().includes(path)));
-      assert.ok(record.media.relativePaths.every(path => !files.has('document/' + path)));
-      assert.ok(store.tombstones().includes(draft.id));
+      assert.ok(record.media.relativePaths.every(path => !store.tombstones().includes(path)));
+      assert.ok(record.media.relativePaths.every(path => files.has('document/' + path)));
+      assert.equal(store.tombstones().includes(draft.id), false);
+      assert.equal(segmented.localStoryRepository.getStory(draft.id, readerViewerFor(draft)), undefined);
     }
 
     // Real review JSX uses the sample source, live counter, labels and header-aware avoidance.

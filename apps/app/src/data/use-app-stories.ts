@@ -53,12 +53,17 @@ export function useAppStories(storyId?: string) {
   const repository = useMemo(() => remoteStorySnapshot(viewerId ?? '', current?.shelves ?? [], current?.stories ?? new Map(), {
     updateStoryTitle: async (...args) => { await supabaseStoryRepository.updateStoryTitle(...args); reload(); },
     updateStoryNote,
-    deleteStory: async (storyId, currentViewer, bookshelfId) => {
-      await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId);
+    deleteStory: async (storyId, currentViewer, bookshelfId, creator) => {
+      await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId, creator);
       reload();
     },
     restoreStory: async (storyId, currentViewer, bookshelfId) => {
       await supabaseStoryRepository.restoreStory(storyId, currentViewer, bookshelfId);
+      reload();
+    },
+    listDeletedStories: (currentViewer) => supabaseStoryRepository.listDeletedStories(currentViewer),
+    restoreDeletedStory: async (storyId, currentViewer) => {
+      await supabaseStoryRepository.restoreDeletedStory(storyId, currentViewer);
       reload();
     },
   }), [viewerId, current, reload]);

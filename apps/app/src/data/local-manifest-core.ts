@@ -21,6 +21,8 @@ export type ManifestRecord = {
   /** Some saved media was lost; keep the warning after the storage check is repaired. */
   recoveryIncomplete?: boolean;
   restoredAt?: string;
+  /** Soft deletion timestamp; media stays on device until the restore window closes. */
+  removedAt?: string;
   createdAt: string;
   updatedAt: string;
   durationMs?: number;
@@ -235,7 +237,8 @@ export function backupWithoutStoryContent(json: string): string {
   const parsed = JSON.parse(json);
   const records: unknown[] = Array.isArray(parsed) ? parsed : parsed?.stories;
   if (!Array.isArray(records)) throw new Error('Invalid backup');
-  const next = records.map(withoutRecordStoryContent);
+  const next = records.filter((record) => !record || typeof record !== 'object' || Array.isArray(record) ||
+    typeof (record as { removedAt?: unknown }).removedAt !== 'string').map(withoutRecordStoryContent);
   return next.every((record, index) => record === records[index]) ? json :
     JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next });
 }
@@ -250,8 +253,10 @@ export function backupCovers(json: string, other: string, preserveStoryContent =
     const { mediaChecksums: _checksums, ...content } = value as Record<string, unknown>;
     return JSON.stringify(content);
   };
-  const records = new Set(backupRecords(json).map(serialize));
-  return backupRecords(other).every((record) => records.has(serialize(record)));
+  const live = (record: unknown) => !record || typeof record !== 'object' || Array.isArray(record) ||
+    typeof (record as { removedAt?: unknown }).removedAt !== 'string';
+  const records = new Set(backupRecords(json).filter(live).map(serialize));
+  return backupRecords(other).filter(live).every((record) => records.has(serialize(record)));
 }
 
 export function validManifestRecord(value: unknown): value is ManifestRecord {
@@ -277,6 +282,7 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.recoveryIncomplete === undefined || typeof record.recoveryIncomplete === 'boolean') &&
     (record.restoredAt === undefined || (typeof record.restoredAt === 'string' && Number.isFinite(Date.parse(record.restoredAt)))) &&
+    (record.removedAt === undefined || (typeof record.removedAt === 'string' && Number.isFinite(Date.parse(record.removedAt)))) &&
     (record.previousMedia === undefined || (record.previousMedia !== null && validMedia(record.previousMedia))) &&
     (record.previousDurationMs === undefined || (Number.isFinite(record.previousDurationMs) && record.previousDurationMs >= 0)) &&
     (record.previousState === undefined || ['draft', 'finished'].includes(record.previousState)) &&
@@ -813,6 +819,14 @@ async function cleanupManifestSnapshot(
   const removedWithReasons: { record: ManifestRecord; reason: string }[] = [];
   const kept: ManifestRecord[] = [];
   for (const record of [...stories].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))) {
+    const removedAt = record.removedAt ? Date.parse(record.removedAt) : undefined;
+    const removedDraftExpired = record.state === 'draft' && Date.parse(record.createdAt) <= now - DRAFT_RETENTION_DAYS * 86400000;
+    if (removedAt !== undefined && (removedAt <= now - 30 * 86400000 || removedDraftExpired)) {
+      removed.push(record);
+      removedWithReasons.push({ record, reason: 'deleted' });
+      continue;
+    }
+    if (removedAt !== undefined) { kept.push(record); continue; }
     if (record.id === pending?.draftId) { kept.push(record); continue; }
     const finishedReplacement = !!record.previousMedia && (record.state === 'finished' || record.previousState === 'finished');
     const updatedAt = Date.parse(record.updatedAt);
@@ -900,6 +914,8 @@ export async function restoreFromNewestBackup(store: ManifestStore, current: unk
     let used = 0;
     for (const record of records) {
       const info = recordInfo(record);
+      const removedAt = (record as { removedAt?: unknown } | null)?.removedAt;
+      if (typeof removedAt === 'string' && Number.isFinite(Date.parse(removedAt))) continue;
       if (store.verifyClip) for (const path of fileReferences([record])) await store.verifyClip(path);
       // Retain the newest backup's Reader even if its referenced take is missing.
       if (typeof info?.id === 'string' && typeof info.readerId === 'string' && !backupReaderIds.has(info.id)) {

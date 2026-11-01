@@ -27,3 +27,20 @@ export function canEditStoryTitle(
 ): boolean {
   return canEditStoryDetails(story, viewer);
 }
+
+/** Delete is available only to the creator, even when their shelf role is Parent. */
+export function canDeleteStory(
+  story: Pick<StoryDetailsTarget, 'readerId'> | null | undefined,
+  viewer: StoryTitleViewer | null | undefined,
+): boolean {
+  return canEditStoryDetails(story, viewer);
+}
+
+/** A hosted Parent may unlink another creator’s Story from this Bookshelf. */
+export function canUnlinkStoryFromBookshelf(
+  story: Pick<StoryDetailsTarget, 'readerId'> | null | undefined,
+  viewer: StoryTitleViewer | null | undefined,
+  hosted: boolean,
+): boolean {
+  return hosted && viewer?.role === 'parent' && !!story && !canDeleteStory(story, viewer);
+}

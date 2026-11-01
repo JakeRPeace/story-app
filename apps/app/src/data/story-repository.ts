@@ -15,7 +15,7 @@ import { sampleMediaByStoryId } from '@/fixtures/sample-media';
 import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
 import { type StoryDetailsTarget, type StoryTitleTarget } from './story-title-permissions';
 
-export { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions';
+export { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf } from './story-title-permissions';
 export type { StoryDetailsTarget, StoryTitleTarget } from './story-title-permissions';
 
 export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
@@ -86,6 +86,13 @@ export type RepositoryResult<T> = T | Promise<T>;
 /** The current person's role for Story visibility on this Bookshelf. */
 export type StoryViewer = { id: string; role: Role };
 
+export type DeletedStorySummary = {
+  id: string;
+  title: string;
+  requestedAt: string;
+  restoreUntil: string;
+};
+
 export interface StoryRepository {
   /** Legacy default kept for callers that have not adopted Your Library yet. */
   getDefaultBookshelf(): RepositoryResult<BookshelfSummary | undefined>;
@@ -99,9 +106,13 @@ export interface StoryRepository {
   /** The Reader who recorded a Story may set or clear its optional title. */
   updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void>;
   /** Readers delete the whole Story; Parents unlink it from the current Bookshelf. */
-  deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): Promise<void>;
+  deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string, creator?: boolean): Promise<void>;
   /** Restore a deleted Story as its Reader or restore its Bookshelf link as its Parent. */
   restoreStory(storyId: string, viewer: StoryViewer, bookshelfId: string): Promise<void>;
+  /** Deleted Stories owned by this person, with no media or Bookshelf metadata. */
+  listDeletedStories(viewer: StoryViewer): RepositoryResult<DeletedStorySummary[]>;
+  /** Restore a deleted Story before its 30-day window closes. */
+  restoreDeletedStory(storyId: string, viewer: StoryViewer): Promise<void>;
   /** Ids of every visible Story, used to pre-render Player routes for static web output. */
   listStoryIds(): RepositoryResult<string[]>;
   /**
@@ -280,6 +291,8 @@ export const fixtureStoryRepository: LocalStoryRepository = {
   async restoreStory() {
     throw new Error('Story unavailable');
   },
+  listDeletedStories() { return []; },
+  async restoreDeletedStory() { throw new Error('Story unavailable'); },
 
   listStoryIds() {
     const bookshelfIds = accessibleBookshelfIds();

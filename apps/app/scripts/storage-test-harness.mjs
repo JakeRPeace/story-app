@@ -43,6 +43,7 @@ class Disk {
     this.faults = new Set();
     this.rewrite = new Map();
     this.count = 0;
+    this.clockOffsetMs = 0;
     this.dead = false;
     this.killAt = Infinity;
     this.before = this.readableStories();
@@ -301,6 +302,10 @@ function boot(disk) {
   const context = createContext({
     __DEV__: true,
     setTimeout,
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [Date.now() + disk.clockOffsetMs])); }
+      static now() { return Date.now() + disk.clockOffsetMs; }
+    },
     console: { info: (...args) => logs.push(args.join(' ')) },
     JSON: { stringify: JSON.stringify, parse: (text, reviver) => disk.parse(text, reviver) },
     ...(disk.platform === 'web' ? { window: { localStorage: storage(disk), addEventListener() {} } } : {}),
