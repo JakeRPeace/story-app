@@ -40,7 +40,10 @@ VALUES
   ('20000000-0000-4000-8000-000000000107', '00000000-0000-4000-8000-000000000001', 'personal', 'Claimed Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000107/0000.mp4']),
   ('20000000-0000-4000-8000-000000000108', '00000000-0000-4000-8000-000000000001', 'personal', 'Leased Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000108/0000.mp4']),
   ('20000000-0000-4000-8000-000000000109', '00000000-0000-4000-8000-000000000002', 'personal', 'Visible Again Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000109/0000.mp4']),
-  ('20000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000001', 'personal', 'Requested By Guard Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000110/0000.mp4'])
+  ('20000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000001', 'personal', 'Requested By Guard Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000110/0000.mp4']),
+  ('20000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000001', 'book-reading', '   ', '  The Test Book  ', null, null),
+  ('20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'book-reading', '  ', '   ', null, null),
+  ('20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'book-reading', '  The Test Story  ', '  Other Book  ', null, null)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.story_bookshelves (story_id, bookshelf_id)
@@ -86,24 +89,43 @@ DECLARE requested timestamptz; due timestamptz;
 BEGIN
   SELECT requested_at, next_attempt_at INTO requested, due FROM public.story_deletions
     WHERE story_id = '20000000-0000-4000-8000-000000000101';
-  IF NOT FOUND OR due < requested + interval '30 days' THEN
+  IF NOT FOUND OR due < requested + interval '720 hours' THEN
     RAISE EXCEPTION 'A Parent creator must receive a full 30-day restore window';
   END IF;
 END $$;
+RESET ROLE;
+SET LOCAL ROLE service_role;
+INSERT INTO public.story_deletions (id, story_id, requested_by, reason, status, requested_at, next_attempt_at)
+VALUES
+  ('30000000-0000-4000-8000-000000000208', '20000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000209', '20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000212', '20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
 DO $$
-DECLARE rows_found integer; fields text[];
+DECLARE rows_found integer; fields text[]; book_title text; untitled text; trimmed_title text;
 BEGIN
   SELECT count(*) INTO rows_found FROM public.list_my_story_deletions()
     WHERE story_id = '20000000-0000-4000-8000-000000000101';
   SELECT array_agg(key ORDER BY key) INTO fields
-    FROM public.list_my_story_deletions() row_value,
+    FROM (
+      SELECT * FROM public.list_my_story_deletions()
+      WHERE story_id = '20000000-0000-4000-8000-000000000101'
+    ) row_value,
       lateral jsonb_object_keys(to_jsonb(row_value)) AS keys(key);
   IF rows_found <> 1 OR fields <> ARRAY['requested_at', 'restore_until', 'story_id', 'title']::text[] THEN
     RAISE EXCEPTION 'The deletion list must return only the four approved fields';
+  END IF;
+  SELECT title INTO book_title FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000111';
+  SELECT title INTO untitled FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000112';
+  SELECT title INTO trimmed_title FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000113';
+  IF book_title <> 'The Test Book' OR untitled <> 'Untitled Story' OR trimmed_title <> 'The Test Story' THEN
+    RAISE EXCEPTION 'Deleted Story titles must prefer trimmed title, then trimmed Book title, then Untitled Story';
   END IF;
   PERFORM public.restore_story_deletion('20000000-0000-4000-8000-000000000101');
   BEGIN
@@ -118,6 +140,12 @@ SET LOCAL ROLE service_role;
 DO $$ BEGIN
   IF EXISTS (SELECT 1 FROM public.story_deletions WHERE story_id = '20000000-0000-4000-8000-000000000101') THEN
     RAISE EXCEPTION 'Parent creator restore must remove the tombstone';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.story_deletion_events
+      WHERE story_id = '20000000-0000-4000-8000-000000000101'
+        AND actor_id = '00000000-0000-4000-8000-000000000001'
+        AND action = 'restored') THEN
+    RAISE EXCEPTION 'A creator restore must be audited as restored with its actor';
   END IF;
 END $$;
 RESET ROLE;
@@ -195,8 +223,8 @@ UPDATE public.story_bookshelves SET removed_at = now()
 SET LOCAL ROLE service_role;
 INSERT INTO public.story_deletions (story_id, bookshelf_id, requested_by, reason, requested_at, next_attempt_at)
 VALUES
-  ('20000000-0000-4000-8000-000000000104', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000203', 'story_deleted', now(), now() + interval '30 days'),
-  ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000204', 'story_deleted', now(), now() + interval '30 days');
+  ('20000000-0000-4000-8000-000000000104', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000203', 'story_deleted', now(), now() + interval '720 hours'),
+  ('20000000-0000-4000-8000-000000000105', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000204', 'story_deleted', now(), now() + interval '720 hours');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 DO $$
@@ -228,7 +256,7 @@ DO $$ BEGIN RAISE NOTICE 'removed member and removed link denials: PASS'; END $$
 SET LOCAL ROLE service_role;
 INSERT INTO public.story_deletions (story_id, bookshelf_id, requested_by, reason, requested_at, next_attempt_at)
 VALUES ('20000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000010',
-  '00000000-0000-4000-8000-000000000201', 'story_deleted', now(), now() + interval '30 days');
+  '00000000-0000-4000-8000-000000000201', 'story_deleted', now(), now() + interval '720 hours');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -247,9 +275,9 @@ DO $$ BEGIN RAISE NOTICE 'restore requested_by guard: PASS'; END $$;
 SET LOCAL ROLE service_role;
 INSERT INTO public.story_deletions (story_id, bookshelf_id, requested_by, reason, requested_at, next_attempt_at, claimed_at, lease_until)
 VALUES
-  ('20000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 'story_deleted', now() - interval '30 days', now(), null, null),
-  ('20000000-0000-4000-8000-000000000107', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 'story_deleted', now(), now() + interval '30 days', now(), null),
-  ('20000000-0000-4000-8000-000000000108', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 'story_deleted', now(), now() + interval '30 days', null, now() + interval '5 minutes');
+  ('20000000-0000-4000-8000-000000000106', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 'story_deleted', now() - interval '720 hours', now(), null, null),
+  ('20000000-0000-4000-8000-000000000107', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 'story_deleted', now(), now() + interval '720 hours', now(), null),
+  ('20000000-0000-4000-8000-000000000108', '00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000001', 'story_deleted', now(), now() + interval '720 hours', null, now() + interval '5 minutes');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
@@ -491,25 +519,48 @@ BEGIN
   END IF;
 END $$;
 
--- Requeue never schedules either user deletion reason before its thirty-day cutoff.
+-- Requeue preserves both the 720-hour cutoff and bytes_deleted progress.
 SET LOCAL ROLE service_role;
 INSERT INTO public.story_deletions (id, story_id, requested_by, reason, status, requested_at, next_attempt_at)
 VALUES
   ('30000000-0000-4000-8000-000000000201', '30000000-0000-4000-8000-000000000201', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'abandoned', now() - interval '5 days', now()),
-  ('30000000-0000-4000-8000-000000000202', '30000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000001', 'last_link_removed', 'abandoned', now() - interval '5 days', now());
+  ('30000000-0000-4000-8000-000000000202', '30000000-0000-4000-8000-000000000202', '00000000-0000-4000-8000-000000000001', 'last_link_removed', 'abandoned', now() - interval '5 days', now()),
+  ('30000000-0000-4000-8000-000000000206', '30000000-0000-4000-8000-000000000206', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'bytes_deleted', now() - interval '5 days', now());
 SELECT public.requeue_story_deletion('30000000-0000-4000-8000-000000000201');
 SELECT public.requeue_story_deletion('30000000-0000-4000-8000-000000000202');
+SELECT public.requeue_story_deletion('30000000-0000-4000-8000-000000000206');
 DO $$
 DECLARE claimed_ids uuid[];
 BEGIN
   IF EXISTS (
     SELECT 1 FROM public.story_deletions d
-    WHERE d.id IN ('30000000-0000-4000-8000-000000000201', '30000000-0000-4000-8000-000000000202')
-      AND d.next_attempt_at < d.requested_at + interval '30 days'
+    WHERE d.id IN ('30000000-0000-4000-8000-000000000201', '30000000-0000-4000-8000-000000000202', '30000000-0000-4000-8000-000000000206')
+      AND d.next_attempt_at < d.requested_at + interval '720 hours'
   ) THEN RAISE EXCEPTION 'User deletion requeue must preserve the thirty-day window'; END IF;
+  IF (SELECT status FROM public.story_deletions WHERE id = '30000000-0000-4000-8000-000000000206') <> 'bytes_deleted' THEN
+    RAISE EXCEPTION 'Requeue must preserve bytes_deleted progress';
+  END IF;
   SELECT array_agg(claimed.id) INTO claimed_ids FROM public.claim_story_deletions(100) claimed
-    WHERE claimed.id IN ('30000000-0000-4000-8000-000000000201', '30000000-0000-4000-8000-000000000202');
+    WHERE claimed.id IN ('30000000-0000-4000-8000-000000000201', '30000000-0000-4000-8000-000000000202', '30000000-0000-4000-8000-000000000206');
   IF claimed_ids IS NOT NULL THEN RAISE EXCEPTION 'The sweep must not claim user deletions before day thirty'; END IF;
+END $$;
+
+-- Operator queue deletion is distinct from an authenticated restore in the audit.
+SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true);
+SELECT set_config('request.jwt.claim.sub', '', true);
+INSERT INTO public.story_deletions (id, story_id, requested_by, reason, status, requested_at, next_attempt_at)
+VALUES
+  ('30000000-0000-4000-8000-000000000210', '30000000-0000-4000-8000-000000000210', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now()),
+  ('30000000-0000-4000-8000-000000000211', '30000000-0000-4000-8000-000000000211', '00000000-0000-4000-8000-000000000001', 'last_link_removed', 'failed', now(), now());
+DELETE FROM public.story_deletions
+  WHERE id IN ('30000000-0000-4000-8000-000000000210', '30000000-0000-4000-8000-000000000211');
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.story_deletion_events
+      WHERE story_id IN ('30000000-0000-4000-8000-000000000210', '30000000-0000-4000-8000-000000000211')
+        AND action = 'operator_removed' AND actor_id IS NULL) <> 2 THEN
+    RAISE EXCEPTION 'Operator removal of pending or failed rows must be audited without an actor';
+  END IF;
 END $$;
 
 -- Even stale rows whose next_attempt_at is already due stay unclaimable before day thirty.

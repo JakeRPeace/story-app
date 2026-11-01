@@ -5,7 +5,7 @@ create table public.story_deletion_events (
   id uuid primary key default pg_catalog.gen_random_uuid(),
   story_id uuid not null,
   actor_id uuid,
-  action text not null check (action in ('requested', 'restored', 'purged')),
+  action text not null check (action in ('requested', 'restored', 'operator_removed', 'purged')),
   at timestamptz not null default now()
 );
 
@@ -30,7 +30,8 @@ begin
   elsif tg_op = 'DELETE' and old.status in ('pending', 'failed')
         and old.reason in ('story_deleted', 'last_link_removed') then
     insert into public.story_deletion_events (story_id, actor_id, action)
-    values (old.story_id, auth.uid(), 'restored');
+    values (old.story_id, auth.uid(),
+      case when auth.uid() is null then 'operator_removed' else 'restored' end);
   end if;
 
   if tg_op = 'DELETE' then return old; end if;
@@ -124,7 +125,7 @@ begin
      requested_at, next_attempt_at)
   values
     (target_story_id, linked_bookshelf_id, caller_id, 'story_deleted', unshared_paths, media_bookshelf_ids, asset_id, upload_id,
-     requested_time, greatest(requested_time + interval '30 days', now()))
+     requested_time, greatest(requested_time + interval '720 hours', now()))
   on conflict (story_id) do nothing returning id into deletion_id;
   if deletion_id is null then
     select d.id into deletion_id from public.story_deletions d
@@ -150,7 +151,7 @@ begin
   if not found or deletion_row.requested_by is distinct from caller_id
      or deletion_row.claimed_at is not null
      or (deletion_row.lease_until is not null and deletion_row.lease_until > now())
-     or deletion_row.requested_at + interval '30 days' <= now()
+     or deletion_row.requested_at + interval '720 hours' <= now()
      or not exists (
        select 1 from public.stories s
        join public.story_bookshelves sb on sb.story_id = s.id and sb.removed_at is null
@@ -168,9 +169,9 @@ create or replace function public.list_my_story_deletions()
 returns table (story_id uuid, title text, requested_at timestamptz, restore_until timestamptz)
 language sql stable security definer set search_path = '' as $$
   select s.id,
-    coalesce(nullif(s.title, ''), 'Untitled Story')::text,
+    coalesce(nullif(pg_catalog.btrim(s.title), ''), nullif(pg_catalog.btrim(s.book_title), ''), 'Untitled Story')::text,
     d.requested_at,
-    d.requested_at + interval '30 days'
+    d.requested_at + interval '720 hours'
   from public.story_deletions d
   join public.stories s on s.id = d.story_id
   where auth.uid() is not null
@@ -180,7 +181,7 @@ language sql stable security definer set search_path = '' as $$
     and d.status in ('pending', 'failed')
     and d.claimed_at is null
     and (d.lease_until is null or d.lease_until <= now())
-    and d.requested_at + interval '30 days' > now()
+    and d.requested_at + interval '720 hours' > now()
   order by d.requested_at desc, s.id;
 $$;
 
@@ -196,7 +197,7 @@ begin
     where d.status in ('pending', 'failed', 'bytes_deleted') and d.attempts < 10
       and d.next_attempt_at <= claim_time
       and (d.reason not in ('story_deleted', 'last_link_removed')
-        or d.requested_at + interval '30 days' <= claim_time)
+        or d.requested_at + interval '720 hours' <= claim_time)
       and (d.lease_until is null or d.lease_until <= claim_time)
     order by d.next_attempt_at, d.created_at
     for update skip locked limit least(batch, 100)
@@ -219,7 +220,7 @@ begin
       and d.status in ('pending', 'failed', 'bytes_deleted')
       and d.attempts < 10 and d.next_attempt_at <= claim_time
       and (d.reason not in ('story_deleted', 'last_link_removed')
-        or d.requested_at + interval '30 days' <= claim_time)
+        or d.requested_at + interval '720 hours' <= claim_time)
       and (d.lease_until is null or d.lease_until <= claim_time)
     for update skip locked limit 1
   )
@@ -234,10 +235,11 @@ create or replace function public.requeue_story_deletion(target_deletion_id uuid
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   update public.story_deletions d
-  set status = 'pending', attempts = 0, last_error = null,
+  set status = case when d.status = 'bytes_deleted' then 'bytes_deleted' else 'pending' end,
+      attempts = 0, last_error = null,
       next_attempt_at = case
         when d.reason in ('story_deleted', 'last_link_removed')
-          then greatest(d.requested_at + interval '30 days', now())
+          then greatest(d.requested_at + interval '720 hours', now())
         else now()
       end,
       mux_search_page = null, claimed_at = null, lease_until = null, updated_at = now()
@@ -246,7 +248,7 @@ begin
 end;
 $$;
 
-create or replace function public.purge_story_deletions(older_than interval default interval '30 days')
+create or replace function public.purge_story_deletions(older_than interval default interval '720 hours')
 returns bigint language plpgsql security definer set search_path = '' as $$
 declare purged bigint;
 begin
@@ -256,7 +258,7 @@ begin
   delete from public.story_deletions
   where status = 'done' and updated_at < now() - older_than
     and (reason not in ('story_deleted', 'last_link_removed')
-      or requested_at + interval '30 days' <= now());
+      or requested_at + interval '720 hours' <= now());
   get diagnostics purged = row_count;
   delete from public.story_deletion_events where at < now() - interval '90 days';
   return purged;
