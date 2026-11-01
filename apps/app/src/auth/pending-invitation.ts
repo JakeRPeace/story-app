@@ -37,29 +37,6 @@ export function cleanCallbackUrl(href: string): string {
   return `${url.pathname}${url.search}`;
 }
 
-/** Clear invalid or expired pending invitations at web app startup. */
-export function cleanupPendingInvitationAtAppStart(
-  storage: { getItem(key: string): string | null; removeItem(key: string): void },
-  now = Date.now(),
-): void {
-  try {
-    const stored = storage.getItem(PENDING_INVITATION_KEY);
-    if (stored === null) return;
-
-    let entry: unknown;
-    try {
-      entry = JSON.parse(stored);
-    } catch {
-      storage.removeItem(PENDING_INVITATION_KEY);
-      return;
-    }
-
-    if (!isValidPendingInvitationEntry(entry, now)) storage.removeItem(PENDING_INVITATION_KEY);
-  } catch {
-    // Local storage can be unavailable in restricted browser contexts.
-  }
-}
-
 export function declineFailureMapsToExpiredInvitation(code: unknown, message: unknown): boolean {
   return code === 'INVITATION_UNAVAILABLE' ||
     (typeof message === 'string' && /\bexpired\b/i.test(message));
@@ -79,6 +56,31 @@ export function subscribePendingInvitationEpoch(listener: () => void): () => voi
 }
 const inFlightSaves = new Set<Promise<void>>();
 const inFlightSignOutCleanups = new Set<Promise<void>>();
+let pendingInvitationStartupCleanup: Promise<void> = Promise.resolve();
+
+/** Remove unusable pending invitations once app startup reaches the root layout. */
+export function cleanupPendingInvitationAtAppStart(
+  storage: PendingInvitationStorage,
+  readersEnabled: boolean,
+  now = Date.now(),
+): Promise<void> {
+  const previousCleanup = pendingInvitationStartupCleanup;
+  const previousSaves = [...inFlightSaves];
+  const cleanup = (async () => {
+    await Promise.allSettled([...previousSaves, previousCleanup]);
+    try {
+      if (!readersEnabled) await storage.removeItem(PENDING_INVITATION_KEY);
+      else await loadPendingInvitation(storage, now);
+    } catch {
+      // Storage can be unavailable during app startup.
+    }
+  })();
+  pendingInvitationStartupCleanup = cleanup;
+  void cleanup.finally(() => {
+    if (pendingInvitationStartupCleanup === cleanup) pendingInvitationStartupCleanup = Promise.resolve();
+  });
+  return cleanup;
+}
 
 export function getPendingInvitationEpoch(): number { return invitationEpoch; }
 
@@ -104,8 +106,9 @@ export async function savePendingInvitation(
   if (!isValidInvitationToken(token)) throw new Error('Invalid invitation token');
   if (epoch !== invitationEpoch) return;
   const previousCleanups = [...inFlightSignOutCleanups];
+  const previousStartupCleanup = pendingInvitationStartupCleanup;
   const write = Promise.resolve().then(async () => {
-    await Promise.allSettled(previousCleanups);
+    await Promise.allSettled([...previousCleanups, previousStartupCleanup]);
     if (epoch !== invitationEpoch) return;
     await storage.setItem(PENDING_INVITATION_KEY, JSON.stringify({ token, expiresAt: now + PENDING_INVITATION_TTL_MS }));
   });

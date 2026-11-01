@@ -18,8 +18,11 @@ import { BackHandler, Platform, Pressable, StyleSheet, Text } from 'react-native
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
+import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
+import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { useAuth, AuthProvider } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { FontFamily, Palette } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
 import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
@@ -104,6 +107,17 @@ export default function RootLayout() {
 
   useEffect(() => {
     void hydrateLocalStories();
+  }, []);
+
+  useEffect(() => {
+    try {
+      void cleanupPendingInvitationAtAppStart(
+        getPendingInvitationStorage(),
+        isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS),
+      ).catch(() => undefined);
+    } catch {
+      // Storage can be unavailable during app startup.
+    }
   }, []);
 
   useEffect(() => {

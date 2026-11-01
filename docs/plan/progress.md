@@ -8,6 +8,8 @@
     callback epoch captured at handler start and checked on stored-token loads; pending invitation cleared before `signOut`
     (failed sign-out shows "We couldn’t sign you out. Try again."); Invite prefill cleared on unmount and on a different
     user's `SIGNED_IN`.
+  - Freya: app-start cleanup removes expired or invalid invites on web and native; fresh invites survive only when Readers is on.
+  - Delete for Story owners: deferred to ship with Restore after Freya signs off on an RLS migration (the creator can delete or restore whatever their role, plus a SQL test).
   - Beatrix: stale Readers list responses ignored (keyed by Bookshelf id + request version); flag-off skips the Bookshelf
     load; signed-in unknown Bookshelf and malformed Story id (22P02) show not-found; no-clip card gets "Try Again"
     (`story-player-no-clip-retry`) that reloads.

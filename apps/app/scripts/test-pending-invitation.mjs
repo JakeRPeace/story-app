@@ -88,8 +88,124 @@ try {
   values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl }));
   assert.equal(await loadPendingInvitation(storage, 1000), token);
   values.set(key, JSON.stringify({ token, expiresAt: 1001 + ttl }));
-  cleanupPendingInvitationAtAppStart(storage, 1000);
+  await cleanupPendingInvitationAtAppStart(storage, true, 1000);
   assert.equal(values.size, 0);
+  values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl + 1 }));
+  await cleanupPendingInvitationAtAppStart(storage, true, 1000);
+  assert.equal(values.size, 0, 'app-start cleanup removes entries outside the one-hour cap');
+  values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl }));
+  await cleanupPendingInvitationAtAppStart(storage, true, 1000);
+  assert.equal(await loadPendingInvitation(storage, 1000), token, 'app-start cleanup keeps a fresh invite when Readers is on');
+  values.set(key, '{not-json');
+  await cleanupPendingInvitationAtAppStart(storage, true, 1000);
+  assert.equal(values.size, 0, 'app-start cleanup removes an unparseable entry');
+  values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl }));
+  await cleanupPendingInvitationAtAppStart(storage, false, 1000);
+  assert.equal(values.size, 0, 'app-start cleanup removes a fresh invite when Readers is off');
+
+  const rootSource = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
+  const readersHelpersSource = await readFile(new URL('../src/components/readers/readers-helpers.ts', import.meta.url), 'utf8');
+  const readersHelpersModule = new Module('readers-helpers-test');
+  readersHelpersModule._compile(ts.transpileModule(readersHelpersSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, 'readers-helpers-test');
+  const rootOutput = ts.transpileModule(rootSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const startupLog = [];
+  const originalConsole = Object.fromEntries(['log', 'info', 'warn', 'error'].map((method) => [method, console[method]]));
+  for (const method of Object.keys(originalConsole)) console[method] = (...args) => startupLog.push(args);
+
+  async function runRootStartup({ platform, flag, storedValue, pathname }) {
+    const startupValues = new Map([[key, storedValue]]);
+    let reads = 0;
+    let removals = 0;
+    const startupStorage = {
+      getItem(storageKey) { reads += 1; return startupValues.get(storageKey) ?? null; },
+      setItem(storageKey, value) { startupValues.set(storageKey, value); },
+      removeItem(storageKey) { removals += 1; startupValues.delete(storageKey); },
+    };
+    const effects = [];
+    const cleanupCalls = [];
+    const stubs = {
+      '@expo-google-fonts/cormorant-garamond': { CormorantGaramond_500Medium: 'font', CormorantGaramond_500Medium_Italic: 'font', CormorantGaramond_600SemiBold: 'font' },
+      '@expo-google-fonts/lora': { Lora_400Regular: 'font', Lora_500Medium: 'font', Lora_500Medium_Italic: 'font', Lora_600SemiBold: 'font', Lora_700Bold: 'font' },
+      'expo-font': { useFonts: () => [true, null] },
+      'expo-router': { DefaultTheme: {}, router: { replace() {} }, Stack: { Screen: 'Screen' }, ThemeProvider: 'ThemeProvider' },
+      'expo-splash-screen': { preventAutoHideAsync() {}, hideAsync() {} },
+      react: { useCallback: (callback) => callback, useEffect: (effect) => effects.push(effect), useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+      'react-native': { BackHandler: {}, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { create: (styles) => styles }, Text: 'Text' },
+      'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+      '@/components/animated-icon': { AnimatedSplashOverlay: 'AnimatedSplashOverlay' },
+      '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
+      '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
+      '@/auth/story-viewer': { resolveStoryViewer() {} },
+      '@/constants/theme': { FontFamily: {}, Palette: {} },
+      '@/data': { hydrateLocalStories() {}, useLocalStories() {} },
+      '@/auth/web-invitation-capture': { getWebInvitationCaptureSnapshot: () => ({ sequence: 0 }), subscribeToWebInvitationCapture() {} },
+      '@/auth/pending-invitation': {
+        cleanupPendingInvitationAtAppStart: (...args) => {
+          const cleanup = cleanupPendingInvitationAtAppStart(...args);
+          cleanupCalls.push(cleanup);
+          return cleanup;
+        },
+      },
+      '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => startupStorage },
+      '@/components/readers/readers-helpers': { isReadersFeatureEnabled: readersHelpersModule.exports.isReadersFeatureEnabled },
+    };
+    const originalLoad = Module._load;
+    const hadFlag = Object.hasOwn(process.env, 'EXPO_PUBLIC_READERS');
+    const previousFlag = process.env.EXPO_PUBLIC_READERS;
+    const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+    process.env.EXPO_PUBLIC_READERS = flag;
+    if (platform === 'web') globalThis.window = { location: { href: `https://app.example.com${pathname}` } };
+    else delete globalThis.window;
+    Module._load = function (request, parent, isMain) {
+      if (Object.hasOwn(stubs, request)) return stubs[request];
+      return originalLoad.call(this, request, parent, isMain);
+    };
+    try {
+      const rootModule = new Module(`root-layout-${platform}-${flag}-${pathname}`);
+      rootModule._compile(rootOutput, rootModule.id);
+      const rendered = rootModule.exports.default();
+      for (const effect of effects) effect();
+      await Promise.all(cleanupCalls);
+      assert.ok(rendered, 'root layout renders without awaiting startup cleanup');
+      assert.equal(cleanupCalls.length, 1, 'root layout invokes startup cleanup exactly once');
+      return { values: startupValues, reads, removals };
+    } finally {
+      Module._load = originalLoad;
+      if (hadFlag) process.env.EXPO_PUBLIC_READERS = previousFlag;
+      else delete process.env.EXPO_PUBLIC_READERS;
+      if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+      else delete globalThis.window;
+    }
+  }
+
+  try {
+    const expiredAtRoot = await runRootStartup({
+      platform: 'web', flag: 'on', pathname: '/',
+      storedValue: JSON.stringify({ token, expiresAt: Date.now() - 1 }),
+    });
+    assert.equal(expiredAtRoot.values.has(key), false, 'root startup on plain / clears an expired invite');
+    assert.equal(expiredAtRoot.removals, 1);
+    const freshAtRoot = await runRootStartup({
+      platform: 'web', flag: 'on', pathname: '/',
+      storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
+    });
+    assert.equal(freshAtRoot.values.has(key), true, 'root startup keeps a fresh invite when Readers is on');
+    assert.equal(freshAtRoot.reads, 1, 'root cleanup runs even on the plain / route');
+    const nativeFlagOff = await runRootStartup({
+      platform: 'ios', flag: 'off', pathname: '/',
+      storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
+    });
+    assert.equal(nativeFlagOff.values.has(key), false, 'native root startup clears any invite when Readers is off');
+    assert.equal(nativeFlagOff.removals, 1);
+    assert.equal(startupLog.some((args) => args.map(String).join(' ').includes(token)), false, 'startup never logs an invitation token');
+  } finally {
+    for (const [method, original] of Object.entries(originalConsole)) console[method] = original;
+  }
+
   let finishWrite, writeStarted;
   const started = new Promise((resolve) => { writeStarted = resolve; });
   const delayed = { ...storage, setItem: async (key, value) => {
