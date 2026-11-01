@@ -41,10 +41,10 @@ type Phase = 'ready' | 'playing' | 'ended';
  * the Play, Up Next, The End and error states overlay the player instead of
  * shifting the page.
  */
-export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; showNote?: boolean; onRetryLoad?: () => void }) {
+export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; showNote?: boolean; isReloading?: boolean; onRetryLoad?: () => void }) {
   return (
     <View style={styles.content}>
-      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} onRetryLoad={onRetryLoad} />
+      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} isReloading={isReloading} onRetryLoad={onRetryLoad} />
       {story.recoveryIncomplete && (
         <ThemedText type="small" style={styles.recoveryNotice}>Part of this Story couldn’t be recovered.</ThemedText>
       )}
@@ -53,7 +53,7 @@ export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, on
   );
 }
 
-function StoryPlayerStage({ story, nextStory, bookshelfId, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; onRetryLoad?: () => void }) {
+function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; isReloading?: boolean; onRetryLoad?: () => void }) {
   const [phase, setPhase] = useState<Phase>('ready');
   const { playbackSource: initialSource, playbackExpiresAt, refreshPlayback } = story;
   const signingSession = useMemo(() => createSignedPlaybackSession({ playbackSource: initialSource, playbackExpiresAt, refreshPlayback }), [initialSource, playbackExpiresAt, refreshPlayback]);
@@ -288,7 +288,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, onRetryLoad }: { stor
               <>
                 <Text style={styles.errorBody}>This Story may still be getting ready. Try again in a moment.</Text>
                 {onRetryLoad && <PlayerButtonRow center>
-                  <PlayerButton label="Try Again" variant="onMediaPrimary" testID="story-player-no-clip-retry" onPress={onRetryLoad} />
+                  <PlayerButton label="Try Again" variant="onMediaPrimary" testID="story-player-no-clip-retry" disabled={isReloading} accessibilityState={{ disabled: isReloading, busy: isReloading }} onPress={onRetryLoad} />
                 </PlayerButtonRow>}
               </>
             )}

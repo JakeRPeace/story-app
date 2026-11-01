@@ -115,7 +115,7 @@ export function PermissionGate({
         />
         {canAskAgain && (
           <PlayerButton
-            label="Try again"
+            label="Try Again"
             disabled={requesting}
             onPress={() => void askForPermissions()}
           />

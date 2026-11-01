@@ -218,7 +218,7 @@ export default function NewChildScreen() {
                 onPress={() => router.replace('/')}
               />
               {error && !sources.length && !loadingSources && (
-                <PlayerButton label="Try again" testID="retry-reuse-options" disabled={busy} onPress={() => void loadReuseOptions(createdBookshelf)} />
+                <PlayerButton label="Try Again" testID="retry-reuse-options" disabled={busy} onPress={() => void loadReuseOptions(createdBookshelf)} />
               )}
             </View>
           )}

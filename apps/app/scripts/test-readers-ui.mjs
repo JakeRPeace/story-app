@@ -19,6 +19,7 @@ try {
     invitationFlowMode,
     isReaderActionErrorForCard,
     isReadersFeatureEnabled,
+    isReaderListLoading,
     shouldShowReaderEmptyState,
   } = await import(pathToFileURL(modulePath));
 
@@ -32,6 +33,12 @@ try {
 
   assert.equal(shouldShowReaderEmptyState(false, false), true, 'shows an empty state after a successful empty load');
   assert.equal(shouldShowReaderEmptyState(false, true), false, 'hides an empty state when the list failed to load');
+  assert.equal(isReaderListLoading(false, 'parent', true, 'shelf-b', 'shelf-a'), true,
+    'shows loading rather than No Readers while switching Bookshelf');
+  assert.equal(isReaderListLoading(false, 'parent', true, 'shelf-b', 'shelf-b'), false,
+    'shows the empty list only after the requested Bookshelf has loaded');
+  assert.equal(isReaderListLoading(false, 'parent', false, 'shelf-b', undefined), false,
+    'a disabled Readers flow does not stay in a loading state');
   assert.equal(isReaderActionErrorForCard('reader-a', 'reader-a', false), true, 'shows an action error on its affected card');
   assert.equal(isReaderActionErrorForCard('reader-b', 'reader-a', false), false, 'does not show an action error on another card');
   assert.equal(isReaderActionErrorForCard('reader-a', 'reader-a', true), false, 'leaves list-load errors at the top of the list');
@@ -186,7 +193,7 @@ try {
       if (request === 'expo-router') return { Stack: { Screen: 'Screen' }, router: {}, useLocalSearchParams: () => ({ id: 'shelf-a' }) };
       if (request === '@/auth/auth-provider') return { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: {} }) };
       if (request === '@/auth/story-viewer') return { resolveStoryViewer: () => ({ id: 'parent-a', role: 'parent' }) };
-      if (request === '@/components/readers/readers-helpers') return { isReadersFeatureEnabled };
+      if (request === '@/components/readers/readers-helpers') return { isReadersFeatureEnabled, isReaderListLoading };
       if (request === '@/components/readers/readers-screen') return { ReadersScreen: 'ReadersScreen' };
       if (request === '@/components/readers/readers-ui') return { ReadersUnavailableScreen: 'ReadersUnavailableScreen' };
       if (request === '@/data/invite-prefill') return { setInvitePrefill() {} };

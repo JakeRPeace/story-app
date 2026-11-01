@@ -434,12 +434,16 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
 
   let signingError = false;
   let signedCalls = 0;
-  const mediaPaths = ['test-shelf-b/test-story/0000.mp4', 'test-shelf-b/test-story/0001.mp4'];
+  const signedStoryId = '20000000-0000-4000-8000-000000000123';
+  const mediaPaths = [
+    `00000000-0000-4000-8000-000000000010/${signedStoryId}/0000.mp4`,
+    `00000000-0000-4000-8000-000000000010/${signedStoryId}/0001.mp4`,
+  ];
   setClient({
     from() {
       return {
         select() { return this; }, eq() { return this; },
-        async maybeSingle() { return { data: { ...cloudBook, media_paths: mediaPaths }, error: null }; },
+        async maybeSingle() { return { data: { ...cloudBook, id: signedStoryId, media_paths: mediaPaths }, error: null }; },
         async in(_column, userIds) {
           assert.deepEqual(userIds, ['reader-a']);
           return { data: [{ user_id: 'reader-a', display_name: 'Sample Reader', avatar_key: 'bird' }], error: null };
@@ -457,25 +461,25 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
       } };
     } },
   });
-  const playable = await supabaseStoryRepository.getStory('test-story', reader);
+  const playable = await supabaseStoryRepository.getStory(signedStoryId, reader);
   assert.deepEqual(playable.playbackSource,
     ['https://media.example.com/test-0', 'https://media.example.com/test-1']);
   assert.ok(playable.playbackExpiresAt > Date.now());
   assert.ok(playable.playbackExpiresAt <= Date.now() + 300_000);
-  await supabaseStoryRepository.getStory('test-story', reader);
+  await supabaseStoryRepository.getStory(signedStoryId, reader);
   assert.equal(signedCalls, 2, 'opening the Player again signs fresh URLs');
   await playable.refreshPlayback();
   assert.equal(signedCalls, 3, 'the hosted Player can re-sign every segment without reopening the screen');
   signingError = true;
   await assert.rejects(playable.refreshPlayback(), /^Error: Could not open this Story media$/,
     'retry signing rechecks current Storage access and hides vendor errors');
-  await assert.rejects(supabaseStoryRepository.getStory('test-story', reader), /^Error: Could not open this Story media$/);
+  await assert.rejects(supabaseStoryRepository.getStory(signedStoryId, reader), /^Error: Could not open this Story media$/);
 
   process.env.EXPO_PUBLIC_MUX_UPLOAD = 'on';
   const muxCalls = [];
   let muxStoryPublished = false;
   const muxStory = {
-    id: 'test-mux-story', created_by: 'reader-a', story_type: 'personal', title: 'Synthetic title',
+    id: '20000000-0000-4000-8000-000000000124', created_by: 'reader-a', story_type: 'personal', title: 'Synthetic title',
     book_title: null, author: null, prompt: null, created_at: '2026-10-18T12:00:00.000Z', media_paths: null,
   };
   setClient({
@@ -486,8 +490,8 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
         eq() { return this; },
         async in(_column, ids) {
           if (table === 'stories') {
-            assert.deepEqual(ids, ['test-mux-story']);
-            return { data: [{ id: 'test-mux-story', media_provider: 'mux' }], error: null };
+            assert.deepEqual(ids, [muxStory.id]);
+            return { data: [{ id: muxStory.id, media_provider: 'mux' }], error: null };
           }
           assert.equal(table, 'profiles');
           assert.deepEqual(ids, ['reader-a']);

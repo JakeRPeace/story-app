@@ -33,6 +33,7 @@ import {
   draftExpiryDays,
   draftNotice,
   isDraftReminderDismissed,
+  shouldShowDraftExpiryRow,
 } from '@/data/draft-expiry-notice';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
@@ -56,7 +57,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
   const [error, setError] = useState(false);
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
-  const { session, provider: authProvider, status: authStatus } = useAuth();
+  const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
   const viewer = resolveStoryViewer(session, bookshelfId);
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
@@ -224,12 +225,6 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
           }>
           <View style={styles.content}>
             {DevLoginPanel && authProvider === 'local' && <DevLoginPanel />}
-            {loadError && (
-              <View style={styles.list}>
-                <ThemedText>We couldn’t open your saved Stories.</ThemedText>
-                <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
-              </View>
-            )}
             {needsCheck && (
               <View style={styles.protectionCard}>
                 {pendingStoryRemovalRepair ? (
@@ -301,7 +296,16 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </View>
             )}
             {!!restoreMessage && <ThemedText>{restoreMessage}</ThemedText>}
-            {!hydrated || authStatus === 'loading' ? (
+            {authLoadError || loadError ? (
+              <View style={styles.list}>
+                <ThemedText>{authLoadError ? 'We couldn’t load your account.' : 'We couldn’t open your saved Stories.'}</ThemedText>
+                <PlayerButton
+                  label="Try Again"
+                  testID="retry-load"
+                  onPress={() => { void (authLoadError ? refresh() : retryLoad()).catch(() => {}); }}
+                />
+              </View>
+            ) : !hydrated || authStatus === 'loading' ? (
               <ThemedText>Opening your Bookshelf…</ThemedText>
             ) : !session ? (
               <View testID="signed-out-bookshelf" style={styles.list}>
@@ -359,8 +363,8 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                 )}
                 {draft && !readerPendingTake && (draft.media || notice || expiryDays !== undefined) && (
                   <View testID="draft-card" style={[styles.list, styles.draftCard]}>
-                    {expiryDays !== undefined && (
-                      <ThemedText testID="draft-expiry-row">{DRAFT_EXPIRY_COPY.row(expiryDays)}</ThemedText>
+                    {shouldShowDraftExpiryRow(expiryDays, notice) && (
+                      <ThemedText testID="draft-expiry-row">{DRAFT_EXPIRY_COPY.row(expiryDays ?? 0)}</ThemedText>
                     )}
                     {notice?.kind === 'expiry' ? (
                       <View testID="draft-expiry-notice" style={styles.draftNotice}>

@@ -24,7 +24,9 @@ try {
     loadPendingInvitation,
     parseInvitationFragment,
     savePendingInvitation,
+    sendSignInLink,
     shouldClearPendingInvitation,
+    switchAccount,
   } = await import(pathToFileURL(modulePath));
 
   const token = 'Abcdefghijklmnopqrstuvwxyz_1234567890-';
@@ -228,6 +230,64 @@ try {
   await clearPendingInvitationOnSignOut(storage);
   assert.equal(values.size, 0);
 
+  // Exercise the same action used by the callback route: the epoch is read
+  // before getClient yields, so a sign-out invalidates the in-flight attempt.
+  let releaseClient;
+  let clientStarted;
+  const clientWaiting = new Promise((resolve) => { clientStarted = resolve; });
+  let signInCalls = 0;
+  let sent = false;
+  let signInError = '';
+  const linkAttempt = sendSignInLink({
+    token,
+    email: 'reader-a@example.com',
+    sending: false,
+    getEpoch: getPendingInvitationEpoch,
+    getClient: async () => {
+      clientStarted();
+      await new Promise((resolve) => { releaseClient = resolve; });
+      return { auth: { async signInWithOtp() { signInCalls += 1; return { error: null }; } } };
+    },
+    getStorage: () => storage,
+    resolveCallback: () => 'https://app.example.com/auth/callback',
+    now: () => 2_000,
+    setSending() {},
+    setError(value) { signInError = value; },
+    setSent() { sent = true; },
+    setInviteSignIn() {},
+    clearCode() {},
+  });
+  await clientWaiting;
+  await clearPendingInvitationOnSignOut(storage);
+  releaseClient();
+  await linkAttempt;
+  assert.equal(signInCalls, 0, 'a sign-out while getClient is pending prevents the stale link request');
+  assert.equal(sent, false);
+  assert.equal(signInError, '');
+  assert.equal(values.size, 0, 'the stale link attempt does not save an invitation after sign-out');
+
+  await savePendingInvitation(token, storage, 3_000);
+  const order = [];
+  let surfacedSignOutError = false;
+  await assert.rejects(switchAccount(async () => {
+    await clearPendingInvitationOnSignOut(storage);
+    order.push('cleared');
+  }, async () => {
+    assert.equal(values.size, 0, 'pending invitation is cleared before auth client loading');
+    order.push('client');
+    return { auth: { async signOut() { order.push('signOut'); return { error: new Error('synthetic sign-out failure') }; } } };
+  }, () => { surfacedSignOutError = true; }), /synthetic sign-out failure/);
+  assert.deepEqual(order, ['cleared', 'client', 'signOut']);
+  assert.equal(surfacedSignOutError, true, 'sign-out errors are surfaced to the callback route');
+  assert.equal(values.size, 0, 'sign-out failure leaves the invitation cleared');
+
+  await savePendingInvitation(token, storage, 4_000);
+  await assert.rejects(switchAccount(() => clearPendingInvitationOnSignOut(storage), async () => {
+    assert.equal(values.size, 0, 'a throwing client loader runs only after invitation clear');
+    throw new Error('synthetic client-load failure');
+  }), /synthetic client-load failure/);
+  assert.equal(values.size, 0, 'client loading failure leaves the invitation cleared');
+
   let finishRemoval, removalStarted;
   const removing = new Promise((resolve) => { removalStarted = resolve; });
   const slowRemoval = { ...storage, removeItem: async (key) => {
@@ -327,7 +387,8 @@ try {
   assert.match(inviteRouteSource, /useState\(\(\) => available \? peekInvitePrefill\(bookshelfId\) : undefined\)/);
   assert.match(inviteRouteSource, /useEffect\(\(\) => \{\s*if \(available\) consumeInvitePrefill\(bookshelfId\);\s*return \(\) => \{ consumeInvitePrefill\(bookshelfId\); \};/,
     'Invite consumes its prefill on mount and again on unmount');
-  assert.match(callbackSource, /options:\s*\{\s*emailRedirectTo:\s*callback,\s*shouldCreateUser:\s*true/s, 'uses the plain callback URL as emailRedirectTo');
+  const invitationHelperSource = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
+  assert.match(invitationHelperSource, /options:\s*\{\s*emailRedirectTo:\s*callback,\s*shouldCreateUser:\s*true/s, 'uses the plain callback URL as emailRedirectTo');
   assert.equal((callbackSource.match(/body:\s*\{\s*action:\s*'(?:accept|decline)',\s*token:\s*invitationToken/g) ?? []).length, 2, 'sends the token in accept and decline request bodies');
 
   console.log('Pending invitation helper passed.');

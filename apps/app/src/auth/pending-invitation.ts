@@ -97,6 +97,79 @@ export async function clearPendingInvitationOnSignOut(storage: PendingInvitation
   try { await cleanup; } finally { inFlightSignOutCleanups.delete(cleanup); }
 }
 
+type InvitationSignInClient = {
+  auth: {
+    signInWithOtp(input: {
+      email: string;
+      options: { emailRedirectTo: string; shouldCreateUser: true };
+    }): Promise<{ error: unknown | null }>;
+  };
+};
+
+/** Capture the invitation epoch synchronously before client or storage work can yield. */
+export async function sendSignInLink(options: {
+  token?: string;
+  email: string;
+  sending: boolean;
+  getEpoch: () => number;
+  getClient: () => Promise<InvitationSignInClient>;
+  getStorage: () => PendingInvitationStorage;
+  resolveCallback: () => string;
+  now?: () => number;
+  setSending: (value: boolean) => void;
+  setError: (value: string) => void;
+  setSent: () => void;
+  setInviteSignIn: () => void;
+  clearCode: () => void;
+}): Promise<void> {
+  const epoch = options.getEpoch();
+  const normalizedEmail = options.email.trim().toLowerCase();
+  if (!options.token || options.sending) return;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    options.setError('Enter a valid email address.');
+    return;
+  }
+  options.setSending(true);
+  options.setError('');
+  try {
+    const client = await options.getClient();
+    const callback = options.resolveCallback();
+    await savePendingInvitation(options.token, options.getStorage(), (options.now ?? Date.now)(), epoch);
+    if (epoch !== options.getEpoch()) return;
+    const { error } = await client.auth.signInWithOtp({
+      email: normalizedEmail,
+      options: { emailRedirectTo: callback, shouldCreateUser: true },
+    });
+    if (error) throw new Error();
+    if (epoch !== options.getEpoch()) return;
+    options.setSent();
+  } catch {
+    if (epoch !== options.getEpoch()) return;
+    options.clearCode();
+    options.setError('We couldn’t send a sign-in link. Check the email address and try again.');
+    options.setInviteSignIn();
+  } finally {
+    options.setSending(false);
+  }
+}
+
+/** Clear the pending invitation completely before loading auth or signing out. */
+export async function switchAccount(
+  clearPending: () => Promise<void>,
+  getClient: () => Promise<{ auth: { signOut(): Promise<{ error: unknown | null }> } }>,
+  onError?: (error: unknown) => void,
+): Promise<void> {
+  try {
+    await clearPending();
+    const client = await getClient();
+    const { error } = await client.auth.signOut();
+    if (error) throw error;
+  } catch (error) {
+    onError?.(error);
+    throw error;
+  }
+}
+
 export async function savePendingInvitation(
   token: string,
   storage: PendingInvitationStorage,

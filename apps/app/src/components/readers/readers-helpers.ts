@@ -14,6 +14,16 @@ export function shouldShowReaderEmptyState(hasItems: boolean, listLoadFailed: bo
   return !hasItems && !listLoadFailed;
 }
 
+export function isReaderListLoading(
+  loading: boolean,
+  access: 'loading' | 'parent' | 'restricted',
+  available: boolean,
+  currentBookshelfId: string,
+  loadedBookshelfId?: string,
+): boolean {
+  return loading || (access === 'parent' && available && loadedBookshelfId !== currentBookshelfId);
+}
+
 export function isReaderActionErrorForCard(
   cardId: string,
   actionErrorCardId: string | undefined,

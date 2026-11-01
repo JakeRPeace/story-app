@@ -35,6 +35,11 @@ export type DraftNoticeOptions = {
   isParent: boolean;
 };
 
+/** Expiry rows duplicate the expiry banner, so keep the row only without it. */
+export function shouldShowDraftExpiryRow(expiryDays: number | undefined, notice: DraftNotice | null): boolean {
+  return expiryDays !== undefined && notice?.kind !== 'expiry';
+}
+
 function timeValue(value: number | Date): number {
   return value instanceof Date ? value.getTime() : value;
 }

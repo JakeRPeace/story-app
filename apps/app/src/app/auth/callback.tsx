@@ -9,7 +9,7 @@ import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
-import { cleanCallbackUrl, clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, shouldClearPendingInvitation, subscribePendingInvitationEpoch } from '@/auth/pending-invitation';
+import { cleanCallbackUrl, clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, sendSignInLink as sendInvitationSignInLink, shouldClearPendingInvitation, subscribePendingInvitationEpoch, switchAccount as switchInvitationAccount } from '@/auth/pending-invitation';
 import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -350,54 +350,43 @@ export default function AuthCallbackScreen() {
   }, [code, hasAuthParam, tokenHash, verificationType, webInvitationCapture.sequence]);
 
   async function sendSignInLink() {
-    const epoch = getPendingInvitationEpoch();
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
-    const normalizedEmail = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      setSignInError('Enter a valid email address.');
-      return;
-    }
-    if (!invitationToken || sendingSignInLink) return;
-    setSendingSignInLink(true);
-    setSignInError('');
-    try {
-      const client = await getSupabaseClient();
-      const callback = resolveAuthRedirectUrl(
+    await sendInvitationSignInLink({
+      token: invitationToken,
+      email,
+      sending: sendingSignInLink,
+      getEpoch: getPendingInvitationEpoch,
+      getClient: getSupabaseClient,
+      getStorage: getPendingInvitationStorage,
+      resolveCallback: () => resolveAuthRedirectUrl(
         process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL,
         () => Linking.createURL('/auth/callback', { isTripleSlashed: true }),
         __DEV__,
-      );
-      await savePendingInvitation(invitationToken, getPendingInvitationStorage(), Date.now(), epoch);
-      if (epoch !== getPendingInvitationEpoch()) return;
-      const { error } = await client.auth.signInWithOtp({
-        email: normalizedEmail,
-        options: { emailRedirectTo: callback, shouldCreateUser: true },
-      });
-      if (error) throw new Error();
-      if (epoch !== getPendingInvitationEpoch()) return;
-      setExchangeStatus('signin-sent');
-    } catch {
-      if (epoch !== getPendingInvitationEpoch()) return;
-      clearCodeFromUrl();
-      setSignInError('We couldn’t send a sign-in link. Check the email address and try again.');
-      setExchangeStatus('invite-signin');
-    } finally {
-      setSendingSignInLink(false);
-    }
+      ),
+      setSending: setSendingSignInLink,
+      setError: setSignInError,
+      setSent: () => setExchangeStatus('signin-sent'),
+      setInviteSignIn: () => setExchangeStatus('invite-signin'),
+      clearCode: clearCodeFromUrl,
+    });
   }
 
   async function switchAccount() {
     if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(invitationToken)) !== 'enabled') return;
     switchingAccountRef.current = true;
     try {
-      const client = await getSupabaseClient();
-      await clearPendingInvitationOnSignOut(getPendingInvitationStorage());
-      const { error } = await client.auth.signOut();
-      if (error) throw error;
+      await switchInvitationAccount(
+        () => clearPendingInvitationOnSignOut(getPendingInvitationStorage()),
+        getSupabaseClient,
+        () => {
+          invitationEpochRef.current = getPendingInvitationEpoch();
+          setSignInError('Sign out before continuing with the invited email address.');
+        },
+      );
       invitationEpochRef.current = getPendingInvitationEpoch();
       setExchangeStatus('invite-signin');
     } catch {
-      setSignInError('Sign out before continuing with the invited email address.');
+      invitationEpochRef.current = getPendingInvitationEpoch();
     } finally {
       switchingAccountRef.current = false;
     }

@@ -6,7 +6,7 @@ import { resolveStoryViewer } from '@/auth/story-viewer';
 import { setInvitePrefill } from '@/data/invite-prefill';
 import { ReadersScreen } from '@/components/readers/readers-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
-import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
+import { isReaderListLoading, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import type { ReadersAccess } from '@/components/readers/readers-ui';
 import { storyRepository } from '@/data';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
@@ -28,6 +28,7 @@ export default function ReadersRoute() {
   }, [bookshelfId]);
   const readers = readerList?.bookshelfId === bookshelfId ? readerList.rows : [];
   const [loading, setLoading] = useState(access === 'parent' && available);
+  const listLoading = isReaderListLoading(loading, access, available, bookshelfId, readerList?.bookshelfId);
   const [error, setError] = useState<string>();
   const [listLoadFailed, setListLoadFailed] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string>();
@@ -111,7 +112,7 @@ export default function ReadersRoute() {
         access={access}
         available={available}
         readers={readers}
-        loading={loading}
+        loading={listLoading}
         error={error}
         canRetryListLoad={listLoadFailed}
         successMessage={successMessage}
