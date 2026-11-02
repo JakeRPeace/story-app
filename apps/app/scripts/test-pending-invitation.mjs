@@ -104,6 +104,14 @@ try {
   values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl }));
   await cleanupPendingInvitationAtAppStart(storage, false, 1000);
   assert.equal(values.size, 0, 'app-start cleanup removes a fresh invite when Readers is off');
+  values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl }));
+  await cleanupPendingInvitationAtAppStart(storage, false, 1000, true);
+  assert.equal(await loadPendingInvitation(storage, 1000), token, 'app-start cleanup leaves an invite for the auth callback when Readers is off');
+  await clearPendingInvitation(storage);
+  assert.equal(values.size, 0, 'the callback can clear its invite after showing the unavailable state');
+  values.set(key, JSON.stringify({ token, expiresAt: 1000 + ttl + 1 }));
+  await cleanupPendingInvitationAtAppStart(storage, true, 1000, true);
+  assert.equal(values.size, 0, 'Readers-on startup still removes stale invites on the auth callback route');
 
   const rootSource = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
   const readersHelpersSource = await readFile(new URL('../src/components/readers/readers-helpers.ts', import.meta.url), 'utf8');
@@ -118,7 +126,7 @@ try {
   const originalConsole = Object.fromEntries(['log', 'info', 'warn', 'error'].map((method) => [method, console[method]]));
   for (const method of Object.keys(originalConsole)) console[method] = (...args) => startupLog.push(args);
 
-  async function runRootStartup({ platform, flag, storedValue, pathname }) {
+  async function runRootStartup({ platform, flag, storedValue, pathname, browserPathname }) {
     const startupValues = new Map([[key, storedValue]]);
     let reads = 0;
     let removals = 0;
@@ -133,7 +141,7 @@ try {
       '@expo-google-fonts/cormorant-garamond': { CormorantGaramond_500Medium: 'font', CormorantGaramond_500Medium_Italic: 'font', CormorantGaramond_600SemiBold: 'font' },
       '@expo-google-fonts/lora': { Lora_400Regular: 'font', Lora_500Medium: 'font', Lora_500Medium_Italic: 'font', Lora_600SemiBold: 'font', Lora_700Bold: 'font' },
       'expo-font': { useFonts: () => [true, null] },
-      'expo-router': { DefaultTheme: {}, router: { replace() {} }, Stack: { Screen: 'Screen' }, ThemeProvider: 'ThemeProvider' },
+      'expo-router': { DefaultTheme: {}, router: { replace() {} }, Stack: { Screen: 'Screen' }, ThemeProvider: 'ThemeProvider', usePathname: () => pathname },
       'expo-splash-screen': { preventAutoHideAsync() {}, hideAsync() {} },
       react: { useCallback: (callback) => callback, useEffect: (effect) => effects.push(effect), useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
       'react-native': { BackHandler: {}, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { create: (styles) => styles }, Text: 'Text' },
@@ -160,7 +168,7 @@ try {
     const previousFlag = process.env.EXPO_PUBLIC_READERS;
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     process.env.EXPO_PUBLIC_READERS = flag;
-    if (platform === 'web') globalThis.window = { location: { href: `https://app.example.com${pathname}` } };
+    if (platform === 'web') globalThis.window = { location: { href: `https://app.example.com${browserPathname ?? pathname}`, pathname: browserPathname ?? pathname } };
     else delete globalThis.window;
     Module._load = function (request, parent, isMain) {
       if (Object.hasOwn(stubs, request)) return stubs[request];
@@ -174,7 +182,7 @@ try {
       await Promise.all(cleanupCalls);
       assert.ok(rendered, 'root layout renders without awaiting startup cleanup');
       assert.equal(cleanupCalls.length, 1, 'root layout invokes startup cleanup exactly once');
-      return { values: startupValues, reads, removals };
+      return { values: startupValues, reads, removals, storage: startupStorage };
     } finally {
       Module._load = originalLoad;
       if (hadFlag) process.env.EXPO_PUBLIC_READERS = previousFlag;
@@ -211,6 +219,21 @@ try {
     });
     assert.equal(nativeFlagOff.values.has(key), false, 'native root startup clears any invite when Readers is off');
     assert.equal(nativeFlagOff.removals, 1);
+    const nativeCallbackFlagOff = await runRootStartup({
+      platform: 'ios', flag: 'off', pathname: '/auth/callback',
+      storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
+    });
+    assert.equal(nativeCallbackFlagOff.values.has(key), true, 'native callback startup preserves the invite for the callback route');
+    assert.equal(nativeCallbackFlagOff.removals, 0);
+    assert.equal(await loadPendingInvitation(nativeCallbackFlagOff.storage), token, 'native callback can read the preserved invite');
+    await clearPendingInvitation(nativeCallbackFlagOff.storage);
+    assert.equal(nativeCallbackFlagOff.values.has(key), false, 'native callback clears the invite after showing unavailable');
+    const webCallbackFlagOff = await runRootStartup({
+      platform: 'web', flag: 'off', pathname: '/', browserPathname: '/auth/callback',
+      storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
+    });
+    assert.equal(webCallbackFlagOff.values.has(key), true, 'web callback URL preserves the invite before the router pathname catches up');
+    assert.equal(webCallbackFlagOff.removals, 0);
     assert.equal(startupLog.some((args) => args.map(String).join(' ').includes(token)), false, 'startup never logs an invitation token');
   } finally {
     for (const [method, original] of Object.entries(originalConsole)) console[method] = original;
@@ -313,6 +336,8 @@ try {
   await clearPendingInvitationOnSignOut(storage);
 
   const callbackSource = await readFile(new URL('../src/app/auth/callback.tsx', import.meta.url), 'utf8');
+  assert.match(callbackSource, /useEffect\(\(\) => \{\s*if \(status !== 'readers-unavailable' \|\| invitationEpochRef\.current !== getPendingInvitationEpoch\(\)\) return;\s*void clearStoredPendingInvitation\(\);\s*\}, \[status\]\);/,
+    'callback clears an unavailable invite after the status commits and only for the current invitation epoch');
   const switchAccountSource = callbackSource.split('async function switchAccount() {')[1]?.split('\n  async function acceptInvitation()')[0];
   assert.match(switchAccountSource ?? '', /await switchInvitationAccount\(\s*\(\) => clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/,
     'callback switchAccount is wired to the clear-first helper');

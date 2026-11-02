@@ -160,6 +160,11 @@ export default function AuthCallbackScreen() {
   const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
   const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
 
+  useEffect(() => {
+    if (status !== 'readers-unavailable' || invitationEpochRef.current !== getPendingInvitationEpoch()) return;
+    void clearStoredPendingInvitation();
+  }, [status]);
+
   useEffect(() => subscribePendingInvitationEpoch(() => {
     if (switchingAccountRef.current) return;
     invitationTokenRef.current = undefined;
@@ -242,7 +247,6 @@ export default function AuthCallbackScreen() {
         return;
       }
       if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, true) === 'unavailable') {
-        await clearStoredPendingInvitation();
         if (active && epoch === getPendingInvitationEpoch()) setExchangeStatus('readers-unavailable');
         return;
       }
@@ -296,7 +300,6 @@ export default function AuthCallbackScreen() {
       }
 
       if (invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(activeInvitationToken)) === 'unavailable') {
-        await clearStoredPendingInvitation();
         if (active && epoch === getPendingInvitationEpoch()) {
           setExchangeStatus('readers-unavailable');
           clearCodeFromUrl();

@@ -11,7 +11,7 @@ import {
   Lora_700Bold,
 } from '@expo-google-fonts/lora';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text } from 'react-native';
@@ -99,6 +99,9 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
 }
 
 export default function RootLayout() {
+  const pathname = usePathname();
+  const isAuthCallbackRoute = pathname.replace(/\/+$/, '') === '/auth/callback' ||
+    (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/auth/callback');
   const webInvitationCapture = useSyncExternalStore(
     subscribeToWebInvitationCapture,
     getWebInvitationCaptureSnapshot,
@@ -114,11 +117,13 @@ export default function RootLayout() {
       void cleanupPendingInvitationAtAppStart(
         getPendingInvitationStorage(),
         isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS),
+        Date.now(),
+        isAuthCallbackRoute,
       ).catch(() => undefined);
     } catch {
       // Storage can be unavailable during app startup.
     }
-  }, []);
+  }, [isAuthCallbackRoute]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || webInvitationCapture.sequence === 0 || typeof window === 'undefined') return;

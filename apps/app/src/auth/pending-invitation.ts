@@ -63,14 +63,18 @@ export function cleanupPendingInvitationAtAppStart(
   storage: PendingInvitationStorage,
   readersEnabled: boolean,
   now = Date.now(),
+  isAuthCallbackRoute = false,
 ): Promise<void> {
   const previousCleanup = pendingInvitationStartupCleanup;
   const previousSaves = [...inFlightSaves];
   const cleanup = (async () => {
     await Promise.allSettled([...previousSaves, previousCleanup]);
     try {
-      if (!readersEnabled) await storage.removeItem(PENDING_INVITATION_KEY);
-      else await loadPendingInvitation(storage, now);
+      if (!readersEnabled) {
+        if (!isAuthCallbackRoute) await storage.removeItem(PENDING_INVITATION_KEY);
+      } else {
+        await loadPendingInvitation(storage, now);
+      }
     } catch {
       // Storage can be unavailable during app startup.
     }
