@@ -96,11 +96,13 @@ Next planned work (unblocking most first):
    recording limits. Checksums are implemented; device evidence is still
    required.
 3. Reader invitations/management (10) and the PR #75 hardening are on master.
-   Complete the five gates above before real recipients. Complete Open Library
-   public-domain eligibility and persist Book/Personal Story selection (11),
-   then finish remaining sharing,
-   deletion/recovery and notification journeys (12), including Recently
-   Deleted and durable local undo.
+   Complete the five gates above before real recipients. Persist
+   Book/Personal Story selection (11), then finish the remaining sharing and
+   deletion/recovery work (12). Recently Deleted is built in PR #79, per
+   Freya’s design: Your Library lists creator-deleted Stories with title, days
+   remaining, and Restore; Parent removal restore stays on the Story page.
+   Library search and Parent notifications remain deferred from MVP under
+   DRIFT-13; see [decisions](decisions.md).
 4. Rehearse production runbooks, backup/restore and privacy operations, and
    complete real-data approvals (13) before opening any production gate.
 
@@ -113,6 +115,7 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
   are on master; invitation hardening (0015) merged in PR #75.
   Hosted migration history and function deployments have not been verified. A
   merged PR is not evidence of hosted rollout.
+- A local production build has no sign-in or sign-out (it always shows the signed-out state, e.g. “Sign in to see Your Library.”), because local mode is a local check only and real use will go through Supabase builds once the hosted gates in this section open; the dev-only test panel provides sign-in and sign-out in development builds (Cid, 2026-10-31, as Family Story lead; pending Jake's merge of Vivi's PR). Hosted sign-out, and a Supabase `SIGNED_OUT` event received from a sign-out started elsewhere, clear the pending invitation (best effort).
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.
 - Real iOS family recordings are blocked until the local backup-exclusion module and source-promotion handling are compiled and verified on a physical iPhone.
 - Ordinary unsent local drafts expire after 14 days from creation; the 3-day expiry warning and day-7 reminder (both decided by Jake, 2026-10-15) are implemented on the Bookshelf (PR #47). Restored and recovered drafts do not auto-expire. See the A-06 memo and PR #36 behavior notes in [progress](progress.md). The recorder requests 10 Mbps at 720p; its actual output bitrate still needs physical-device measurement.

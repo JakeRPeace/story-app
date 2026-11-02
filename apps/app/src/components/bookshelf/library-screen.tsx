@@ -1,4 +1,5 @@
-import { Link } from 'expo-router';
+import { Link, useFocusEffect } from 'expo-router';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,6 +15,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
+import type { DeletedStorySummary } from '@/data/story-repository';
 
 const DevLoginPanel = __DEV__
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -25,9 +27,67 @@ export function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { repository, loadError, retryLoad, hydrated } = useAppStories();
   const { session, provider, status, authLoadError, refresh } = useAuth();
-  const viewer = resolveStoryViewer(session);
+  const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
   const needsProfile = provider === 'supabase' && !!session && session.identity.profileComplete === false;
+  const [deletedStoriesState, setDeletedStoriesState] = useState<{ viewerId: string; rows: DeletedStorySummary[] }>({ viewerId: '', rows: [] });
+  const [deletedErrorState, setDeletedErrorState] = useState<{ viewerId: string; message: string }>({ viewerId: '', message: '' });
+  const [deletedLoading, setDeletedLoading] = useState(false);
+  const [deletedNow, setDeletedNow] = useState(() => Date.now());
+  const deletedRequest = useRef(0);
+  const [restoringId, setRestoringId] = useState<string>();
+  const deletedStories = deletedStoriesState.viewerId === viewer?.id ? deletedStoriesState.rows : [];
+  const deletedError = deletedErrorState.viewerId === viewer?.id ? deletedErrorState.message : '';
+  const deletedLoaded = !!viewer && (deletedStoriesState.viewerId === viewer.id || deletedErrorState.viewerId === viewer.id);
+  const refreshDeletedStories = useCallback(async (preserveError = false) => {
+    const request = ++deletedRequest.current;
+    if (!viewer) return;
+    setDeletedLoading(true);
+    try {
+      const rows = await repository.listDeletedStories(viewer);
+      if (deletedRequest.current === request) {
+        setDeletedStoriesState({ viewerId: viewer.id, rows });
+        if (!preserveError) setDeletedErrorState({ viewerId: viewer.id, message: '' });
+        setDeletedNow(Date.now());
+      }
+    } catch {
+      if (deletedRequest.current === request) setDeletedErrorState({ viewerId: viewer.id, message: 'We couldn’t load Recently Deleted Stories.' });
+    } finally {
+      if (deletedRequest.current === request) setDeletedLoading(false);
+    }
+  }, [repository, viewer]);
+
+  useFocusEffect(useCallback(() => {
+    if (!hydrated || !viewer) {
+      deletedRequest.current += 1;
+      return;
+    }
+    void refreshDeletedStories();
+    return () => { deletedRequest.current += 1; };
+  }, [hydrated, viewer, refreshDeletedStories]));
+
+  const restoreDeletedStory = async (story: DeletedStorySummary) => {
+    if (!viewer || restoringId) return;
+    setRestoringId(story.id);
+    setDeletedErrorState({ viewerId: viewer.id, message: '' });
+    try {
+      await repository.restoreDeletedStory(story.id, viewer);
+      await refreshDeletedStories();
+    } catch (error) {
+      const unavailable = error instanceof Error && (
+        error.message === 'Story unavailable' ||
+        error.message === 'This Story was already restored, or is no longer available.'
+      );
+      setDeletedErrorState({ viewerId: viewer.id, message: unavailable
+        ? 'This Story was already restored, or is no longer available.'
+        : 'We couldn’t restore this Story. Try again.' });
+      // 42501 means it may have been restored or claimed while this list was open.
+      await refreshDeletedStories(true);
+    } finally {
+      setRestoringId(undefined);
+    }
+  };
+  const rowTestIds = deletedStoryTestIds(deletedStories.map((story) => story.id));
 
   return (
     <ThemedView style={styles.screen}>
@@ -50,13 +110,13 @@ export function LibraryScreen() {
             <PreviewAccountAccess />
             {authLoadError ? (
               <View style={styles.emptyState}>
-                <ThemedText>We couldn&apos;t load your account.</ThemedText>
-                <PlayerButton label="Try again" testID="retry-account-access" onPress={() => { void refresh().catch(() => {}); }} />
+                <ThemedText>We couldn’t load your account.</ThemedText>
+                <PlayerButton label="Try Again" testID="retry-account-access" onPress={() => { void refresh().catch(() => {}); }} />
               </View>
             ) : loadError ? (
               <View style={styles.list}>
-                <ThemedText>We couldn&apos;t open Your Library.</ThemedText>
-                <PlayerButton label="Try again" testID="retry-library" onPress={() => void retryLoad()} />
+                <ThemedText>We couldn’t open Your Library.</ThemedText>
+                <PlayerButton label="Try Again" testID="retry-library" onPress={() => void retryLoad()} />
               </View>
             ) : needsProfile ? (
               <ProfileSetupCard userId={session.identity.id} />
@@ -123,6 +183,45 @@ export function LibraryScreen() {
                 variant="onMediaPrimary"
               />
             )}
+            {viewer && (deletedLoading || !deletedLoaded || deletedStories.length > 0 || deletedError !== '') && (
+              <View style={styles.list}>
+                <ThemedText type="subtitle" accessibilityRole="header">Recently Deleted</ThemedText>
+                {(deletedLoading || !deletedLoaded) && (
+                  <ThemedText testID="library-recently-deleted-loading">Loading…</ThemedText>
+                )}
+                {deletedError ? (
+                  <View style={styles.deletedError}>
+                    <ThemedText>{deletedError}</ThemedText>
+                    <PlayerButton
+                      label="Try Again"
+                      testID="library-recently-deleted-retry"
+                      accessibilityLabel="Try Again"
+                      disabled={deletedLoading}
+                      onPress={() => void refreshDeletedStories()}
+                    />
+                  </View>
+                ) : null}
+                {deletedStories.map((story) => {
+                  const days = Math.max(1, Math.ceil((Date.parse(story.restoreUntil) - deletedNow) / 86400000));
+                  const daysLabel = `${days} ${days === 1 ? 'day' : 'days'} left`;
+                  return (
+                    <ThemedView key={story.id} type="backgroundElement" style={styles.deletedCard}>
+                      <View style={styles.deletedCopy}>
+                        <ThemedText type="subtitle">{story.title}</ThemedText>
+                        <ThemedText themeColor="textSecondary">{daysLabel}</ThemedText>
+                      </View>
+                      <PlayerButton
+                        label={restoringId === story.id ? 'Restoring…' : 'Restore'}
+                        accessibilityLabel={`Restore ${story.title}, ${daysLabel}`}
+                        testID={`library-recently-deleted-restore-${rowTestIds.get(story.id)}`}
+                        disabled={!!restoringId || deletedLoading}
+                        onPress={() => void restoreDeletedStory(story)}
+                      />
+                    </ThemedView>
+                  );
+                })}
+              </View>
+            )}
             {provider === 'supabase' && status === 'signed-in' && session?.identity.profileComplete && bookshelves.length > 0 && (
               <PlayerLinkButton
                 href="/child/new"
@@ -136,6 +235,19 @@ export function LibraryScreen() {
       </SafeAreaView>
     </ThemedView>
   );
+}
+
+function deletedStoryTestIds(ids: string[]): Map<string, string> {
+  const sanitized = ids.map((id) => id.replace(/[^A-Za-z0-9_-]/g, '-'));
+  const counts = new Map<string, number>();
+  sanitized.forEach((value) => counts.set(value, (counts.get(value) ?? 0) + 1));
+  return new Map(ids.map((id, index) => {
+    const base = sanitized[index];
+    if (counts.get(base) === 1) return [id, base];
+    let hash = 2166136261;
+    for (const character of id) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
+    return [id, `${base}-${(hash >>> 0).toString(36)}`];
+  }));
 }
 
 function bookshelfCount(value = 0): string {
@@ -155,6 +267,9 @@ const styles = StyleSheet.create({
   emptyState: { gap: SpacingScale.md },
   emptyArtwork: { width: 164, height: 92, alignSelf: 'center' },
   list: { gap: SpacingScale.md },
+  deletedCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md, padding: SpacingScale.md, borderWidth: 1, borderColor: Palette.cardBorder, borderRadius: Radii.lg },
+  deletedCopy: { flex: 1, gap: SpacingScale.xs },
+  deletedError: { gap: SpacingScale.sm },
   cardTarget: { minHeight: SpacingScale.touchTarget },
   card: {
     gap: SpacingScale.xs,

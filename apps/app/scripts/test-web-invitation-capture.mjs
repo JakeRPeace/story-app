@@ -119,22 +119,10 @@ try {
   assert.equal(queryUrl.pathname + queryUrl.search, '/auth/callback?code=c&token_hash=h&type=invite', 'removes only the token query and fragment');
   assert.deepEqual(queryCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 }, 'ignores a token query');
 
-  const validPending = JSON.stringify({ token, expiresAt: Date.now() + 60_000 });
-  const invalidEntries = [
-    ['expired', JSON.stringify({ token, expiresAt: Date.now() - 1 })],
-    ['malformed JSON', '{not-json'],
-    ['invalid token', JSON.stringify({ token: 'invalid!', expiresAt: Date.now() + 60_000 })],
-  ];
-  for (const path of ['/', '/auth/callback']) {
-    const validBrowser = makeBrowser(path, validPending);
-    await loadCapture(validBrowser);
-    assert.equal(validBrowser.values.get(pendingKey), validPending, `keeps valid pending state on ${path}`);
-    for (const [description, value] of invalidEntries) {
-      const invalidBrowser = makeBrowser(path, value);
-      await loadCapture(invalidBrowser);
-      assert.equal(invalidBrowser.values.has(pendingKey), false, `clears ${description} on ${path}`);
-    }
-  }
+  const stalePending = JSON.stringify({ token, expiresAt: Date.now() - 1 });
+  const rootOwnedCleanupBrowser = makeBrowser('/', stalePending);
+  await loadCapture(rootOwnedCleanupBrowser);
+  assert.equal(rootOwnedCleanupBrowser.values.get(pendingKey), stalePending, 'web capture leaves startup storage cleanup to the root layout');
 
   const historyBrowser = makeBrowser(`/auth/callback#token=${token}`);
   const historyCapture = await loadCapture(historyBrowser);

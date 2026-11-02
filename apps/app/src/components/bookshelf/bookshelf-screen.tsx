@@ -29,8 +29,11 @@ import {
 } from '@/data';
 import {
   dismissDraftReminder,
+  DRAFT_EXPIRY_COPY,
+  draftExpiryDays,
   draftNotice,
   isDraftReminderDismissed,
+  shouldShowDraftExpiryRow,
 } from '@/data/draft-expiry-notice';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
@@ -54,14 +57,14 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
   const [error, setError] = useState(false);
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
-  const { session, provider: authProvider, status: authStatus } = useAuth();
+  const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
   const viewer = resolveStoryViewer(session, bookshelfId);
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
   const allStories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const stories = readerId && viewer?.role === 'parent' ? allStories.filter((story) => story.readerId === readerId) : allStories;
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
-  const restoreFailed = `We couldn't bring back your older Stories yet. They're still saved ${savedLocation}.`;
+  const restoreFailed = `We couldn’t bring back your older Stories yet. They’re still saved ${savedLocation}.`;
 
   const refreshBookshelf = useCallback(async () => {
     if (refreshing) return;
@@ -101,6 +104,9 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
       isParent: viewer?.role === 'parent',
     })
     : null;
+  const expiryDays = draft && reader && draft.readerId === reader.id && viewer?.role !== 'parent'
+    ? draftExpiryDays(draft, noticeNow)
+    : undefined;
 
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
   useFocusEffect(
@@ -219,18 +225,12 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
           }>
           <View style={styles.content}>
             {DevLoginPanel && authProvider === 'local' && <DevLoginPanel />}
-            {loadError && (
-              <View style={styles.list}>
-                <ThemedText>We couldn&apos;t open your saved Stories.</ThemedText>
-                <PlayerButton label="Try again" testID="retry-load" onPress={() => void retryLoad()} />
-              </View>
-            )}
             {needsCheck && (
               <View style={styles.protectionCard}>
                 {pendingStoryRemovalRepair ? (
                   <>
                     <ThemedText>{`The removal log has ${pendingStoryRemovalRepair.validEntryIds.length} readable ${pendingStoryRemovalRepair.validEntryIds.length === 1 ? 'request' : 'requests'} and ${pendingStoryRemovalRepair.unreadableCount} unreadable ${pendingStoryRemovalRepair.unreadableCount === 1 ? 'entry' : 'entries'}. Nothing will be restored while this check is open.`}</ThemedText>
-                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won&apos;t delete recordings.</ThemedText>
+                    <ThemedText>Repair will record the readable removals, save the unreadable log entry aside, and clear this check. It won’t delete recordings.</ThemedText>
                   </>
                 ) : <ThemedText>Some older recordings need a check. Nothing was deleted.</ThemedText>}
                 <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>
@@ -271,7 +271,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
             )}
             {!needsCheck && (recoveryNotice || (recoveryPending && showRecovery)) && (
               <View style={styles.list}>
-                <ThemedText>{`Some older Stories couldn't be shown. They're saved ${savedLocation} and nothing was deleted.`}</ThemedText>
+                <ThemedText>{`Some older Stories couldn’t be shown. They’re saved ${savedLocation} and nothing was deleted.`}</ThemedText>
                 <PlayerButton label="Try to restore them" testID="restore-older-stories" disabled={busy || !bookshelf} onPress={() => {
                   if (!bookshelf) return;
                   setBusy(true);
@@ -296,15 +296,24 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </View>
             )}
             {!!restoreMessage && <ThemedText>{restoreMessage}</ThemedText>}
-            {!hydrated || authStatus === 'loading' ? (
+            {authLoadError || loadError ? (
+              <View style={styles.list}>
+                <ThemedText>{authLoadError ? 'We couldn’t load your account.' : 'We couldn’t open your saved Stories.'}</ThemedText>
+                <PlayerButton
+                  label="Try Again"
+                  testID="retry-load"
+                  onPress={() => { void (authLoadError ? refresh() : retryLoad()).catch(() => {}); }}
+                />
+              </View>
+            ) : !hydrated || authStatus === 'loading' ? (
               <ThemedText>Opening your Bookshelf…</ThemedText>
-            ) : !viewer ? (
+            ) : !session ? (
               <View testID="signed-out-bookshelf" style={styles.list}>
                 <ThemedText type="subtitle" accessibilityRole="header">Sign in to see this Bookshelf.</ThemedText>
                 <ThemedText themeColor="textSecondary">Your Stories will appear here after you sign in.</ThemedText>
                 <PlayerLinkButton href="/" label="Back to Your Library" />
               </View>
-            ) : bookshelf ? (
+            ) : bookshelf && viewer ? (
               <>
                 <BookshelfHeader name={bookshelf.name} />
                 {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
@@ -352,22 +361,22 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                     ))}
                   </View>
                 )}
-                {draft && !readerPendingTake && (draft.media || notice) && (
+                {draft && !readerPendingTake && (draft.media || notice || expiryDays !== undefined) && (
                   <View testID="draft-card" style={[styles.list, styles.draftCard]}>
+                    {shouldShowDraftExpiryRow(expiryDays, notice) && (
+                      <ThemedText testID="draft-expiry-row">{DRAFT_EXPIRY_COPY.row(expiryDays ?? 0)}</ThemedText>
+                    )}
                     {notice?.kind === 'expiry' ? (
                       <View testID="draft-expiry-notice" style={styles.draftNotice}>
                         <ThemedText accessibilityLiveRegion="polite" style={styles.draftNoticeTitle}>
-                          {notice.daysLeft === 1
-                            ? 'This draft expires tomorrow'
-                            : `This draft expires in ${notice.daysLeft} days`}
+                          {DRAFT_EXPIRY_COPY.banner(notice.daysLeft)}
                         </ThemedText>
-                        <ThemedText style={styles.draftNoticeSubline}>Unsent drafts are removed after 14 days.</ThemedText>
                         <PlayerButton
-                          label="Keep working"
-                          testID="draft-keep-working"
+                          label="Finish Story"
+                          testID={`draft-expiry-finish-${draft.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
                           variant="onMediaSecondary"
                           disabled={busy}
-                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })}
+                          onPress={() => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id, draftId: draft.id } })}
                         />
                       </View>
                     ) : notice?.kind === 'reminder' ? (
@@ -454,7 +463,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </>
             ) : (
               <View style={styles.list}>
-                <ThemedText type="subtitle" accessibilityRole="header">We couldn&apos;t find this Bookshelf.</ThemedText>
+                <ThemedText type="subtitle" accessibilityRole="header">We couldn’t find this Bookshelf.</ThemedText>
                 <PlayerLinkButton href="/" label="Back to Your Library" testID="back-to-library" />
               </View>
             )}

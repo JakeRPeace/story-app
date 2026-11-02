@@ -66,6 +66,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     let mounted = true;
     let unsubscribeAuth: (() => void) | undefined;
     let authClient: SupabaseClient | undefined;
+    let lastUserId: string | undefined;
 
     const syncAutoRefresh = (nextState: AppStateStatus | null) => {
       if (!authClient) return;
@@ -81,7 +82,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     const updateSession = (next: SupabaseSession | null) => {
       if (!mounted) return;
       const version = ++sessionVersion.current;
-      setSession(null);
+      setSession((current) => next && current?.identity.id === next.user.id ? current : null);
       setAuthLoadError(false);
       setStatus(next ? 'loading' : 'signed-out');
       if (!next || !authClient) return;
@@ -115,7 +116,12 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         syncAutoRefresh(AppState.currentState);
 
         const { data } = client.auth.onAuthStateChange((event, next) => {
+          if (event === 'SIGNED_IN' && next?.user.id) {
+            if (lastUserId && lastUserId !== next.user.id) clearInvitePrefills();
+            lastUserId = next.user.id;
+          }
           if (event === 'SIGNED_OUT') {
+            lastUserId = undefined;
             clearInvitePrefills();
             void clearPendingInvitationOnSignOut(getPendingInvitationStorage()).catch(() => {});
           }
@@ -124,6 +130,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         unsubscribeAuth = () => data.subscription.unsubscribe();
 
         const { data: sessionData, error } = await client.auth.getSession();
+        lastUserId = sessionData.session?.user.id;
         updateSession(error ? null : sessionData.session);
       } catch {
         updateSession(null);

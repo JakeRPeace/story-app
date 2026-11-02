@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { boot, normalize } from './storage-test-harness.mjs';
 import { setup, readerId, bookshelfId, shelf, prior, priorPath, mediaPaths, nodes, byId, settle } from './camera-test-harness.mjs';
 
-const storageCheckCopy = "We couldn't check your phone's storage. Please try recording again.";
+const storageCheckCopy = "We couldn’t check your phone’s storage. Please try recording again.";
 const showsCopy = (session, copy) => nodes(session.tree).some(node => node.props?.children === copy);
 
 for (const freeBytes of [undefined, Number.NaN, 'throw', 199_999_999]) {
@@ -122,7 +122,7 @@ for (const reuse of [false, true]) for (const leaveDuring of ['paused', 'recordi
     await session.clock.advance(1000);
     if (leaveDuring === 'saving') { releaseSave = session.holdSave(); await session.press('pause-recording'); }
   }
-  await session.leave(); assert.equal(session.dialogs.at(-1)[0], "You're still recording");
+  await session.leave(); assert.equal(session.dialogs.at(-1)[0], "You’re still recording");
   await session.answer(0); assert.equal(session.dispatches.length, 0, 'Keep Recording cancels leaving');
   await session.leave(); await session.answer(); assert.equal(session.dialogs.at(-1)[0], 'Discard this Story?');
   await session.answer(0); assert.equal(session.dispatches.length, 0, 'Cancel discard retains saved footage');

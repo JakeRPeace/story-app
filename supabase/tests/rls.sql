@@ -17,7 +17,8 @@ DECLARE
     'mux_webhook_events',
     'reader_invitations',
     'reader_invitation_bookshelves',
-    'reader_invitation_send_events'
+    'reader_invitation_send_events',
+    'story_deletion_events'
   ];
   table_count integer;
   public_table_count integer;
@@ -84,7 +85,8 @@ BEGIN
              'enqueue_expired_story_uploads',
              'finish_story_deletion',
              'can_current_user_record_to_bookshelf',
-             'can_current_user_read_reader_profile'
+             'can_current_user_read_reader_profile',
+             'audit_story_deletion_queue'
            )
          )
     INTO definer_count, bypass_owner_count, expected_definer_count
@@ -94,8 +96,8 @@ BEGIN
   WHERE n.nspname = 'private'
     AND f.prosecdef;
 
-  IF definer_count <> 12
-     OR expected_definer_count <> 12
+  IF definer_count <> 13
+     OR expected_definer_count <> 13
      OR bypass_owner_count <> definer_count THEN
     RAISE EXCEPTION 'Expected each private SECURITY DEFINER function to be owned by a BYPASSRLS role';
   END IF;
@@ -111,7 +113,8 @@ BEGIN
      OR has_table_privilege('anon', 'public.children', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitations', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitation_bookshelves', 'SELECT')
-     OR has_table_privilege('anon', 'public.reader_invitation_send_events', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.reader_invitation_send_events', 'SELECT')
+     OR has_table_privilege('anon', 'public.story_deletion_events', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
   END IF;
 
@@ -128,6 +131,16 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.reader_invitation_send_events', 'UPDATE')
      OR has_table_privilege('authenticated', 'public.reader_invitation_send_events', 'DELETE') THEN
     RAISE EXCEPTION 'Expected authenticated to have no Reader invitation table privileges';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.story_deletion_events', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.story_deletion_events', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.story_deletion_events', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.story_deletion_events', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.story_deletion_events', 'DELETE')
+     OR NOT has_table_privilege('service_role', 'public.story_deletion_events', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.story_deletion_events', 'INSERT') THEN
+    RAISE EXCEPTION 'Story deletion audit must be service-role only';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')

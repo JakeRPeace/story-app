@@ -49,6 +49,7 @@ function deletion(id = deletionId, status = 'pending', overrides: Record<string,
     media_paths: [mediaPath, prefix + 'snapshot-orphan.mp4', 'other-story-prefix/0000.mp4'],
     mux_asset_id: 'snapshot-stale-asset',
     mux_upload_id: 'snapshot-stale-upload',
+    reason: 'story_deleted',
     requested_at: requestedAt,
     claimed_at: null,
     lease_until: null,
@@ -93,6 +94,7 @@ function fixture(options: {
     liveUploadGets: 0,
     muxSearchPage: options.muxSearchPage ?? null,
     deletedMuxAssetIds: new Set<string>(),
+    requeuedIds: [] as string[],
   };
   const currentDeletion = () => ({
     ...deletion(deletionId, 'pending', {
@@ -191,6 +193,10 @@ function fixture(options: {
         return jsonResponse([]);
       }
       if (name === 'claim_story_deletions') return jsonResponse(options.claimRows ?? [currentDeletion()]);
+      if (name === 'requeue_story_deletion') {
+        state.requeuedIds.push(JSON.parse(body ?? '{}').target_deletion_id);
+        return new Response(null, { status: 204 });
+      }
       if (name === 'set_story_deletion_mux_search_page') {
         assertEquals(headers.get('authorization'), 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY);
         state.muxSearchPage = JSON.parse(body ?? '{}').target_page;
@@ -236,6 +242,23 @@ Deno.test('Inline delete only schedules and hides; it does not claim or purge pr
   assertEquals(state.calls.some(({ url }) => url.pathname.includes('/claim_story_deletion')), false);
   assertEquals(state.calls.some(({ url }) => url.pathname.startsWith('/storage/v1/object/')), false);
   assertEquals(state.calls.some(({ url }) => url.hostname === 'api.mux.com'), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
+});
+
+Deno.test('Sweep requeues an early user deletion without claiming any provider bytes', async () => {
+  const row = deletion(deletionId, 'pending', {
+    reason: 'story_deleted',
+    requested_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  const { state, fetcher } = fixture({ claimRows: [row] });
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  assertEquals(state.requeuedIds, [deletionId]);
+  assertEquals(state.calls.some(({ url }) => url.pathname.startsWith('/storage/v1/object/')), false);
+  assertEquals(state.calls.some(({ url }) => url.hostname === 'api.mux.com'), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
   assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
 });
 
@@ -636,6 +659,9 @@ Deno.test('Sweep reports abandoned rows and retained-row purge count', async () 
     'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
   }));
   assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 0, abandoned: 2, purged: 3 });
+  const purgeCall = state.calls.find(({ url }) => url.pathname.endsWith('/purge_story_deletions'));
+  assert(purgeCall, 'the sweep calls purge_story_deletions');
+  assertEquals(JSON.parse(purgeCall.body ?? '{}'), { older_than: '720 hours' });
   assertEquals(log.filter((message) => message.includes('abandoned deletion=')), [
     '[story-cleanup] abandoned deletion=' + deletionId,
     '[story-cleanup] abandoned deletion=' + anotherDeletionId,

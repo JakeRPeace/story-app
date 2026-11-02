@@ -18,6 +18,10 @@ import {
   type ReadersAccess,
 } from './readers-ui';
 
+export function readerRowTestIdPart(id: string): string {
+  return id.replace(/[^A-Za-z0-9_-]/g, '-');
+}
+
 export function ReadersScreen({
   access,
   childName,
@@ -68,6 +72,14 @@ export function ReadersScreen({
 
   const active = readers.filter((reader) => reader.status === 'active');
   const invitations = readers.filter((reader) => reader.status !== 'active');
+  const rowTestId = (reader: ReaderInvitation) => {
+    const part = readerRowTestIdPart(reader.id);
+    if (!readers.some((other) => other.id !== reader.id && readerRowTestIdPart(other.id) === part)) return part;
+    // A stable hash keeps the suffix independent of list order.
+    let hash = 2166136261;
+    for (const character of reader.id) hash = Math.imul(hash ^ character.codePointAt(0)!, 16777619);
+    return `${part}-${(hash >>> 0).toString(36)}`;
+  };
 
   function runReaderAction(reader: ReaderInvitation, action: (reader: ReaderInvitation) => void) {
     setActionErrorCardId(reader.id);
@@ -122,13 +134,13 @@ export function ReadersScreen({
                 )}
                 <ReaderStatus reader={reader} />
                 <ThemedText themeColor="textSecondary">{reader.storyCount ?? 0} {reader.storyCount === 1 ? 'Story' : 'Stories'}</ThemedText>
-                <ReaderActionButton label="View Stories" variant="outline" onPress={() => onViewStories(reader)} accessibilityHint={`View Stories added by ${reader.displayName || reader.email} to this Bookshelf`} testID={`view-reader-stories-${reader.id}`} />
+                <ReaderActionButton label="View Stories" variant="outline" onPress={() => onViewStories(reader)} accessibilityHint={`View Stories added by ${reader.displayName || reader.email} to this Bookshelf`} testID={`view-reader-stories-${rowTestId(reader)}`} />
                 <ReaderActionButton
                   label="Remove Reader"
                   variant="destructive"
                   onPress={() => setRemovalTarget(reader)}
                   accessibilityHint="Remove this Reader from this Bookshelf"
-                  testID={`readers-row-active-action-${reader.id}`}
+                  testID={`readers-row-active-action-${rowTestId(reader)}`}
                 />
                 {removalTarget?.id === reader.id && (
                   <View style={ui.section}>
@@ -173,13 +185,13 @@ export function ReadersScreen({
                         label="Cancel invitation"
                         variant="destructive"
                         onPress={() => setCancelTarget(invitation)}
-                        testID={`readers-row-pending-action-${invitation.id}`}
+                        testID={`readers-row-pending-action-${rowTestId(invitation)}`}
                       />
                       <ReaderActionButton
                         label="Resend invitation"
                         variant="outline"
                         onPress={() => runReaderAction(invitation, onResend)}
-                        testID={`resend-invitation-${invitation.id}`}
+                        testID={`readers-row-pending-resend-${rowTestId(invitation)}`}
                       />
                     </>
                   )}
@@ -189,7 +201,7 @@ export function ReadersScreen({
                       variant="outline"
                       accessibilityHint="Opens Invite a Reader for this Bookshelf."
                       onPress={() => onInviteAgain(invitation)}
-                      testID={`readers-row-${invitation.status}-action-${invitation.id}`}
+                      testID={`readers-row-${invitation.status}-action-${rowTestId(invitation)}`}
                     />
                   )}
                 </View>

@@ -14,6 +14,12 @@ function boot(disk) {
   return world;
 }
 
+function worldTombstones(disk, platform) {
+  const name = platform === 'native' ? 'document/stories/tombstones.json' : `${key}.tombstones`;
+  try { const values = realParse(disk.data.get(name) ?? '[]'); return Array.isArray(values) ? values : []; }
+  catch { return []; }
+}
+
 function scenarios(platform) {
   const manifest = platform === 'native' ? 'document/stories/manifest.json' : key;
   const backup = platform === 'native' ? 'document/stories/manifest.corrupt-123.json' : `${key}.corrupt-123`;
@@ -24,6 +30,8 @@ function scenarios(platform) {
   const older = record('older', platform, { note: 'Keep older note' });
   const unique = record('unique', platform);
   const removed = record('remove', platform, { state: 'draft', note: privateNote });
+  const softRemoved = record('soft-remove', platform);
+  const softRemovedAt = new Date(now - 86400000).toISOString();
   const oldTakeAt = new Date(now - 30 * 86400000).toISOString();
   const pendingDraft = record('pending-marker', 'native', {
     state: 'draft', createdAt: oldTakeAt, updatedAt: oldTakeAt, media: null,
@@ -149,6 +157,105 @@ function scenarios(platform) {
         if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
       },
     },
+    {
+      name: 'soft delete marker then manifest',
+      seed: seed([one, two, softRemoved], platform === 'native' ? [[`document/${softRemoved.media.relativePath}`, `video-${softRemoved.id}`]] : []),
+      markerCommitCount: disk => {
+        const marker = path('story-removals');
+        const index = disk.log.findIndex(entry => platform === 'native'
+          ? entry.op === 'rename' && entry.path === `${marker}.tmp`
+          : entry.op === 'set' && entry.path === marker);
+        return index < 0 ? 0 : index + 1;
+      },
+      assertMarkerOnlyCrash: disk => {
+        const marker = path('story-removals');
+        const current = realParse(disk.data.get(manifest));
+        assert.ok(JSON.parse(disk.data.get(marker)).some(entry => entry.id === softRemoved.id),
+          'a crash after marker commit retains the independent removal marker');
+        assert.equal(current.stories.find(story => story.id === softRemoved.id)?.removedAt, undefined,
+          'the marker-commit kill point precedes the manifest removedAt save');
+        assert.equal(worldTombstones(disk, platform).includes(softRemoved.id), false,
+          'a crash between marker and manifest never tombstones the Story id');
+      },
+      run: async world => {
+        await world.repo.hydrateLocalStories();
+        await world.repo.deleteStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' });
+      },
+      afterCrash: async (world, disk) => {
+        const recordAfterCrash = realParse(await world.store.readManifest()).stories.find(story => story.id === softRemoved.id);
+        const markers = world.store.removalMarkers();
+        const marked = markers.some(marker => marker.id === softRemoved.id);
+        const removed = !!recordAfterCrash?.removedAt;
+        assert.equal(world.store.tombstones().includes(softRemoved.id), false, 'soft delete never tombstones the Story id');
+        if (marked || removed) {
+          assert.equal(world.repo.localStoryRepository.getStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' }), undefined,
+            'a marker or removedAt keeps the Story out of live views after relaunch');
+          assert.ok(world.repo.localStoryRepository.listDeletedStories({ id: softRemoved.readerId, role: 'reader' })
+            .some(story => story.id === softRemoved.id), 'a marked Story remains recoverable in Recently Deleted');
+        } else {
+          assert.ok(recordAfterCrash && !recordAfterCrash.removedAt, 'an unmarked interrupted delete leaves a fully live record');
+          assert.ok(world.repo.localStoryRepository.getStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' }));
+        }
+        void disk;
+      },
+      final: async (world, disk) => {
+        const current = realParse(disk.data.get(manifest));
+        const recordAfter = current.stories.find(story => story.id === softRemoved.id);
+        assert.ok(recordAfter?.removedAt, 'soft delete commits removedAt after its marker');
+        assert.ok(world.store.removalMarkers().some(marker => marker.id === softRemoved.id));
+        assert.equal(world.store.tombstones().includes(softRemoved.id), false);
+        assert.equal(world.repo.localStoryRepository.getStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' }), undefined);
+      },
+    },
+    {
+      name: 'restore manifest then marker clear',
+      seed: seed([one, two, { ...softRemoved, removedAt: softRemovedAt }], [
+        ...(platform === 'native' ? [[`document/${softRemoved.media.relativePath}`, `video-${softRemoved.id}`]] : []),
+        [path('story-removals'), JSON.stringify([{ id: softRemoved.id, removedAt: softRemovedAt }])],
+      ]),
+      markerCommitCount: disk => {
+        const marker = path('story-removals');
+        const entries = disk.log.map((entry, index) => ({ entry, index })).filter(({ entry }) => platform === 'native'
+          ? entry.op === 'rename' && entry.path === `${marker}.tmp`
+          : entry.op === 'set' && entry.path === marker);
+        return entries.length ? entries.at(-1).index + 1 : 0;
+      },
+      assertMarkerOnlyCrash: disk => {
+        const marker = path('story-removals');
+        const current = realParse(disk.data.get(manifest));
+        assert.equal(current.stories.find(story => story.id === softRemoved.id)?.removedAt, undefined,
+          'a crash after Restore clears the manifest removal time first');
+        assert.equal(JSON.parse(disk.data.get(marker)).some(entry => entry.id === softRemoved.id), false,
+          'the Restore marker-clear commit leaves the Story unmarked');
+        assert.equal(worldTombstones(disk, platform).includes(softRemoved.id), false);
+      },
+      run: async world => {
+        await world.repo.hydrateLocalStories();
+        const current = realParse(await world.store.readManifest()).stories.find(story => story.id === softRemoved.id);
+        if (current?.removedAt) await world.repo.restoreDeletedStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' });
+      },
+      afterCrash: async world => {
+        const recordAfterCrash = realParse(await world.store.readManifest()).stories.find(story => story.id === softRemoved.id);
+        const marked = world.store.removalMarkers().some(marker => marker.id === softRemoved.id);
+        assert.equal(world.store.tombstones().includes(softRemoved.id), false, 'Restore never tombstones the Story id');
+        if (marked || recordAfterCrash?.removedAt) {
+          assert.equal(world.repo.localStoryRepository.getStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' }), undefined,
+            'an uncleared marker keeps the Story recoverable as removed');
+          assert.ok(world.repo.localStoryRepository.listDeletedStories({ id: softRemoved.readerId, role: 'reader' })
+            .some(story => story.id === softRemoved.id));
+        } else {
+          assert.ok(recordAfterCrash && !recordAfterCrash.removedAt, 'a cleared marker leaves a fully live manifest');
+          assert.ok(world.repo.localStoryRepository.getStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' }));
+        }
+      },
+      final: async (world, disk) => {
+        const current = realParse(disk.data.get(manifest));
+        const recordAfter = current.stories.find(story => story.id === softRemoved.id);
+        assert.ok(recordAfter && !recordAfter.removedAt, 'Restore clears removedAt before clearing the marker');
+        assert.equal(world.store.removalMarkers().some(marker => marker.id === softRemoved.id), false);
+        assert.ok(world.repo.localStoryRepository.getStory(softRemoved.id, { id: softRemoved.readerId, role: 'reader' }));
+      },
+    },
     ...['non-array', 'one-invalid-entry'].map(kind => {
       const rawRemovalValue = kind === 'non-array'
         ? '{ "not": "an array" }'
@@ -180,7 +287,8 @@ function scenarios(platform) {
       };
     }),
     ...['discard', 'delete'].map(kind => ({
-      name: kind, seed: seed([one, two, { ...removed, state: kind === 'discard' ? 'draft' : 'finished' }], [[backup, json([removed, older])]]), removed: [removed.id],
+      name: kind, seed: seed([one, two, { ...removed, state: kind === 'discard' ? 'draft' : 'finished' }], [[backup, json([removed, older])]]),
+      removed: kind === 'discard' ? [removed.id] : [],
       run: async world => {
         await world.repo.hydrateLocalStories();
         if (kind === 'discard' && world.repo.getActiveDraft(removed.readerId, removed.bookshelfId)) await world.repo.discardDraft(removed.id);
@@ -189,7 +297,28 @@ function scenarios(platform) {
         }
         else await world.core.loadManifest(world.store);
       },
-      final: async (world, disk) => { await final(world, disk, [one.id, two.id], [removed.id]); assert.ok(![...disk.data.values()].join('').includes(privateNote)); assert.ok(world.store.tombstones().includes(removed.id)); if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false); },
+      final: async (world, disk) => {
+        await world.repo.retryLoad();
+        assert.equal(world.repo.useLocalStories().loadError, false);
+        const current = realParse(disk.data.get(manifest));
+        assert.ok(current.stories.some(story => story.id === one.id));
+        assert.ok(current.stories.some(story => story.id === two.id));
+        const removedRecord = current.stories.find(story => story.id === removed.id);
+        if (kind === 'discard') {
+          assert.equal(removedRecord, undefined);
+          assert.ok(![...disk.data.values()].join('').includes(privateNote));
+          assert.ok(world.store.tombstones().includes(removed.id));
+          if (platform === 'native') assert.equal(disk.data.has(`document/${removed.media.relativePath}`), false);
+        } else {
+          assert.ok(removedRecord, 'a deleted Story remains recoverable during its retention period');
+          assert.equal(removedRecord.note, privateNote);
+          assert.ok(!removedRecord.removedAt || Number.isFinite(Date.parse(removedRecord.removedAt)));
+          if (removedRecord.removedAt) assert.equal(world.repo.localStoryRepository.getStory(removed.id, testParentViewer), undefined);
+          else assert.ok(world.repo.localStoryRepository.getStory(removed.id, testParentViewer));
+          assert.equal(world.store.tombstones().includes(removed.id), false);
+          if (platform === 'native') assert.equal(disk.data.get(`document/${removed.media.relativePath}`), `video-${removed.id}`);
+        }
+      },
     })),
     {
       name: 'expiry and dedupe', seed: seed([one, two,
@@ -363,7 +492,7 @@ function scenarios(platform) {
           seed: [[manifest, json([draft, one])], [backup, json([{ ...draft, note: undefined, title: undefined }])],
             ...earlierPaths.map(path => [`document/${path}`, 'intact-earlier-take']),
             ...currentPaths.map(path => [`document/${path}`, 'newer-take']), [`document/${one.media.relativePath}`, 'unrelated-video']],
-          run: async world => {
+          run: async (world, disk) => {
             await world.repo.hydrateLocalStories();
             const active = world.repo.getActiveDraft(draft.readerId, draft.bookshelfId);
             const saved = world.repo.localStoryRepository.getStory(draft.id, testParentViewer);
@@ -378,6 +507,10 @@ function scenarios(platform) {
             } else if (action === 'delete finished with previous') {
               if (saved) await world.repo.deleteStory(draft.id, { id: draft.readerId, role: 'reader' });
             } else if (active) await world.repo.finishDraft(draft.id);
+            if (action.startsWith('delete ')) {
+              disk.clockOffsetMs = 31 * 86400000;
+              await world.repo.cleanupExpiredDrafts();
+            }
           },
           final: async (world, disk) => {
             await final(world, disk, action === 'finish newer' ? [one.id, draft.id] : [one.id], action === 'finish newer' ? [] : [draft.id]);
@@ -645,11 +778,11 @@ for (const duringWrite of [false, true]) {
   const disk = new Disk('web', [[key, json(duringWrite ? [expired] : [current, added, unknown])]]);
   const firstTab = boot(disk), secondTab = boot(disk);
   if (duringWrite) {
-    const write = firstTab.store.writeManifest;
-    firstTab.store.writeManifest = async function (value, revision) {
-      this.writeManifest = write;
+    const append = firstTab.store.appendTombstones;
+    firstTab.store.appendTombstones = async function (values, snapshot) {
+      this.appendTombstones = append;
       await secondTab.store.writeManifest(json([current, added, unknown]));
-      return write.call(this, value, revision);
+      return append.call(this, values, snapshot);
     };
   }
   const removals = [];
@@ -672,6 +805,7 @@ for (const platform of ['native', 'web']) {
     complete.assertSafe(`${platform} ${flow.name}: complete`);
     await flow.final(initial, complete);
     complete.assertBackupsNoteFree(`${platform} ${flow.name}: complete`);
+    const markerCommitCount = flow.markerCommitCount?.(complete) ?? 0;
     for (let nth = 1; nth <= operations; nth++) {
       const disk = new Disk(platform, seed(), flow.removed, flow.discardedClips, flow.takeLifecycle);
       const world = boot(disk);
@@ -681,11 +815,13 @@ for (const platform of ['native', 'web']) {
       assert.ok(disk.dead, `${label}: kill reached`);
       assert.equal(disk.count, nth, `${label}: no IO after kill`);
       disk.assertSafe(label);
+      if (nth === markerCommitCount) flow.assertMarkerOnlyCrash?.(disk);
       disk.resume();
       const fresh = boot(disk);
       await assert.doesNotReject(fresh.repo.hydrateLocalStories(), `${label}: startup must not throw`);
       assert.equal(fresh.repo.useLocalStories().loadError, false, `${label}: startup must stay usable`);
       disk.assertSafe(`${label}: reload`);
+      if (flow.afterCrash) await flow.afterCrash(fresh, disk);
       try {
         // Interrupted protection writes are deliberately flagged on startup.
         // Exercise the application's Repair action before retrying deletion or

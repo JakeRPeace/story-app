@@ -28,6 +28,7 @@ function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
   const [prefill] = useState(() => available ? peekInvitePrefill(bookshelfId) : undefined);
   useEffect(() => {
     if (available) consumeInvitePrefill(bookshelfId);
+    return () => { consumeInvitePrefill(bookshelfId); };
   }, [available, bookshelfId]);
   const [bookshelves, setBookshelves] = useState<BookshelfSummary[]>([]);
   const [loadingBookshelves, setLoadingBookshelves] = useState(true);

@@ -104,7 +104,7 @@ export function ReadersUnavailableScreen({ onBack }: { onBack: () => void }) {
     <ReadersPage>
       <ReaderCard>
         <ThemedText type="subtitle" accessibilityRole="header" style={styles.cardTitle}>
-          Readers aren&apos;t available yet.
+          Readers aren’t available yet.
         </ThemedText>
         <ReaderActionButton label="Back" variant="outline" onPress={onBack} />
       </ReaderCard>
@@ -136,7 +136,7 @@ export const readersUiStyles = StyleSheet.create({
   cardTitle: { color: Palette.leaf },
   readerName: { color: Palette.inkStrong, fontFamily: FontFamily.bodySemiBold },
   readerEmail: { color: Palette.muted, fontSize: 14, lineHeight: 21 },
-  statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md },
+  statusRow: { flexWrap: 'wrap', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md },
   statusPill: {
     minHeight: 32,
     justifyContent: 'center',

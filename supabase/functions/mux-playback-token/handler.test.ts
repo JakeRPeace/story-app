@@ -48,7 +48,7 @@ Deno.test('Mux playback tokens require RLS Story access and return a short-lived
   const publicDer = await crypto.subtle.exportKey('spki', keyPair.publicKey);
   const now = 1_800_000_000_000;
   const environment = {
-    SUPABASE_URL: 'https://rpnvfmdaceodbcvysdra.supabase.co',
+    SUPABASE_URL: 'http://127.0.0.1:54321',
     SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role-key',
     MUX_SIGNING_KEY_ID: 'synthetic-key-id',
@@ -106,7 +106,7 @@ Deno.test('Mux playback token fails closed for inaccessible or non-Mux Stories',
     publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256',
   }, true, ['sign', 'verify']);
   const environment = {
-    SUPABASE_URL: 'https://rpnvfmdaceodbcvysdra.supabase.co',
+    SUPABASE_URL: 'http://127.0.0.1:54321',
     SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role-key',
     MUX_SIGNING_KEY_ID: 'synthetic-key-id',
@@ -130,13 +130,38 @@ Deno.test('Mux playback token fails closed for inaccessible or non-Mux Stories',
   assertEquals(denied.status, 404);
 });
 
+Deno.test('Mux playback token refuses a tombstoned Story hidden by caller RLS', async () => {
+  const keyPair = await crypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256',
+  }, true, ['sign', 'verify']);
+  const environment = {
+    SUPABASE_URL: 'http://127.0.0.1:54321',
+    SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role-key',
+    MUX_SIGNING_KEY_ID: 'synthetic-key-id',
+    MUX_SIGNING_PRIVATE_KEY: btoa(pem(new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey)))),
+  };
+  let recordingsRequested = false;
+  const response = await createMuxPlaybackTokenHandler(environment, async (input) => {
+    const path = new URL(String(input)).pathname;
+    if (path === '/auth/v1/user') return jsonResponse({ id: readerId });
+    if (path === '/rest/v1/stories') return jsonResponse([]);
+    if (path === '/rest/v1/recordings') recordingsRequested = true;
+    return jsonResponse([]);
+  })(request());
+  assertEquals(response.status, 404);
+  assertEquals(await response.json(), { error: 'Story unavailable' });
+  assertEquals(recordingsRequested, false);
+});
+
 Deno.test('Mux playback token hides missing signing configuration and signing errors', async () => {
   const missing = await createMuxPlaybackTokenHandler({})(request());
   assertEquals(missing.status, 501);
   assertEquals(await missing.json(), { error: 'Playback is unavailable' });
 
   const invalid = await createMuxPlaybackTokenHandler({
-    SUPABASE_URL: 'https://rpnvfmdaceodbcvysdra.supabase.co',
+    SUPABASE_URL: 'http://127.0.0.1:54321',
     SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
     SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role-key',
     MUX_SIGNING_KEY_ID: 'synthetic-key-id',

@@ -47,7 +47,8 @@ WHERE n.nspname = 'private'
     'is_current_user_bookshelf_reader', 'can_read_story_media', 'can_write_story_media',
     'can_publish_story_upload', 'lock_story_upload_reservation',
     'cleanup_expired_story_uploads', 'enqueue_expired_story_uploads', 'finish_story_deletion',
-    'can_current_user_record_to_bookshelf')
+    'can_current_user_record_to_bookshelf', 'can_current_user_read_reader_profile',
+    'audit_story_deletion_queue')
   AND p.prokind = 'f'
 ORDER BY p.proname;"
 
@@ -234,14 +235,15 @@ if [[ "$can_query" == true ]]; then
   if response="$(query_management_api "$helpers_sql")" && rows="$(query_rows "$response")"; then
     status="$(jq -r '
       def is_true: . == true or . == "true" or . == "t";
-      if type != "array" or length != 11 then false
+      if type != "array" or length != 13 then false
       else
         (map(.function_name // .proname) | sort)
           == (["can_current_user_access_story", "is_current_user_bookshelf_member", "is_current_user_bookshelf_reader",
             "can_read_story_media", "can_write_story_media", "can_publish_story_upload",
             "lock_story_upload_reservation", "cleanup_expired_story_uploads",
             "enqueue_expired_story_uploads", "finish_story_deletion",
-            "can_current_user_record_to_bookshelf"] | sort)
+            "can_current_user_record_to_bookshelf", "can_current_user_read_reader_profile",
+            "audit_story_deletion_queue"] | sort)
         and all(.[];
           (.schema_name == "private" or .nspname == "private")
           and ((if has("prosecdef") then .prosecdef else .security_definer end) | is_true)

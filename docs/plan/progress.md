@@ -1,5 +1,32 @@
 # Progress tracker
 
+## Reader invitations: #77 follow-ups (PR A)
+
+- **Status:** Draft (branch `vivi/p77-followups`, based on master `a33da06`, with Garnet's `garnet/drift-doc-fixes` docs merged).
+- **Result:**
+  - Freya: accept handler returns only `{ok}` for zero-link, re-accept and already-accepted cases; membership lookup filtered to `role='reader'`;
+    callback epoch captured at handler start and checked on stored-token loads; pending invitation cleared before `signOut`
+    (failed sign-out shows "We couldn’t sign you out. Try again."); Invite prefill cleared on unmount and on a different
+    user's `SIGNED_IN`.
+  - Freya: app-start cleanup removes expired or invalid invites on web and native; fresh invites survive only when Readers is on.
+  - Freya: Delete + 30-day Restore in 0016 for creators of any role, per Freya’s design, with day-30 claim/requeue guards, a minimal list RPC, ids-only 90-day audit, and local soft delete plus app-start purge.
+  - Garnet: retry buttons read “Try Again”; the days 11–13 expiry banner hides the duplicate draft row. Beatrix: UUID precheck, Bookshelf auth retry, and error states no longer show not-found.
+  - Freya: `switchAccount` clears the pending invitation before auth-client loading and sign-out.
+  - Beatrix: stale Readers list responses ignored (keyed by Bookshelf id + request version); flag-off skips the Bookshelf
+    load; signed-in unknown Bookshelf and malformed Story id (22P02) show not-found; no-clip card gets "Try Again"
+    (`story-player-no-clip-retry`) that reloads.
+  - Eiko: stable sanitized Readers row testIDs (`readers-row-pending-resend-<rowId>`, hash suffix only on collision),
+    pattern documented in `apps/app/AGENTS.md`; real `ReaderActionButton` render tests incl. Declined/Removed rows.
+  - Garnet: curly ’ in not-found/error copy and story summary; Invite a Reader sublines in PRD terms; draft expiry banner
+    (days 11–13) with "Finish Story" and draft row "Deleted in {n} days" / "Deleted tomorrow".
+- **Validation:** Node 22; `tsc --noEmit`, `expo lint --max-warnings 0`, `deno check`, and the full `pnpm run test:sweep` pass. Docker RLS suite: all 12 suites pass locally.
+  Synthetic data only; nothing run against hosted Supabase; dist/ untouched. No device or simulator run.
+- **Review round on a199aa4:** corrected Story delete/restore states and copy, Recently Deleted loading and retry behavior, local backup recovery coverage, invitation cleanup coverage, and migration 0016 retention, requeue, and audit behavior; release steps now require 0016 before deploying `story-cleanup`.
+- **Follow-up batch (2026-11-01):** “last-link removals are restored only by the removing Parent inline; this supersedes the 2026-10-16 owning-Reader restore.” (Jake, 2026-11-01, relayed by Cid) is cited in the last-link docs; soft delete writes a separate id-plus-removedAt removal marker (kept out of backups, written before the manifest); a backup restore rebuilds a marked Story only as Recently Deleted within 30 days and skips it after; tombstones still mean gone for good; the 15-minute `story-cleanup` schedule is required at release; the SQL deletion-list title fallback follows the app cards; the cleanup RPC receives `720 hours` for done-row retention, while audit events retain their 90-day policy.
+- **Playwright fix batch (2026-11-01):** Master includes PR #80’s Playwright suite; INV-23 preserves the pending invite during auth-callback startup cleanup so the callback can show the unavailable message before clearing it; INV-20 enables Try Again after a failed list load; DB-04/DB-19/DB-20 expect the signed-in not-found state; the A11Y-02 Back link remains an expected failure.
+- **Test scope caveat:** `test-pending-invitation.mjs` checks `callback.tsx`’s `switchAccount` call site by source wiring, and `test-signed-out-story-viewer.mjs` checks the Story route’s Player retry wiring by source; neither mounts its route. `test-story-title-owner.mjs` invokes the real Story and Library screen functions in a mocked React Native harness; it does not mount the Expo app.
+- **Remaining:** Eiko S1, DRIFT-14 Parent notification, recorder orientation lock, Record Again.
+
 ## Reader invitations: follow-ups from #75 — draft PR #77
 
 - **Status:** In progress, draft (branch `vivi/reader-invitations-followup`, based on master `8f4c2e7`, merged with master `f6b214e` and `85031db`).
@@ -72,7 +99,7 @@
   location/addEventListener; lookalike test address is now `x@resend.dev.example.net`. Native check: Android and iOS
   `expo export` bundles contain the no-op and no `hashchange`/`popstate` listener code, and a Node harness running the
   bundle entry with an RN-like global (`window = globalThis`, no location) boots it without throwing. No device or
-  simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths, behavioral (non-source-text)
+  simulator run. Deferred: clearing on Supabase `SIGNED_OUT` events from other paths (since done in `8946232`; see the entry above), behavioral (non-source-text)
   sign-out tests, and a real-navigation Back/Forward test script (covered for now by a local Playwright probe).
 - **Recheck round 2, Beatrix items (2026-10-28):** the legacy no-HMAC resend 409 copy now depends on status (pending:
   "Cancel it and send a new invitation."; expired/declined, which have no Cancel button: "Send a new invitation."), tested
@@ -239,7 +266,7 @@ is complete. See [current state](current-state.md).
 | #51 Library navigation, title editing, guided/segmented recording | Physical-device evidence; checksums now implemented by #61; Parent cloud setup landed in #62. |
 | #53 native sample playback | Full iOS/Android camera/recovery validation, beyond the recorded Android sample result. |
 | #54 synthetic Supabase Storage preview | Hosted schema/function state and synthetic RLS/upload/playback evidence need verification. PR #63 merged Mux finalization/playback. |
-| #55 cloud delete/unlink/restore and cleanup | Hosted cleanup deployment/schedule, Recently Deleted UI, durable local undo, restore/tombstone operations evidence. |
+| #55 cloud delete/unlink/restore and cleanup | Hosted cleanup deployment/schedule and restore/tombstone operations evidence. Recently Deleted UI and local soft delete/restore are built in PR #79, per Freya’s design. |
 | #59 multi-Bookshelf publish, owner controls, local note editing, 0010 lockdown | PR #61 adds Parent recording and review-time recipient selection; hosted migration/database validation remains. Notes remain manifest-backed/local only. |
 | #61 Parent recording, media integrity, and iOS backup exclusion | Merged. Hosted migration 0011/database validation, native build and physical-device evidence remain. |
 | #62 Parent setup and owned Bookshelf creation | Merged. Hosted migration 0012/database validation and hosted account-flow checks remain. |
@@ -534,7 +561,7 @@ work is deferred and is not a prerequisite for this PR.
 | P-01 invitation flow | Merged; real recipients gated | [PR #71](https://github.com/ali-peace/story-app/pull/71) (merged 2026-10-23 at `d7fc92c`; hardening in PR #75, merged 2026-10-28 at `8f4c2e7`); [PR #66](https://github.com/ali-peace/story-app/pull/66) (preview UI) | Email and seven-day expiry decided (Jake, 2026-10-15). PR #71 covers persistence, delivery integration, explicit acceptance/decline, cancellation/resend, removal and re-invitation. Validation is recorded in the PR #71 section above. Hosted setup, provider delivery, and end-to-end acceptance remain unverified. Resend/cancel token behavior and invited-account matching are Assumption (logged). |
 | P-02 public-domain book search | In progress | [PR #66](https://github.com/ali-peace/story-app/pull/66) (merged UI preview) | Curated fixture search and manual self-attestation exist; Open Library US eligibility and persisted/published metadata remain. |
 | P-03 Parent notification delivery | Not started | — | In-app-only delivery decided (Jake, 2026-10-15); Story tap-through is Assumption (logged); no push/email channel is in the initial scope. |
-| P-05 global Story deletion controls | Merged; follow-ups open | [PR #55](https://github.com/ali-peace/story-app/pull/55) (merged 2026-10-17 at `1aeb2ad`) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. A Recently Deleted list and local undo remain follow-ups. |
+| P-05 global Story deletion controls | Merged; follow-ups open | [PR #55](https://github.com/ali-peace/story-app/pull/55) (merged 2026-10-17 at `1aeb2ad`) | Hosted Story deletion has a named confirm and an immediate 30-day Restore action; Parent removal is Bookshelf-scoped. The Recently Deleted section in Your Library and local soft delete/restore are built in PR #79, per Freya’s design; hosted deployment and restore evidence remain. |
 | P-06 production operations | Not started | — | Jake and Ali own operations; EAS; Supabase built-in backups; family email inbox for privacy requests (decided). Runbooks still required. |
 | Supabase Free backup/restore fit | Blocked | — | P-06 selects Supabase built-in backups; confirm Free-plan restore/tombstone behavior meets A-05/A-08 before real family data. |
 

@@ -23,7 +23,7 @@ for (const [path, name] of [['bookshelf/story-card', 'StoryCard'], ['player/stor
   script.runInContext(createContext({}))(() => uiHost, exports);
   surfaces.push([name, exports[name]]);
 }
-const recoveryMessage = "Part of this Story couldn't be recovered.";
+const recoveryMessage = "Part of this Story couldn’t be recovered.";
 function assertRecoveryNotice(story, expected, label) {
   for (const [name, render] of surfaces) {
     const tree = render({ story, bookshelfId: prior.bookshelfId, showNote: false });
@@ -37,8 +37,8 @@ function assertRecoveryNotice(story, expected, label) {
 }
 
 // One matrix exercises the actual camera/route events and repository transitions.
-// A keeps the earlier take playable and owned; B releases every superseded clip
-// before removing the Story and checking that its final sweep leaves no orphans.
+// A keeps the earlier take playable and owned; B checks discarded clips and
+// carries soft-deleted Stories through their day-30 purge before checking orphans.
 const matrix = [
   { rule: 'A', name: 'crash', event: async context => {
     await context.session.start(); await context.session.pause();
@@ -185,6 +185,9 @@ for (const row of matrix) for (const kind of row.kinds ?? ['file', 'segments']) 
   const label = `${row.rule}: ${row.name}, earlier ${kind}`;
   try {
     await row.event(context);
+    if (row.rule === 'B') {
+      context.session.disk.clockOffsetMs = 31 * 86400000;
+    }
     await context.world.repo.cleanupExpiredDrafts();
     const records = JSON.parse(session.disk.data.get(manifest)).stories;
     if (row.rule === 'A') {

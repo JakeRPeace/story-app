@@ -209,7 +209,7 @@ export class File {
     async deleteStory(...args) { deleted.push(args); },
     async restoreStory(...args) { restored.push(args); },
   };
-  const rows = [{ id: 'test-a' }, { id: 'test-b' }];
+  const rows = [{ id: 'test-a', readerId: 'test-reader' }, { id: 'test-b', readerId: 'test-reader' }];
   const snapshot = remoteStorySnapshot('test-reader', [{ id: 'test-shelf', viewerRole: 'reader' }], new Map([['test-shelf', rows]]), writes);
   const viewer = { id: 'test-reader', role: 'reader' };
   assert.equal(snapshot.getStory('test-a', viewer, 'test-shelf'), rows[0]);
@@ -221,7 +221,7 @@ export class File {
   assert.deepEqual(snapshot.listStories('test-shelf', { id: 'other-reader', role: 'parent' }), []);
   assert.equal(snapshot.getStory('test-a', { id: 'other-reader', role: 'reader' }), undefined);
   await snapshot.deleteStory('test-a', viewer);
-  assert.deepEqual(deleted, [['test-a', viewer, undefined]], 'a current Reader viewer is forwarded to the delete repository');
+  assert.deepEqual(deleted, [['test-a', viewer, undefined, true]], 'a Reader creator is routed to whole-Story deletion');
   await assert.rejects(snapshot.deleteStory('test-a'), {
     message: 'Story unavailable',
   });

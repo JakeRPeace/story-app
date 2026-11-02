@@ -126,7 +126,7 @@ export function ReaderAvatar({
 
 export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshelfId: string }) {
   const date = useStoryDate(story.createdAt);
-  const recoveryNotice = story.recoveryIncomplete ? "Part of this Story couldn't be recovered." : undefined;
+  const recoveryNotice = story.recoveryIncomplete ? "Part of this Story couldn’t be recovered." : undefined;
 
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>

@@ -4,12 +4,12 @@ The synthetic RLS suite uses only invented accounts and metadata. It covers
 exact Parent and Reader visibility, non-member and inactive-member denial,
 denial of ungranted public-table writes, private helper ownership, anon grant
 behavior, and the recordings table's lack of client access. All public tables
-must enable and force RLS; the current schema has thirteen. `storage-rls.sql`, included by `rls.sql` and
+must enable and force RLS; the current schema has fourteen. `storage-rls.sql`, included by `rls.sql` and
 the hosted helper, checks the private bucket, owning Reader writes, member
 reads, non-member/non-owner/anon denial, pending media, removed Readers, and
 idempotent publication. Temporary broad policies prove that this bucket's
 restrictive boundaries still deny access. All fixtures and temporary grants
-roll back. `story-deletion.sql` separately checks Reader-only soft-delete and
+roll back. `story-deletion.sql` separately checks creator soft-delete and
 restore, role denials, the publish/expiry race, queue grants, due-time
 eligibility, shared-path exclusion, leases, requeue, retention, and the
 bytes-deleted finish gate. `story-multishelf.sql` prints one PASS notice for
@@ -23,8 +23,11 @@ owning Reader can change a Story title; Parent and other-Reader updates affect
 zero rows, and no other Story column is updatable. `story-parent-recording.sql`
 covers 0011 owner reservation/media/publication, multiple owned shelves,
 idempotent retry, nonowner Parent denial, Reader cross-creator denial, and
-preserved Reader-only title update policy. The private-helper inventory now
-expects eleven helpers after 0011.
+preserved Reader-only title update policy. The private-helper inventory
+expects eleven helpers after 0011. `story-creator-delete-restore.sql` checks
+the 0016 any-role creator permission, active membership and link requirements,
+restore cutoffs and leases, audit and list privacy, 30-day requeue clamping,
+and tombstoned Story and media visibility.
 
 `reader-invitations.sql` checks invitation lifecycle and active Parent
 authorization, Bookshelf-scoped acceptance, token rejection and retry
@@ -52,7 +55,8 @@ Bookshelf creation RPC, contextual Child visibility, rejection before profile
 completion, and idempotent Story reuse by adding availability links without
 copying Story or media rows. Cross-family Bookshelf links and Stories pending
 deletion are denied. It runs after migration 0012. The private-helper inventory
-expects twelve helpers after 0012.
+expects twelve helpers after 0012 and thirteen after 0016 (the audit trigger
+adds one private helper).
 The [Roadmap 9 report](../../docs/testing/parent-setup-2026-10-17.md) records
 the current app checks and the unavailable local Docker SQL run.
 

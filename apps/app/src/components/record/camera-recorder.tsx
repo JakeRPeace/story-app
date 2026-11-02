@@ -17,9 +17,9 @@ import { elapsedRecordingMs, pauseRecordingMode, RECORDING_COUNTDOWN } from './r
 import type { StoryType } from '@/domain/types';
 
 const DEFAULT_MAX_SECONDS = 30 * 60;
-const SAVE_ERROR = "We couldn't save your Story yet.";
-const TAKE_ERROR = "That take couldn't be saved. Please record again.";
-const STORAGE_CHECK_ERROR = "We couldn't check your phone's storage. Please try recording again.";
+const SAVE_ERROR = "We couldn’t save your Story yet.";
+const TAKE_ERROR = "That take couldn’t be saved. Please record again.";
+const STORAGE_CHECK_ERROR = "We couldn’t check your phone’s storage. Please try recording again.";
 function availableDiskSpace(): number | undefined {
   try { return Paths.availableDiskSpace; } catch { return undefined; }
 }
@@ -566,7 +566,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
                 {bookReading ? (
                   <>
                     <ThemedText type="smallBold">Turn your phone sideways — Landscape makes it easier to see you and the book.</ThemedText>
-                    <ThemedText type="smallBold">Hold the book naturally — Don&apos;t worry about keeping it perfectly framed.</ThemedText>
+                    <ThemedText type="smallBold">Hold the book naturally — Don’t worry about keeping it perfectly framed.</ThemedText>
                     <ThemedText type="smallBold">Find a cozy, well-lit spot — Natural light works beautifully.</ThemedText>
                     <ThemedText type="smallBold">Find somewhere quiet — Your voice is the most important part.</ThemedText>
                     <ThemedText>Most importantly, be yourself. {listenerName} will love hearing your voice.</ThemedText>

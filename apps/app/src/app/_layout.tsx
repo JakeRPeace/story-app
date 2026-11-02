@@ -11,15 +11,18 @@ import {
   Lora_700Bold,
 } from '@expo-google-fonts/lora';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, router, Stack, ThemeProvider } from 'expo-router';
+import { DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
+import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
+import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { useAuth, AuthProvider } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { FontFamily, Palette } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
 import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
@@ -96,6 +99,9 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
 }
 
 export default function RootLayout() {
+  const pathname = usePathname();
+  const isAuthCallbackRoute = pathname.replace(/\/+$/, '') === '/auth/callback' ||
+    (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/auth/callback');
   const webInvitationCapture = useSyncExternalStore(
     subscribeToWebInvitationCapture,
     getWebInvitationCaptureSnapshot,
@@ -105,6 +111,19 @@ export default function RootLayout() {
   useEffect(() => {
     void hydrateLocalStories();
   }, []);
+
+  useEffect(() => {
+    try {
+      void cleanupPendingInvitationAtAppStart(
+        getPendingInvitationStorage(),
+        isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS),
+        Date.now(),
+        isAuthCallbackRoute,
+      ).catch(() => undefined);
+    } catch {
+      // Storage can be unavailable during app startup.
+    }
+  }, [isAuthCallbackRoute]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || webInvitationCapture.sequence === 0 || typeof window === 'undefined') return;

@@ -1,4 +1,4 @@
-import { cleanupPendingInvitationAtAppStart, parseInvitationFragment } from './pending-invitation';
+import { parseInvitationFragment } from './pending-invitation';
 
 export type WebInvitationCaptureSnapshot = {
   token?: string;
@@ -51,14 +51,6 @@ function captureCurrentInvitation() {
 
 function initializeWebCapture() {
   if (typeof window === 'undefined' || typeof window.location?.href !== 'string') return;
-
-  try {
-    if (window.localStorage) {
-      cleanupPendingInvitationAtAppStart(window.localStorage);
-    }
-  } catch {
-    // Leave pending state alone if browser storage is unavailable.
-  }
 
   try {
     captureCurrentInvitation();

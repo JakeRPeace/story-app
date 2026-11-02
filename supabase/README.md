@@ -444,14 +444,17 @@ only: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
 database access stays server-side; no vendor receives anything beyond stored
 Mux ids.
 
-Schedule `{ action: "sweep" }` every 15 minutes. A hosted `pg_cron` job using
-`pg_net` must send `STORY_CLEANUP_CRON_SECRET` from Supabase Vault in the
-`x-story-cleanup-cron-secret` header. The Edge Function also needs that name
-configured at runtime; missing runtime configuration returns 503, and a missing
-or incorrect header returns 401. Do not send a service-role bearer for sweeps.
-An external scheduler can send the same request and header. Migration 0008 does
-not install or enable either extension and does not create a schedule
-automatically.
+**Required release step:** schedule `{ action: "sweep" }` every 15 minutes. A
+hosted `pg_cron` job using `pg_net` must send `STORY_CLEANUP_CRON_SECRET` from
+Supabase Vault in the `x-story-cleanup-cron-secret` header. The Edge Function
+also needs that name configured at runtime; missing runtime configuration
+returns 503, and a missing or incorrect header returns 401. Do not send a
+service-role bearer for sweeps. An external scheduler can send the same request
+and header. Migration 0008 does not install or enable either extension and does
+not create a schedule automatically. The schedule drives the day-30 Storage and
+Mux media purge and calls `purge_story_deletions`; that RPC also purges
+`story_deletion_events` older than 90 days, and the audit purge runs only inside
+that RPC.
 
 The handler tests use mocked Fetch responses and synthetic identifiers:
 
@@ -511,13 +514,16 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0013`; do not assume only `0008` is pending. In particular, historical
+   through `0016` for the PR #79 release; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
    [CLI migration repair reference](https://supabase.com/docs/reference/cli/supabase-migration-repair).
 
-3. Deploy the Edge Functions from this repository. The Mux webhook verifies
+3. Apply and verify migration `0016_creator_story_delete_restore.sql` before
+   deploying `story-cleanup`; the handler depends on the creator delete/restore
+   RPC and deletion-list schema introduced there. Then deploy the Edge Functions
+   from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep
    credentials itself, so each uses `verify_jwt = false`; the other Mux
    functions keep JWT verification enabled:
@@ -654,8 +660,11 @@ voices, child names, or family content. Keep production's gate closed.
    same 30-day purge. The inline action only schedules work; provider bytes are
    removed by the sweep after the undo window.
 
-12. Schedule `{ "action": "sweep" }` every 15 minutes using `pg_cron` with
-    `pg_net`. The `net.http_post` request must include the Vault-sourced
+12. **Required release step:** schedule `{ "action": "sweep" }` every 15 minutes
+    using `pg_cron` with `pg_net`. This drives the day-30 Storage/Mux media purge
+    and calls `purge_story_deletions`, which also purges
+    `story_deletion_events` older than 90 days; that audit purge only runs inside
+    this RPC. The `net.http_post` request must include the Vault-sourced
     `STORY_CLEANUP_CRON_SECRET` in `x-story-cleanup-cron-secret`. For example,
     replace `<PROJECT_REF>` and use the same named secret configured on the Edge
     Function:

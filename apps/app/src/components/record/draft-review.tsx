@@ -58,7 +58,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
         {sourceResolutionPending && <SourceLoadingStatus label="Loading Story preview…" />}
       </View>
       {showPlaybackError && (
-        <ThemedText>We couldn&apos;t play this take. You can still finish or record again.</ThemedText>
+        <ThemedText>We couldn’t play this take. You can still finish or record again.</ThemedText>
       )}
       <View style={styles.note}>
         <ThemedText type="smallBold">Story title (optional)</ThemedText>

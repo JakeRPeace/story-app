@@ -43,6 +43,7 @@ class Disk {
     this.faults = new Set();
     this.rewrite = new Map();
     this.count = 0;
+    this.clockOffsetMs = 0;
     this.dead = false;
     this.killAt = Infinity;
     this.before = this.readableStories();
@@ -98,7 +99,8 @@ class Disk {
   checkedReplacement(path, replacement) {
     const before = this.data.get(path);
     // Every manifest/backup overwrite must have a read-back AND parsed stage.
-    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) || path.includes('pending-story-removals.bad-');
+    const document = path === key || path === key + '.tmp' || path.startsWith(`${key}.corrupt-`) || /\/manifest\./.test(path) ||
+      path.includes('pending-story-removals.bad-') || path.includes('story-removals');
     if (before !== undefined && document && replacement !== undefined) {
       const staged = [...this.data].some(([other, text]) => other !== path && text === replacement && this.verified.get(other) === text);
       if (!staged) this.violations.push(`I1: ${path} overwritten without a verified stage`);
@@ -301,6 +303,10 @@ function boot(disk) {
   const context = createContext({
     __DEV__: true,
     setTimeout,
+    Date: class extends Date {
+      constructor(...args) { super(...(args.length ? args : [Date.now() + disk.clockOffsetMs])); }
+      static now() { return Date.now() + disk.clockOffsetMs; }
+    },
     console: { info: (...args) => logs.push(args.join(' ')) },
     JSON: { stringify: JSON.stringify, parse: (text, reviver) => disk.parse(text, reviver) },
     ...(disk.platform === 'web' ? { window: { localStorage: storage(disk), addEventListener() {} } } : {}),

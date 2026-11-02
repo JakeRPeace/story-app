@@ -57,7 +57,7 @@ export function ProfileSetupCard({ userId }: { userId: string }) {
       </View>
       <FamilyAvatarChoice value={avatarKey} onChange={setAvatarKey} label="Optional profile avatar" />
       <ThemedText style={styles.helper}>You can skip this and use your initials.</ThemedText>
-      {error && <ThemedText accessibilityLiveRegion="polite" style={styles.error}>We couldn&apos;t save your profile. Try again.</ThemedText>}
+      {error && <ThemedText accessibilityLiveRegion="polite" style={styles.error}>We couldn’t save your profile. Try again.</ThemedText>}
       <PlayerButton
         label={busy ? 'Saving…' : 'Continue'}
         testID="save-parent-profile"

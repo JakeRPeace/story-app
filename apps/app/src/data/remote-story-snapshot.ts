@@ -5,7 +5,7 @@ export function remoteStorySnapshot(
   ownerId: string,
   shelves: BookshelfSummary[],
   stories: ReadonlyMap<string, StorySummary[]>,
-  writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'updateStoryNote' | 'deleteStory' | 'restoreStory'>,
+  writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'updateStoryNote' | 'deleteStory' | 'restoreStory' | 'listDeletedStories' | 'restoreDeletedStory'>,
 ): LocalStoryRepository {
   const allowed = (viewer?: StoryViewer) => !!ownerId && viewer?.id === ownerId;
   const bookshelfAllowed = (bookshelfId: string, viewer?: StoryViewer) => !!viewer && allowed(viewer) &&
@@ -19,10 +19,12 @@ export function remoteStorySnapshot(
     deleteStory: async (storyId, viewer, bookshelfId) => {
       if (viewer?.role !== 'reader' && viewer?.role !== 'parent') throw new Error('Story unavailable');
       if (!allowed(viewer)) throw new Error('Story unavailable');
-      if (viewer.role === 'reader') {
-        await writes.deleteStory(storyId, viewer, bookshelfId);
+      const creator = [...stories.values()].flat().some((story) => story.id === storyId && story.readerId === viewer.id);
+      if (creator) {
+        await writes.deleteStory(storyId, viewer, bookshelfId, true);
         return;
       }
+      if (viewer.role === 'reader') throw new Error('Story unavailable');
       if (!bookshelfId || !bookshelfAllowed(bookshelfId, viewer)) {
         throw new Error('Story unavailable');
       }
@@ -31,6 +33,11 @@ export function remoteStorySnapshot(
     restoreStory: async (storyId, viewer, bookshelfId) => {
       if (!allowed(viewer) || !bookshelfAllowed(bookshelfId, viewer)) throw new Error('Story unavailable');
       await writes.restoreStory(storyId, viewer, bookshelfId);
+    },
+    listDeletedStories: (viewer) => allowed(viewer) ? writes.listDeletedStories(viewer) : [],
+    restoreDeletedStory: async (storyId, viewer) => {
+      if (!allowed(viewer)) throw new Error('This Story was already restored, or is no longer available.');
+      await writes.restoreDeletedStory(storyId, viewer);
     },
     getDefaultBookshelf: () => shelves[0],
     getBookshelf: (id, viewer) => allowed(viewer) ? shelves.find((shelf) => shelf.id === id) : undefined,

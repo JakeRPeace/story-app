@@ -32,6 +32,15 @@ for (const native of [null,{apply(){throw new Error('OS failure');},status(){thr
   files=[{file:'local-synthetic-a.mp4',excluded:true}];api.applyStoryBackupExclusion();assert.equal(api.storyBackupExclusionStatus().verified,true);
   files.push({file:'local-synthetic-b.mp4.tmp',excluded:false});assert.equal(api.storyBackupExclusionStatus().verified,false,'every saved file must read back true');
 }
+{
+  const files=[{file:'story-removals.json',excluded:true},{file:'story-removals.json.tmp',excluded:true}];
+  const api=seam({apply(){return files;},status(){return files;}});
+  api.applyStoryRemovalBackupExclusion();
+  assert.equal(api.storyBackupExclusionStatus().verified,true,'the removal marker and its atomic stage are excluded from device backup');
+  files[0].excluded=false;
+  api.applyStoryRemovalBackupExclusion();
+  assert.equal(api.storyBackupExclusionStatus().verified,false,'marker exclusion must read back true');
+}
 // Source guardrails complement autolinking/seam tests; they are not Swift or OS execution.
 const swift=await readFile(new URL('../modules/story-media-backup/ios/StoryMediaBackupModule.swift',import.meta.url),'utf8');
 assert.ok(swift.includes('values.isExcludedFromBackup = true'));
@@ -41,6 +50,9 @@ assert.ok(swift.includes('candidate.resolvingSymlinksInPath()'));
 assert.ok(swift.includes('url.resourceValues(forKeys: [.isExcludedFromBackupKey])'));
 assert.ok(swift.includes('values.isSymbolicLink != true'));
 assert.ok(swift.includes('appendingPathComponent("stories"'));
+assert.ok(swift.includes('story-removals.json'));
+assert.ok(swift.includes('private func removalMarkerFiles()'));
+assert.ok(swift.includes('private func excludedFiles()'));
 assert.ok(!swift.includes('root.setResourceValues'));
 const storeSource=await readFile(new URL('../src/data/local-store.ts',import.meta.url),'utf8');
 const moveStart=storeSource.indexOf('async moveClipIn('), sourceExclude=storeSource.indexOf('applyStoryBackupExclusion(sourceUri)',moveStart), sourceMove=storeSource.indexOf('await source.move(temporary)',moveStart);

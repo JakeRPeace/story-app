@@ -41,19 +41,19 @@ type Phase = 'ready' | 'playing' | 'ended';
  * the Play, Up Next, The End and error states overlay the player instead of
  * shifting the page.
  */
-export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; showNote?: boolean }) {
+export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; showNote?: boolean; isReloading?: boolean; onRetryLoad?: () => void }) {
   return (
     <View style={styles.content}>
-      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} />
+      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} isReloading={isReloading} onRetryLoad={onRetryLoad} />
       {story.recoveryIncomplete && (
-        <ThemedText type="small" style={styles.recoveryNotice}>Part of this Story couldn&apos;t be recovered.</ThemedText>
+        <ThemedText type="small" style={styles.recoveryNotice}>Part of this Story couldn’t be recovered.</ThemedText>
       )}
       {showNote && <StoryNote story={story} />}
     </View>
   );
 }
 
-function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string }) {
+function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; isReloading?: boolean; onRetryLoad?: () => void }) {
   const [phase, setPhase] = useState<Phase>('ready');
   const { playbackSource: initialSource, playbackExpiresAt, refreshPlayback } = story;
   const signingSession = useMemo(() => createSignedPlaybackSession({ playbackSource: initialSource, playbackExpiresAt, refreshPlayback }), [initialSource, playbackExpiresAt, refreshPlayback]);
@@ -282,8 +282,16 @@ function StoryPlayerStage({ story, nextStory, bookshelfId }: { story: StorySumma
         <Overlay>
           <View style={styles.errorCard}>
             <Text style={styles.errorTitle} accessibilityRole="header">
-              We couldn&apos;t play this Story right now.
+              We couldn’t play this Story right now.
             </Text>
+            {!hasClip && (
+              <>
+                <Text style={styles.errorBody}>This Story may still be getting ready. Try again in a moment.</Text>
+                {onRetryLoad && <PlayerButtonRow center>
+                  <PlayerButton label="Try Again" variant="onMediaPrimary" testID="story-player-no-clip-retry" disabled={isReloading} accessibilityState={{ disabled: isReloading, busy: isReloading }} onPress={onRetryLoad} />
+                </PlayerButtonRow>}
+              </>
+            )}
             {hasClip && (
               <>
                 <Text style={styles.errorBody}>Check your connection and try again.</Text>
