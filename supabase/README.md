@@ -520,11 +520,10 @@ voices, child names, or family content. Keep production's gate closed.
    not use hosted `db reset` or include the local seed. See the
    [CLI migration repair reference](https://supabase.com/docs/reference/cli/supabase-migration-repair).
 
-3. Apply and verify migrations `0016_creator_story_delete_restore.sql` and
-   `0017_story_deletion_list_titles.sql` before deploying `story-cleanup`; the
-   handler depends on the creator delete/restore RPC and the deletion-list schema
-   and title normalization updated by those migrations. Then deploy the Edge Functions
-   from this repository. The Mux webhook verifies
+3. Apply and verify migration `0016_creator_story_delete_restore.sql` before
+   deploying `story-cleanup`; the handler depends on the creator delete/restore
+   RPC. Apply `0017_story_deletion_list_titles.sql` with the release, alongside
+   the other migrations. Then deploy the Edge Functions from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep
    credentials itself, so each uses `verify_jwt = false`; the other Mux
    functions keep JWT verification enabled:
