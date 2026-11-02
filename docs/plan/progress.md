@@ -1,5 +1,25 @@
 # Progress tracker
 
+## Post-#79 follow-ups (PR B)
+
+- **Status:** draft (branch `vivi/post-79-batch`, based on master `7760b68`).
+- **Result (scope labels only; no reviewer activity or clearance is claimed):**
+  - Freya area: migration 0017 normalizes deleted Story titles with the app fallback rules and preserves authenticated-only execution; synthetic SQL coverage checks prompt/book fallback selection, whitespace/control cleanup, the 60-character cap, and function security.
+  - Beatrix area: Parent removal confirmation uses the displayed fallback title; native app-start invitation cleanup preserves callback-route invitations and clears invalid entries outside that route; self-invite server copy and Deno assertion use the decided message.
+  - Eiko area: DB-22/INV-17, expiry warnings, Recently Deleted, exact Library counts, decided invite copy, and tap-target coverage are automated or clocked as applicable. Apostrophe matchers require curly copy except the legacy server resend response; the CI report exposes flaky outcomes.
+  - Garnet area: product copy, terminology, roadmap decisions, PR #79 merge references, migration release steps, and ROW-MAPPING notes/counts match the implemented behavior. Recently Deleted remains hidden when empty.
+- **Validation:**
+  - `pnpm exec tsc --noEmit`: passed.
+  - `pnpm exec expo lint --max-warnings 0`: passed.
+  - `node e2e/scripts/check-row-mapping.mjs`: passed (131 rows; automated=94, clock=9, web-limited=11, not built=6, doc-conflict=0, fixme=9, partial=1, dropped=1).
+  - `pnpm run test:sweep`: passed, including 28,487 storage crash-injection points and 103 Deno tests.
+  - `find supabase/functions -name '*.ts' -print0 | xargs -0 deno check`: passed.
+  - `node scripts/test-deno-functions.mjs`: passed (103 passed, 0 failed).
+  - `pnpm run e2e:build`: passed for local, hosted-on, and hosted-off builds.
+  - `git diff --check`: passed. `git status --short -- dist` and `git diff --stat 7760b68 -- dist` were empty.
+  - `CI=1 pnpm run test:e2e` and the Docker RLS suite: run by Vivi outside the sandbox after the follow-up fixes; results are recorded in the PR description.
+  Synthetic fixtures only; no hosted Supabase or Mux runs; `dist/` untouched; no device or simulator run.
+
 ## Reader invitations: #77 follow-ups (PR A)
 
 - **Status:** Draft (branch `vivi/p77-followups`, based on master `a33da06`, with Garnet's `garnet/drift-doc-fixes` docs merged).
