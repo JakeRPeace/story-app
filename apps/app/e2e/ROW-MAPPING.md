@@ -132,7 +132,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | TRM-05 | Playwright web (local) | e2e/terminology.spec.ts | TRM-05: product nouns follow the capitalization rule | automated | Scans visible text from authenticated captures of Your Library, Bookshelf, Record, search, manual-book, personal-selection, draft-review, Story, Readers, and Invite on all three viewport projects; flags lowercase product terms and straight apostrophes between letters. |
 | TRM-06 | Playwright web (local) | e2e/terminology.spec.ts | TRM-06: example names stay out of synthetic customer-facing copy | automated | Automated Playwright assertion. |
 | A11Y-01 | Playwright web | e2e/a11y.spec.ts | A11Y-01: interactive controls and the Story video have accessible names and roles | automated | Automated Playwright assertion. |
-| A11Y-02 | Playwright web | e2e/a11y.spec.ts | A11Y-02: visible tap targets meet forty-four CSS pixels<br>A11Y-02: Bookshelf, Story Player, Your Library, Readers, and Delete confirm tap targets | partial | One expected test.fail covers the known native-stack header Back target on Invite; a separate test measures Bookshelf, Story card and Player, Your Library, Readers, and Delete confirmation without added exceptions. |
+| A11Y-02 | Playwright web | e2e/a11y.spec.ts | A11Y-02: visible tap targets meet forty-four CSS pixels<br>A11Y-02: Bookshelf, Story Player, Your Library, Readers, and Delete confirm tap targets | partial | One expected test.fail tracks the Invite screen's native-stack header Back target; the separate test measures the Readers screen's own Bookshelf Back link by element identity with its own expected test.fail while undersized, and checks every other visible control at 44×44. |
 | A11Y-03 | Playwright web | e2e/a11y.spec.ts | A11Y-03: key screens have no horizontal overflow at each viewport | automated | Automated Playwright assertion. |
 | A11Y-04 | Playwright web | e2e/a11y.spec.ts | A11Y-04: keyboard reaches primary actions and cannot focus covered video | automated | Automated Playwright assertion. |
 
@@ -158,7 +158,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | dropped | 1 |
 | **Total** | **131** |
 
-Playwright directives: `test.skip` = 14; `test.fixme` = 9; `test.fail` = 1; expected skipped outcomes (`test.skip` + `test.fixme`) = 23. The full suite reports the total skipped outcomes when run.
+Playwright directives: `test.skip` = 14; `test.fixme` = 9; `test.fail` = 2; expected skipped outcomes (`test.skip` + `test.fixme`) = 23. The full suite reports the total skipped outcomes when run.
 
 ## Rows needing Garnet
 
