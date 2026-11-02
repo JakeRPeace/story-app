@@ -20,7 +20,9 @@ export function isReaderListLoading(
   available: boolean,
   currentBookshelfId: string,
   loadedBookshelfId?: string,
+  listLoadFailed = false,
 ): boolean {
+  if (listLoadFailed) return false;
   return loading || (access === 'parent' && available && loadedBookshelfId !== currentBookshelfId);
 }
 

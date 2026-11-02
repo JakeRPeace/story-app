@@ -28,9 +28,10 @@ export default function ReadersRoute() {
   }, [bookshelfId]);
   const readers = readerList?.bookshelfId === bookshelfId ? readerList.rows : [];
   const [loading, setLoading] = useState(access === 'parent' && available);
-  const listLoading = isReaderListLoading(loading, access, available, bookshelfId, readerList?.bookshelfId);
   const [error, setError] = useState<string>();
-  const [listLoadFailed, setListLoadFailed] = useState(false);
+  const [failedBookshelfId, setFailedBookshelfId] = useState<string>();
+  const listLoadFailed = Boolean(bookshelfId) && failedBookshelfId === bookshelfId;
+  const listLoading = isReaderListLoading(loading, access, available, bookshelfId, readerList?.bookshelfId, listLoadFailed);
   const [successMessage, setSuccessMessage] = useState<string>();
 
   const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string }>();
@@ -58,16 +59,19 @@ export default function ReadersRoute() {
       return;
     }
     const version = ++requestVersion.current;
+    setLoading(true);
+    setError(undefined);
+    setFailedBookshelfId(undefined);
     try {
       const rows = await readerInvitationRepository.listForBookshelf(bookshelfId);
       if (currentShelf.current !== bookshelfId || version !== requestVersion.current) return;
       setReaderList({ bookshelfId, rows });
       setError(undefined);
-      setListLoadFailed(false);
+      setFailedBookshelfId(undefined);
     } catch {
       if (currentShelf.current !== bookshelfId || version !== requestVersion.current) return;
       setError('Check your connection, then try again. No access was changed.');
-      setListLoadFailed(true);
+      setFailedBookshelfId(bookshelfId);
     } finally {
       if (currentShelf.current === bookshelfId && version === requestVersion.current) setLoading(false);
     }
@@ -80,7 +84,7 @@ export default function ReadersRoute() {
   async function runAction(action: () => Promise<void>, success?: string) {
     setLoading(true);
     setError(undefined);
-    setListLoadFailed(false);
+    setFailedBookshelfId(undefined);
     setSuccessMessage(undefined);
     try {
       await action();
@@ -90,7 +94,7 @@ export default function ReadersRoute() {
       setError(actionError instanceof Error
         ? actionError.message
         : 'We couldn’t update Reader access. No access was changed. Try again.');
-      setListLoadFailed(false);
+      setFailedBookshelfId(undefined);
       setLoading(false);
     }
   }
@@ -118,7 +122,7 @@ export default function ReadersRoute() {
         successMessage={successMessage}
         onBack={() => router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } })}
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
-        onRetry={() => { setLoading(true); setError(undefined); setListLoadFailed(false); void loadReaders(); }}
+        onRetry={() => { setLoading(true); setError(undefined); setFailedBookshelfId(undefined); void loadReaders(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
         onResend={(invitation) => void runAction(() => readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
         onInviteAgain={(invitation) => {

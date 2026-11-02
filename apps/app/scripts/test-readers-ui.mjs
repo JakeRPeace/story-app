@@ -35,8 +35,12 @@ try {
   assert.equal(shouldShowReaderEmptyState(false, true), false, 'hides an empty state when the list failed to load');
   assert.equal(isReaderListLoading(false, 'parent', true, 'shelf-b', 'shelf-a'), true,
     'shows loading rather than No Readers while switching Bookshelf');
+  assert.equal(isReaderListLoading(false, 'parent', true, 'shelf-b', 'shelf-a', false), true,
+    'a failure from another Bookshelf does not end the current Bookshelf loading state');
   assert.equal(isReaderListLoading(false, 'parent', true, 'shelf-b', 'shelf-b'), false,
     'shows the empty list only after the requested Bookshelf has loaded');
+  assert.equal(isReaderListLoading(false, 'parent', true, 'shelf-b', undefined, true), false,
+    'a failed list load stops showing a pending loading state before rows are available');
   assert.equal(isReaderListLoading(false, 'parent', false, 'shelf-b', undefined), false,
     'a disabled Readers flow does not stay in a loading state');
   assert.equal(isReaderActionErrorForCard('reader-a', 'reader-a', false), true, 'shows an action error on its affected card');
@@ -185,7 +189,7 @@ try {
   {
     const previousLoad = Module._load;
     const previousFlag = process.env.EXPO_PUBLIC_READERS;
-    let effectQueue = [], shelfCalls = 0, listCalls = 0;
+    let effectQueue = [], shelfCalls = 0, listCalls = 0, failNextListCall = false;
     const routeReact = { ...reactStub, useRef: (value) => ({ current: value }), useCallback: (fn) => fn, useEffect: (fn) => effectQueue.push(fn) };
     Module._load = function (request, parent, isMain) {
       if (request === 'react') return routeReact;
@@ -198,20 +202,47 @@ try {
       if (request === '@/components/readers/readers-ui') return { ReadersUnavailableScreen: 'ReadersUnavailableScreen' };
       if (request === '@/data/invite-prefill') return { setInvitePrefill() {} };
       if (request === '@/data') return { storyRepository: { getBookshelf() { shelfCalls++; return Promise.resolve({}); } } };
-      if (request === '@/data/reader-invitation-repository') return { readerInvitationRepository: { available: true, async listForBookshelf() { listCalls++; return []; } } };
+      if (request === '@/data/reader-invitation-repository') return { readerInvitationRepository: { available: true, async listForBookshelf() {
+        listCalls++;
+        if (failNextListCall) { failNextListCall = false; throw new Error('synthetic list failure'); }
+        return [{ id: 'reader-a', email: 'reader@example.com', status: 'active' }];
+      } } };
       return previousLoad.call(this, request, parent, isMain);
     };
     try {
       const routeModule = new Module('readers-route-test');
       routeModule._compile(ts.transpileModule(route, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, 'readers-route-test');
+      const findNode = (node, type) => {
+        if (Array.isArray(node)) { for (const child of node) { const found = findNode(child, type); if (found) return found; } return undefined; }
+        if (!node || typeof node !== 'object') return undefined;
+        if (node.type === type) return node;
+        return findNode(node.props?.children, type);
+      };
       for (const flag of ['off', 'on']) {
         process.env.EXPO_PUBLIC_READERS = flag;
         slots = []; cursor = 0; effectQueue = [];
+        failNextListCall = flag === 'on';
         routeModule.exports.default();
         effectQueue.forEach((effect) => effect());
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(shelfCalls, flag === 'on' ? 1 : 0);
         assert.equal(listCalls, flag === 'on' ? 1 : 0);
+        if (flag === 'on') {
+          cursor = 0; effectQueue = [];
+          const failedScreen = findNode(routeModule.exports.default(), 'ReadersScreen');
+          assert.equal(failedScreen.props.loading, false, 'failed current Bookshelf load no longer appears to be pending');
+          assert.equal(failedScreen.props.canRetryListLoad, true, 'failed current Bookshelf load enables retry');
+          assert.equal(failedScreen.props.error, 'Check your connection, then try again. No access was changed.');
+
+          failedScreen.props.onRetry();
+          await new Promise((resolve) => setImmediate(resolve));
+          cursor = 0; effectQueue = [];
+          const retriedScreen = findNode(routeModule.exports.default(), 'ReadersScreen');
+          assert.equal(listCalls, 2, 'retry makes exactly one additional Bookshelf list request');
+          assert.equal(retriedScreen.props.loading, false);
+          assert.equal(retriedScreen.props.canRetryListLoad, false);
+          assert.equal(retriedScreen.props.readers.length, 1, 'successful retry renders the returned Reader row');
+        }
       }
     } finally {
       if (previousFlag === undefined) delete process.env.EXPO_PUBLIC_READERS; else process.env.EXPO_PUBLIC_READERS = previousFlag;
