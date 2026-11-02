@@ -84,6 +84,8 @@ Option A specifies a minimum readable size of 13px in its mockup brief. Keep dat
 
 The PRD's warm copy wins over any mockup text. In particular, option A's subtitle “A library from loved ones” conflicts with P-07. Use the approved PRD line “Stories from loved ones.” Keep “Your Library” for the collection of Bookshelves and “Bookshelf” for one child's collection.
 
+Capitalize Your Library, Bookshelf, Story, Reader, Parent, and Book (including plurals and possessives) when naming product objects or roles. Keep generic phrases such as “public-domain book” and “personal story”, and words like recording, note, and invitation, lowercase.
+
 Use these exact strings where those screens appear:
 
 | Surface | Required copy |
