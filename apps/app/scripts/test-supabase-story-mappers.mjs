@@ -64,6 +64,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   const { mapBookshelfRecord, mapStoryLinkRecord, mapStoryRecord } = await import(
     pathToFileURL(join(directory, 'supabase-story-mappers.mjs'))
   );
+  const { displayStoryTitle } = await import(pathToFileURL(join(directory, 'story-summary.mjs')));
 
   assert.deepEqual(mapBookshelfRecord({ id: 'shelf-a', child_name: 'Test Child A' }), {
     id: 'shelf-a',
@@ -162,6 +163,75 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
     'Untitled Story',
   );
   assert.equal(mapStoryRecord({ ...personalRecord, title: ' \n\t ' }).title, 'A synthetic memory');
+  assert.equal(
+    mapStoryRecord({ ...personalRecord, prompt: '  A\t\n\u0001 prompt\r with   controls  ' }).title,
+    'A prompt with controls',
+    'personal prompt fallback collapses runs of whitespace and control characters',
+  );
+  assert.equal(
+    mapStoryRecord({
+      ...personalRecord,
+      story_type: 'book-reading',
+      prompt: null,
+      book_title: '  A\t\n\u0001 Book\r title  ',
+    }).title,
+    'A Book title',
+    'Book title fallback collapses runs of whitespace and control characters',
+  );
+  assert.equal(
+    mapStoryRecord({ ...personalRecord, prompt: ' \t\n\u0001 ' }).title,
+    'Untitled Story',
+    'blank personal prompt fallback becomes Untitled Story',
+  );
+  assert.equal(
+    mapStoryRecord({
+      ...personalRecord,
+      story_type: 'book-reading',
+      prompt: null,
+      book_title: ' \t\n\u0001 ',
+    }).title,
+    'Untitled Story',
+    'blank Book title fallback becomes Untitled Story',
+  );
+  assert.equal(
+    mapStoryRecord({ ...personalRecord, prompt: 'p'.repeat(61) }).title,
+    'p'.repeat(60),
+    'personal prompt fallback is capped at 60 ASCII characters',
+  );
+  assert.equal(
+    mapStoryRecord({
+      ...personalRecord,
+      story_type: 'book-reading',
+      prompt: null,
+      book_title: 'b'.repeat(61),
+    }).title,
+    'b'.repeat(60),
+    'Book title fallback is capped at 60 ASCII characters',
+  );
+  const sixtyCodePointPrompt = `${'a'.repeat(59)}😀`;
+  const normalizedPrompt = mapStoryRecord({ ...personalRecord, prompt: sixtyCodePointPrompt }).title;
+  assert.equal(normalizedPrompt, sixtyCodePointPrompt);
+  assert.equal(Array.from(normalizedPrompt).length, 60, 'fallback cap counts Unicode code points');
+  assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(normalizedPrompt), false,
+    'fallback cap never splits an emoji surrogate pair');
+  const sixtyEmoji = '😀'.repeat(60);
+  const normalizedBookTitle = mapStoryRecord({
+    ...personalRecord,
+    story_type: 'book-reading',
+    prompt: null,
+    book_title: '😀'.repeat(61),
+  }).title;
+  assert.equal(normalizedBookTitle, sixtyEmoji);
+  assert.equal(Array.from(normalizedBookTitle).length, 60, 'emoji fallback is capped at 60 code points');
+  assert.equal(
+    mapStoryRecord({ ...personalRecord, prompt: `${'x'.repeat(59)} more` }).title,
+    'x'.repeat(59),
+    'trailing space introduced by the 60-character cap is trimmed',
+  );
+  assert.equal(displayStoryTitle(null, sixtyCodePointPrompt), sixtyCodePointPrompt,
+    'displayStoryTitle applies code-point normalization to its fallback');
+  assert.equal(displayStoryTitle('  ', ' \t\n\u0001 '), 'Untitled Story',
+    'displayStoryTitle treats a blank normalized fallback as missing');
   for (const [title, expected] of [
     ['  A\u0000\u202e\tTest\nTitle  ', 'A Test Title'],
     ['  ' + 'x'.repeat(61) + '  ', 'x'.repeat(60)],
