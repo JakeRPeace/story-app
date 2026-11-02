@@ -75,7 +75,7 @@ export default function StoryPlayerScreen() {
   const removeStory = async () => {
     if (!story || !viewer || !bookshelf) return;
     const isCreator = canDeleteStory(story, viewer);
-    if (!isCreator && !await confirmStoryRemoval(story.title, true, hosted)) return;
+    if (!isCreator && !await confirmStoryRemoval(storyDisplayTitle, true, hosted)) return;
     setRemoveBusy(true);
     setRemoveError(false);
     try {

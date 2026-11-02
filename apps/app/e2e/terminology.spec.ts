@@ -16,7 +16,7 @@ test('TRM-02: customer-facing screens avoid videos, files, uploads, and content'
   for (const path of ['/', `/bookshelf/${SHELF_ID}`, `/record?bookshelfId=${SHELF_ID}`, `/story/${storyId}?bookshelfId=${SHELF_ID}`, `/bookshelf/${SHELF_ID}/readers`, `/bookshelf/${SHELF_ID}/readers/invite`]) {
     await gotoApp(path);
     const visibleText = await page.locator('body').innerText();
-    expect(visibleText).not.toMatch(/\b(?:videos?|files?|uploads|contents?)\b/i);
+    expect(visibleText).not.toMatch(/\b(?:videos?|files?|uploads?|contents?)\b/i);
   }
 });
 
@@ -121,9 +121,9 @@ test('TRM-05: product nouns follow the capitalization rule', { tag: ['@TRM-05', 
     // These fixed labels, prompts, and form guidance refer to a public-domain book.
     /\b(?:Find your book|What book are you reading\?|A book title is required\.|Back to book search|I believe this book is in the public domain)/gi,
     // These fixed prompts and selection summaries refer to a personal story, not a product Story.
-    /\b(?:What story would you like to tell\?|Choose an optional prompt, or continue with your own story\.|No prompt — I['’]ll tell my own story\.|A story about when you were little|Your own story)/gi,
+    /\b(?:What story would you like to tell\?|Choose an optional prompt, or continue with your own story\.|No prompt — I’ll tell my own story\.|A story about when you were little|Your own story)/gi,
     // The record-flow explanation uses book for the source text being read aloud.
-    /\bYour Story type, book, and prompt guide this recording, but aren['’]t saved to the Story yet\./gi,
+    /\bYour Story type, book, and prompt guide this recording, but aren’t saved to the Story yet\./gi,
   ];
   const lineAt = (text: string, index: number) => {
     const start = text.lastIndexOf('\n', index) + 1;
@@ -147,6 +147,13 @@ test('TRM-05: product nouns follow the capitalization rule', { tag: ['@TRM-05', 
     }));
     return [...lowerWords, ...lowerLibrary];
   });
+  const straightApostropheViolations = screens.flatMap(({ route, text }) =>
+    [...text.matchAll(/[A-Za-z]'[A-Za-z]/g)].map((match) => ({
+      route,
+      text: lineAt(text, match.index ?? 0),
+    })));
+  expect(straightApostropheViolations,
+    'Straight apostrophes between letters in visible app copy:\n' + JSON.stringify(straightApostropheViolations, null, 2)).toEqual([]);
   expect(violations, `Lowercase product or role nouns in visible app copy:\n${JSON.stringify(violations, null, 2)}`).toEqual([]);
 });
 

@@ -1,6 +1,12 @@
 import type { BookshelfSummary, StorySummary } from './story-repository';
 import { sanitizeStoryTitle } from './local-manifest-core';
-import { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+import {
+  bookshelfName,
+  displayStoryTitle,
+  normalizeStoryFallbackTitle,
+  PERSONAL_STORY_FALLBACK_TITLE,
+  READER_FALLBACK_NAME,
+} from './story-summary';
 
 type SupabaseChildRecord = {
   id?: string;
@@ -55,8 +61,8 @@ export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSumma
 
 export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
   const storedTitle = sanitizeStoryTitle(row.title);
-  const bookTitle = nonBlank(row.book_title);
-  const prompt = nonBlank(row.prompt);
+  const bookTitle = normalizeStoryFallbackTitle(row.book_title);
+  const prompt = normalizeStoryFallbackTitle(row.prompt);
   const fallbackTitle = row.story_type === 'personal' ? prompt ?? PERSONAL_STORY_FALLBACK_TITLE : bookTitle;
   const title = displayStoryTitle(storedTitle, fallbackTitle);
 

@@ -42,10 +42,17 @@ VALUES
   ('20000000-0000-4000-8000-000000000109', '00000000-0000-4000-8000-000000000002', 'personal', 'Visible Again Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000109/0000.mp4']),
   ('20000000-0000-4000-8000-000000000110', '00000000-0000-4000-8000-000000000001', 'personal', 'Requested By Guard Story', null, null, ARRAY['00000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000110/0000.mp4']),
   ('20000000-0000-4000-8000-000000000111', '00000000-0000-4000-8000-000000000001', 'book-reading', '   ', '  The Test Book  ', null, null),
-  ('20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'book-reading', '  ', '   ', null, null),
-  ('20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'book-reading', '  The   Test Story  ', '  Other Book  ', null, null),
+  ('20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'book-reading', '  ', E' \t\001\n ', 'Prompt ignored because this is a Book', null),
+  ('20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'book-reading', '  The   Test Story  ', '  Other Book  ', 'Ignored Book Prompt', null),
   ('20000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000001', 'personal', '  ', null, '  A personal   prompt  ', null),
-  ('20000000-0000-4000-8000-000000000115', '00000000-0000-4000-8000-000000000001', 'personal', '  ', '  Ignored Book Title  ', '   ', null)
+  ('20000000-0000-4000-8000-000000000115', '00000000-0000-4000-8000-000000000001', 'personal', '  ', '  Ignored Book Title  ', E' \t\001\n ', null),
+  ('20000000-0000-4000-8000-000000000116', '00000000-0000-4000-8000-000000000001', 'personal', E' \t ', 'Ignored Personal Book Title', E'  A\t personal\nprompt\001 with\rcontrol  ', null),
+  ('20000000-0000-4000-8000-000000000117', '00000000-0000-4000-8000-000000000001', 'personal', ' ', 'Ignored Personal Book Title', pg_catalog.repeat('x', 59) || ' tail', null),
+  ('20000000-0000-4000-8000-000000000118', '00000000-0000-4000-8000-000000000001', 'book-reading', E' \t ', E'  The\t book\n read\001 aloud  ', 'Ignored Book Prompt', null),
+  ('20000000-0000-4000-8000-000000000119', '00000000-0000-4000-8000-000000000001', 'book-reading', ' ', pg_catalog.repeat('b', 59) || ' tail', 'Ignored Book Prompt', null),
+  ('20000000-0000-4000-8000-000000000120', '00000000-0000-4000-8000-000000000001', 'personal', ' ', 'Ignored Personal Book Title', pg_catalog.repeat('p', 60) || ' tail', null),
+  ('20000000-0000-4000-8000-000000000121', '00000000-0000-4000-8000-000000000001', 'book-reading', ' ', pg_catalog.repeat('q', 60) || ' tail', 'Ignored Book Prompt', null),
+  ('20000000-0000-4000-8000-000000000122', '00000000-0000-4000-8000-000000000001', 'personal', null, null, pg_catalog.repeat('😀', 61), null)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.story_bookshelves (story_id, bookshelf_id)
@@ -60,7 +67,8 @@ FROM (VALUES
   ('20000000-0000-4000-8000-000000000107'::uuid),
   ('20000000-0000-4000-8000-000000000108'::uuid),
   ('20000000-0000-4000-8000-000000000109'::uuid),
-  ('20000000-0000-4000-8000-000000000110'::uuid)
+  ('20000000-0000-4000-8000-000000000110'::uuid),
+  ('20000000-0000-4000-8000-000000000122'::uuid)
 ) AS ids(story_id)
 ON CONFLICT (story_id, bookshelf_id) DO NOTHING;
 
@@ -103,14 +111,22 @@ VALUES
   ('30000000-0000-4000-8000-000000000209', '20000000-0000-4000-8000-000000000112', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
   ('30000000-0000-4000-8000-000000000212', '20000000-0000-4000-8000-000000000113', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
   ('30000000-0000-4000-8000-000000000213', '20000000-0000-4000-8000-000000000114', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
-  ('30000000-0000-4000-8000-000000000214', '20000000-0000-4000-8000-000000000115', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours');
+  ('30000000-0000-4000-8000-000000000214', '20000000-0000-4000-8000-000000000115', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000215', '20000000-0000-4000-8000-000000000116', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000216', '20000000-0000-4000-8000-000000000117', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000217', '20000000-0000-4000-8000-000000000118', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000218', '20000000-0000-4000-8000-000000000119', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000220', '20000000-0000-4000-8000-000000000120', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000221', '20000000-0000-4000-8000-000000000121', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours'),
+  ('30000000-0000-4000-8000-000000000222', '20000000-0000-4000-8000-000000000122', '00000000-0000-4000-8000-000000000001', 'story_deleted', 'pending', now(), now() + interval '720 hours');
 RESET ROLE;
 SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
 DO $$
 DECLARE rows_found integer; fields text[]; book_title text; untitled text; trimmed_title text;
-  personal_prompt text; personal_untitled text;
+  personal_prompt text; personal_untitled text; personal_normalized text; personal_capped text;
+  book_normalized text; book_capped text; personal_sixty text; book_sixty text; personal_multibyte text;
 BEGIN
   SELECT count(*) INTO rows_found FROM public.list_my_story_deletions()
     WHERE story_id = '20000000-0000-4000-8000-000000000101';
@@ -133,10 +149,36 @@ BEGIN
     WHERE story_id = '20000000-0000-4000-8000-000000000114';
   SELECT title INTO personal_untitled FROM public.list_my_story_deletions()
     WHERE story_id = '20000000-0000-4000-8000-000000000115';
+  SELECT title INTO personal_normalized FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000116';
+  SELECT title INTO personal_capped FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000117';
+  SELECT title INTO book_normalized FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000118';
+  SELECT title INTO book_capped FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000119';
+  SELECT title INTO personal_sixty FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000120';
+  SELECT title INTO book_sixty FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000121';
+  SELECT title INTO personal_multibyte FROM public.list_my_story_deletions()
+    WHERE story_id = '20000000-0000-4000-8000-000000000122';
   IF book_title <> 'The Test Book' OR untitled <> 'Untitled Story'
-     OR trimmed_title <> 'The Test Story' OR personal_prompt <> 'A personal   prompt'
-     OR personal_untitled <> 'Untitled Story' THEN
+     OR trimmed_title <> 'The Test Story' OR personal_prompt <> 'A personal prompt'
+     OR personal_untitled <> 'Untitled Story'
+     OR personal_normalized <> 'A personal prompt with control'
+     OR personal_capped <> pg_catalog.repeat('x', 59)
+     OR book_normalized <> 'The book read aloud'
+     OR book_capped <> pg_catalog.repeat('b', 59)
+     OR personal_sixty <> pg_catalog.repeat('p', 60)
+     OR book_sixty <> pg_catalog.repeat('q', 60) THEN
     RAISE EXCEPTION 'Deleted Story titles must normalize stored titles and use the matching Story-type fallback';
+  END IF;
+  IF personal_multibyte IS DISTINCT FROM pg_catalog.repeat('😀', 60)
+     OR pg_catalog.char_length(personal_multibyte) IS DISTINCT FROM 60
+     OR pg_catalog.octet_length(personal_multibyte) IS NULL
+     OR pg_catalog.octet_length(personal_multibyte) <= 60 THEN
+    RAISE EXCEPTION 'Deleted Story title fallback must cap multibyte text at 60 characters, not bytes';
   END IF;
   PERFORM public.restore_story_deletion('20000000-0000-4000-8000-000000000101');
   BEGIN
@@ -464,6 +506,8 @@ BEGIN
   IF has_function_privilege('anon', 'public.request_story_deletion(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.restore_story_deletion(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.list_my_story_deletions()', 'EXECUTE')
+     OR has_function_privilege('public', 'public.list_my_story_deletions()', 'EXECUTE')
+     OR has_function_privilege('service_role', 'public.list_my_story_deletions()', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.request_story_deletion(uuid)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.restore_story_deletion(uuid)', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.list_my_story_deletions()', 'EXECUTE') THEN

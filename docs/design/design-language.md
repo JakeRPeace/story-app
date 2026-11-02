@@ -84,17 +84,19 @@ Option A specifies a minimum readable size of 13px in its mockup brief. Keep dat
 
 The PRD's warm copy wins over any mockup text. In particular, option A's subtitle “A library from loved ones” conflicts with P-07. Use the approved PRD line “Stories from loved ones.” Keep “Your Library” for the collection of Bookshelves and “Bookshelf” for one child's collection.
 
+Capitalize Your Library, Bookshelf, Story, Reader, Parent, and Book (including plurals and possessives) when naming product objects or roles. Keep generic phrases such as “public-domain book” and “personal story”, and words like recording, note, and invitation, lowercase.
+
 Use these exact strings where those screens appear:
 
 | Surface | Required copy |
 |---|---|
-| Bookshelf header | “Bitsy's Bookshelf” / “Stories from loved ones” |
-| Parent empty Bookshelf | “Bitsy's Bookshelf is waiting for its first Story. ❤️” / “Start with a Story of your own, or invite someone special to read to Bitsy.” / “Add Your First Story” / “Invite Someone to Read to Bitsy” |
+| Bookshelf header | “Bitsy’s Bookshelf” / “Stories from loved ones” |
+| Parent empty Bookshelf | “Bitsy’s Bookshelf is waiting for its first Story. ❤️” / “Start with a Story of your own, or invite someone special to read to Bitsy.” / “Add Your First Story” / “Invite Someone to Read to Bitsy” |
 | Reader empty Bookshelf | “A Story from you would make this Bookshelf even more special. ❤️” / “Record a Story.” Assumption (logged); the PRD requires a welcoming, record-first state but does not specify its exact copy. |
 | Record screen (30-minute limit is a working value, deferred until phone measurement) | “Record a Story” / “Stories can be up to 30 minutes.” / “Tap to start” / “Use sample clip” / “Your Story is saved on this phone.” |
 | Recording recovery | “Your Story is still here.” / “We saved part of your Story.” / “Keep” / “Review” / “Record Again” |
-| Upload interruption | “Keep the app open while we add your Story.” Do not use “You can close the app. We'll notify you when it's ready.” in MVP. |
-| Upload failure | “Your Story is safe. ❤️” / “We couldn't finish adding it to Bitsy's Bookshelf. We'll need to try again.” / “Try Again” (target design, **deferred from MVP** (DRIFT-08); as built, the review screen shows “Your Story is still here. Please try again.” and the add action retries; PRD §9.15) |
+| Upload interruption | “Keep the app open while we add your Story.” Do not use “You can close the app. We’ll notify you when it’s ready.” in MVP. |
+| Upload failure | “Your Story is safe. ❤️” / “We couldn’t finish adding it to Bitsy’s Bookshelf. We’ll need to try again.” / “Try Again” (target design, **deferred from MVP** (DRIFT-08); as built, the review screen shows “Your Story is still here. Please try again.” and the add action retries; PRD §9.15) |
 | Story Player | “Up Next” / “Play Next Story” / “Back to Bookshelf” / “The End ❤️” / “Watch Again” |
 | Playback failure | “We couldn’t play this Story right now.” / “Check your connection and try again.” / “Try Again”. When the Story has no clip yet: “We couldn’t play this Story right now.” / “This Story may still be getting ready. Try again in a moment.” / “Try Again” |
 | Story attribution | “Read by [Reader name]”; when the name is unavailable, use “Read by someone special.” |

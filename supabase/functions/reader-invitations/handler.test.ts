@@ -718,6 +718,21 @@ Deno.test('Reader invitation send explains an existing pending invitation', asyn
   assertEquals(parsedBody(result), { error: 'An invitation is already waiting for this email. Resend it, or cancel it to send a corrected one.' });
 });
 
+Deno.test('Reader invitation send explains how to correct a self-invite', async () => {
+  const result = await runHandler({
+    action: 'send', email: 'synthetic-parent-a@example.com', bookshelfIds: [bookshelfId],
+  }, { action: 'send' }, {
+    authorization: 'Bearer synthetic-user-jwt',
+    recipientAllowlist: '*@example.com',
+  });
+  assertEquals(result.status, 409);
+  assertEquals(parsedBody(result), {
+    error: 'You can’t invite yourself. Enter the email of the person you’d like to invite.',
+  });
+  assertEquals(result.rpcCalls, []);
+  assertEquals(result.resendCalls, []);
+});
+
 Deno.test('Reader invitation send creates a hashed token and delivers through the injected fetcher', async () => {
   const result = await runHandler({
     action: 'send', email: inviteeEmail, displayName, bookshelfIds: [bookshelfId],

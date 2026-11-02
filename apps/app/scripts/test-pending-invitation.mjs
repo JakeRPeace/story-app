@@ -207,6 +207,11 @@ try {
       assert.equal(nativeExpiredAtRoot.values.has(key), false, `${platform} root mount clears an expired stored invite`);
       assert.equal(nativeExpiredAtRoot.removals, 1);
     }
+    const invalidAtNativeRoot = await runRootStartup({
+      platform: 'android', flag: 'on', pathname: '/', storedValue: '{invalid json',
+    });
+    assert.equal(invalidAtNativeRoot.values.has(key), false, 'native root startup clears an invalid stored invite');
+    assert.equal(invalidAtNativeRoot.removals, 1);
     const freshAtRoot = await runRootStartup({
       platform: 'web', flag: 'on', pathname: '/',
       storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
@@ -228,6 +233,13 @@ try {
     assert.equal(await loadPendingInvitation(nativeCallbackFlagOff.storage), token, 'native callback can read the preserved invite');
     await clearPendingInvitation(nativeCallbackFlagOff.storage);
     assert.equal(nativeCallbackFlagOff.values.has(key), false, 'native callback clears the invite after showing unavailable');
+    const nativeCallbackTrailingSlashFlagOff = await runRootStartup({
+      platform: 'ios', flag: 'off', pathname: '/auth/callback/',
+      storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),
+    });
+    assert.equal(nativeCallbackTrailingSlashFlagOff.values.has(key), true,
+      'native callback startup preserves the invite when the active route has a trailing slash');
+    assert.equal(nativeCallbackTrailingSlashFlagOff.removals, 0);
     const webCallbackFlagOff = await runRootStartup({
       platform: 'web', flag: 'off', pathname: '/', browserPathname: '/auth/callback',
       storedValue: JSON.stringify({ token, expiresAt: Date.now() + 60_000 }),

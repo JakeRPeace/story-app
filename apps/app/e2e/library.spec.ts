@@ -22,9 +22,9 @@ test('LIB-03: Parent Bookshelf rows show Story and Reader counts', { tag: ['@LIB
   await loginAs('parent');
   await gotoApp('/', 'hosted-on');
 
-  const bookshelfRow = page.getByRole('link', { name: apos("Test Child A's Bookshelf") });
+  const bookshelfRow = page.getByRole('link', { name: apos("Test Child A's Bookshelf, 0 Stories, 1 Reader", { exact: true }) });
   await expect(bookshelfRow).toBeVisible();
-  await expect(bookshelfRow.getByText(/^\d+ Stor(?:y|ies) · \d+ Readers?$/)).toBeVisible();
+  await expect(bookshelfRow.getByText('0 Stories · 1 Reader', { exact: true })).toBeVisible();
 });
 
 test('LIB-04: Parent can open Add a Child from Your Library', { tag: ['@LIB-04', '@layout'] }, async ({ page, loginAs, gotoApp }) => {
@@ -52,7 +52,7 @@ test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-0
   await expect(doThisLater).toBeEnabled();
   await doThisLater.click();
   const serverCreatedChildRow = page.getByRole('link', {
-    name: /^Server Created Child['’]s Bookshelf, \d+ Stor(?:y|ies), \d+ Readers?$/,
+    name: /^Server Created Child’s Bookshelf, \d+ Stor(?:y|ies), \d+ Readers?$/,
   });
   await expect(serverCreatedChildRow).toHaveCount(1);
   await expect(serverCreatedChildRow).toBeVisible();
@@ -61,7 +61,7 @@ test('LIB-05: child name is required and avatar can be skipped', { tag: ['@LIB-0
 test('LIB-06: Bookshelf header shows the child name and selected tagline', { tag: ['@LIB-06', '@layout'] }, async ({ page, loginAs, gotoApp }) => {
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf") })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
   await expect(page.getByText('Stories from loved ones', { exact: true }).filter({ visible: true }).first()).toBeVisible();
 });
 
@@ -69,16 +69,15 @@ test('LIB-06 (spec flagged item F7): signed-in unknown Bookshelf shows not-found
   test.fixme(true, "Vivi's PR: unknown Bookshelf while signed in should show not-found.");
 });
 
-test('LIB-07: Parent sees the Readers entry as a link; Reader does not', {
-  tag: ['@LIB-07'],
-  annotation: { type: 'doc-conflict', description: 'The spec says Readers tab; the app currently provides a Readers link.' },
-}, async ({ page, loginAs, gotoApp }) => {
+test('LIB-07: Parent sees the Readers entry as a link; Reader does not', { tag: ['@LIB-07'] }, async ({ page, loginAs, gotoApp }) => {
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByTestId('bookshelf-readers')).toBeVisible();
+  const readersLink = page.getByRole('link', { name: 'Readers', exact: true });
+  await expect(readersLink).toBeVisible();
+  await expect(readersLink).toHaveAttribute('href', `/bookshelf/${SHELF_ID}/readers`);
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByTestId('bookshelf-readers')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Readers', exact: true })).toHaveCount(0);
 });
 
 test('LIB-08: Story cards show title, reader, date, and newest-first order', { tag: ['@LIB-08', '@layout'] }, async ({ mock, page, loginAs, gotoApp }) => {
@@ -127,7 +126,7 @@ test('LIB-11: Parent empty Bookshelf shows first-Story and invite actions', { ta
   mock.stories = [];
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByText(apos("Test Child A's Bookshelf is waiting for its first Story. ❤️"))).toBeVisible();
+  await expect(page.getByText(apos("Test Child A's Bookshelf is waiting for its first Story. ❤️", { exact: true }))).toBeVisible();
   await expect(page.getByText('Start with a Story of your own, or invite someone special to read to Test Child A.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Add Your First Story' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite Someone to Read to Test Child A' })).toBeVisible();
@@ -145,23 +144,90 @@ test('LIB-13: hosted Parent restore timing and local restore error', { tag: ['@L
   test.fixme(true, 'Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.');
 });
 
-test('LIB-13: owner Parent gets Remove but not Delete', { tag: ['@LIB-13'] }, async () => {
-  test.fixme(true, 'Awaiting Jake: the owner Parent gets Remove but not Delete.');
+test('LIB-13: owner Parent gets Delete for their own Story', { tag: ['@LIB-13'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  const storyId = 'eeeeeeee-0000-4000-8000-000000000139';
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: 'aaaaaaaa-0000-4000-8000-000000000001',
+    story_type: 'personal',
+    title: 'Parent-created Synthetic Story',
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+  }];
+  await loginAs('parent');
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await page.getByText('Parent-created Synthetic Story', { exact: true }).click();
+
+  const deleteButton = page.getByTestId('remove-story');
+  await expect(deleteButton).toHaveText('Delete Story');
+  await expect(deleteButton).toHaveAttribute('aria-label', 'Delete Parent-created Synthetic Story');
+  await deleteButton.click();
+  await expect(page.getByRole('heading', { name: 'Delete “Parent-created Synthetic Story”?', exact: true })).toBeVisible();
+  await expect(page.getByTestId('story-delete-confirm-delete')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove from this Bookshelf' })).toHaveCount(0);
 });
 
-test('LIB-14: Reader Recently Deleted list and restore', { tag: ['@LIB-14'] }, async () => {
-  test.skip(true, 'Not built: Recently Deleted is deferred from MVP (DRIFT-13).');
+test('LIB-14: Reader Recently Deleted list and restore', { tag: ['@LIB-14'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  const storyId = 'eeeeeeee-0000-4000-8000-000000000140';
+  const title = 'Reader-owned Synthetic Story';
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: 'bbbbbbbb-0000-4000-8000-000000000002',
+    story_type: 'personal',
+    title,
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+    media_paths: ['qa-synthetic.webm'],
+    media_provider: 'storage',
+  }];
+  mock.deletedListFailureCount = 1;
+  mock.storyDeleteDelayMs = 150;
+  await loginAs('reader');
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await page.getByText(title, { exact: true }).click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+
+  await page.getByTestId('remove-story').click();
+  await expect(page.getByRole('heading', { name: `Delete “${title}”?`, exact: true })).toBeVisible();
+  await page.getByTestId('story-delete-confirm-cancel').click();
+  await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
+  await expect(page.getByTestId('story-delete-confirm-delete')).toHaveCount(0);
+
+  await page.getByTestId('remove-story').click();
+  await page.getByTestId('story-delete-confirm-delete').click();
+  await expect(page.getByTestId('remove-story')).toHaveText('Deleting…');
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByText('We couldn’t load Recently Deleted Stories.', { exact: true })).toBeVisible();
+  const retry = page.getByTestId('library-recently-deleted-retry');
+  await expect(retry).toHaveText('Try Again');
+  await retry.click();
+
+  await expect(page.getByText('Recently Deleted', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByText(title, { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByText('30 days left', { exact: true }).filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: `Restore ${title}, 30 days left`, exact: true })).toBeVisible();
+  const restoreId = `library-recently-deleted-restore-${storyId}`;
+  await expect(page.getByTestId(restoreId)).toHaveText('Restore');
+  await page.getByTestId(restoreId).click();
+  await expect(page.getByText('Recently Deleted', { exact: true }).filter({ visible: true })).toHaveCount(0);
+
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await expect(page.getByText(title, { exact: true })).toBeVisible();
 });
 
 test('LIB-14a: hosted Reader restore timing after deletion', { tag: ['@LIB-14a'] }, async () => {
-  test.fixme(true, 'Awaiting Jake: restore is offered only immediately after deletion despite the 30-day copy.');
+  test.fixme(true, 'Post-#79 follow-up: the hosted 30-day restore cutoff still needs a clocked e2e assertion.');
 });
 
 test('LIB-15: Parent notification offers read and tap-through actions', { tag: ['@LIB-15'] }, async () => {
   test.skip(true, 'Not built: Parent notifications are deferred from MVP (DRIFT-13).');
 });
 
-test('LIB-16: unknown route shows apostrophe-tolerant not-found copy', { tag: ['@LIB-16'] }, async ({ page, gotoApp }) => {
+test('LIB-16: unknown route shows curly-apostrophe not-found copy', { tag: ['@LIB-16'] }, async ({ page, gotoApp }) => {
   await gotoApp('/no-such-route');
   await expect(page.getByRole('heading', { name: apos("We couldn't find this page.") })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Back to Your Library' })).toHaveAttribute('href', '/');

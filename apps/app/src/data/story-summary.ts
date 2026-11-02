@@ -3,9 +3,16 @@ export const PERSONAL_STORY_FALLBACK_TITLE = UNTITLED_STORY_TITLE;
 /** Used when a Reader's name is missing, e.g. "Read by someone special". */
 export const READER_FALLBACK_NAME = 'someone special';
 
+/** Match the SQL deletion-list normalization for prompt and Book title fallbacks. */
+export function normalizeStoryFallbackTitle(value?: string | null): string | undefined {
+  if (value == null) return undefined;
+  const normalized = Array.from(value.replace(/[\s\p{Cc}]+/gu, ' ').trim()).slice(0, 60).join('').trim();
+  return normalized || undefined;
+}
+
 /** Give every Story title surface a nonblank, display-only fallback. */
 export function displayStoryTitle(title?: string | null, fallback?: string | null): string {
-  return title?.trim() || fallback?.trim() || UNTITLED_STORY_TITLE;
+  return title?.trim() || normalizeStoryFallbackTitle(fallback) || UNTITLED_STORY_TITLE;
 }
 
 /** "Bitsy's Bookshelf", or "Your Bookshelf" when the child's name is missing. */

@@ -514,7 +514,7 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0016` for the PR #79 release; do not assume only `0008` is pending. In particular, historical
+   through `0017_story_deletion_list_titles.sql`; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
@@ -522,8 +522,8 @@ voices, child names, or family content. Keep production's gate closed.
 
 3. Apply and verify migration `0016_creator_story_delete_restore.sql` before
    deploying `story-cleanup`; the handler depends on the creator delete/restore
-   RPC and deletion-list schema introduced there. Then deploy the Edge Functions
-   from this repository. The Mux webhook verifies
+   RPC. Apply `0017_story_deletion_list_titles.sql` with the release, alongside
+   the other migrations. Then deploy the Edge Functions from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep
    credentials itself, so each uses `verify_jwt = false`; the other Mux
    functions keep JWT verification enabled:

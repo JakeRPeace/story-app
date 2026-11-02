@@ -121,6 +121,7 @@ export const storyMediaPath = () => '';
     let refIndex = 0;
     let effects = [];
     const routes = [];
+    const removalConfirmations = [];
     const react = {
       useState(initial) {
         const index = slotIndex++;
@@ -241,7 +242,10 @@ export const storyMediaPath = () => '';
       if (request === '@/components/player/player-buttons') return { PlayerButton, PlayerLinkButton };
       if (request === '@/components/player/story-player') return { StoryPlayer: 'StoryPlayer' };
       if (request === '@/components/story-note') return { StoryNote: 'StoryNote' };
-      if (request === '@/components/confirm') return { confirmStoryRemoval: async () => true };
+      if (request === '@/components/confirm') return { confirmStoryRemoval: async (...args) => {
+        removalConfirmations.push(args);
+        return true;
+      } };
       if (request === '@/components/themed-text') return { ThemedText: 'ThemedText' };
       if (request === '@/components/themed-view') return { ThemedView: 'ThemedView' };
       if (request === '@/constants/theme') return {
@@ -466,6 +470,14 @@ export const storyMediaPath = () => '';
           nodes = walk(renderStory());
           assert.ok(nodes.some(node => node.props?.children === 'We couldn’t remove this Story. Try again.'),
             'Parent Remove failure uses its approved copy');
+
+          activeStory = { ...summary, readerId: 'other-reader', title: '  \n\t  ' };
+          activeRepository = makeRepository({ deleteFailure: true });
+          storySlots = []; activeRefs = []; effects = [];
+          findPressable(walk(renderStory()), 'remove-story').props.onPress();
+          await tick();
+          assert.deepEqual(removalConfirmations.at(-1), ['Untitled Story', true, true],
+            'a Parent removing a blank-titled Story confirms with its display fallback');
         }
 
         // Recently Deleted list errors retry cleanly, and restore errors never expose provider/FS details.

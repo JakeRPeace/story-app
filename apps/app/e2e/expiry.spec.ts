@@ -45,7 +45,6 @@ test('EXP-01: unsent draft expires fourteen days after creation', { tag: ['@EXP-
 });
 
 test('EXP-02: expiry warning counts down, shows Finish Story, and opens the draft', { tag: ['@EXP-02'] }, async ({ page, gotoApp }) => {
-  test.fixme(true, 'Pending PR #79: new draft expiry copy ("This draft will be deleted in {n} days. Finish your Story to keep it.", Finish Story button, "Deleted in {n} days" row label) is not on master yet.');
   await page.clock.install({ time: startTime });
   const createdAt = await createLocalDraft(page, gotoApp);
   await page.clock.setSystemTime(new Date(createdAt.getTime() + 11 * day + clockBoundaryMargin));
@@ -86,7 +85,6 @@ test('EXP-04: day-seven reminder appears at the correct time with all actions', 
 });
 
 test('EXP-05: expiry warning replaces a dismissed reminder per draft', { tag: ['@EXP-05'] }, async ({ page, gotoApp }) => {
-  test.fixme(true, 'Pending PR #79: new draft expiry copy ("This draft will be deleted in {n} days. Finish your Story to keep it.", Finish Story button, "Deleted in {n} days" row label) is not on master yet.');
   await page.clock.install({ time: startTime });
   const firstCreatedAt = await createLocalDraft(page, gotoApp);
   await createLocalDraft(page, gotoApp, 'reader', 'bookshelf-sample-b');

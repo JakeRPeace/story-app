@@ -8,7 +8,9 @@ export default defineConfig({
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
   workers: process.env.CI ? 2 : undefined,
-  reporter: [['list'], ['html', { outputFolder: '../playwright-report', open: 'never' }]],
+  reporter: process.env.CI
+    ? [['list'], ['json', { outputFile: '../playwright-report/results.json' }], ['html', { outputFolder: '../playwright-report', open: 'never' }]]
+    : [['list'], ['html', { outputFolder: '../playwright-report', open: 'never' }]],
   outputDir: '../test-results',
   use: {
     baseURL: hostedOnBaseURL,
@@ -18,7 +20,7 @@ export default defineConfig({
     serviceWorkers: 'block',
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
-    video: 'off',
+    video: 'retain-on-failure',
   },
   projects: [
     { name: 'phone-390', use: { viewport: { width: 390, height: 844 } } },

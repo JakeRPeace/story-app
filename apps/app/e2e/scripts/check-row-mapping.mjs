@@ -180,9 +180,7 @@ if (!summarySection.includes(`expected skipped outcomes (\`test.skip\` + \`test.
 const requiredReasons = [
   'Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.',
   "Awaiting Jake: a Parent's drafts expire on day 14 with no warning.",
-  'Awaiting Jake: the owner Parent gets Remove but not Delete.',
-  'Pending PR #79: new draft expiry copy ("This draft will be deleted in {n} days. Finish your Story to keep it.", Finish Story button, "Deleted in {n} days" row label) is not on master yet.',
-  'Needs server change: final self-invite copy is not returned by the server yet.',
+  'Post-#79 follow-up: the hosted 30-day restore cutoff still needs a clocked e2e assertion.',
   "Vivi's PR: malformed Story ID on Supabase should show not-found.",
   "Vivi's PR: no-clip card needs body copy and one action; assert presence only, no copy.",
   'Vivi\'s PR: failed sign-out shows “We couldn’t sign you out. Try again.” and still clears the pending invitation.',

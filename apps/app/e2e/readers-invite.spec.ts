@@ -1,6 +1,6 @@
 import { test, expect, SHELF_ID } from './fixtures';
 import { readersTestIds } from './helpers/readers-selectors';
-import { apos } from './helpers/text';
+import { apos, aposEither } from './helpers/text';
 
 const readersPath = `/bookshelf/${SHELF_ID}/readers`;
 const invitePath = `${readersPath}/invite`;
@@ -12,14 +12,14 @@ async function openInvite(loginAs: (role: 'parent' | 'reader' | 'wrong') => Prom
   await expect(page.getByTestId(readersTestIds.readerEmail)).toBeVisible();
 }
 
-test('DB-06: active duplicate invitation shows the current server response', { tag: ['@DB-06', '@INV-03'] }, async ({ loginAs, gotoApp, page, mock }) => {
+test('DB-06: active duplicate invitation shows the decided server copy', { tag: ['@DB-06', '@INV-03'] }, async ({ loginAs, gotoApp, page, mock }) => {
   mock.scenario = 'activeDup';
   await openInvite(loginAs, gotoApp, page);
   await page.getByTestId(readersTestIds.readerEmail).fill('friend.qa@example.com');
   await page.getByTestId(readersTestIds.sendReaderInvitation).click();
 
-  await expect(page.getByText('This email already has Reader access to one of the selected Bookshelves.')).toBeVisible();
-  test.info().annotations.push({ type: 'doc-conflict', description: 'The current active-duplicate response is shown verbatim; the PRD describes the existing person by name.' });
+  await expect(page.getByText('This email already has Reader access to one of the selected Bookshelves.', { exact: true })).toBeVisible();
+  expect(mock.readers.some((reader) => reader.email === 'friend.qa@example.com' && reader.status === 'pending')).toBe(false);
 });
 
 test('INV-04: pending duplicate invitation offers resend or cancel', { tag: ['@INV-04'] }, async ({ loginAs, gotoApp, page, mock }) => {
@@ -38,7 +38,7 @@ test('DB-07: legacy invitation cannot be resent', { tag: ['@DB-07', '@INV-07'] }
   await gotoApp(readersPath);
   await page.getByRole('button', { name: 'Resend invitation' }).click();
 
-  await expect(page.getByText(apos("This invitation can't be resent. Cancel it and send a new invitation."))).toBeVisible();
+  await expect(page.getByText(aposEither("This invitation can't be resent. Cancel it and send a new invitation.", { exact: true }))).toBeVisible();
   expect(mock.calls.some((call) => call.action === 'resend' && call.invitationId === 'legacy-pending')).toBe(true);
 });
 
@@ -67,7 +67,7 @@ test('DB-14: invitee receives only the selected Bookshelves', { tag: ['@DB-14'] 
   await page.getByTestId('callback-accept').click();
   await expect(page.getByTestId('callback-ready-title')).toBeVisible();
   await page.getByTestId('callback-open-bookshelf').click();
-  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf") })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
 
   await gotoApp('/');
   await expect(page.getByRole('heading', { name: 'Your Library' })).toBeVisible();
@@ -253,23 +253,14 @@ test('DB-25: a new invitation shows its deterministic seven-day expiry', { tag: 
   expect(mock.emailPayloads.at(-1)?.invitationUrl).toContain('#token=');
 });
 
-test('DB-31: self-invite error is shown from the synthetic server response', { tag: ['@DB-31'] }, async ({ loginAs, gotoApp, page, mock }) => {
+test('DB-31: self-invite error explains how to correct the email', { tag: ['@DB-31'] }, async ({ loginAs, gotoApp, page, mock }) => {
   mock.scenario = 'selfInvite';
   await openInvite(loginAs, gotoApp, page);
   await page.getByTestId(readersTestIds.readerEmail).fill('parent.qa@example.com');
   await page.getByTestId(readersTestIds.sendReaderInvitation).click();
 
-  await expect(page.getByText('You already have Parent access to your own account')).toBeVisible();
-  test.info().annotations.push({ type: 'doc-conflict', description: 'The self-invite response is server-only and its copy is currently undocumented (DRIFT-17).' });
-});
-
-test('DB-31 (final copy): self-invite explains how to correct the email', { tag: ['@DB-31'] }, async ({ loginAs, gotoApp, page, mock }) => {
-  test.fixme(true, 'Needs server change: final self-invite copy is not returned by the server yet.');
-  mock.scenario = 'selfInvite';
-  await openInvite(loginAs, gotoApp, page);
-  await page.getByTestId(readersTestIds.readerEmail).fill('parent.qa@example.com');
-  await page.getByTestId(readersTestIds.sendReaderInvitation).click();
-  await expect(page.getByText(apos("You can't invite yourself. Enter the email of the person you'd like to invite."))).toBeVisible();
+  await expect(page.getByText('You can’t invite yourself. Enter the email of the person you’d like to invite.', { exact: true })).toBeVisible();
+  expect(mock.calls.at(-1)?.action).toBe('send');
 });
 
 test('DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link', {
