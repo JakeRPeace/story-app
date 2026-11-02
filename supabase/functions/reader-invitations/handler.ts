@@ -202,7 +202,7 @@ export function createReaderInvitationsHandler(
             });
           }
           if (user.email && email === user.email.trim().toLowerCase()) {
-            return reply(409, { error: 'You already have Parent access to your own account' });
+            return reply(409, { error: 'You can’t invite yourself. Enter the email of the person you’d like to invite.' });
           }
           const recipientHmacKey = env.READER_INVITATION_RECIPIENT_HMAC_KEY;
           if (!isValidRecipientHmacKey(recipientHmacKey)) {
