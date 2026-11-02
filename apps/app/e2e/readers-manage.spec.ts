@@ -4,7 +4,6 @@ import { readersRowAction, readersRowPendingResend, viewReaderStories } from './
 const readersPath = `/bookshelf/${SHELF_ID}/readers`;
 
 test('DB-22: active Reader row offers direct story and removal actions', { tag: ['@DB-22'] }, async ({ loginAs, gotoApp, page }) => {
-  test.fixme(true, 'needs #79: sanitized Readers row testIDs');
   await loginAs('parent');
   await gotoApp(readersPath);
 
@@ -15,7 +14,6 @@ test('DB-22: active Reader row offers direct story and removal actions', { tag: 
 });
 
 test('INV-17: Reader rows display statuses, expiry, and story actions', { tag: ['@INV-17'] }, async ({ loginAs, gotoApp, page }) => {
-  test.fixme(true, 'needs #79: sanitized Readers row testIDs');
   await loginAs('parent');
   await gotoApp(readersPath);
 

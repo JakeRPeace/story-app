@@ -35,7 +35,7 @@ test('DB-12: sign-out keeps the remote Bookshelf view hidden on Back', { tag: ['
   }];
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf") })).toBeVisible();
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
   await gotoApp('/');
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page.getByText('Sign in to see Your Library.')).toBeVisible();

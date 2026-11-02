@@ -9,7 +9,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | DB-03 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-03: an unconfirmed invited email cannot accept | automated | Automated Playwright assertion. |
 | DB-04 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-04: invitee confirms before declining and receives no Bookshelf access | automated | Automated Playwright assertion. |
 | DB-05 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-05: expired invitation displays recovery instructions | automated | Asserts the recovery instructions and the Go to Your Library action. |
-| DB-06 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: active duplicate invitation shows the current server response | doc-conflict | doc-conflict annotation: The current active-duplicate response is shown verbatim; the PRD describes the existing person by name. |
+| DB-06 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: active duplicate invitation shows the decided server copy | automated | Asserts the decided server message exactly and confirms no pending relationship is created. |
 | DB-07 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-07: legacy invitation cannot be resent | automated | Automated Playwright assertion. |
 | DB-08 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-08: invitation fragment is removed from the callback URL and history<br>DB-08: query token is ignored and stripped | automated | Automated Playwright assertion. |
 | DB-09 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-09: invitation token stays out of logs and unrelated requests | automated | Automated Playwright assertion. |
@@ -26,7 +26,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | DB-19 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-19: Parent can keep or remove an active Reader | automated | Automated Playwright assertion. |
 | DB-20 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-20: re-inviting a removed Reader restores earlier Stories after acceptance | automated | Automated Playwright assertion. |
 | DB-21 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-21: Readers empty state and subline follow the current app copy | automated | Automated Playwright assertion. |
-| DB-22 | Playwright web (hosted mock) | e2e/readers-manage.spec.ts | DB-22: active Reader row offers direct story and removal actions | fixme | test.fixme: needs #79: sanitized Readers row testIDs |
+| DB-22 | Playwright web (hosted mock) | e2e/readers-manage.spec.ts | DB-22: active Reader row offers direct story and removal actions | automated | Automated Playwright assertion using the sanitized Reader row testIDs. |
 | DB-23 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | automated | Automated Playwright assertion. |
 | DB-24 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-24: current Bookshelf starts selected and none selected blocks sending | automated | Automated Playwright assertion. |
 | DB-25 | clock | e2e/readers-invite.spec.ts | DB-25: a new invitation shows its deterministic seven-day expiry | clock | Uses page.clock with a fixed synthetic start time. |
@@ -35,25 +35,25 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | DB-28 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-28: a signed-out invitee can request a sign-in link | automated | Automated Playwright assertion. |
 | DB-29 | Playwright web (hosted mock) | e2e/readers-flag.spec.ts | DB-29: non-Parent cannot manage Readers from a direct route | automated | Automated Playwright assertion. |
 | DB-30 | Playwright web (local) | e2e/readers-flag.spec.ts | DB-30: local mode explains that Readers require the hosted preview | automated | Automated Playwright assertion. |
-| DB-31 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-31: self-invite error is shown from the synthetic server response<br>DB-31 (final copy): self-invite explains how to correct the email | partial | The current synthetic server response is asserted; final product copy stays fixme with: Needs server change: final self-invite copy is not returned by the server yet. |
+| DB-31 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-31: self-invite error explains how to correct the email | automated | Asserts the exact curly-apostrophe server copy. |
 | DB-32 | web-limited | e2e/readers-invite.spec.ts | DB-32: captured synthetic send payload has the expected subject, expiry copy, and callback link | web-limited | Partial web assertion: Checks the mock-captured email payload; no inbox or external mail delivery is used. |
 | LIB-01 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-01: signed-out welcome offers account actions | automated | Automated Playwright assertion. |
 | LIB-02 | Playwright web (local) | e2e/library.spec.ts | LIB-02: local dev build shows Your Library and its tagline | automated | Automated Playwright assertion. |
-| LIB-03 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-03: Parent Bookshelf rows show Story and Reader counts | automated | Automated Playwright assertion. |
+| LIB-03 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-03: Parent Bookshelf rows show Story and Reader counts | automated | Asserts the fixture’s exact count: 0 Stories · 1 Reader. |
 | LIB-04 | Playwright web (local) | e2e/library.spec.ts | LIB-04: Parent can open Add a Child from Your Library | automated | Automated Playwright assertion. |
 | LIB-05 | Playwright web (local) | e2e/library.spec.ts | LIB-05: child name is required and avatar can be skipped | automated | Automated Playwright assertion. |
 | LIB-06 | Playwright web (local) | e2e/library.spec.ts | LIB-06: Bookshelf header shows the child name and selected tagline<br>LIB-06 (spec flagged item F7): signed-in unknown Bookshelf shows not-found | fixme | test.fixme: Vivi's PR: unknown Bookshelf while signed in should show not-found. |
-| LIB-07 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-07: Parent sees the Readers entry as a link; Reader does not | doc-conflict | doc-conflict annotation: The spec says Readers tab; the app currently provides a Readers link. |
+| LIB-07 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-07: Parent sees the Readers entry as a link; Reader does not | automated | Parent sees a Readers link button; Reader sees no Readers link, matching the decided behavior. |
 | LIB-08 | Playwright web (local) | e2e/library.spec.ts | LIB-08: Story cards show title, reader, date, and newest-first order | automated | Automated Playwright assertion. |
 | LIB-09 | Playwright web (local) | e2e/library.spec.ts | LIB-09: Parent and Reader see their Bookshelf-specific Story actions | automated | Automated Playwright assertion. |
 | LIB-10 | Playwright web (local) | e2e/library.spec.ts | LIB-10: Reader sees only Stories they created | automated | Automated Playwright assertion. |
 | LIB-11 | Playwright web (local) | e2e/library.spec.ts | LIB-11: Parent empty Bookshelf shows first-Story and invite actions | automated | Automated Playwright assertion. |
 | LIB-12 | Playwright web (local) | e2e/library.spec.ts | LIB-12: Reader empty Bookshelf offers its own Story action | automated | Automated Playwright assertion. |
-| LIB-13 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-13: hosted Parent restore timing and local restore error<br>LIB-13: owner Parent gets Remove but not Delete | fixme | test.fixme: Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.; Awaiting Jake: the owner Parent gets Remove but not Delete. |
-| LIB-14 | not built | e2e/library.spec.ts | LIB-14: Reader Recently Deleted list and restore | not built | test.skip: Not built: Recently Deleted is deferred from MVP (DRIFT-13). |
-| LIB-14a | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-14a: hosted Reader restore timing after deletion | fixme | test.fixme: Awaiting Jake: restore is offered only immediately after deletion despite the 30-day copy. |
+| LIB-13 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-13: hosted Parent restore timing and local restore error<br>LIB-13: owner Parent gets Delete for their own Story | fixme | test.fixme: Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.; owner Parent creator gets Delete per #79. |
+| LIB-14 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-14: Reader Recently Deleted list and restore | automated | Covers named delete confirmation, Cancel, busy Delete, Recently Deleted load retry, title and remaining days, and Restore. |
+| LIB-14a | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-14a: hosted Reader restore timing after deletion | fixme | test.fixme: Post-#79 follow-up: the hosted 30-day restore cutoff still needs a clocked e2e assertion. |
 | LIB-15 | not built | e2e/library.spec.ts | LIB-15: Parent notification offers read and tap-through actions | not built | test.skip: Not built: Parent notifications are deferred from MVP (DRIFT-13). |
-| LIB-16 | Playwright web (local + hosted mock) | e2e/library.spec.ts | LIB-16: unknown route shows apostrophe-tolerant not-found copy | automated | Asserts the not-found heading through the straight-or-curly apostrophe matcher and the Back to Your Library link. |
+| LIB-16 | Playwright web (local + hosted mock) | e2e/library.spec.ts | LIB-16: unknown route shows curly-apostrophe not-found copy | automated | Asserts the not-found heading with the curly-only apostrophe matcher and the Back to Your Library link. |
 | REC-01 | Playwright web (local) | e2e/recording.spec.ts | REC-01: record flow offers book or personal Story | automated | Automated Playwright assertion. |
 | REC-02 | Playwright web (local) | e2e/recording.spec.ts | REC-02: book search and manual entry have the required actions | automated | Automated Playwright assertion. |
 | REC-03 | not built | e2e/recording.spec.ts | REC-03: Open Library book search | not built | test.skip: Not built: Open Library search is deferred from MVP (DRIFT-13). |
@@ -88,20 +88,20 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | TTL-03 | Playwright web (local) | e2e/story-player.spec.ts | TTL-03: title entry trims, caps length, and updates the counter | automated | Automated Playwright assertion. |
 | TTL-04 | Playwright web (local) | e2e/story-player.spec.ts | TTL-04: untitled Story uses Book, prompt, then fallback title | automated | Automated Playwright assertion. |
 | TTL-05 | Playwright web (local) | e2e/story-player.spec.ts | TTL-05: owning Reader can save and clear a published title | automated | Automated Playwright assertion. |
-| TTL-06 | Playwright web (local) | e2e/story-player.spec.ts | TTL-06: published title editor is inline on the Story page | automated | App behavior is correct; PRD:478 already matches; only decisions.md:79 is stale. |
+| TTL-06 | Playwright web (local) | e2e/story-player.spec.ts | TTL-06: published title editor is inline on the Story page | automated | App behavior is correct; docs follow the app. |
 | TTL-07 | Playwright web (local) | e2e/story-player.spec.ts | TTL-07: only the Reader who recorded a Story can edit its title | automated | Automated Playwright assertion. |
 | TTL-08 | Playwright web (hosted mock) | e2e/story-player.spec.ts | TTL-08: removed Reader loses Story access until re-invited | automated | Automated Playwright assertion. |
 | EXP-01 | clock | e2e/expiry.spec.ts | EXP-01: unsent draft expires fourteen days after creation | clock | Uses page.clock with a fixed synthetic start time. |
-| EXP-02 | clock | e2e/expiry.spec.ts | EXP-02: expiry warning counts down, shows Finish Story, and opens the draft | fixme | Pending PR #79: expiry warning copy and Finish Story button are not on master yet; the expiry row is hidden while the banner shows. |
+| EXP-02 | clock | e2e/expiry.spec.ts | EXP-02: expiry warning counts down, shows Finish Story, and opens the draft | clock | Uses page.clock; checks the day-11 to day-13 banner, Finish Story, and suppression of the duplicate expiry row. |
 | EXP-03 | dropped | — | — | dropped | Dropped per Garnet: the 14-day subline was removed from the product. |
 | EXP-04 | clock | e2e/expiry.spec.ts | EXP-04: day-seven reminder appears at the correct time with all actions | clock | Uses page.clock with a fixed synthetic start time. |
-| EXP-05 | clock | e2e/expiry.spec.ts | EXP-05: expiry warning replaces a dismissed reminder per draft | fixme | Pending PR #79: expiry warning copy and Finish Story button are not on master yet; the expiry row is hidden while the banner shows. |
+| EXP-05 | clock | e2e/expiry.spec.ts | EXP-05: expiry warning replaces a dismissed reminder per draft | clock | Uses page.clock; checks that expiry copy replaces a dismissed reminder independently for each draft and suppresses the duplicate row. |
 | EXP-06 | clock | e2e/expiry.spec.ts | EXP-06: Parent-owned drafts expire on day fourteen without a warning | fixme | test.fixme: Awaiting Jake: a Parent's drafts expire on day 14 with no warning. |
 | EXP-07 | clock | e2e/expiry.spec.ts | EXP-07: restored draft does not auto-expire | clock | Uses page.clock with a fixed synthetic start time. |
 | EXP-08 | clock | e2e/readers-invite.spec.ts | DB-25: a new invitation shows its deterministic seven-day expiry | clock | Uses page.clock with a fixed synthetic start time. |
 | INV-01 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-01: hosted callback hides family details before acceptance | automated | Automated Playwright assertion. |
 | INV-02 | Playwright web (hosted mock) | e2e/callback.spec.ts | DB-02: accepted Reader opens the invited Bookshelf | automated | Automated Playwright assertion. |
-| INV-03 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: active duplicate invitation shows the current server response | doc-conflict | doc-conflict annotation: The current active-duplicate response is shown verbatim; the PRD describes the existing person by name. |
+| INV-03 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-06: active duplicate invitation shows the decided server copy | automated | Asserts the decided server message exactly and confirms no pending relationship is created. |
 | INV-04 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-04: pending duplicate invitation offers resend or cancel | automated | Automated Playwright assertion. |
 | INV-05 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-16: Parent can cancel a pending invitation inline | automated | Automated Playwright assertion. |
 | INV-06 | Playwright web (hosted mock) | e2e/callback.spec.ts; e2e/readers-invite.spec.ts | DB-17a: the old invitation link expires after resend<br>DB-17: resending issues a replacement invitation token | automated | Automated Playwright assertion. |
@@ -115,7 +115,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | INV-14 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-23: invite screen shows its heading and form copy | automated | Automated Playwright assertion. |
 | INV-15 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-15: invite form exposes its fields and Select All action | automated | Automated Playwright assertion. |
 | INV-16 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | DB-19: Parent can keep or remove an active Reader | automated | Automated Playwright assertion. |
-| INV-17 | Playwright web (hosted mock) | e2e/readers-manage.spec.ts | INV-17: Reader rows display statuses, expiry, and story actions | fixme | test.fixme: needs #79: sanitized Readers row testIDs |
+| INV-17 | Playwright web (hosted mock) | e2e/readers-manage.spec.ts | INV-17: Reader rows display statuses, expiry, and story actions | automated | Automated Playwright assertion using the sanitized Reader row testIDs; the removed row ID comes from READER_ROW_IDS.removed. |
 | INV-18 | clock | e2e/callback.spec.ts | DB-08: invitation fragment is removed from the callback URL and history<br>DB-08: query token is ignored and stripped<br>DB-10: pending invitation survives a new tab and reload, then expires after one hour | clock | Uses page.clock with a fixed synthetic start time. |
 | INV-19 | Playwright web (flag variants) | e2e/readers-flag.spec.ts | DB-13: Readers availability follows the flag and hosted provider | automated | Automated Playwright assertion. |
 | INV-20 | Playwright web (hosted mock) | e2e/readers-invite.spec.ts | INV-20: Readers list errors hide empty states and support retry | automated | Automated Playwright assertion. |
@@ -126,13 +126,13 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | ORI-02 | web-limited | e2e/a11y.spec.ts | ORI-02: active native recording locks orientation, then unlocks | web-limited | test.skip: Web-limited: orientation lock requires an active native camera take; web never mounts the recorder. |
 | ORI-03 | web-limited | e2e/a11y.spec.ts | ORI-03: portrait Book Reading shows a dismissible landscape tip | web-limited | test.skip: Web-limited: the orientation tip is inside the native camera recorder and is not reachable on web. |
 | TRM-01 | Playwright web (local) | e2e/terminology.spec.ts | TRM-01: Library appears only as Your Library | automated | Automated Playwright assertion. |
-| TRM-02 | Playwright web (local) | e2e/terminology.spec.ts | TRM-02: customer-facing screens avoid videos, files, uploads, and content | automated | Automated Playwright assertion. |
+| TRM-02 | Playwright web (local) | e2e/terminology.spec.ts | TRM-02: customer-facing screens avoid videos, files, uploads, and content | automated | Automated Playwright assertion; flags upload and uploads alongside videos, files, and content. |
 | TRM-03 | Playwright web (local) | e2e/terminology.spec.ts | TRM-03: Your Library and Bookshelf share the selected tagline | automated | Automated Playwright assertion. |
 | TRM-04 | Playwright web (local) | e2e/terminology.spec.ts | TRM-04: invitation copy says read to the child, not read for the child | automated | Automated Playwright assertion. |
-| TRM-05 | Playwright web (local) | e2e/terminology.spec.ts | TRM-05: product nouns follow the capitalization rule | automated | Scans visible text from independent authenticated captures of Your Library, Bookshelf, the Record type, populated and empty search, manual-book, personal-selection, and draft-review screens, Story, Readers, and Invite on all three viewport projects. Flags lowercase Bookshelf(s), Reader(s), Parent(s), Book(s), Story/Stories, and incorrect Your Library casing after stripping email addresses and the explicit generic public-domain-book, personal/family-story, and record-form prompt copy allowlist. |
+| TRM-05 | Playwright web (local) | e2e/terminology.spec.ts | TRM-05: product nouns follow the capitalization rule | automated | Scans visible text from authenticated captures of Your Library, Bookshelf, Record, search, manual-book, personal-selection, draft-review, Story, Readers, and Invite on all three viewport projects; flags lowercase product terms and straight apostrophes between letters. |
 | TRM-06 | Playwright web (local) | e2e/terminology.spec.ts | TRM-06: example names stay out of synthetic customer-facing copy | automated | Automated Playwright assertion. |
 | A11Y-01 | Playwright web | e2e/a11y.spec.ts | A11Y-01: interactive controls and the Story video have accessible names and roles | automated | Automated Playwright assertion. |
-| A11Y-02 | Playwright web | e2e/a11y.spec.ts | A11Y-02: visible tap targets meet forty-four CSS pixels | partial | test.fail marks only the named 30×30 CSS-pixel native-stack header Back target; all other visible interactive controls are checked. |
+| A11Y-02 | Playwright web | e2e/a11y.spec.ts | A11Y-02: visible tap targets meet forty-four CSS pixels<br>A11Y-02: Bookshelf, Story Player, Your Library, Readers, and Delete confirm tap targets | partial | One expected test.fail covers the known native-stack header Back target on Invite; a separate test measures Bookshelf, Story card and Player, Your Library, Readers, and Delete confirmation without added exceptions. |
 | A11Y-03 | Playwright web | e2e/a11y.spec.ts | A11Y-03: key screens have no horizontal overflow at each viewport | automated | Automated Playwright assertion. |
 | A11Y-04 | Playwright web | e2e/a11y.spec.ts | A11Y-04: keyboard reaches primary actions and cannot focus covered video | automated | Automated Playwright assertion. |
 
@@ -142,23 +142,23 @@ This table maps behavior test rows to their exact Playwright test title and fina
 - **F6 — pending invitation cleanup:** INV-23 tests flag-off callback cleanup and carries the Freya fixme for stale-entry lifetime on a plain `/` load.
 - **F7 — unknown routes and list errors:** LIB-16 covers an unknown route, LIB-06 carries the signed-in unknown Bookshelf fixme, PLY-04 carries the malformed Supabase Story ID fixme, and INV-20 covers Readers list errors and retry.
 - **F8 — no-clip Story:** PLY-05 covers normal Play/pause/resume and carries the Vivi fixme; once implemented, assert that body copy and one action exist without asserting particular copy.
-- **Copy style #8:** apostrophe-sensitive assertions use the shared matcher and accept either straight or curly punctuation; the copy-only fixmes are resolved.
+- **Copy style #8:** apostrophe-sensitive assertions expect curly punctuation; only the legacy server “can't be resent” response permits either style. The copy-only fixmes are resolved.
 
 ## Counts summary
 
 | Status | Rows |
 | --- | ---: |
-| automated | 87 |
-| clock | 7 |
+| automated | 94 |
+| clock | 9 |
 | web-limited | 11 |
-| not built | 7 |
-| doc-conflict | 3 |
-| fixme | 13 |
-| partial | 2 |
+| not built | 6 |
+| doc-conflict | 0 |
+| fixme | 9 |
+| partial | 1 |
 | dropped | 1 |
 | **Total** | **131** |
 
-Playwright directives: `test.skip` = 15; `test.fixme` = 15; `test.fail` = 1; expected skipped outcomes (`test.skip` + `test.fixme`) = 30. The full suite reports the total skipped outcomes when run.
+Playwright directives: `test.skip` = 14; `test.fixme` = 9; `test.fail` = 1; expected skipped outcomes (`test.skip` + `test.fixme`) = 23. The full suite reports the total skipped outcomes when run.
 
 ## Rows needing Garnet
 

@@ -18,6 +18,22 @@ async function assertVisibleControlsHaveNames(page: import('@playwright/test').P
   }
 }
 
+async function assertVisibleControlsMeetTapTarget(page: import('@playwright/test').Page, screen: string) {
+  for (const control of await page.locator(INTERACTIVE_CONTROL_SELECTOR).all()) {
+    if (!await control.isVisible()) continue;
+    if (await control.evaluate((element) => !!element.closest('[aria-hidden="true"], [inert]'))) continue;
+    const name = await control.getAttribute('aria-label') || (await control.textContent())?.trim() || 'unnamed control';
+    // The existing A11Y-02 test.fail above tracks the native-stack Readers back-link size gap.
+    if (screen === 'Readers' && name === 'Bookshelf, back') continue;
+    await expect(control).toHaveAccessibleName(/\S/);
+    const box = await control.boundingBox();
+    expect(box, `${screen}: visible interactive control must have a measurable tap target.`).not.toBeNull();
+    if (!box) throw new Error(`${screen}: visible interactive control has no bounding box.`);
+    expect(box.width, `${screen}: tap target "${name}" must be at least 44 CSS pixels wide.`).toBeGreaterThanOrEqual(44);
+    expect(box.height, `${screen}: tap target "${name}" must be at least 44 CSS pixels tall.`).toBeGreaterThanOrEqual(44);
+  }
+}
+
 test('A11Y-01: interactive controls and the Story video have accessible names and roles', { tag: ['@A11Y-01', '@layout'] }, async ({ mock, page, loginAs, gotoApp }) => {
   await loginAs('parent');
   await gotoApp(`${readersPath}/invite`);
@@ -78,6 +94,43 @@ test('A11Y-02: visible tap targets meet forty-four CSS pixels', {
   test.fail(knownGapIsUndersized, 'Known app bug: the default native-stack header Back button on Readers and Invite is 30×30 CSS pixels.');
   expect(knownGapBox.width, `${knownGap.id} must be at least 44 CSS pixels wide.`).toBeGreaterThanOrEqual(44);
   expect(knownGapBox.height, `${knownGap.id} must be at least 44 CSS pixels tall.`).toBeGreaterThanOrEqual(44);
+});
+
+test('A11Y-02: Bookshelf, Story Player, Your Library, Readers, and Delete confirm tap targets', {
+  tag: ['@A11Y-02', '@layout'],
+}, async ({ mock, page, loginAs, gotoApp }) => {
+  mock.stories = [{
+    id: storyId,
+    bookshelf_id: SHELF_ID,
+    created_by: parentId,
+    story_type: 'personal',
+    title: 'A11Y Synthetic Story',
+    author: null,
+    prompt: null,
+    created_at: '2026-09-03T12:00:00.000Z',
+    media_paths: ['qa-synthetic.webm'],
+    media_provider: 'storage',
+  }];
+  await loginAs('parent');
+
+  await gotoApp(`/bookshelf/${SHELF_ID}`);
+  await expect(page.getByText('A11Y Synthetic Story', { exact: true })).toBeVisible();
+  await assertVisibleControlsMeetTapTarget(page, 'Bookshelf with Story card');
+  await page.getByText('A11Y Synthetic Story', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'A11Y Synthetic Story', exact: true })).toBeVisible();
+  await assertVisibleControlsMeetTapTarget(page, 'Story Player');
+
+  await page.getByTestId('remove-story').click();
+  await expect(page.getByRole('heading', { name: 'Delete “A11Y Synthetic Story”?', exact: true })).toBeVisible();
+  await assertVisibleControlsMeetTapTarget(page, 'Delete confirmation');
+
+  await gotoApp('/');
+  await expect(page.getByRole('heading', { name: 'Your Library', exact: true })).toBeVisible();
+  await assertVisibleControlsMeetTapTarget(page, 'Your Library');
+
+  await gotoApp(readersPath);
+  await expect(page.getByRole('heading', { name: 'Readers', exact: true }).first()).toBeVisible();
+  await assertVisibleControlsMeetTapTarget(page, 'Readers');
 });
 
 test('A11Y-03: key screens have no horizontal overflow at each viewport', { tag: ['@A11Y-03', '@layout'] }, async ({ page, loginAs, gotoApp }) => {

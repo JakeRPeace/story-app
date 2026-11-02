@@ -28,6 +28,13 @@ const users = {
 export type MockRole = keyof typeof users;
 export type BuildVariant = 'local' | 'hosted-on' | 'hosted-off';
 type MockRow = Record<string, unknown>;
+type MockDeletedStory = {
+  story_id: string;
+  title: string;
+  requested_at: string;
+  restore_until: string;
+  story: MockRow;
+};
 type MockScenario =
   | 'full'
   | 'empty'
@@ -132,6 +139,9 @@ export class MockBackend {
   ]);
   shelves = makeShelves();
   stories: MockRow[] = [];
+  deletedStories: MockDeletedStory[] = [];
+  deletedListFailureCount = 0;
+  storyDeleteDelayMs = 0;
   readers = makeReaders();
 }
 
@@ -260,6 +270,32 @@ export const test = base.extend<Fixtures>({
         return;
       }
 
+      if (url.pathname === '/functions/v1/story-cleanup' && request.method() === 'POST') {
+        const call = parseRecord(body);
+        if (call.action !== 'delete' || typeof call.storyId !== 'string') {
+          await reply(400, { error: 'Synthetic deletion action unavailable' });
+          return;
+        }
+        const story = mock.stories.find((item) => item.id === call.storyId);
+        if (!story) {
+          await reply(404, { error: 'Story unavailable' });
+          return;
+        }
+        if (mock.storyDeleteDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, mock.storyDeleteDelayMs));
+        const requestedAt = new Date().toISOString();
+        const restoreUntil = new Date(Date.now() + 30 * 86_400_000).toISOString();
+        mock.stories = mock.stories.filter((item) => item !== story);
+        mock.deletedStories.push({
+          story_id: String(story.id),
+          title: typeof story.title === 'string' && story.title.trim() ? story.title.trim() : 'Untitled Story',
+          requested_at: requestedAt,
+          restore_until: restoreUntil,
+          story,
+        });
+        await reply(200, { status: 'scheduled', purgeAfter: restoreUntil });
+        return;
+      }
+
       if (url.pathname.startsWith('/rest/v1/')) {
         if (url.pathname === '/rest/v1/rpc/create_child_bookshelf' && request.method() === 'POST') {
           // Keep the persisted mock name independent of the request so UI assertions cannot pass by echoing it.
@@ -278,6 +314,29 @@ export const test = base.extend<Fixtures>({
           await reply(200, [{ bookshelf_id: shelfId, child_id: childId }]);
           return;
         }
+        if (url.pathname === '/rest/v1/rpc/list_my_story_deletions' && request.method() === 'POST') {
+          if (mock.deletedListFailureCount > 0) {
+            mock.deletedListFailureCount -= 1;
+            await reply(500, { message: 'Synthetic Recently Deleted list failure' });
+          } else {
+            await reply(200, mock.deletedStories.map(({ story_id, title, requested_at, restore_until }) => ({
+              story_id, title, requested_at, restore_until,
+            })));
+          }
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/restore_story_deletion' && request.method() === 'POST') {
+          const storyId = parseRecord(body).target_story_id;
+          const index = mock.deletedStories.findIndex((item) => item.story_id === storyId);
+          if (index < 0) {
+            await reply(403, { code: '42501', message: 'Story unavailable' });
+            return;
+          }
+          const [deleted] = mock.deletedStories.splice(index, 1);
+          mock.stories.push(deleted.story);
+          await reply(200, {});
+          return;
+        }
         const table = url.pathname.slice('/rest/v1/'.length);
         const hostedShelves = mock.role === 'parent' ? mock.shelves : mock.shelves.filter((shelf) =>
           mock.readers.some((reader) => reader.status === 'active' && reader.reader_id === me.id &&
@@ -289,7 +348,12 @@ export const test = base.extend<Fixtures>({
         if (table === 'bookshelves') rows = hostedShelves;
         if (table === 'bookshelf_members') {
           rows = hostedShelves.flatMap((shelf) => {
-            if (mock.role === 'parent') return [{ bookshelf_id: shelf.id, user_id: me.id, role: 'parent', status: 'active' }];
+            if (mock.role === 'parent') return [
+              { bookshelf_id: shelf.id, user_id: me.id, role: 'parent', status: 'active' },
+              ...mock.readers
+                .filter((reader) => reader.status === 'active' && typeof reader.reader_id === 'string' && Array.isArray(reader.bookshelf_ids) && reader.bookshelf_ids.includes(String(shelf.id)))
+                .map((reader) => ({ bookshelf_id: shelf.id, user_id: reader.reader_id, role: 'reader', status: 'active' })),
+            ];
             const activeReader = mock.readers.some((reader) => reader.status === 'active' && reader.reader_id === me.id &&
               Array.isArray(reader.bookshelf_ids) && reader.bookshelf_ids.includes(shelf.id));
             return activeReader ? [{ bookshelf_id: shelf.id, user_id: me.id, role: 'reader', status: 'active' }] : [];
@@ -369,7 +433,7 @@ export const test = base.extend<Fixtures>({
             return;
           }
           if (mock.scenario === 'selfInvite') {
-            await fail(409, 'You already have Parent access to your own account');
+            await fail(409, 'You can’t invite yourself. Enter the email of the person you’d like to invite.');
             return;
           }
           const token = `qa-${String(mock.calls.length).padStart(4, '0')}-synthetic-invitation-token`;
