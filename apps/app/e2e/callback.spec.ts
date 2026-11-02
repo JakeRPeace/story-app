@@ -99,7 +99,9 @@ test('DB-04: invitee confirms before declining and receives no Bookshelf access'
   expect(mock.calls.some((call) => call.action === 'decline')).toBe(true);
   await expect.poll(() => page.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).toBeNull();
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByTestId('signed-out-bookshelf')).toBeVisible();
+  await expect(page.getByText(apos('We couldn’t find this Bookshelf.', { exact: true, caseSensitive: true }))).toBeVisible();
+  await expect(page.getByTestId('back-to-library')).toBeVisible();
+  await expect(page.getByTestId('signed-out-bookshelf')).toHaveCount(0);
 });
 
 test('DB-09: invitation token stays out of logs and unrelated requests', { tag: ['@DB-09'] }, async ({ loginAs, prepareInvitation, gotoApp, page, mock, tokenLeakGuard }) => {

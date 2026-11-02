@@ -141,7 +141,9 @@ test('DB-19: Parent can keep or remove an active Reader', { tag: ['@DB-19', '@IN
   expect(mock.calls.some((call) => call.action === 'remove' && call.readerId === 'bbbbbbbb-0000-4000-8000-000000000002')).toBe(true);
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByTestId('signed-out-bookshelf')).toBeVisible();
+  await expect(page.getByText(apos('We couldn’t find this Bookshelf.', { exact: true, caseSensitive: true }))).toBeVisible();
+  await expect(page.getByTestId('back-to-library')).toBeVisible();
+  await expect(page.getByTestId('signed-out-bookshelf')).toHaveCount(0);
 });
 
 test('DB-20: re-inviting a removed Reader restores earlier Stories after acceptance', { tag: ['@DB-20'] }, async ({ loginAs, gotoApp, page, mock }) => {
@@ -166,7 +168,9 @@ test('DB-20: re-inviting a removed Reader restores earlier Stories after accepta
 
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByTestId('signed-out-bookshelf')).toBeVisible();
+  await expect(page.getByText(apos('We couldn’t find this Bookshelf.', { exact: true, caseSensitive: true }))).toBeVisible();
+  await expect(page.getByTestId('back-to-library')).toBeVisible();
+  await expect(page.getByTestId('signed-out-bookshelf')).toHaveCount(0);
   await expect(page.getByText('The Sample Book')).toHaveCount(0);
 
   await loginAs('parent');
