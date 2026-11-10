@@ -2,7 +2,7 @@
 
 ## Post-#79 follow-ups (PR B)
 
-- **Status:** draft (branch `vivi/post-79-batch`, based on master `7760b68`).
+- **Status:** merged as PR #81 (merge commit `3893c36`).
 - **Result (scope labels only; no reviewer activity or clearance is claimed):**
   - Freya area: migration 0017 normalizes deleted Story titles with the app fallback rules and preserves authenticated-only execution; synthetic SQL coverage checks prompt/book fallback selection, whitespace/control cleanup, the 60-character cap, and function security.
   - Beatrix area: Parent removal confirmation uses the displayed fallback title; native app-start invitation cleanup preserves callback-route invitations and clears invalid entries outside that route; self-invite server copy and Deno assertion use the decided message.
