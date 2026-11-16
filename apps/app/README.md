@@ -19,9 +19,11 @@ Routes are in `src/app/`.
 For the runtime map, repository boundary, and recording-to-publication flow,
 see the [app architecture guide](../../docs/architecture/app-runtime.md).
 
-On web, Supabase auth uses the browser's `localStorage` through AsyncStorage.
-Page scripts running on the same origin can read that session, so browser
-storage does not provide the same protection as native SecureStore.
+On web, Supabase auth stores the session in the browser's `localStorage`
+(via AsyncStorage). Any same-origin XSS can read that session and steal the
+auth tokens — treat XSS on the hosted web origin as session compromise.
+This is weaker than native SecureStore and is accepted for the preview web
+target; there is no cookie-based session migration planned.
 
 ## EAS build gate
 

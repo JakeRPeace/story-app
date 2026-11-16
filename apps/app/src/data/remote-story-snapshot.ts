@@ -1,6 +1,10 @@
 import type { BookshelfSummary, LocalStoryRepository, StorySummary, StoryViewer } from './story-repository';
 
-/** A synchronous view of one authenticated fetch; never mixes in local fixtures. */
+/**
+ * A synchronous view of one authenticated fetch; never mixes in local fixtures.
+ * Fail closed: wrong/missing viewer, shelf, or role returns empty reads or “Story unavailable”
+ * — never silent fixture fallback.
+ */
 export function remoteStorySnapshot(
   ownerId: string,
   shelves: BookshelfSummary[],
@@ -8,11 +12,13 @@ export function remoteStorySnapshot(
   writes: Pick<LocalStoryRepository, 'updateStoryTitle' | 'updateStoryNote' | 'deleteStory' | 'restoreStory' | 'listDeletedStories' | 'restoreDeletedStory'>,
 ): LocalStoryRepository {
   const allowed = (viewer?: StoryViewer) => !!ownerId && viewer?.id === ownerId;
-  const bookshelfAllowed = (bookshelfId: string, viewer?: StoryViewer) => !!viewer && allowed(viewer) &&
-    shelves.some((shelf) => shelf.id === bookshelfId && (
-      viewer.role === 'parent' ? shelf.viewerRole === 'parent' :
-        viewer.role === 'reader' && shelf.viewerRole === 'reader'
-    ));
+  // Membership is shelf-contextual so mixed Parent+Reader accounts are not blocked by a collapsed global role.
+  const shelfRole = (bookshelfId: string) => shelves.find((shelf) => shelf.id === bookshelfId)?.viewerRole;
+  const bookshelfAllowed = (bookshelfId: string, viewer?: StoryViewer) => {
+    if (!viewer || !allowed(viewer)) return false;
+    const role = shelfRole(bookshelfId);
+    return role === 'parent' || role === 'reader';
+  };
   const repository: LocalStoryRepository = {
     updateStoryTitle: writes.updateStoryTitle,
     updateStoryNote: writes.updateStoryNote,
@@ -24,8 +30,8 @@ export function remoteStorySnapshot(
         await writes.deleteStory(storyId, viewer, bookshelfId, true);
         return;
       }
-      if (viewer.role === 'reader') throw new Error('Story unavailable');
-      if (!bookshelfId || !bookshelfAllowed(bookshelfId, viewer)) {
+      // Parent unlink requires Parent membership on that Bookshelf, not the collapsed global role.
+      if (!bookshelfId || shelfRole(bookshelfId) !== 'parent') {
         throw new Error('Story unavailable');
       }
       await writes.deleteStory(storyId, viewer, bookshelfId);

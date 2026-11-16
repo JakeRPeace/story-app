@@ -10,9 +10,10 @@ export function resolveStoryViewer(session: Session | null, bookshelfId?: string
   if (session) {
     const roles = session.identity.bookshelfRoles;
     if (roles) {
+      // Without a Bookshelf id, prefer Parent when membership includes both so Library counts and parent-only affordances stay correct for mixed Parent+Reader accounts; per-shelf calls still use bookshelfRoles[bookshelfId].
       const role = bookshelfId ? roles[bookshelfId]
-        : Object.values(roles).includes('reader') ? 'reader'
-          : Object.values(roles).includes('parent') ? 'parent' : undefined;
+        : Object.values(roles).includes('parent') ? 'parent'
+          : Object.values(roles).includes('reader') ? 'reader' : undefined;
       return role === 'parent' || role === 'reader' ? { id: session.identity.id, role } : null;
     }
     if (bookshelfId) return null;

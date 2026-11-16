@@ -1,4 +1,5 @@
-// TODO(A-03): delete when real auth lands
+// __DEV__-only demo login for local fixture auth. Preview/hosted uses Supabase magic-link
+// (PreviewAccountAccess); keep this panel stripped from production via check:dev-login.
 import { Pressable, StyleSheet } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';
