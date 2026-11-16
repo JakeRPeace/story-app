@@ -60,7 +60,11 @@ function encoded(value: object): string {
 
 function makeSession(role: MockRole, emailConfirmed = true) {
   const me = users[role];
-  const expiresAt = Math.floor(MOCK_NOW / 1000) + 86_400;
+  // Wall-clock expiry — not MOCK_NOW. MOCK_NOW is only for invitation fixture dates;
+  // tying JWT exp to it made hosted loginAs hang in a refresh loop once that day passed
+  // (Supabase keeps refreshing; the mock re-issues the same expired session).
+  const expiresIn = 7 * 86_400;
+  const expiresAt = Math.floor(Date.now() / 1000) + expiresIn;
   const user = {
     id: me.id,
     email: me.email,
@@ -73,7 +77,7 @@ function makeSession(role: MockRole, emailConfirmed = true) {
   return {
     access_token: `${encoded({ alg: 'HS256', typ: 'JWT' })}.${encoded({ sub: me.id, email: me.email, exp: expiresAt, role: 'authenticated', aud: 'authenticated' })}.qa-fake-signature`,
     token_type: 'bearer',
-    expires_in: 86_400,
+    expires_in: expiresIn,
     expires_at: expiresAt,
     refresh_token: 'qa-fake-refresh',
     user,
