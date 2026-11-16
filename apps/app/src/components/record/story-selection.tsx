@@ -22,6 +22,7 @@ export type RecordingSelection = {
     author?: string;
     coverUrl?: string;
     source: 'curated' | 'manual';
+    bookId?: string;
   };
   prompt?: string;
 };
@@ -86,6 +87,7 @@ export function StorySelection({
         ...(selectedBook.author ? { author: selectedBook.author } : {}),
         ...(selectedBook.coverUrl ? { coverUrl: selectedBook.coverUrl } : {}),
         source: 'curated',
+        bookId: selectedBook.id,
       },
     });
   }
@@ -281,7 +283,7 @@ export function StorySelection({
 function SelectionDataNotice() {
   return (
     <ThemedText type="small" themeColor="textSecondary" testID="selection-data-notice">
-      Your Story type, book, and prompt guide this recording, but aren’t saved to the Story yet.
+      Your Story type, book, and prompt are saved with this draft on this phone.
     </ThemedText>
   );
 }

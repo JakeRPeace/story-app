@@ -123,7 +123,7 @@ test('TRM-05: product nouns follow the capitalization rule', { tag: ['@TRM-05', 
     // These fixed prompts and selection summaries refer to a personal story, not a product Story.
     /\b(?:What story would you like to tell\?|Choose an optional prompt, or continue with your own story\.|No prompt — I’ll tell my own story\.|A story about when you were little|Your own story)/gi,
     // The record-flow explanation uses book for the source text being read aloud.
-    /\bYour Story type, book, and prompt guide this recording, but aren’t saved to the Story yet\./gi,
+    /\bYour Story type, book, and prompt are saved with this draft on this phone\./gi,
   ];
   const lineAt = (text: string, index: number) => {
     const start = text.lastIndexOf('\n', index) + 1;

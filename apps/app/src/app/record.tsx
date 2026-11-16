@@ -37,9 +37,42 @@ import {
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
   useAppStories,
+  type DraftStorySelection,
 } from '@/data';
 import { resolveRecordingBookshelf } from '@/data/story-repository';
 import type { StoryType } from '@/domain/types';
+
+function toDraftStorySelection(selection: RecordingSelection): DraftStorySelection {
+  if (selection.type === 'book-reading') {
+    return {
+      type: 'book-reading',
+      book: {
+        title: selection.book?.title ?? 'Book',
+        source: selection.book?.source ?? 'manual',
+        ...(selection.book?.author ? { author: selection.book.author } : {}),
+        ...(selection.book?.coverUrl ? { coverUrl: selection.book.coverUrl } : {}),
+        ...(selection.book?.bookId ? { bookId: selection.book.bookId } : {}),
+      },
+    };
+  }
+  return {
+    type: 'personal',
+    ...(selection.prompt ? { prompt: selection.prompt } : {}),
+  };
+}
+
+function fromDraftStorySelection(selection: DraftStorySelection): RecordingSelection {
+  if (selection.type === 'book-reading') {
+    return {
+      type: 'book-reading',
+      ...(selection.book ? { book: selection.book } : {}),
+    };
+  }
+  return {
+    type: 'personal',
+    ...(selection.prompt ? { prompt: selection.prompt } : {}),
+  };
+}
 
 /** Record or finish the Reader's active draft under A-06's local persistence rules. */
 export default function RecordScreen() {
@@ -104,8 +137,13 @@ export default function RecordScreen() {
   const allowRemovalRef = useRef(false);
   const promptOpenRef = useRef(false);
   const routeStoryType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
-  const storyType = recordingSelection?.type ?? routeStoryType;
-  const showStorySelection = !draft && !readerPendingTake && !pendingTakeWriteFailed && !newTake && !recordingSelection;
+  const draftStorySelection = draft?.storySelection
+    ? fromDraftStorySelection(draft.storySelection)
+    : undefined;
+  const activeSelection = recordingSelection ?? draftStorySelection;
+  const storyType = activeSelection?.type ?? routeStoryType;
+  const showStorySelection = !activeSelection && !draft?.media
+    && !readerPendingTake && !pendingTakeWriteFailed && !newTake;
 
   useEffect(() => {
     if (!reader || !draft || persistedBookshelfIds === undefined) return;
@@ -285,7 +323,11 @@ export default function RecordScreen() {
         const created = await createDraft(
           reader.id,
           selectedBookshelf.id,
-          { reuseExistingDraft: newTake, selectedBookshelfIds: initialBookshelfIds },
+          {
+            reuseExistingDraft: newTake,
+            selectedBookshelfIds: initialBookshelfIds,
+            ...(activeSelection ? { storySelection: toDraftStorySelection(activeSelection) } : {}),
+          },
         );
         await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
         setInterruptedReview(false);
@@ -352,11 +394,20 @@ export default function RecordScreen() {
                   key={`${requestedId ?? ''}:${routeStoryType ?? 'choose-type'}`}
                   initialType={routeStoryType}
                   childName={requestedId || bookshelfOptions.length === 1 ? selectedBookshelf.childName : undefined}
-                  onContinue={setRecordingSelection}
+                  onContinue={(selection) => {
+                    setRecordingSelection(selection);
+                    setError(false);
+                    void createDraft(reader.id, selectedBookshelf.id, {
+                      selectedBookshelfIds: initialBookshelfIds,
+                      storySelection: toDraftStorySelection(selection),
+                    }).catch(() => {
+                      if (mountedRef.current) setError(true);
+                    });
+                  }}
                 />
               ) : Platform.OS === 'web' ? (
                 <>
-                  {recordingSelection && <RecordingContext selection={recordingSelection} />}
+                  {activeSelection && <RecordingContext selection={activeSelection} />}
                   <ThemedText>Recording works in the phone app.</ThemedText>
                   {sampleClipButton}
                 </>
@@ -368,7 +419,7 @@ export default function RecordScreen() {
                       <PlayerButton label="Keep last take" disabled={busy || cameraBusy} onPress={() => setNewTake(false)} />
                     </>
                   )}
-                  {recordingSelection && <RecordingContext selection={recordingSelection} />}
+                  {activeSelection && <RecordingContext selection={activeSelection} />}
                   <CameraRecorder
                     ref={recorderRef}
                     readerId={reader.id}

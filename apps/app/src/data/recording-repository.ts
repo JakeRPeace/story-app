@@ -1,5 +1,5 @@
 import type { LocalStoryRecord } from './local-story-repository';
-import type { RestoreResult } from './local-manifest-core';
+import type { DraftStorySelection, RestoreResult } from './local-manifest-core';
 import type { StorySummary } from './story-repository';
 
 export interface RecordingRepository {
@@ -12,7 +12,11 @@ export interface RecordingRepository {
   repairProtection(): Promise<void>;
   assignRecoveredRecordingReader(id: string, readerId: string): Promise<void>;
   keepRecoveredRecording(id: string, readerId: string): Promise<void>;
-  createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean; selectedBookshelfIds?: readonly string[] }): Promise<LocalStoryRecord>;
+  createDraft(readerId: string, bookshelfId: string, options?: {
+    reuseExistingDraft?: boolean;
+    selectedBookshelfIds?: readonly string[];
+    storySelection?: DraftStorySelection;
+  }): Promise<LocalStoryRecord>;
   saveDraftClip(id: string, clip: { sourceUri: string } | { sampleKey: string }, durationMs: number): Promise<void>;
   saveDraftTitle(id: string, readerId: string, title: string): Promise<void>;
   finishDraft(id: string, readerId?: string, options?: { note?: string; title?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<void>;

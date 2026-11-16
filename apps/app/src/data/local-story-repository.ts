@@ -19,10 +19,10 @@ import {
 import { localStore } from './local-store';
 import { clearDraftReminder } from './draft-expiry-notice';
 
-import { checkProtection, cleanupManifest, fileReferences, loadManifest, NeedsCheckError, persistManifest, recoverMissingMedia, repairPendingStoryRemovals as repairRemovalLog, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, draftStorySelectionEqual, fileReferences, loadManifest, NeedsCheckError, persistManifest, recoverMissingMedia, repairPendingStoryRemovals as repairRemovalLog, sanitizeDraftStorySelection, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type DraftStorySelection, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
-export type { ManifestRecord as LocalStoryRecord } from './local-manifest-core';
-export { DRAFT_RETENTION_DAYS } from './local-manifest-core';
+export type { ManifestRecord as LocalStoryRecord, DraftStorySelection, DraftBookSelection } from './local-manifest-core';
+export { DRAFT_RETENTION_DAYS, sanitizeDraftStorySelection, draftStorySelectionEqual } from './local-manifest-core';
 
 let stories: LocalStoryRecord[] = [];
 let unknownRecords: unknown[] = [];
@@ -384,8 +384,38 @@ export function dismissPendingTakeCheck(): Promise<void> {
   });
 }
 
+function withDraftOptions(
+  record: LocalStoryRecord,
+  options?: { selectedBookshelfIds?: readonly string[]; storySelection?: DraftStorySelection },
+): LocalStoryRecord {
+  const selectedBookshelfIds = options?.selectedBookshelfIds !== undefined
+    ? [...new Set(options.selectedBookshelfIds.filter((id): id is string => typeof id === 'string'))]
+    : record.selectedBookshelfIds;
+  const storySelection = options?.storySelection !== undefined
+    ? sanitizeDraftStorySelection(options.storySelection)
+    : record.storySelection;
+  const bookshelfChanged = options?.selectedBookshelfIds !== undefined
+    && JSON.stringify(selectedBookshelfIds) !== JSON.stringify(record.selectedBookshelfIds);
+  const selectionChanged = options?.storySelection !== undefined
+    && !draftStorySelectionEqual(storySelection, record.storySelection);
+  if (!bookshelfChanged && !selectionChanged) return record;
+  const next: LocalStoryRecord = { ...record, updatedAt: new Date().toISOString() };
+  if (options?.selectedBookshelfIds !== undefined) {
+    next.selectedBookshelfIds = selectedBookshelfIds ?? [];
+  }
+  if (options?.storySelection !== undefined) {
+    if (storySelection) next.storySelection = storySelection;
+    else delete next.storySelection;
+  }
+  return next;
+}
+
 /** reuseExistingDraft returns the active draft without changing its saved take. */
-export function createDraft(readerId: string, bookshelfId: string, options?: { reuseExistingDraft?: boolean; selectedBookshelfIds?: readonly string[] }): Promise<LocalStoryRecord> {
+export function createDraft(readerId: string, bookshelfId: string, options?: {
+  reuseExistingDraft?: boolean;
+  selectedBookshelfIds?: readonly string[];
+  storySelection?: DraftStorySelection;
+}): Promise<LocalStoryRecord> {
   return mutate(async () => {
     if (pendingTake && !stories.some((record) => record.id === pendingTake?.draftId && record.recovered)) throw new DraftExistsError();
     const previous = getActiveDraft(readerId, bookshelfId);
@@ -393,7 +423,15 @@ export function createDraft(readerId: string, bookshelfId: string, options?: { r
       if (!options?.reuseExistingDraft) throw new DraftExistsError();
       return previous;
     }
-    const draft = { ...newDraft(readerId, bookshelfId), ...(options?.selectedBookshelfIds !== undefined ? { selectedBookshelfIds: [...new Set(options.selectedBookshelfIds)] } : {}) };
+    if (previous) {
+      const updated = withDraftOptions(previous, options);
+      if (updated !== previous) {
+        await persist(stories.map((item) => item === previous ? updated : item));
+        log('updated', updated.id);
+      }
+      return updated;
+    }
+    const draft = withDraftOptions(newDraft(readerId, bookshelfId), options);
     const replaced = stories.filter((s) => !needsCheck && !s.removedAt && s.state === 'draft' && !s.recovered &&
       s.readerId === readerId && s.bookshelfId === bookshelfId);
     await persist([...stories.filter((s) => !replaced.includes(s)), draft]);
@@ -693,6 +731,25 @@ export function saveDraftBookshelfSelection(
     if (JSON.stringify(draft.selectedBookshelfIds) === JSON.stringify(selectedBookshelfIds)) return;
     await persist(stories.map((item) => item === draft
       ? { ...item, selectedBookshelfIds, updatedAt: new Date().toISOString() }
+      : item));
+  });
+}
+
+/** Persist Book/Personal Story selection so leave, reopen, and recovery restore it. */
+export function saveDraftStorySelection(
+  id: string,
+  readerId: string,
+  selection: DraftStorySelection,
+): Promise<void> {
+  return mutate(async () => {
+    if (needsCheck) throw new NeedsCheckError();
+    const draft = draftById(id);
+    if (draft.readerId !== readerId) throw new Error('Only the Reader who recorded this Story can change it');
+    const storySelection = sanitizeDraftStorySelection(selection);
+    if (!storySelection) throw new Error('Story selection is required');
+    if (draftStorySelectionEqual(draft.storySelection, storySelection)) return;
+    await persist(stories.map((item) => item === draft
+      ? { ...item, storySelection, updatedAt: new Date().toISOString() }
       : item));
   });
 }
