@@ -67,7 +67,8 @@ jobs:
   e2e:
     name: Web UI tests (Playwright)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Suite regularly exceeds 20m once install + e2e:build + full Playwright finish.
+    timeout-minutes: 40
     permissions:
       contents: read
     defaults:
