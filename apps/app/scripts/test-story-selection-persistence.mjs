@@ -96,4 +96,29 @@ assert.ok(backupRecord);
 assert.equal(Object.hasOwn(backupRecord, 'storySelection'), false, 'storySelection is omitted from recovery backups');
 assert.equal(Object.hasOwn(backupRecord, 'title'), false);
 
+// Empty drafts stay switchable: saveDraftStorySelection updates type before any take.
+await afterPrompt.repo.saveDraftStorySelection(reused.id, readerId, {
+  type: 'book-reading',
+  book: { title: 'Synthetic Switch Book', source: 'manual' },
+});
+const switched = afterPrompt.repo.getActiveDraft(readerId, bookshelfId);
+assert.equal(switched.media, null);
+assert.deepEqual(normalize(switched.storySelection), {
+  type: 'book-reading',
+  book: { title: 'Synthetic Switch Book', source: 'manual' },
+}, 'empty drafts can change Book/Personal before a take');
+
+// Deep-link Personal type should overwrite a conflicting empty-draft Book selection.
+await afterPrompt.repo.saveDraftStorySelection(switched.id, readerId, { type: 'personal' });
+assert.deepEqual(normalize(afterPrompt.repo.getActiveDraft(readerId, bookshelfId).storySelection), {
+  type: 'personal',
+}, 'link Personal type can replace a saved Book selection on an empty draft');
+
+const recordSource = await import('node:fs/promises').then((fs) =>
+  fs.readFile(new URL('../src/app/record.tsx', import.meta.url), 'utf8'));
+assert.match(recordSource, /saveDraftStorySelection/, 'record screen uses saveDraftStorySelection');
+assert.match(recordSource, /change-story-selection/, 'empty drafts expose Change before a take');
+assert.match(recordSource, /routeStoryType !== 'personal'/, 'deep-link Personal syncs over a conflicting saved type');
+assert.match(recordSource, /editingSelection && !hasTake/, 'picker stays changeable until a take exists');
+
 console.log('Story selection persistence across leave/reopen passed.');
