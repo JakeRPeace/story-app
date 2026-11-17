@@ -1,5 +1,5 @@
 import { Link, useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -35,6 +35,10 @@ export function LibraryScreen() {
   const [deletedLoading, setDeletedLoading] = useState(false);
   const [deletedNow, setDeletedNow] = useState(() => Date.now());
   const deletedRequest = useRef(0);
+  // Hosted SWR rebuilds `repository` after each remote snapshot; keep methods stable so
+  // focus refresh does not re-fire and consume one-shot deleted-list failure mocks.
+  const repositoryRef = useRef(repository);
+  useEffect(() => { repositoryRef.current = repository; }, [repository]);
   const [restoringId, setRestoringId] = useState<string>();
   const deletedStories = deletedStoriesState.viewerId === viewer?.id ? deletedStoriesState.rows : [];
   const deletedError = deletedErrorState.viewerId === viewer?.id ? deletedErrorState.message : '';
@@ -44,7 +48,7 @@ export function LibraryScreen() {
     if (!viewer) return;
     setDeletedLoading(true);
     try {
-      const rows = await repository.listDeletedStories(viewer);
+      const rows = await repositoryRef.current.listDeletedStories(viewer);
       if (deletedRequest.current === request) {
         setDeletedStoriesState({ viewerId: viewer.id, rows });
         if (!preserveError) setDeletedErrorState({ viewerId: viewer.id, message: '' });
@@ -55,7 +59,7 @@ export function LibraryScreen() {
     } finally {
       if (deletedRequest.current === request) setDeletedLoading(false);
     }
-  }, [repository, viewer]);
+  }, [viewer]);
 
   useFocusEffect(useCallback(() => {
     if (!hydrated || !viewer) {

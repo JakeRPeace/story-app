@@ -4,6 +4,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { setInvitePrefill } from '@/data/invite-prefill';
+import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { ReadersScreen } from '@/components/readers/readers-screen';
 import { ReadersUnavailableScreen } from '@/components/readers/readers-ui';
 import { isReaderListLoading, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -99,18 +100,27 @@ export default function ReadersRoute() {
     }
   }
 
+  const goBackToBookshelf = useCallback(() => {
+    router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } });
+  }, [bookshelfId]);
+  const readersHeader = {
+    title: 'Readers',
+    headerBackTitle: 'Bookshelf',
+    headerLeft: () => <HeaderBackButton label="Bookshelf" onPress={goBackToBookshelf} />,
+  } as const;
+
   if (!readersEnabled) {
     return (
       <>
-        <Stack.Screen options={{ title: 'Readers', headerBackTitle: 'Bookshelf' }} />
-        <ReadersUnavailableScreen onBack={() => router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } })} />
+        <Stack.Screen options={readersHeader} />
+        <ReadersUnavailableScreen onBack={goBackToBookshelf} />
       </>
     );
   }
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Readers', headerBackTitle: 'Bookshelf' }} />
+      <Stack.Screen options={readersHeader} />
       <ReadersScreen
         childName={viewerRole === 'parent' && childContext?.bookshelfId === bookshelfId && childContext.viewerId === viewerId ? childContext.name : undefined}
         access={access}
@@ -120,7 +130,7 @@ export default function ReadersRoute() {
         error={error}
         canRetryListLoad={listLoadFailed}
         successMessage={successMessage}
-        onBack={() => router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } })}
+        onBack={goBackToBookshelf}
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
         onRetry={() => { setLoading(true); setError(undefined); setFailedBookshelfId(undefined); void loadReaders(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
