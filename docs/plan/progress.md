@@ -1,18 +1,24 @@
 # Progress tracker
 
+## Review high/medium fixes (PR #83)
+
+- **Status:** draft (branch `cursor/review-high-medium-fixes-8ebf`, based on master `3893c36`).
+- **Result:** Hosted Library remote cache clears after delete/rename/restore so other screens do not keep a stale 45s snapshot; in-flight fetches started before a write are not reused; Mux `mux-upload-status` polling fails fast on permanent errors (including auth 401 and other 4xx/501) and retries only transient failures; A11Y-02 asserts 44×44 on Readers/Invite via shared `HeaderBackButton`; Library Recently Deleted focus refresh no longer re-fires on hosted SWR repository identity churn (LIB-14); TTL-05 clears RN Web title inputs with select-all + Backspace.
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `test-library-remote-cache.mjs`, `test-use-app-stories.mjs`, and Mux poll coverage in `test-supabase-story-mappers.mjs` are run on this branch. Synthetic fixtures only; no hosted Supabase or Mux; ids-only logs.
+
 ## Post-#79 follow-ups (PR B)
 
-- **Status:** draft (branch `vivi/post-79-batch`, based on master `7760b68`).
+- **Status:** merged as PR #81 on 2026-11-02 at `3893c36` (branch `vivi/post-79-batch`, based on master `7760b68`).
 - **Result (scope labels only; no reviewer activity or clearance is claimed):**
   - Freya area: migration 0017 normalizes deleted Story titles with the app fallback rules and preserves authenticated-only execution; synthetic SQL coverage checks prompt/book fallback selection, whitespace/control cleanup, the 60-character cap, and function security.
   - Beatrix area: Parent removal confirmation uses the displayed fallback title; native app-start invitation cleanup preserves callback-route invitations and clears invalid entries outside that route; self-invite server copy and Deno assertion use the decided message.
   - Eiko area: DB-22/INV-17, expiry warnings, Recently Deleted, exact Library counts, decided invite copy, and tap-target coverage are automated or clocked as applicable. Apostrophe matchers require curly copy except the legacy server resend response; the CI report exposes flaky outcomes.
   - Garnet area: product copy, terminology, roadmap decisions, PR #79 merge references, migration release steps, and ROW-MAPPING notes/counts match the implemented behavior. Recently Deleted remains hidden when empty.
-- **This review-fix batch:** A11Y-02 now asserts 44×44 on Readers/Invite via the shared `HeaderBackButton` (no remaining native-stack Back `test.fail`); Library Recently Deleted focus refresh no longer re-fires on hosted SWR repository identity churn (LIB-14); TTL-05 clears RN Web title inputs with select-all + Backspace; app prompt and Book title fallbacks share migration 0017's normalization and 60-character code-point cap with unit coverage; SQL adds an emoji character-versus-byte cap check and a PUBLIC EXECUTE check; release wording requires 0016 before `story-cleanup` and applies 0017 with the release; Parent-erasure citations record Zidane's relay, quoted UI copy uses curly apostrophes, and `upload-artifact` is pinned to the v4.6.2 commit SHA.
+- **This review-fix batch:** A11Y-02 measures the Readers screen's Bookshelf Back link by element identity with its own expected `test.fail`; app prompt and Book title fallbacks share migration 0017's normalization and 60-character code-point cap with unit coverage; SQL adds an emoji character-versus-byte cap check and a PUBLIC EXECUTE check; release wording requires 0016 before `story-cleanup` and applies 0017 with the release; Parent-erasure citations record Zidane's relay, quoted UI copy uses curly apostrophes, and `upload-artifact` is pinned to the v4.6.2 commit SHA.
 - **Validation:**
   - From `apps/app`, `pnpm exec tsc --noEmit`: passed.
   - From `apps/app`, `pnpm exec expo lint --max-warnings 0`: passed.
-  - From `apps/app`, `node e2e/scripts/check-row-mapping.mjs`: passed (131 rows; automated=95, clock=9, web-limited=11, not built=6, doc-conflict=0, fixme=9, partial=0, dropped=1; test.skip=14, test.fixme=9, test.fail=0; expected skipped outcomes=23).
+  - From `apps/app`, `node e2e/scripts/check-row-mapping.mjs`: passed (131 rows; automated=94, clock=9, web-limited=11, not built=6, doc-conflict=0, fixme=9, partial=1, dropped=1; test.skip=14, test.fixme=9, test.fail=2; expected skipped outcomes=23).
   - From `apps/app`, `node scripts/test-supabase-story-mappers.mjs`: passed.
   - From the repository root, `git diff --check`: passed; `git status --short -- dist` was empty; `git diff --stat 7760b68 -- supabase/migrations/0016*` and `git diff --stat -- supabase/migrations/0017*` were empty.
   - `CI=1 pnpm run test:e2e`, the Docker RLS suite, and `pnpm run test:sweep` are run by Vivi outside the sandbox and recorded in the PR description; they were not run in this sandbox.

@@ -27,8 +27,21 @@ type CachedRemote = {
   fetchedAt: number;
 };
 
+type InflightRemote = {
+  generation: number;
+  promise: Promise<CachedRemote>;
+};
+
 const libraryRemoteByKey = new Map<string, CachedRemote>();
-const libraryRemoteInflight = new Map<string, Promise<CachedRemote>>();
+const libraryRemoteInflight = new Map<string, InflightRemote>();
+let libraryRemoteGeneration = 0;
+
+/** Drop every hosted Library snapshot and in-flight fetch after a write. */
+export function invalidateLibraryRemoteCache(): void {
+  libraryRemoteGeneration += 1;
+  libraryRemoteByKey.clear();
+  libraryRemoteInflight.clear();
+}
 
 async function loadLibraryRemote(
   cacheKey: string,
@@ -36,8 +49,10 @@ async function loadLibraryRemote(
   storyId?: string,
 ): Promise<CachedRemote> {
   const existing = libraryRemoteInflight.get(cacheKey);
-  if (existing) return existing;
+  // Never reuse an in-flight fetch that started before the last write invalidation.
+  if (existing && existing.generation === libraryRemoteGeneration) return existing.promise;
 
+  const generation = libraryRemoteGeneration;
   const pending = (async (): Promise<CachedRemote> => {
     const shelves = await supabaseStoryRepository.listBookshelves(viewer);
     const entries = await Promise.all(shelves.map(async (shelf) => [
@@ -53,18 +68,26 @@ async function loadLibraryRemote(
       stories,
       fetchedAt: Date.now(),
     };
-    libraryRemoteByKey.set(cacheKey, snapshot);
+    if (generation === libraryRemoteGeneration) {
+      libraryRemoteByKey.set(cacheKey, snapshot);
+    }
     return snapshot;
   })();
 
-  libraryRemoteInflight.set(cacheKey, pending);
+  libraryRemoteInflight.set(cacheKey, { generation, promise: pending });
   try {
     return await pending;
   } finally {
-    if (libraryRemoteInflight.get(cacheKey) === pending) {
+    const current = libraryRemoteInflight.get(cacheKey);
+    if (current?.promise === pending) {
       libraryRemoteInflight.delete(cacheKey);
     }
   }
+}
+
+function afterLibraryWrite(reload: () => void): void {
+  invalidateLibraryRemoteCache();
+  reload();
 }
 
 /** Local drafts keep their recovery contract; hosted reads await RLS responses. */
@@ -122,20 +145,23 @@ export function useAppStories(storyId?: string) {
 
   const current = remote?.key === key ? remote : undefined;
   const repository = useMemo(() => remoteStorySnapshot(viewerId ?? '', current?.shelves ?? [], current?.stories ?? new Map(), {
-    updateStoryTitle: async (...args) => { await supabaseStoryRepository.updateStoryTitle(...args); reload(); },
+    updateStoryTitle: async (...args) => {
+      await supabaseStoryRepository.updateStoryTitle(...args);
+      afterLibraryWrite(reload);
+    },
     updateStoryNote,
     deleteStory: async (storyId, currentViewer, bookshelfId, creator) => {
       await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId, creator);
-      reload();
+      afterLibraryWrite(reload);
     },
     restoreStory: async (storyId, currentViewer, bookshelfId) => {
       await supabaseStoryRepository.restoreStory(storyId, currentViewer, bookshelfId);
-      reload();
+      afterLibraryWrite(reload);
     },
     listDeletedStories: (currentViewer) => supabaseStoryRepository.listDeletedStories(currentViewer),
     restoreDeletedStory: async (storyId, currentViewer) => {
       await supabaseStoryRepository.restoreDeletedStory(storyId, currentViewer);
-      reload();
+      afterLibraryWrite(reload);
     },
   }), [viewerId, current, reload]);
 

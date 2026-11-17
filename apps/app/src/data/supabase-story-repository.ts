@@ -23,6 +23,18 @@ type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key
 const MUX_STATUS_POLL_INTERVAL_MS = 2000;
 const MUX_STATUS_POLL_TIMEOUT_MS = 3 * 60 * 1000;
 
+/** Permanent mux-upload-status failures (auth/client/config) — do not keep polling. */
+export function isPermanentMuxStatusInvokeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const context = 'context' in error ? (error as { context: unknown }).context : undefined;
+  if (!(context instanceof Response)) return false;
+  const status = context.status;
+  if (!Number.isFinite(status)) return false;
+  // 4xx and 501 are permanent; other 5xx (502/503/504) stay transient.
+  if (status === 501) return true;
+  return status >= 400 && status < 500;
+}
+
 async function readerProfileMap(client: Awaited<ReturnType<typeof getSupabaseClient>>, rows: SupabaseStoryRecord[]) {
   const userIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => !!id))];
   if (!userIds.length) return new Map<string, SupabaseReaderProfile>();
@@ -58,9 +70,12 @@ async function waitForMuxPublication(
     let terminalFailure = false;
     try {
       const { data, error } = await client.functions.invoke('mux-upload-status', { body: { storyId } });
-      if (!error && data?.status === 'errored') {
+      if (error) {
+        // Auth/client/config failures never become ready by waiting; network/5xx stay transient.
+        if (isPermanentMuxStatusInvokeError(error)) terminalFailure = true;
+      } else if (data?.status === 'errored') {
         terminalFailure = true;
-      } else if (!error && data?.status === 'ready') {
+      } else if (data?.status === 'ready') {
         if (data.storyId !== storyId || !Array.isArray(data.linkedBookshelfIds) || !data.linkedBookshelfIds.length ||
           data.linkedBookshelfIds.some((id: unknown) => typeof id !== 'string' || !requestedBookshelfIds.includes(id)) ||
           new Set(data.linkedBookshelfIds).size !== data.linkedBookshelfIds.length) {
@@ -69,9 +84,11 @@ async function waitForMuxPublication(
           return { storyId, linkedBookshelfIds: data.linkedBookshelfIds as string[] };
         }
       }
-      // waiting/processing, invoke errors, and missing/malformed payloads are transient until the deadline.
-    } catch {
-      // Unexpected invoke failures stay transient; do not log URLs, tokens, or PII.
+      // waiting/processing, transient invoke errors, and missing/malformed payloads poll until the deadline.
+    } catch (cause) {
+      // Permanent errors thrown while reading the Response still fail fast; other throws stay transient.
+      if (isPermanentMuxStatusInvokeError(cause)) terminalFailure = true;
+      // Do not log URLs, tokens, or PII.
     }
     if (terminalFailure) throw new Error(userError);
     await new Promise((resolve) => setTimeout(resolve, MUX_STATUS_POLL_INTERVAL_MS));

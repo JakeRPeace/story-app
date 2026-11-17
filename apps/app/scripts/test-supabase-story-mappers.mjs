@@ -249,7 +249,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   assert.equal(mapStoryLinkRecord({ stories: [personal] }).id, 'story-personal-a');
   assert.equal(mapStoryLinkRecord({ stories: null }), undefined);
 
-  const { supabaseStoryRepository } = await import(pathToFileURL(join(directory, 'supabase-story-repository.mjs')));
+  const { supabaseStoryRepository, isPermanentMuxStatusInvokeError } = await import(pathToFileURL(join(directory, 'supabase-story-repository.mjs')));
   const { setClient } = await import(pathToFileURL(join(directory, 'supabase-client.mjs')));
   const reader = { id: 'reader-a', role: 'reader' };
   const storyTarget = { id: 'story-a', readerId: reader.id };
@@ -684,6 +684,130 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
     'errored mux status fails with the same user-facing copy',
   );
   assert.equal(erroredStatusAttempts, 1, 'errored status fails immediately without treating as success');
+
+  let authStatusAttempts = 0;
+  setClient({
+    auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
+    from() {
+      return {
+        select() { return this; }, eq() { return this; },
+        async in() { return { data: [], error: null }; },
+        async maybeSingle() { return { data: null, error: null }; },
+      };
+    },
+    async rpc(name) {
+      assert.equal(name, 'begin_story_upload');
+      return { data: muxStory.id, error: null };
+    },
+    functions: { async invoke(name) {
+      assert.equal(name, 'mux-upload-status');
+      authStatusAttempts += 1;
+      return {
+        data: null,
+        error: { name: 'FunctionsHttpError', context: new Response(JSON.stringify({ error: 'Sign-in required' }), { status: 401 }) },
+      };
+    } },
+  });
+  await assert.rejects(
+    supabaseStoryRepository.publishStory({ ...muxPollUpload, submissionId: 'mux-synthetic-auth' }),
+    /^Error: Your Story is still here\. Please try again\.$/,
+    'auth mux-upload-status failures fail fast with the same user-facing copy',
+  );
+  assert.equal(authStatusAttempts, 1, '401 auth errors do not keep polling');
+
+  let badRequestAttempts = 0;
+  setClient({
+    auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
+    from() {
+      return {
+        select() { return this; }, eq() { return this; },
+        async in() { return { data: [], error: null }; },
+        async maybeSingle() { return { data: null, error: null }; },
+      };
+    },
+    async rpc(name) {
+      assert.equal(name, 'begin_story_upload');
+      return { data: muxStory.id, error: null };
+    },
+    functions: { async invoke(name) {
+      assert.equal(name, 'mux-upload-status');
+      badRequestAttempts += 1;
+      return {
+        data: null,
+        error: { name: 'FunctionsHttpError', context: new Response(JSON.stringify({ error: 'Upload unavailable' }), { status: 400 }) },
+      };
+    } },
+  });
+  await assert.rejects(
+    supabaseStoryRepository.publishStory({ ...muxPollUpload, submissionId: 'mux-synthetic-400' }),
+    /^Error: Your Story is still here\. Please try again\.$/,
+    'permanent 4xx mux-upload-status failures fail fast',
+  );
+  assert.equal(badRequestAttempts, 1, '400 client errors do not keep polling');
+
+  let gatewayAttempts = 0;
+  const realDateNowFor502 = Date.now;
+  const realSetTimeoutFor502 = globalThis.setTimeout;
+  let fakeNowFor502 = realDateNowFor502();
+  Date.now = () => fakeNowFor502;
+  globalThis.setTimeout = (fn, ms = 0) => {
+    fakeNowFor502 += Number(ms) || 0;
+    return realSetTimeoutFor502(fn, 0);
+  };
+  try {
+    setClient({
+      auth: { async getUser() { return { data: { user: { id: reader.id } }, error: null }; } },
+      from() {
+        return {
+          select() { return this; }, eq() { return this; },
+          async in() { return { data: [], error: null }; },
+          async maybeSingle() { return { data: null, error: null }; },
+        };
+      },
+      async rpc(name) {
+        assert.equal(name, 'begin_story_upload');
+        return { data: muxStory.id, error: null };
+      },
+      functions: { async invoke(name) {
+        assert.equal(name, 'mux-upload-status');
+        gatewayAttempts += 1;
+        if (gatewayAttempts === 1) {
+          return {
+            data: null,
+            error: { name: 'FunctionsHttpError', context: new Response(JSON.stringify({ error: 'Upload status is unavailable' }), { status: 502 }) },
+          };
+        }
+        return { data: {
+          status: 'ready', storyId: muxStory.id, linkedBookshelfIds: ['test-shelf-b', 'test-shelf-c'],
+        }, error: null };
+      } },
+    });
+    assert.deepEqual(await supabaseStoryRepository.publishStory({
+      ...muxPollUpload, submissionId: 'mux-synthetic-502',
+    }), {
+      storyId: muxStory.id, linkedBookshelfIds: ['test-shelf-b', 'test-shelf-c'],
+    }, '502 mux-upload-status failures remain transient and can reach ready');
+    assert.equal(gatewayAttempts, 2, '502 retries once then succeeds');
+  } finally {
+    Date.now = realDateNowFor502;
+    globalThis.setTimeout = realSetTimeoutFor502;
+  }
+
+  assert.equal(isPermanentMuxStatusInvokeError({
+    context: new Response('{}', { status: 401 }),
+  }), true, '401 is permanent');
+  assert.equal(isPermanentMuxStatusInvokeError({
+    context: new Response('{}', { status: 403 }),
+  }), true, '403 is permanent');
+  assert.equal(isPermanentMuxStatusInvokeError({
+    context: new Response('{}', { status: 501 }),
+  }), true, '501 is permanent');
+  assert.equal(isPermanentMuxStatusInvokeError({
+    context: new Response('{}', { status: 502 }),
+  }), false, '502 stays transient');
+  assert.equal(isPermanentMuxStatusInvokeError({
+    name: 'FunctionsFetchError', message: 'Synthetic network blip',
+  }), false, 'fetch errors stay transient');
 
   const realDateNow = Date.now;
   const realSetTimeout = globalThis.setTimeout;
