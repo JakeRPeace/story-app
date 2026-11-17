@@ -120,6 +120,7 @@ export const storyMediaPath = () => '';
     let slotIndex = 0;
     let refIndex = 0;
     let effects = [];
+    let focusEffects = [];
     const routes = [];
     const removalConfirmations = [];
     const react = {
@@ -234,7 +235,8 @@ export const storyMediaPath = () => '';
       if (request === 'expo-router') return {
         Link: 'Link', router: { replace: value => routes.push(value) },
         useLocalSearchParams: () => ({ id: summary.id, bookshelfId: shelf.id }),
-        useFocusEffect: callback => effects.push(callback),
+        // Keep focus callbacks separate from useEffect (e.g. repository-ref sync) so harness loads stay targeted.
+        useFocusEffect: callback => focusEffects.push(callback),
       };
       if (request === '@react-native-async-storage/async-storage') return {};
       if (request === '@/components/bookshelf/story-card') return { ReaderAvatar: 'ReaderAvatar' };
@@ -292,8 +294,12 @@ export const storyMediaPath = () => '';
       let librarySlots = [];
       const renderStory = () => { activeSlots = storySlots; slotIndex = 0; return resolve(storyModule.exports.default()); };
       const renderLibrary = () => {
-        activeSlots = librarySlots; slotIndex = 0; refIndex = 0; activeRefs = []; effects = [];
+        activeSlots = librarySlots; slotIndex = 0; refIndex = 0; activeRefs = []; effects = []; focusEffects = [];
         return resolve(libraryModule.exports.LibraryScreen());
+      };
+      const runLibraryFocus = () => {
+        assert.equal(focusEffects.length, 1, 'Library registers one useFocusEffect for Recently Deleted');
+        focusEffects[0]();
       };
       const tick = () => new Promise(resolve => setImmediate(resolve));
       const hashId = id => {
@@ -363,13 +369,12 @@ export const storyMediaPath = () => '';
           nodes = walk(renderStory());
           assert.ok(nodes.some(node => node.props?.children === 'We couldn’t find this Story.'), `${mode}: hidden Story no longer renders in player`);
 
-          activeSlots = []; activeRefs = []; effects = [];
+          activeSlots = []; activeRefs = []; effects = []; focusEffects = [];
           librarySlots = [];
           nodes = walk(renderLibrary());
           assert.ok(nodes.some(node => node.props?.children === 'Recently Deleted'), `${mode}: first load shows the section heading`);
           assert.ok(findPressable(nodes, 'library-recently-deleted-loading'), `${mode}: first load shows loading before the focus request`);
-          const [loadRecentlyDeleted] = effects;
-          loadRecentlyDeleted();
+          runLibraryFocus();
           await tick();
           nodes = walk(renderLibrary());
           assert.ok(nodes.some(node => node.props?.children === 'Recently Deleted'));
@@ -387,9 +392,8 @@ export const storyMediaPath = () => '';
 
           activeRepository.simulateRestoreConflict();
           nodes = walk(renderLibrary());
-          const [refreshConflictList] = effects;
           const callsBeforeConflictRefresh = activeRepository.deletedListCalls;
-          refreshConflictList();
+          runLibraryFocus();
           await tick();
           nodes = walk(renderLibrary());
           const staleRestore = findPressable(nodes, `library-recently-deleted-restore-${summary.id}`);
@@ -484,9 +488,9 @@ export const storyMediaPath = () => '';
         activeViewer = { id: 'creator-parent', role: 'parent', displayName: 'Juniper Test' };
         activeStory = summary;
         activeRepository = makeRepository({ listFailureCount: 1 });
-        librarySlots = []; activeRefs = []; effects = [];
+        librarySlots = []; activeRefs = []; effects = []; focusEffects = [];
         nodes = walk(renderLibrary());
-        effects[0]();
+        runLibraryFocus();
         await tick();
         nodes = walk(renderLibrary());
         assert.ok(nodes.some(node => node.props?.children === 'We couldn’t load Recently Deleted Stories.'));
@@ -500,18 +504,18 @@ export const storyMediaPath = () => '';
 
         activeRepository = makeRepository();
         activeRepository.simulateDeletedStories(['restore-unavailable']);
-        librarySlots = []; activeRefs = []; effects = [];
+        librarySlots = []; activeRefs = []; effects = []; focusEffects = [];
         nodes = walk(renderLibrary());
-        effects[0](); await tick(); nodes = walk(renderLibrary());
+        runLibraryFocus(); await tick(); nodes = walk(renderLibrary());
         activeRepository.simulateRestoreFailure('Story unavailable', true);
         findPressable(nodes, 'library-recently-deleted-restore-restore-unavailable').props.onPress();
         await tick(); nodes = walk(renderLibrary());
         assert.ok(nodes.some(node => node.props?.children === 'This Story was already restored, or is no longer available.'));
 
         activeRepository.simulateDeletedStories(['restore-storage-error']);
-        librarySlots = []; activeRefs = []; effects = [];
+        librarySlots = []; activeRefs = []; effects = []; focusEffects = [];
         nodes = walk(renderLibrary());
-        effects[0](); await tick(); nodes = walk(renderLibrary());
+        runLibraryFocus(); await tick(); nodes = walk(renderLibrary());
         activeRepository.simulateRestoreFailure('Synthetic filesystem failure');
         findPressable(nodes, 'library-recently-deleted-restore-restore-storage-error').props.onPress();
         await tick(); nodes = walk(renderLibrary());
@@ -520,9 +524,9 @@ export const storyMediaPath = () => '';
           `${mode}: raw local storage errors are never shown`);
 
         activeRepository.simulateDeletedStories(['collision/a', 'collision?a']);
-        librarySlots = []; activeRefs = []; effects = [];
+        librarySlots = []; activeRefs = []; effects = []; focusEffects = [];
         nodes = walk(renderLibrary());
-        effects[0](); await tick(); nodes = walk(renderLibrary());
+        runLibraryFocus(); await tick(); nodes = walk(renderLibrary());
         const collisionIds = ['collision/a', 'collision?a'].map(id =>
           `library-recently-deleted-restore-collision-a-${hashId(id)}`);
         for (const id of collisionIds) assert.ok(findPressable(nodes, id), `${mode}: collision testID has a stable hash suffix`);
