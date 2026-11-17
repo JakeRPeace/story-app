@@ -111,6 +111,7 @@ try {
       if (request === '@react-native-async-storage/async-storage') return {};
       if (request === '@/lib/haptics') return { hapticLightImpact() {}, hapticSuccess() {} };
       if (request === '@/components/confirm') return { confirmDiscard() {}, confirmDismissPendingCheck() {}, confirmStartFresh() {} };
+      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
       if (request === '@/components/bookshelf/bookshelf-header') return { BookshelfHeader: 'BookshelfHeader' };
       if (request === '@/components/bookshelf/empty-bookshelf') return { EmptyBookshelf: 'EmptyBookshelf' };
       if (request === '@/components/bookshelf/recovered-recording-card') return { RecoveredRecordingCard: 'RecoveredRecordingCard' };

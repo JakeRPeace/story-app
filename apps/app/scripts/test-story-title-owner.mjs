@@ -239,6 +239,7 @@ export const storyMediaPath = () => '';
         useFocusEffect: callback => focusEffects.push(callback),
       };
       if (request === '@react-native-async-storage/async-storage') return {};
+      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
       if (request === '@/components/bookshelf/story-card') return { ReaderAvatar: 'ReaderAvatar' };
       if (request === '@/components/bookshelf/story-date') return { StoryDate: 'StoryDate' };
       if (request === '@/components/player/player-buttons') return { PlayerButton, PlayerLinkButton };
