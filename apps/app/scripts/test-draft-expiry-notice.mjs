@@ -16,6 +16,7 @@ try {
   const {
     daysLeft,
     draftExpiryDays,
+    draftHasTake,
     DRAFT_EXPIRY_COPY,
     draftNotice,
     shouldShowDraftExpiryRow,
@@ -27,10 +28,12 @@ try {
   const hourMs = 60 * 60 * 1000;
   const baseNow = Date.parse('2026-10-15T12:00:00.000Z');
   const created = (elapsedHours) => new Date(baseNow - elapsedHours * hourMs).toISOString();
+  const takeMedia = { kind: 'sample', sampleKey: 'sample-recording' };
   const ordinaryDraft = (elapsedHours, extra = {}) => ({
     id: 'local-draft-a',
     state: 'draft',
     createdAt: created(elapsedHours),
+    media: takeMedia,
     ...extra,
   });
 
@@ -51,7 +54,24 @@ try {
   assert.equal(DRAFT_EXPIRY_COPY.banner(1), 'This draft will be deleted tomorrow. Finish your Story to keep it.');
   assert.equal(DRAFT_EXPIRY_COPY.row(3), 'Deleted in 3 days');
   assert.equal(DRAFT_EXPIRY_COPY.row(1), 'Deleted tomorrow');
-  const expiryDraft = (elapsedHours) => ({ id: 'local-draft-a', state: 'draft', createdAt: created(elapsedHours) });
+  assert.equal(draftHasTake({ media: takeMedia }), true);
+  assert.equal(draftHasTake({ media: null }), false);
+  assert.equal(draftHasTake({}), false);
+  const emptySelectionDraft = (elapsedHours) => ({
+    id: 'local-draft-empty',
+    state: 'draft',
+    createdAt: created(elapsedHours),
+    storySelection: { type: 'personal' },
+  });
+  assert.equal(draftExpiryDays(emptySelectionDraft(264), baseNow), undefined, 'no-take drafts skip expiry days');
+  assert.equal(draftNotice(emptySelectionDraft(264), baseNow, ownerOptions), null, 'no-take drafts skip expiry banner');
+  assert.equal(draftNotice(emptySelectionDraft(168), baseNow, ownerOptions), null, 'no-take drafts skip day-7 reminder');
+  const expiryDraft = (elapsedHours) => ({
+    id: 'local-draft-a',
+    state: 'draft',
+    createdAt: created(elapsedHours),
+    media: takeMedia,
+  });
   for (const [elapsedHours, expected] of [[263, undefined], [264, 3], [288, 2], [312, 1], [336, undefined]]) {
     assert.equal(draftExpiryDays(expiryDraft(elapsedHours), baseNow), expected, `row expiry at ${elapsedHours / 24} days`);
     const notice = draftNotice(expiryDraft(elapsedHours), baseNow, ownerOptions);

@@ -6,6 +6,23 @@ export type StoryMedia =
   | { kind: 'sample'; sampleKey: string }
   | null;
 
+/** Curated or manual Book choice kept with the draft until publish metadata lands. */
+export type DraftBookSelection = {
+  title: string;
+  author?: string;
+  coverUrl?: string;
+  source: 'curated' | 'manual';
+  /** Curated fixture Book id when source is curated. */
+  bookId?: string;
+};
+
+/** Book Reading / Personal Story choice made before recording. */
+export type DraftStorySelection = {
+  type: 'book-reading' | 'personal';
+  book?: DraftBookSelection;
+  prompt?: string;
+};
+
 export type ManifestRecord = {
   id: string;
   readerId: string;
@@ -30,6 +47,11 @@ export type ManifestRecord = {
   note?: string;
   /** Optional Reader-supplied display title. */
   title?: string;
+  /**
+   * Book/Personal Story selection for this draft. Survives leave, reopen, and
+   * primary-manifest recovery; stripped from recovery backups like titles/notes.
+   */
+  storySelection?: DraftStorySelection;
   /** The last saved take stays available while a replacement draft is reviewed. */
   previousMedia?: Exclude<StoryMedia, null>;
   previousDurationMs?: number;
@@ -45,6 +67,9 @@ export type ManifestRecord = {
 export const MANIFEST_VERSION = 3;
 export const STORY_NOTE_MAX_LENGTH = 280;
 export const STORY_TITLE_MAX_LENGTH = 60;
+export const DRAFT_BOOK_TITLE_MAX_LENGTH = 200;
+export const DRAFT_BOOK_AUTHOR_MAX_LENGTH = 120;
+export const DRAFT_PROMPT_MAX_LENGTH = 200;
 export const RECENT_DRAFT_GUARD_MS = 10 * 60 * 1000;
 
 /** Optional family content must never make an otherwise readable Story fail to load. */
@@ -73,26 +98,99 @@ export function normalizeStoryTitleInput(value: string): string {
     .replace(/[\u0000-\u0008\u000e-\u001f\u007f-\u0084\u0086-\u009f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/g, '');
 }
 
+function sanitizeDraftText(value: unknown, maxLength: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const clean = normalizeStoryTitleInput(value)
+    .replace(/\s+/g, ' ')
+    .trim();
+  return Array.from(clean).slice(0, maxLength).join('').trimEnd() || undefined;
+}
+
+function sanitizeDraftBookSelection(value: unknown): DraftBookSelection | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const book = value as Record<string, unknown>;
+  const title = sanitizeDraftText(book.title, DRAFT_BOOK_TITLE_MAX_LENGTH);
+  if (!title) return undefined;
+  const source = book.source === 'curated' || book.source === 'manual' ? book.source : undefined;
+  if (!source) return undefined;
+  const author = sanitizeDraftText(book.author, DRAFT_BOOK_AUTHOR_MAX_LENGTH);
+  const coverUrl = typeof book.coverUrl === 'string' && /^https?:\/\//i.test(book.coverUrl.trim())
+    ? book.coverUrl.trim()
+    : undefined;
+  const bookId = typeof book.bookId === 'string' && book.bookId.trim()
+    ? book.bookId.trim()
+    : undefined;
+  return {
+    title,
+    source,
+    ...(author ? { author } : {}),
+    ...(coverUrl ? { coverUrl } : {}),
+    ...(bookId ? { bookId } : {}),
+  };
+}
+
+/** Normalize a draft Book/Personal Story choice; invalid shapes are dropped. */
+export function sanitizeDraftStorySelection(value: unknown): DraftStorySelection | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const selection = value as Record<string, unknown>;
+  const type = selection.type === 'book-reading' || selection.type === 'personal' ? selection.type : undefined;
+  if (!type) return undefined;
+  if (type === 'book-reading') {
+    const book = sanitizeDraftBookSelection(selection.book);
+    if (!book) return undefined;
+    return { type, book };
+  }
+  const prompt = sanitizeDraftText(selection.prompt, DRAFT_PROMPT_MAX_LENGTH);
+  return { type, ...(prompt ? { prompt } : {}) };
+}
+
+export function draftStorySelectionEqual(
+  left: DraftStorySelection | undefined,
+  right: DraftStorySelection | undefined,
+): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function sanitizeRecordNote(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
-  if (!validManifestRecord({ ...record, selectedBookshelfIds: undefined, reservedBookshelfId: undefined })) return value;
+  if (!validManifestRecord({
+    ...record,
+    selectedBookshelfIds: undefined,
+    reservedBookshelfId: undefined,
+    storySelection: undefined,
+  })) return value;
   const sanitizedNote = sanitizeStoryNote(record.note);
   const sanitizedTitle = sanitizeStoryTitle(record.title);
+  const sanitizedSelection = Object.hasOwn(record, 'storySelection')
+    ? sanitizeDraftStorySelection(record.storySelection)
+    : undefined;
+  const hadSelection = Object.hasOwn(record, 'storySelection');
   const sanitizedBookshelfIds = Array.isArray(record.selectedBookshelfIds)
     ? [...new Set(record.selectedBookshelfIds.filter((id): id is string => typeof id === 'string'))]
     : undefined;
   const sanitizedReservedBookshelfId = typeof record.reservedBookshelfId === 'string' && record.reservedBookshelfId
     ? record.reservedBookshelfId
     : undefined;
+  const selectionUnchanged = !hadSelection
+    || draftStorySelectionEqual(sanitizedSelection, record.storySelection as DraftStorySelection | undefined);
   if (sanitizedNote === record.note && sanitizedTitle === record.title
+    && selectionUnchanged
     && JSON.stringify(sanitizedBookshelfIds) === JSON.stringify(record.selectedBookshelfIds)
     && sanitizedReservedBookshelfId === record.reservedBookshelfId) return value;
-  const { note: _note, title: _title, selectedBookshelfIds: _selected, reservedBookshelfId: _reserved, ...rest } = record;
+  const {
+    note: _note,
+    title: _title,
+    storySelection: _selection,
+    selectedBookshelfIds: _selected,
+    reservedBookshelfId: _reserved,
+    ...rest
+  } = record;
   return {
     ...rest,
     ...(sanitizedNote ? { note: sanitizedNote } : {}),
     ...(sanitizedTitle ? { title: sanitizedTitle } : {}),
+    ...(sanitizedSelection ? { storySelection: sanitizedSelection } : {}),
     ...(sanitizedBookshelfIds ? { selectedBookshelfIds: sanitizedBookshelfIds } : {}),
     ...(sanitizedReservedBookshelfId ? { reservedBookshelfId: sanitizedReservedBookshelfId } : {}),
   };
@@ -227,8 +325,9 @@ export function validateStringListJson(json: string): void {
 
 function withoutRecordStoryContent(record: unknown): unknown {
   if (!record || typeof record !== 'object' || Array.isArray(record) ||
-    (!Object.hasOwn(record, 'note') && !Object.hasOwn(record, 'title'))) return record;
-  const { note: _note, title: _title, ...rest } = record as Record<string, unknown>;
+    (!Object.hasOwn(record, 'note') && !Object.hasOwn(record, 'title')
+      && !Object.hasOwn(record, 'storySelection'))) return record;
+  const { note: _note, title: _title, storySelection: _selection, ...rest } = record as Record<string, unknown>;
   return rest;
 }
 
@@ -278,6 +377,8 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     (record.bookshelfIds === undefined || (Array.isArray(record.bookshelfIds) && record.bookshelfIds.every((id) => typeof id === 'string'))) &&
     (record.selectedBookshelfIds === undefined || (Array.isArray(record.selectedBookshelfIds) && record.selectedBookshelfIds.every((id) => typeof id === 'string'))) &&
     (record.reservedBookshelfId === undefined || typeof record.reservedBookshelfId === 'string') &&
+    (record.storySelection === undefined
+      || (typeof record.storySelection === 'object' && !Array.isArray(record.storySelection))) &&
     ['draft', 'finished'].includes(record.state) &&
     (record.recovered === undefined || typeof record.recovered === 'boolean') &&
     (record.recoveryIncomplete === undefined || typeof record.recoveryIncomplete === 'boolean') &&

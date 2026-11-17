@@ -61,6 +61,7 @@ export const checkProtection = async () => ({}), cleanupManifest = async () => [
 export const loadManifest = async () => ({ records: [] }), persistManifest = async () => {};
 export const recoverMissingMedia = async (_, records) => records;
 export const repairPendingStoryRemovals = async () => ({}), sanitizeStoryNote = value => value, sanitizeStoryTitle = value => value;
+export const sanitizeDraftStorySelection = value => value, draftStorySelectionEqual = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 export const validManifestRecord = () => true, restoreFromNewestBackup = async () => ({}), startFresh = async () => {};
 export const DRAFT_RETENTION_DAYS = 14;
 export class NeedsCheckError extends Error {}

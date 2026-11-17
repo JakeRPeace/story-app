@@ -184,6 +184,7 @@ export const createDraft = (...args) => ui.repo.createDraft(...args);
 export const saveDraftClip = (...args) => ui.repo.saveDraftClip(...args);
 export const saveDraftTitle = (...args) => ui.repo.saveDraftTitle(...args);
 export const saveDraftBookshelfSelection = (...args) => ui.repo.saveDraftBookshelfSelection(...args);
+export const saveDraftStorySelection = (...args) => ui.repo.saveDraftStorySelection(...args);
 export const finishDraft = (...args) => ui.repo.finishDraft(...args);
 export const submitDraft = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await ui.repo.finishDraft(...args) });
 export const discardDraft = (...args) => ui.repo.discardDraft(...args);

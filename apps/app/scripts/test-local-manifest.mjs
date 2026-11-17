@@ -2413,14 +2413,21 @@ const AsyncStorage = {
   async setItem(key, value) { reminderValues.set(key, value); },
 };
 export default AsyncStorage;
-export const uiState = { snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [], recordingSelection: undefined, hookIndex: 0 };
+export const uiState = {
+  snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [],
+  recordingSelection: undefined, editingSelection: false, hookIndex: 0,
+};
 export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
 export const jsxs = jsx, Fragment = 'Fragment';
 export const useState = value => {
   const index = uiState.hookIndex++;
-  return index === 3
-    ? [uiState.recordingSelection, next => { uiState.recordingSelection = next; }]
-    : [value, () => {}];
+  if (index === 3) {
+    return [uiState.recordingSelection, next => { uiState.recordingSelection = next; }];
+  }
+  if (index === 4) {
+    return [uiState.editingSelection, next => { uiState.editingSelection = next; }];
+  }
+  return [value, () => {}];
 }, useRef = value => ({ current: value });
 export const useMemo = factory => factory();
 export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
@@ -2485,8 +2492,9 @@ export const DRAFT_EXPIRY_COPY = {
   row: days => days === 1 ? 'Deleted tomorrow' : 'Deleted in ' + days + ' days',
 };
 export const shouldShowDraftExpiryRow = (days, notice) => days !== undefined && notice?.kind !== 'expiry';
+export const draftHasTake = (draft) => !!draft.media && typeof draft.media === 'object';
 export const draftExpiryDays = (draft, now) => {
-  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt) return undefined;
+  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt || !draftHasTake(draft)) return undefined;
   const elapsedMs = (now instanceof Date ? now.getTime() : now) - Date.parse(draft.createdAt);
   if (!Number.isFinite(elapsedMs) || elapsedMs < 11 * 24 * 60 * 60 * 1000 || elapsedMs >= 14 * 24 * 60 * 60 * 1000) return undefined;
   const remainingDays = Math.ceil((14 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000));
@@ -2510,6 +2518,7 @@ export const createDraft = (...args) => uiState.repo.createDraft(...args);
 export const saveDraftClip = (...args) => uiState.repo.saveDraftClip(...args);
 export const saveDraftTitle = (...args) => uiState.repo.saveDraftTitle(...args);
 export const saveDraftBookshelfSelection = (...args) => uiState.repo.saveDraftBookshelfSelection(...args);
+export const saveDraftStorySelection = (...args) => uiState.repo.saveDraftStorySelection(...args);
 export const finishDraft = (...args) => uiState.repo.finishDraft(...args);
 export const submitDraft = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await uiState.repo.finishDraft(...args) });
 export const discardDraft = (...args) => uiState.repo.discardDraft(...args);
@@ -2556,6 +2565,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     const Bookshelf = () => BookshelfComponent({ bookshelfId: uiState.bookshelfId || valid.bookshelfId });
     const { default: Record } = await compileScreen('app/record.tsx', `ui-record-${platform}.mjs`, platform);
     uiState.recordingSelection = undefined;
+    uiState.editingSelection = false;
     const renderRecord = () => {
       uiState.hookIndex = 0;
       return Record();
@@ -2573,6 +2583,7 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
       const selection = nodes(selectionScreen).find(node => node.type === 'StorySelection');
       assert.ok(selection, 'web shows story setup before recording');
       selection.props.onContinue({ type: 'personal' });
+      await settle();
       const webScreen = renderRecord();
       const webNodes = nodes(webScreen);
       const phoneOnlyMessageIndex = webNodes.findIndex(node => node.props?.children === 'Recording works in the phone app.');
@@ -2672,15 +2683,27 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     ];
     uiState.os = 'ios';
     uiState.recordingSelection = undefined;
+    uiState.editingSelection = false;
     const storySetup = renderRecord();
     const selection = nodes(storySetup).find(node => node.type === 'StorySelection');
     assert.ok(selection, 'Reader chooses Story details before recording');
     selection.props.onContinue({ type: 'personal' });
+    await settle();
     let picker = renderRecord();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);
     const generalCamera = nodes(picker).find(node => node.type === 'CameraRecorder');
     assert.ok(generalCamera);
     assert.deepEqual(generalCamera.props.initialBookshelfIds, []);
+    const changeSelection = button(picker, 'change-story-selection');
+    assert.ok(changeSelection, 'empty drafts keep Change available before a take');
+    changeSelection.props.onPress();
+    picker = renderRecord();
+    assert.ok(nodes(picker).find(node => node.type === 'StorySelection'), 'Change returns to the type picker with no take');
+    nodes(picker).find(node => node.type === 'StorySelection').props.onContinue({ type: 'personal', prompt: 'A story about when you were little' });
+    await settle();
+    picker = renderRecord();
+    assert.ok(nodes(picker).find(node => node.type === 'CameraRecorder'), 'continuing after Change returns to the camera');
+    assert.equal(button(picker, 'change-story-selection') !== undefined, true, 'Change remains available until a take is saved');
     uiState.bookshelfId = 'bookshelf-bitsy';
     picker = renderRecord();
     assert.equal(nodes(picker).some(node => node.props?.testID === 'bookshelf-picker'), false);

@@ -50,14 +50,14 @@ export async function submitRecoveredRecording(id: string, readerId: string): Pr
 }
 
 export {
-  createDraft, saveDraftClip, saveDraftTitle, saveDraftBookshelfSelection, finishDraft, discardDraft, discardDraftReplacement, deleteStory, restoreStory, updateStoryNote, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
+  createDraft, saveDraftClip, saveDraftTitle, saveDraftBookshelfSelection, saveDraftStorySelection, finishDraft, discardDraft, discardDraftReplacement, deleteStory, restoreStory, updateStoryNote, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles,
   repairProtection, assignRecoveredRecordingReader, keepRecoveredRecording,
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
   rememberPendingRecording, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck,
 } from './local-story-repository';
 export type { RecordingRepository } from './recording-repository';
-export type { PendingTake, RestoreResult } from './local-manifest-core';
-export { NeedsCheckError, normalizeStoryTitleInput, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from './local-manifest-core';
+export type { PendingTake, RestoreResult, DraftStorySelection, DraftBookSelection } from './local-manifest-core';
+export { NeedsCheckError, normalizeStoryTitleInput, sanitizeDraftStorySelection, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from './local-manifest-core';
 
 export const recordingRepository: RecordingRepository = { createDraft, saveDraftClip, saveDraftTitle, finishDraft: async (...args) => { await submitDraft(...args); }, discardDraft, getActiveDraft, getDraftPlaybackSource, listRecoveredRecordings, restoreOlderStories, startFreshKeepingFiles, repairProtection, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck, assignRecoveredRecordingReader, keepRecoveredRecording: async (...args) => { await submitRecoveredRecording(...args); } };
 export const useRecordingRepository = () => recordingRepository;

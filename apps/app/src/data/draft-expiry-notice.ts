@@ -16,13 +16,20 @@ export type DraftNoticeDraft = {
   createdAt: string;
   recovered?: boolean;
   restoredAt?: string;
+  /** Empty selection-only drafts must not show expiry or reminder copy. */
+  media?: unknown;
 };
 
 export type DraftNotice = { kind: 'expiry'; daysLeft: number } | { kind: 'reminder' };
 
+/** A take exists when media is a non-null object (file, segments, or sample). */
+export function draftHasTake(draft: Pick<DraftNoticeDraft, 'media'>): boolean {
+  return !!draft.media && typeof draft.media === 'object';
+}
+
 /** Expiry copy window shared by draft rows and the reminder banner. */
 export function draftExpiryDays(draft: DraftNoticeDraft, now: number | Date): number | undefined {
-  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt) return undefined;
+  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt || !draftHasTake(draft)) return undefined;
   const elapsedMs = timeValue(now) - Date.parse(draft.createdAt);
   if (!Number.isFinite(elapsedMs) || elapsedMs < 11 * DAY_MS || elapsedMs >= DRAFT_RETENTION_MS) return undefined;
   const remainingDays = daysLeft(draft.createdAt, now);
@@ -61,7 +68,8 @@ export function draftNotice(
   now: number | Date,
   options: DraftNoticeOptions,
 ): DraftNotice | null {
-  if (!options.viewerIsOwner || options.isParent || draft.recovered || draft.restoredAt || draft.state !== 'draft') {
+  if (!options.viewerIsOwner || options.isParent || draft.recovered || draft.restoredAt || draft.state !== 'draft'
+    || !draftHasTake(draft)) {
     return null;
   }
 
