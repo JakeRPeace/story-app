@@ -14,9 +14,10 @@ import { useFonts } from 'expo-font';
 import { DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, Text } from 'react-native';
+import { BackHandler, Platform } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
 import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
@@ -32,20 +33,6 @@ SplashScreen.preventAutoHideAsync();
 export const unstable_settings = {
   anchor: 'index',
 };
-
-function HeaderBackButton({ label, onPress }: { label: string; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Back to ${label}`}
-      testID="header-back-button"
-      hitSlop={4}
-      onPress={onPress}
-      style={({ pressed }) => [styles.headerBackTarget, pressed && styles.headerBackPressed]}>
-      <Text style={styles.headerBackLabel}>{`‹ ${label}`}</Text>
-    </Pressable>
-  );
-}
 
 function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, navigation }: {
   storyIdParam: unknown;
@@ -218,18 +205,3 @@ export default function RootLayout() {
     </ThemeProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  headerBackTarget: {
-    minWidth: 44,
-    minHeight: 44,
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  headerBackLabel: {
-    color: Palette.sageButton,
-    fontFamily: FontFamily.bodySemiBold,
-    fontSize: 14,
-  },
-  headerBackPressed: { opacity: 0.7 },
-});

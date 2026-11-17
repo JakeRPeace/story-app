@@ -1,14 +1,17 @@
 # Current state
 
-**Snapshot:** 2026-10-28, `origin/master` at `f6b214e7` (PR #76 merge). Status lines were refreshed for PRs #73–#76; the rest of this page was last fully reviewed at the PR #72 merge (2026-10-23).
+**Snapshot:** 2026-11-16, `origin/master` at `3893c36` (PR #81 merge). Status lines
+cover implementation through #81; hosted deployment and A-08 gates remain open.
 
 This describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
 
 Reader invitations (migration 0014, the `reader-invitations` Edge Function, and
 Readers management/acceptance UI) are on master from PR #71, merged 2026-10-23
-at `d7fc92c`. The invitation hardening (PR #75) merged on 2026-10-28 at
-`8f4c2e7`. Real recipients remain blocked until all five gates are met:
+at `d7fc92c`. The invitation hardening (PR #75, migration 0015) merged on
+2026-10-28 at `8f4c2e7`. Creator delete/restore and Recently Deleted (PR #79,
+migration 0016) and deletion-list title normalization (PR #81, migration 0017)
+are on master. Real recipients remain blocked until all five gates are met:
 (1) configure the server-side recipient allowlist; (2) deploy and verify the
 rate limits added in PR #75; (3) complete A-08 processor sign-off — the Resend
 entry is with Garnet; (4) schedule `purge_closed_reader_invitations`; and
@@ -19,8 +22,8 @@ or tests.
 
 ## Merged
 
-Merged PRs on master include #2–#7 and #17–#76 (#8–#16 are issues, not PRs).
-Recent implementation beyond the previous PR #63 snapshot:
+Merged PRs on master include #2–#7 and #17–#81 (#8–#16 are issues, not PRs).
+Recent implementation beyond the previous PR #76 snapshot:
 
 - **#51:** Your Library → Bookshelf → Story navigation, optional owner-edited
   titles, guided recording, and durable recording segments.
@@ -56,6 +59,16 @@ Recent implementation beyond the previous PR #63 snapshot:
   cleanup, one-hour pending-invitation storage, rate limits, and
   status-dependent resend errors. Real-recipient gates remain.
 - **#76:** record-process decision updates; docs only.
+- **#77:** Reader invitation follow-ups from #75 (no resend loop on
+  expired/declined, pending-invite expiry and sign-out race, drift-register UI).
+- **#78:** drift/decision documentation and config (Garnet).
+- **#79:** Recently Deleted UI and local soft delete/restore (Freya’s design),
+  migration 0016 creator delete/restore. Hosted application of 0016 and
+  `story-cleanup` scheduling remain unverified.
+- **#80:** Playwright web UI test harness and row mapping (Eiko).
+- **#81:** migration 0017 deletion-list title normalization, Playwright/e2e
+  coverage, CI artifact hardening, and product-copy alignment. Hosted
+  verification of 0016/0017 and Edge Functions remains open.
 - **#48, #52, #56–#58, #60:** related product decisions and planning updates.
 
 Earlier milestones:
@@ -79,17 +92,19 @@ not been verified from this worktree. The preview accepts only the bundled
 sample clip as a single MP4; camera recordings and segmented Stories stay on
 the device. PR #63 has merged Mux webhook finalization and signed playback into
 master, but the hosted project's migration and function state has not been
-verified. Migrations 0011–0014 are on master: 0011 Parent recording, 0012
-Parent setup, 0013 Mux finalization, and 0014 Reader invitations. A merge does
+verified. Migrations through 0017 are on master (0011 Parent recording, 0012
+Parent setup, 0013 Mux finalization, 0014 Reader invitations, 0015 invitation
+limits, 0016 creator delete/restore, 0017 deletion-list titles). A merge does
 not establish hosted rollout.
 
 ## Next work
 
 Next planned work (unblocking most first):
 
-1. Verify hosted migration history through 0014, run the SQL/RLS suites, deploy
-   the Mux functions, configure secrets, and complete a synthetic cross-session
-   upload/playback smoke check. See the
+1. Verify hosted migration history through 0017, run the SQL/RLS suites, deploy
+   the Mux and story-cleanup functions (apply/verify 0016 before deploying
+   `story-cleanup`; apply 0017 with the release), configure secrets, and
+   complete a synthetic cross-session upload/playback smoke check. See the
    [Supabase handoff](../../supabase/README.md).
 2. Complete physical-device recording/recovery/auth validation, compile and
    verify iOS backup exclusion, test interrupted media promotion, and measure
@@ -111,11 +126,12 @@ The Watercolor Garden direction was selected on 2026-10-15; see [decisions](deci
 ## Current limits and gates
 
 - The internal preview can use Supabase; production EAS configuration keeps the
-  hosted gate closed. All current test content is synthetic. Migrations 0011–0015
-  are on master; invitation hardening (0015) merged in PR #75.
+  hosted gate closed. All current test content is synthetic. Migrations through
+  0017 are on master; invitation hardening (0015) merged in PR #75; creator
+  delete/restore (0016) in PR #79; deletion-list titles (0017) in PR #81.
   Hosted migration history and function deployments have not been verified. A
   merged PR is not evidence of hosted rollout.
-- A local production build has no sign-in or sign-out (it always shows the signed-out state, e.g. “Sign in to see Your Library.”), because local mode is a local check only and real use will go through Supabase builds once the hosted gates in this section open; the dev-only test panel provides sign-in and sign-out in development builds (Cid, 2026-10-31, as Family Story lead; pending Jake's merge of Vivi's PR). Hosted sign-out, and a Supabase `SIGNED_OUT` event received from a sign-out started elsewhere, clear the pending invitation (best effort).
+- A local production build has no sign-in or sign-out (it always shows the signed-out state, e.g. “Sign in to see Your Library.”), because local mode is a local check only and real use will go through Supabase builds once the hosted gates in this section open; the __DEV__-only demo login panel provides fixture sign-in in development builds, while the synthetic preview uses Supabase magic-link. Hosted sign-out, and a Supabase `SIGNED_OUT` event received from a sign-out started elsewhere, clear the pending invitation (best effort).
 - Real cloud family media is blocked pending Freya's privacy sign-off, counsel review of the Jake-approved US-only A-08 defaults, processor terms, and retention/deletion confirmation.
 - Real iOS family recordings are blocked until the local backup-exclusion module and source-promotion handling are compiled and verified on a physical iPhone.
 - Ordinary unsent local drafts expire after 14 days from creation; the 3-day expiry warning and day-7 reminder (both decided by Jake, 2026-10-15) are implemented on the Bookshelf (PR #47). Restored and recovered drafts do not auto-expire. See the A-06 memo and PR #36 behavior notes in [progress](progress.md). The recorder requests 10 Mbps at 720p; its actual output bitrate still needs physical-device measurement.

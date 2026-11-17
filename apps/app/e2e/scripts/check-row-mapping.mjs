@@ -188,9 +188,7 @@ const requiredReasons = [
 ];
 const allTestsText = specFiles.map((file) => readFileSync(path.resolve(appRoot, 'e2e', file), 'utf8')).join('\n');
 for (const reason of requiredReasons) if (!allTestsText.includes(reason)) failures.push(`Required fixme text is missing: ${reason}`);
-if (!/annotation:\s*\{\s*type:\s*['"]app-bug['"]/.test(allTestsText) || !/\btest\.fail\(/.test(allTestsText)) {
-  failures.push('The known app-bug test.fail and app-bug annotation are missing.');
-}
+// A11Y-02's former native-stack 30×30 Back gap is closed by HeaderBackButton; do not require a lingering app-bug test.fail.
 
 if (failures.length) {
   console.error('ROW-MAPPING check failed:');

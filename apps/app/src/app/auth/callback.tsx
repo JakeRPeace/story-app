@@ -9,98 +9,25 @@ import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
-import { cleanCallbackUrl, clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, sendSignInLink as sendInvitationSignInLink, shouldClearPendingInvitation, subscribePendingInvitationEpoch, switchAccount as switchInvitationAccount } from '@/auth/pending-invitation';
+import {
+  authCallbackRemountState,
+  clearBookshelfRedirectTimer,
+  clearCodeFromUrl,
+  clearInvitationFragment,
+  clearPendingInvitationForResult,
+  clearStoredPendingInvitation,
+  firstParam,
+  fragmentFromUrl,
+  readInvitationErrorDetails,
+  scheduleBookshelfRedirect,
+  scheduleBrowserCallbackUrlCleanup,
+  type AuthCallbackStatus,
+} from '@/auth/auth-callback-helpers';
+import { clearPendingInvitation, clearPendingInvitationOnSignOut, declineFailureMapsToExpiredInvitation, getPendingInvitationEpoch, loadPendingInvitation, parseInvitationFragment, savePendingInvitation, sendSignInLink as sendInvitationSignInLink, subscribePendingInvitationEpoch, switchAccount as switchInvitationAccount } from '@/auth/pending-invitation';
 import { clearCapturedWebInvitationToken, getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { invitationFlowMode, isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import * as Linking from 'expo-linking';
-
-type CallbackStatus = 'loading' | 'complete' | 'invitation-ready' | 'error' | 'accept-error' | 'expired-invitation' | 'declined-invitation' | 'invitation-confirm' | 'invite-signin' | 'signin-sent' | 'readers-unavailable';
-
-async function clearStoredPendingInvitation() {
-  try {
-    await clearPendingInvitation(getPendingInvitationStorage());
-  } catch {
-    // Keep a completed sign-out or invitation action successful if local cleanup is unavailable.
-  }
-}
-
-async function clearPendingInvitationForResult(result: unknown) {
-  if (shouldClearPendingInvitation(result)) await clearStoredPendingInvitation();
-}
-
-function firstParam(value: string | string[] | undefined): string | undefined {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function fragmentFromUrl(url: string | null): string | undefined {
-  if (!url) return undefined;
-  try {
-    return new URL(url).hash;
-  } catch {
-    return undefined;
-  }
-}
-
-function clearBrowserCodeParam() {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  window.history.replaceState(window.history.state, '', cleanCallbackUrl(window.location.href));
-}
-
-function scheduleBrowserCallbackUrlCleanup() {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return;
-  window.requestAnimationFrame(() => {
-    window.setTimeout(clearBrowserCodeParam, 0);
-  });
-}
-
-function clearCallbackRouteParams() {
-  router.setParams({ code: undefined, token_hash: undefined, type: undefined, invitation: undefined, ...(Platform.OS !== 'web' ? { '#': undefined } : {}) });
-  scheduleBrowserCallbackUrlCleanup();
-}
-
-function clearCodeFromUrl() {
-  clearCallbackRouteParams();
-}
-
-function clearInvitationFragment(hasAuthParam: boolean) {
-  router.setParams({ invitation: undefined, ...(Platform.OS !== 'web' ? { '#': undefined } : {}) });
-  if (!hasAuthParam) scheduleBrowserCallbackUrlCleanup();
-}
-
-async function readInvitationErrorDetails(error: unknown): Promise<{ code?: unknown; message?: unknown }> {
-  const candidate = typeof error === 'object' && error !== null
-    ? error as { context?: unknown; message?: unknown }
-    : undefined;
-  const message = typeof candidate?.message === 'string' ? candidate.message : undefined;
-  if (candidate?.context instanceof Response) {
-    try {
-      const payload = await candidate.context.clone().json() as { code?: unknown; error?: unknown; message?: unknown };
-      return {
-        code: payload.code,
-        message: typeof payload.error === 'string' ? payload.error
-          : typeof payload.message === 'string' ? payload.message : message,
-      };
-    } catch {
-      return { message };
-    }
-  }
-  return { message };
-}
-
-let bookshelfRedirectTimer: ReturnType<typeof setTimeout> | undefined;
-// Preserve a plain sign-in result if clearing callback params remounts this screen.
-let nonInvitationStatusAfterCodeClear: 'complete' | 'error' | undefined;
-
-function scheduleBookshelfRedirect() {
-  if (bookshelfRedirectTimer) clearTimeout(bookshelfRedirectTimer);
-  bookshelfRedirectTimer = setTimeout(() => {
-    bookshelfRedirectTimer = undefined;
-    nonInvitationStatusAfterCodeClear = undefined;
-    clearBrowserCodeParam();
-    router.replace('/');
-  }, 300);
-}
 
 export default function AuthCallbackScreen() {
   const { refresh } = useAuth();
@@ -136,7 +63,7 @@ export default function AuthCallbackScreen() {
   const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const hasAuthParam = codeParam !== undefined || tokenHashParam !== undefined || typeParam !== undefined;
   const priorNonInvitationStatus = !hasAuthParam && !incomingInvitationToken
-    ? nonInvitationStatusAfterCodeClear
+    ? authCallbackRemountState.nonInvitationStatusAfterCodeClear
     : undefined;
   const [invitationToken, setInvitationToken] = useState(incomingInvitationToken);
   const invitationTokenRef = useRef(incomingInvitationToken);
@@ -145,7 +72,7 @@ export default function AuthCallbackScreen() {
   const tokenCaptureDoneRef = useRef(Boolean(incomingInvitationToken));
   const pendingInvitationSavedRef = useRef(false);
   const authCallbackHandledRef = useRef(false);
-  const [exchangeStatus, setExchangeStatus] = useState<CallbackStatus>(() =>
+  const [exchangeStatus, setExchangeStatus] = useState<AuthCallbackStatus>(() =>
     invitationFlowMode(process.env.EXPO_PUBLIC_READERS, Boolean(incomingInvitationToken)) === 'unavailable'
       ? 'readers-unavailable'
       : hasAuthParam ? 'loading' : priorNonInvitationStatus ?? 'loading');
@@ -190,15 +117,14 @@ export default function AuthCallbackScreen() {
     tokenCaptureDoneRef.current = false;
     pendingInvitationSavedRef.current = false;
     authCallbackHandledRef.current = false;
-    nonInvitationStatusAfterCodeClear = undefined;
-    if (bookshelfRedirectTimer) clearTimeout(bookshelfRedirectTimer);
-    bookshelfRedirectTimer = undefined;
+    authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
+    clearBookshelfRedirectTimer();
     setSignInError('');
     setDeclineConfirmation(false);
   }, [webInvitationCapture.sequence]);
 
   useEffect(() => {
-    if (incomingInvitationToken) nonInvitationStatusAfterCodeClear = undefined;
+    if (incomingInvitationToken) authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
     if (incomingInvitationToken && !tokenCaptureDoneRef.current) {
       tokenCaptureDoneRef.current = true;
       invitationTokenRef.current = incomingInvitationToken;
@@ -236,7 +162,7 @@ export default function AuthCallbackScreen() {
         }
         if (!active || epoch !== getPendingInvitationEpoch()) return;
         if (activeInvitationToken) {
-          nonInvitationStatusAfterCodeClear = undefined;
+          authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
           invitationTokenRef.current = activeInvitationToken;
           setInvitationToken(activeInvitationToken);
           setExchangeStatus('loading');
@@ -293,7 +219,7 @@ export default function AuthCallbackScreen() {
         }
         if (!active || epoch !== getPendingInvitationEpoch()) return;
         if (activeInvitationToken) {
-          nonInvitationStatusAfterCodeClear = undefined;
+          authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
           invitationTokenRef.current = activeInvitationToken;
           setInvitationToken(activeInvitationToken);
         }
@@ -308,8 +234,8 @@ export default function AuthCallbackScreen() {
       }
 
       if (!code && (!tokenHash || (verificationType !== 'invite' && verificationType !== 'magiclink'))) {
-        const malformedStatus: CallbackStatus = activeInvitationToken ? 'invite-signin' : 'error';
-        if (!activeInvitationToken) nonInvitationStatusAfterCodeClear = 'error';
+        const malformedStatus: AuthCallbackStatus = activeInvitationToken ? 'invite-signin' : 'error';
+        if (!activeInvitationToken) authCallbackRemountState.nonInvitationStatusAfterCodeClear = 'error';
         setExchangeStatus(malformedStatus);
         clearCodeFromUrl();
         return;
@@ -331,16 +257,16 @@ export default function AuthCallbackScreen() {
           return;
         }
 
-        nonInvitationStatusAfterCodeClear = 'complete';
+        authCallbackRemountState.nonInvitationStatusAfterCodeClear = 'complete';
         setExchangeStatus('complete');
         scheduleBookshelfRedirect();
         clearCodeFromUrl();
       } catch {
         if (active && epoch === getPendingInvitationEpoch()) {
-          const nextStatus: CallbackStatus = activeInvitationToken
+          const nextStatus: AuthCallbackStatus = activeInvitationToken
             ? authenticated ? 'accept-error' : 'invite-signin'
             : 'error';
-          if (!activeInvitationToken) nonInvitationStatusAfterCodeClear = 'error';
+          if (!activeInvitationToken) authCallbackRemountState.nonInvitationStatusAfterCodeClear = 'error';
           setExchangeStatus(nextStatus);
           clearCodeFromUrl();
         }
@@ -633,7 +559,7 @@ export default function AuthCallbackScreen() {
           <Pressable
             accessibilityRole="button"
             onPress={() => {
-              nonInvitationStatusAfterCodeClear = undefined;
+              authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
               router.replace('/');
             }}
             style={styles.button}>

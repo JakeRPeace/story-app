@@ -1,12 +1,17 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useReducer, useState } from 'react';
+import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { supabaseStoriesSelected } from './hosted-preview';
+import {
+  libraryRemoteAccessKey,
+  libraryRemoteCacheKey,
+  shouldRefetchLibraryRemote,
+} from './library-remote-cache';
 import { updateStoryNote, useLocalStories } from './local-story-repository';
 import { remoteStorySnapshot } from './remote-story-snapshot';
 import { supabaseStoryRepository } from './supabase-story-repository';
-import type { BookshelfSummary, StorySummary } from './story-repository';
+import type { BookshelfSummary, StorySummary, StoryViewer } from './story-repository';
 
 type RemoteState = {
   key: string;
@@ -15,6 +20,76 @@ type RemoteState = {
   error: boolean;
 };
 
+type CachedRemote = {
+  key: string;
+  shelves: BookshelfSummary[];
+  stories: Map<string, StorySummary[]>;
+  fetchedAt: number;
+};
+
+type InflightRemote = {
+  generation: number;
+  promise: Promise<CachedRemote>;
+};
+
+const libraryRemoteByKey = new Map<string, CachedRemote>();
+const libraryRemoteInflight = new Map<string, InflightRemote>();
+let libraryRemoteGeneration = 0;
+
+/** Drop every hosted Library snapshot and in-flight fetch after a write. */
+export function invalidateLibraryRemoteCache(): void {
+  libraryRemoteGeneration += 1;
+  libraryRemoteByKey.clear();
+  libraryRemoteInflight.clear();
+}
+
+async function loadLibraryRemote(
+  cacheKey: string,
+  viewer: StoryViewer,
+  storyId?: string,
+): Promise<CachedRemote> {
+  const existing = libraryRemoteInflight.get(cacheKey);
+  // Never reuse an in-flight fetch that started before the last write invalidation.
+  if (existing && existing.generation === libraryRemoteGeneration) return existing.promise;
+
+  const generation = libraryRemoteGeneration;
+  const pending = (async (): Promise<CachedRemote> => {
+    const shelves = await supabaseStoryRepository.listBookshelves(viewer);
+    const entries = await Promise.all(shelves.map(async (shelf) => [
+      shelf.id, await supabaseStoryRepository.listStories(shelf.id, viewer),
+    ] as const));
+    const playable = storyId ? await supabaseStoryRepository.getStory(storyId, viewer) : undefined;
+    const stories = new Map(entries.map(([id, rows]) => [id,
+      rows.map((row) => row.id === playable?.id ? playable : row),
+    ]));
+    const snapshot: CachedRemote = {
+      key: cacheKey,
+      shelves,
+      stories,
+      fetchedAt: Date.now(),
+    };
+    if (generation === libraryRemoteGeneration) {
+      libraryRemoteByKey.set(cacheKey, snapshot);
+    }
+    return snapshot;
+  })();
+
+  libraryRemoteInflight.set(cacheKey, { generation, promise: pending });
+  try {
+    return await pending;
+  } finally {
+    const current = libraryRemoteInflight.get(cacheKey);
+    if (current?.promise === pending) {
+      libraryRemoteInflight.delete(cacheKey);
+    }
+  }
+}
+
+function afterLibraryWrite(reload: () => void): void {
+  invalidateLibraryRemoteCache();
+  reload();
+}
+
 /** Local drafts keep their recovery contract; hosted reads await RLS responses. */
 export function useAppStories(storyId?: string) {
   const local = useLocalStories();
@@ -22,49 +97,71 @@ export function useAppStories(storyId?: string) {
   const viewer = resolveStoryViewer(session);
   const [revision, reload] = useReducer((value: number) => value + 1, 0);
   const [remote, setRemote] = useState<RemoteState>();
+  const appliedRevision = useRef<number | undefined>(undefined);
   const viewerId = viewer?.id;
   const viewerRole = viewer?.role;
-  const accessKey = JSON.stringify(session?.identity.bookshelfRoles ?? {});
+  const accessKey = libraryRemoteAccessKey(session?.identity.bookshelfRoles);
   const key = JSON.stringify([viewerId, viewerRole, accessKey, storyId, revision]);
 
   useFocusEffect(useCallback(() => {
     if (!supabaseStoriesSelected || !viewerId || !viewerRole) return;
     let active = true;
+    const cacheKey = libraryRemoteCacheKey(viewerId, accessKey, storyId);
+    const cached = libraryRemoteByKey.get(cacheKey);
+    const force = appliedRevision.current !== revision;
+    const refetch = shouldRefetchLibraryRemote({
+      cacheKey,
+      cachedKey: cached?.key,
+      fetchedAt: cached?.fetchedAt,
+      now: Date.now(),
+      force,
+    });
+
+    // Stale-while-revalidate: paint the last good snapshot immediately when the key matches.
+    if (cached && cached.key === cacheKey) {
+      setRemote({ key, shelves: cached.shelves, stories: cached.stories, error: false });
+    }
+
+    if (!refetch) {
+      appliedRevision.current = revision;
+      return () => { active = false; };
+    }
+
     void (async () => {
       try {
-        const currentViewer = { id: viewerId, role: viewerRole };
-        const shelves = await supabaseStoryRepository.listBookshelves(currentViewer);
-        const entries = await Promise.all(shelves.map(async (shelf) => [
-          shelf.id, await supabaseStoryRepository.listStories(shelf.id, currentViewer),
-        ] as const));
-        const playable = storyId ? await supabaseStoryRepository.getStory(storyId, currentViewer) : undefined;
-        const stories = new Map(entries.map(([id, rows]) => [id,
-          rows.map((row) => row.id === playable?.id ? playable : row),
-        ]));
-        if (active) setRemote({ key, shelves, stories, error: false });
+        const snapshot = await loadLibraryRemote(cacheKey, { id: viewerId, role: viewerRole }, storyId);
+        if (active) {
+          appliedRevision.current = revision;
+          setRemote({ key, shelves: snapshot.shelves, stories: snapshot.stories, error: false });
+        }
       } catch {
+        libraryRemoteByKey.delete(cacheKey);
+        // Fail closed: cloud errors never fall back to fixtures.
         if (active) setRemote({ key, shelves: [], stories: new Map(), error: true });
       }
     })();
     return () => { active = false; };
-  }, [viewerId, viewerRole, key, storyId, setRemote]));
+  }, [viewerId, viewerRole, accessKey, key, storyId, revision, setRemote]));
 
   const current = remote?.key === key ? remote : undefined;
   const repository = useMemo(() => remoteStorySnapshot(viewerId ?? '', current?.shelves ?? [], current?.stories ?? new Map(), {
-    updateStoryTitle: async (...args) => { await supabaseStoryRepository.updateStoryTitle(...args); reload(); },
+    updateStoryTitle: async (...args) => {
+      await supabaseStoryRepository.updateStoryTitle(...args);
+      afterLibraryWrite(reload);
+    },
     updateStoryNote,
     deleteStory: async (storyId, currentViewer, bookshelfId, creator) => {
       await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId, creator);
-      reload();
+      afterLibraryWrite(reload);
     },
     restoreStory: async (storyId, currentViewer, bookshelfId) => {
       await supabaseStoryRepository.restoreStory(storyId, currentViewer, bookshelfId);
-      reload();
+      afterLibraryWrite(reload);
     },
     listDeletedStories: (currentViewer) => supabaseStoryRepository.listDeletedStories(currentViewer),
     restoreDeletedStory: async (storyId, currentViewer) => {
       await supabaseStoryRepository.restoreDeletedStory(storyId, currentViewer);
-      reload();
+      afterLibraryWrite(reload);
     },
   }), [viewerId, current, reload]);
 

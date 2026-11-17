@@ -147,6 +147,7 @@ try {
       'react-native': { BackHandler: {}, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { create: (styles) => styles }, Text: 'Text' },
       'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
       '@/components/animated-icon': { AnimatedSplashOverlay: 'AnimatedSplashOverlay' },
+      '@/components/navigation/header-back-button': { HeaderBackButton: 'HeaderBackButton' },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
@@ -424,10 +425,13 @@ try {
   assert.match(callbackSource, /const epoch = getPendingInvitationEpoch\(\);[\s\S]*?await loadPendingInvitation\(getPendingInvitationStorage\(\)\)[\s\S]*?if \(!active \|\| epoch !== getPendingInvitationEpoch\(\)\) return/,
     'stored token load is discarded when the sign-out epoch changes during the await');
   assert.equal(callbackSource.includes("searchParams.set('invitation'"), false, 'does not add the invitation token to a query string');
-  assert.equal((callbackSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
+  const callbackHelpersSource = await readFile(new URL('../src/auth/auth-callback-helpers.ts', import.meta.url), 'utf8');
+  assert.equal((callbackHelpersSource.match(/Platform\.OS !== 'web' \? \{ '#': undefined \} : \{\}/g) ?? []).length, 2, 'clears router fragments only on native');
   assert.match(callbackSource, /Platform\.OS !== 'web' \? firstParam\(params\['#'\]\) : undefined/, 'reads the router fragment only on native');
   assert.equal(/params\.token(?!_hash)/.test(callbackSource), false, 'does not read an invitation token from query params');
   assert.match(callbackSource, /useSyncExternalStore\(/, 'subscribes to captures so a reopened link restarts the invitation flow');
+  assert.match(callbackSource, /from '@\/auth\/auth-callback-helpers'/, 'callback route uses extracted auth helpers');
+  assert.match(callbackHelpersSource, /authCallbackRemountState/, 'remount-surviving callback state lives in auth helpers');
   assert.match(captureSource, /replaceState\(window\.history\.state, '', `\$\{url\.pathname\}\$\{url\.search\}`\)/, 'strips the web fragment while retaining auth query params');
   assert.match(captureSource, /addEventListener\('hashchange'/, 'captures same-document fragment navigation');
   assert.match(captureSource, /addEventListener\('popstate'/, 'captures browser history navigation');

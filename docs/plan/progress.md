@@ -1,8 +1,14 @@
 # Progress tracker
 
+## Review high/medium fixes (PR #83)
+
+- **Status:** draft (branch `cursor/review-high-medium-fixes-8ebf`, based on master `3893c36`).
+- **Result:** Hosted Library remote cache clears after delete/rename/restore so other screens do not keep a stale 45s snapshot; in-flight fetches started before a write are not reused; Mux `mux-upload-status` polling fails fast on permanent errors (including auth 401 and other 4xx/501) and retries only transient failures; A11Y-02 asserts 44×44 on Readers/Invite via shared `HeaderBackButton`; Library Recently Deleted focus refresh no longer re-fires on hosted SWR repository identity churn (LIB-14); TTL-05 clears RN Web title inputs with select-all + Backspace.
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, `test-library-remote-cache.mjs`, `test-use-app-stories.mjs`, and Mux poll coverage in `test-supabase-story-mappers.mjs` are run on this branch. Synthetic fixtures only; no hosted Supabase or Mux; ids-only logs.
+
 ## Post-#79 follow-ups (PR B)
 
-- **Status:** draft (branch `vivi/post-79-batch`, based on master `7760b68`).
+- **Status:** merged as PR #81 on 2026-11-02 at `3893c36` (branch `vivi/post-79-batch`, based on master `7760b68`).
 - **Result (scope labels only; no reviewer activity or clearance is claimed):**
   - Freya area: migration 0017 normalizes deleted Story titles with the app fallback rules and preserves authenticated-only execution; synthetic SQL coverage checks prompt/book fallback selection, whitespace/control cleanup, the 60-character cap, and function security.
   - Beatrix area: Parent removal confirmation uses the displayed fallback title; native app-start invitation cleanup preserves callback-route invitations and clears invalid entries outside that route; self-invite server copy and Deno assertion use the decided message.
@@ -41,7 +47,7 @@
   Synthetic data only; nothing run against hosted Supabase; dist/ untouched. No device or simulator run.
 - **Review round on a199aa4:** corrected Story delete/restore states and copy, Recently Deleted loading and retry behavior, local backup recovery coverage, invitation cleanup coverage, and migration 0016 retention, requeue, and audit behavior; release steps now require 0016 before deploying `story-cleanup`.
 - **Follow-up batch (2026-11-01):** “last-link removals are restored only by the removing Parent inline; this supersedes the 2026-10-16 owning-Reader restore.” (Jake, 2026-11-01, relayed by Cid) is cited in the last-link docs; soft delete writes a separate id-plus-removedAt removal marker (kept out of backups, written before the manifest); a backup restore rebuilds a marked Story only as Recently Deleted within 30 days and skips it after; tombstones still mean gone for good; the 15-minute `story-cleanup` schedule is required at release; the SQL deletion-list title fallback follows the app cards; the cleanup RPC receives `720 hours` for done-row retention, while audit events retain their 90-day policy.
-- **Playwright fix batch (2026-11-01):** Master includes PR #80’s Playwright suite; INV-23 preserves the pending invite during auth-callback startup cleanup so the callback can show the unavailable message before clearing it; INV-20 enables Try Again after a failed list load; DB-04/DB-19/DB-20 expect the signed-in not-found state; the A11Y-02 Back link remains an expected failure.
+- **Playwright fix batch (2026-11-01):** Master includes PR #80’s Playwright suite; INV-23 preserves the pending invite during auth-callback startup cleanup so the callback can show the unavailable message before clearing it; INV-20 enables Try Again after a failed list load; DB-04/DB-19/DB-20 expect the signed-in not-found state; A11Y-02’s former expected Back-link failure is closed on the review-fix branch by wiring `HeaderBackButton` on Readers/Invite.
 - **Test scope caveat:** `test-pending-invitation.mjs` checks `callback.tsx`’s `switchAccount` call site by source wiring, and `test-signed-out-story-viewer.mjs` checks the Story route’s Player retry wiring by source; neither mounts its route. `test-story-title-owner.mjs` invokes the real Story and Library screen functions in a mocked React Native harness; it does not mount the Expo app.
 - **Remaining:** Eiko S1, DRIFT-14 Parent notification, recorder orientation lock, Record Again.
 

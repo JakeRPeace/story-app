@@ -109,6 +109,7 @@ try {
     if (request === 'react') return reactStub;
     if (request === 'react/jsx-runtime') return jsxRuntime;
     if (request === 'react-native') return native;
+    if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
     if (request === '@/components/themed-text') return { ThemedText: text };
     if (request === '@/data/reader-invitation-repository') return {};
     if (request === '@/constants/theme') return { Palette: {}, FontFamily: {}, Radii: {}, Shadows: {}, SpacingScale: {} };
@@ -197,6 +198,7 @@ try {
       if (request === 'expo-router') return { Stack: { Screen: 'Screen' }, router: {}, useLocalSearchParams: () => ({ id: 'shelf-a' }) };
       if (request === '@/auth/auth-provider') return { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: {} }) };
       if (request === '@/auth/story-viewer') return { resolveStoryViewer: () => ({ id: 'parent-a', role: 'parent' }) };
+      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
       if (request === '@/components/readers/readers-helpers') return { isReadersFeatureEnabled, isReaderListLoading };
       if (request === '@/components/readers/readers-screen') return { ReadersScreen: 'ReadersScreen' };
       if (request === '@/components/readers/readers-ui') return { ReadersUnavailableScreen: 'ReadersUnavailableScreen' };
@@ -261,6 +263,7 @@ try {
       if (request === 'react/jsx-runtime') return jsxRuntime;
       if (request === 'react-native') return native;
       if (request === '@/auth/auth-provider') return { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: { identity: {} }, signOut: async () => { attempts++; throw new Error(); } }) };
+      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
       if (request === '@/components/player/player-buttons') return { PlayerButton: 'Button' };
       if (request === '@/components/themed-text') return { ThemedText: 'Text' };
       if (request === '@/components/parent-setup/family-avatar-choice') return { FamilyAvatarMark: 'Avatar' };

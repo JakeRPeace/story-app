@@ -159,7 +159,10 @@ test('TTL-05: owning Reader can save and clear a published title', { tag: ['@TTL
   await title.fill('Changed Synthetic Story');
   await page.getByTestId('save-story-title').click();
   await expect.poll(() => mock.stories.find((story) => story.id === storyId)?.title).toBe('Changed Synthetic Story');
-  await title.fill('');
+  // RN Web TextInput often ignores Playwright fill('') — select-all + Backspace clears the controlled value.
+  await title.click({ clickCount: 3 });
+  await page.keyboard.press('Backspace');
+  await expect(title).toHaveValue('');
   await page.getByTestId('save-story-title').click();
   await expect.poll(() => mock.stories.find((story) => story.id === storyId)?.title).toBeNull();
 });

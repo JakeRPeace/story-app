@@ -23,6 +23,18 @@ type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key
 const MUX_STATUS_POLL_INTERVAL_MS = 2000;
 const MUX_STATUS_POLL_TIMEOUT_MS = 3 * 60 * 1000;
 
+/** Permanent mux-upload-status failures (auth/client/config) — do not keep polling. */
+export function isPermanentMuxStatusInvokeError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const context = 'context' in error ? (error as { context: unknown }).context : undefined;
+  if (!(context instanceof Response)) return false;
+  const status = context.status;
+  if (!Number.isFinite(status)) return false;
+  // 4xx and 501 are permanent; other 5xx (502/503/504) stay transient.
+  if (status === 501) return true;
+  return status >= 400 && status < 500;
+}
+
 async function readerProfileMap(client: Awaited<ReturnType<typeof getSupabaseClient>>, rows: SupabaseStoryRecord[]) {
   const userIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => !!id))];
   if (!userIds.length) return new Map<string, SupabaseReaderProfile>();
@@ -52,24 +64,36 @@ async function waitForMuxPublication(
   storyId: string,
   requestedBookshelfIds: string[],
 ): Promise<StoryPublishResult> {
+  const userError = 'Your Story is still here. Please try again.';
   const deadline = Date.now() + MUX_STATUS_POLL_TIMEOUT_MS;
   while (Date.now() < deadline) {
+    let terminalFailure = false;
     try {
       const { data, error } = await client.functions.invoke('mux-upload-status', { body: { storyId } });
-      if (error || !data || !['waiting', 'processing', 'ready', 'errored'].includes(data.status)) throw new Error();
-      if (data.status === 'errored') throw new Error();
-      if (data.status === 'ready') {
+      if (error) {
+        // Auth/client/config failures never become ready by waiting; network/5xx stay transient.
+        if (isPermanentMuxStatusInvokeError(error)) terminalFailure = true;
+      } else if (data?.status === 'errored') {
+        terminalFailure = true;
+      } else if (data?.status === 'ready') {
         if (data.storyId !== storyId || !Array.isArray(data.linkedBookshelfIds) || !data.linkedBookshelfIds.length ||
           data.linkedBookshelfIds.some((id: unknown) => typeof id !== 'string' || !requestedBookshelfIds.includes(id)) ||
-          new Set(data.linkedBookshelfIds).size !== data.linkedBookshelfIds.length) throw new Error();
-        return { storyId, linkedBookshelfIds: data.linkedBookshelfIds as string[] };
+          new Set(data.linkedBookshelfIds).size !== data.linkedBookshelfIds.length) {
+          terminalFailure = true;
+        } else {
+          return { storyId, linkedBookshelfIds: data.linkedBookshelfIds as string[] };
+        }
       }
-    } catch {
-      throw new Error('Your Story is still here. Please try again.');
+      // waiting/processing, transient invoke errors, and missing/malformed payloads poll until the deadline.
+    } catch (cause) {
+      // Permanent errors thrown while reading the Response still fail fast; other throws stay transient.
+      if (isPermanentMuxStatusInvokeError(cause)) terminalFailure = true;
+      // Do not log URLs, tokens, or PII.
     }
+    if (terminalFailure) throw new Error(userError);
     await new Promise((resolve) => setTimeout(resolve, MUX_STATUS_POLL_INTERVAL_MS));
   }
-  throw new Error('Your Story is still here. Please try again.');
+  throw new Error(userError);
 }
 
 async function uploadWithMux(
@@ -184,7 +208,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     const client = await getSupabaseClient();
     const [shelvesResult, linksResult, membersResult] = await Promise.all([
       client.from('bookshelves').select(BOOKSHELF_COLUMNS).order('created_at', { ascending: true }).order('id', { ascending: true }),
-      client.from('story_bookshelves').select('bookshelf_id, stories(id, created_by)').is('removed_at', null),
+      // Only need story id for RLS-visible count; drop unused created_by payload.
+      client.from('story_bookshelves').select('bookshelf_id, stories(id)').is('removed_at', null),
       client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
     if (shelvesResult.error || linksResult.error || membersResult.error) throw new Error('Could not load Your Library');
@@ -197,23 +222,25 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       storyCounts.set(link.bookshelf_id, (storyCounts.get(link.bookshelf_id) ?? 0) + 1);
     }
     const readerCounts = new Map<string, number>();
-    if (viewer.role === 'parent') {
-      for (const member of membersResult.data ?? []) {
-        if (member.role === 'reader' && member.status === 'active') {
-          readerCounts.set(member.bookshelf_id, (readerCounts.get(member.bookshelf_id) ?? 0) + 1);
-        }
+    for (const member of membersResult.data ?? []) {
+      if (member.role === 'reader' && member.status === 'active') {
+        readerCounts.set(member.bookshelf_id, (readerCounts.get(member.bookshelf_id) ?? 0) + 1);
       }
     }
 
-    return (shelvesResult.data ?? []).map((row) => ({
-      ...mapBookshelfRecord(row),
-      recordable: row.owner_id === viewer.id || !!membersResult.data?.some((member) =>
-        member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' && member.role === 'reader'),
-      viewerRole: row.owner_id === viewer.id ? 'parent'
-        : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role,
-      storyCount: storyCounts.get(row.id) ?? 0,
-      ...(viewer.role === 'parent' ? { readerCount: readerCounts.get(row.id) ?? 0 } : {}),
-    }));
+    return (shelvesResult.data ?? []).map((row) => {
+      const viewerRole = row.owner_id === viewer.id ? 'parent'
+        : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role;
+      return {
+        ...mapBookshelfRecord(row),
+        recordable: row.owner_id === viewer.id || !!membersResult.data?.some((member) =>
+          member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active' && member.role === 'reader'),
+        viewerRole,
+        storyCount: storyCounts.get(row.id) ?? 0,
+        // Reader counts are per-shelf Parent affordances, not a collapsed global role.
+        ...(viewerRole === 'parent' ? { readerCount: readerCounts.get(row.id) ?? 0 } : {}),
+      };
+    });
   },
 
   // Visibility is enforced by hosted RLS; the viewer arg is reserved for parity with local/fixture.

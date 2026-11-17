@@ -57,7 +57,8 @@ try {
     id: 'test-cloud-account', displayName: 'Signed-in account',
     bookshelfRoles: { 'test-parent-shelf': 'parent', 'test-reader-shelf': 'reader' },
   } };
-  assert.deepEqual(resolveStoryViewer(mixedSession), { id: 'test-cloud-account', role: 'reader' });
+  // Global (no bookshelfId): prefer Parent when both roles exist so Library counts stay correct; per-shelf still uses bookshelfRoles.
+  assert.deepEqual(resolveStoryViewer(mixedSession), { id: 'test-cloud-account', role: 'parent' });
   assert.deepEqual(resolveStoryViewer(mixedSession, 'test-parent-shelf'), { id: 'test-cloud-account', role: 'parent' });
   assert.deepEqual(resolveStoryViewer(mixedSession, 'test-reader-shelf'), { id: 'test-cloud-account', role: 'reader' });
   assert.equal(resolveStoryViewer(mixedSession, 'other-shelf'), null, 'membership never grants access to another Bookshelf');
@@ -110,6 +111,7 @@ try {
       if (request === '@react-native-async-storage/async-storage') return {};
       if (request === '@/lib/haptics') return { hapticLightImpact() {}, hapticSuccess() {} };
       if (request === '@/components/confirm') return { confirmDiscard() {}, confirmDismissPendingCheck() {}, confirmStartFresh() {} };
+      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
       if (request === '@/components/bookshelf/bookshelf-header') return { BookshelfHeader: 'BookshelfHeader' };
       if (request === '@/components/bookshelf/empty-bookshelf') return { EmptyBookshelf: 'EmptyBookshelf' };
       if (request === '@/components/bookshelf/recovered-recording-card') return { RecoveredRecordingCard: 'RecoveredRecordingCard' };

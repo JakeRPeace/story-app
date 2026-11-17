@@ -246,7 +246,8 @@ test('DB-25: a new invitation shows its deterministic seven-day expiry', { tag: 
   await page.getByTestId(readersTestIds.readerEmail).fill('friend.qa@example.com');
   await page.getByTestId(readersTestIds.sendReaderInvitation).click();
   await expect(page.getByRole('heading', { name: 'Invitation sent' })).toBeVisible();
-  await page.getByRole('button', { name: 'Back to Readers' }).click();
+  // Prefer the in-content action over the shared header back control (same accessible name).
+  await page.getByRole('button', { name: 'Back to Readers' }).filter({ hasText: 'Back to Readers' }).click();
 
   const expectedDate = await page.evaluate((date) => new Date(date).toLocaleDateString(), '2026-11-08T12:00:00.000Z');
   await expect(page.getByText(`Expires ${expectedDate}`).last()).toBeVisible();

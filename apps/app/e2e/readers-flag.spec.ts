@@ -25,7 +25,8 @@ test('DB-29: non-Parent cannot manage Readers from a direct route', { tag: ['@DB
   await gotoApp(readersPath);
 
   await expect(page.getByText('Only the Parent for this Bookshelf can view Readers or invitation options.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back to Bookshelf' })).toBeVisible();
+  // Header and body both expose "Back to Bookshelf"; assert the in-content action (not header-back-button).
+  await expect(page.getByRole('button', { name: 'Back to Bookshelf' }).filter({ hasText: 'Back to Bookshelf' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite a Reader' })).toHaveCount(0);
 });
 

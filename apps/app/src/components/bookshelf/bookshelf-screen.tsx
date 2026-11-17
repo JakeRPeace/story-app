@@ -39,7 +39,7 @@ import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
-// TODO(A-03): delete when real auth lands
+// __DEV__-only demo login; production builds omit this module. Preview uses Supabase magic-link.
 const DevLoginPanel = __DEV__
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel

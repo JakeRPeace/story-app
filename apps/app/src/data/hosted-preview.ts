@@ -4,11 +4,14 @@ import type { StoryMedia } from './local-manifest-core';
 
 const HOSTED_SAMPLE_MODULE = sampleClipByKey['sample-recording'];
 
-/** Paths and URIs must never reach the hosted media reader, even in DEV. */
+/**
+ * Hosted/Mux upload path is sample-clip only: camera recordings and device URIs never upload.
+ * Fail closed — any non-bundled source throws, even in DEV.
+ */
 export function assertHostedSampleModule(source: unknown): asserts source is number {
   if (typeof source !== 'number' || source !== HOSTED_SAMPLE_MODULE) {
     throw new Error(__DEV__
-      ? 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.'
+      ? 'Hosted preview is sample-clip only. Choose “Use sample clip” for a synthetic hosted upload; camera recordings stay on this device and never go to Mux.'
       : 'Hosted preview accepts only the bundled sample clip for uploads.');
   }
 }

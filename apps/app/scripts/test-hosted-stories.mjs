@@ -64,7 +64,7 @@ export class File {
 
   const { assertHostedSampleModule } = await import(pathToFileURL(join(directory, 'hosted-preview.mjs')));
   const { io } = await import(pathToFileURL(join(directory, 'media-host.mjs')));
-  const rejectionMessage = 'Hosted preview accepts only the bundled sample clip for uploads. Choose “Use sample clip” to try a hosted upload; camera recordings stay on this device.';
+  const rejectionMessage = 'Hosted preview is sample-clip only. Choose “Use sample clip” for a synthetic hosted upload; camera recordings stay on this device and never go to Mux.';
   const invalidSources = ['file://camera/take.mp4', '/camera/take.mp4', 'take.mp4', '101', 102, NaN, null, undefined, { uri: 'file://camera/take.mp4' }];
   globalThis.testDevelopment = true;
   for (const source of invalidSources) {
