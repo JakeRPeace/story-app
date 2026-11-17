@@ -147,6 +147,7 @@ try {
       'react-native': { BackHandler: {}, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { create: (styles) => styles }, Text: 'Text' },
       'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
       '@/components/animated-icon': { AnimatedSplashOverlay: 'AnimatedSplashOverlay' },
+      '@/components/navigation/header-back-button': { HeaderBackButton: 'HeaderBackButton' },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
