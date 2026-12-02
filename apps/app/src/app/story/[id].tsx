@@ -195,7 +195,7 @@ export default function StoryPlayerScreen() {
                         <>
                           <PlayerButton
                             label={removeBusy ? isStoryCreator ? 'Deleting…' : 'Removing…' : isStoryCreator ? 'Delete Story' : 'Remove from this Bookshelf'}
-                            variant="destructive"
+                            variant="destructiveQuiet"
                             testID="remove-story"
                             accessibilityLabel={isStoryCreator ? `Delete ${storyDisplayTitle}` : 'Remove from this Bookshelf'}
                             disabled={removeBusy}

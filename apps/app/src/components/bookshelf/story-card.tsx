@@ -63,7 +63,7 @@ export function StoryCover({ story }: { story: StorySummary }) {
         </ThemedText>
       )}
       <View style={styles.fallbackBadgeBackground}>
-        <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]} maxFontSizeMultiplier={1.3}>
+        <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]} maxFontSizeMultiplier={1.1} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
           {fallback.badge}
         </ThemedText>
       </View>
@@ -203,19 +203,22 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.displaySemiBold,
   },
   fallbackBadge: {
-    fontSize: 13,
-    lineHeight: 18,
+    fontSize: 10,
+    lineHeight: 13,
+    flexShrink: 1,
     fontFamily: FontFamily.bodySemiBold,
     textAlign: 'center',
   },
   fallbackBadgeBackground: {
     zIndex: 1,
     position: 'absolute',
-    left: 4,
-    right: 4,
-    bottom: 4,
+    left: 3,
+    right: 3,
+    bottom: 3,
     alignItems: 'center',
-    paddingHorizontal: 4,
+    overflow: 'hidden',
+    paddingHorizontal: 2,
+    paddingVertical: 1,
     borderRadius: 6,
     backgroundColor: Palette.card,
   },
