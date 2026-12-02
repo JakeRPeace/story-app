@@ -4,6 +4,8 @@ import { createMuxUploadHandler } from './handler.ts';
 Deno.serve(createMuxUploadHandler({
   MUX_TOKEN_ID: Deno.env.get('MUX_TOKEN_ID'),
   MUX_TOKEN_SECRET: Deno.env.get('MUX_TOKEN_SECRET'),
+  MUX_UPLOAD_ALLOWED_PROJECT_REFS: Deno.env.get('MUX_UPLOAD_ALLOWED_PROJECT_REFS'),
+  MUX_TEST_MODE: Deno.env.get('MUX_TEST_MODE'),
   MUX_UPLOAD_ENABLED: Deno.env.get('MUX_UPLOAD_ENABLED'),
   MUX_UPLOAD_ALLOWED_ORIGIN: Deno.env.get('MUX_UPLOAD_ALLOWED_ORIGIN'),
   SUPABASE_URL: Deno.env.get('SUPABASE_URL'),

@@ -88,6 +88,14 @@ function parseReadyEvent(event: MuxWebhookEvent): {
   };
 }
 
+function isOverlongReadyEvent(event: MuxWebhookEvent): boolean {
+  const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
+    ? event.data as Record<string, unknown>
+    : null;
+  return !!data && data.status === 'ready' && typeof data.duration === 'number' &&
+    Number.isFinite(data.duration) && data.duration > 30 * 60;
+}
+
 function parseErroredEvent(event: MuxWebhookEvent): {
   eventId: string;
   uploadId: string;
@@ -154,15 +162,30 @@ export function createMuxWebhookHandler(
     let rpcBody: object;
     if (event.type === 'video.asset.ready') {
       const parsed = parseReadyEvent(event);
-      if (!parsed) return reply(400, { error: 'Webhook unavailable' });
-      rpcName = 'finalize_mux_story_upload';
-      rpcBody = {
-        target_event_id: parsed.eventId,
-        target_upload_id: parsed.uploadId,
-        target_asset_id: parsed.assetId,
-        target_playback_id: parsed.playbackId,
-        target_story_id: parsed.storyId,
-      };
+      if (parsed) {
+        rpcName = 'finalize_mux_story_upload';
+        rpcBody = {
+          target_event_id: parsed.eventId,
+          target_upload_id: parsed.uploadId,
+          target_asset_id: parsed.assetId,
+          target_playback_id: parsed.playbackId,
+          target_story_id: parsed.storyId,
+        };
+      } else if (isOverlongReadyEvent(event)) {
+        // Over the 30 minute limit: mark the upload errored (as for
+        // video.asset.errored) and acknowledge so Mux stops retrying.
+        const failed = parseErroredEvent(event);
+        if (!failed) return reply(400, { error: 'Webhook unavailable' });
+        rpcName = 'fail_mux_story_upload';
+        rpcBody = {
+          target_event_id: failed.eventId,
+          target_upload_id: failed.uploadId,
+          target_asset_id: failed.assetId,
+          target_story_id: failed.storyId,
+        };
+      } else {
+        return reply(400, { error: 'Webhook unavailable' });
+      }
     } else if (event.type === 'video.asset.errored') {
       const parsed = parseErroredEvent(event);
       if (!parsed) return reply(400, { error: 'Webhook unavailable' });

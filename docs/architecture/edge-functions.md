@@ -33,6 +33,12 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
   configured, and callback URLs match the exact allowed origin. See
   [`supabase/README.md`](../../supabase/README.md); no email is sent by local
   code review.
+- `mux-upload` reads `MUX_UPLOAD_ALLOWED_PROJECT_REFS` (comma-separated; default
+  the current hosted project, empty fails closed) and `MUX_TEST_MODE` (test-mode
+  assets unless exactly `off`). `MUX_UPLOAD_ALLOWED_ORIGIN` applies to the Mux
+  functions and `story-cleanup`, which also accepts `STORY_CLEANUP_ALLOWED_ORIGIN`.
+- A ready asset longer than 30 minutes is recorded as errored through
+  `fail_mux_story_upload` and acknowledged with 200.
 - The webhook verifies Mux's signature before processing. `mux-webhook` and
   `story-cleanup` deliberately set `verify_jwt = false`; their handlers enforce
   their own event-signature, user-token, or scheduler-secret checks.

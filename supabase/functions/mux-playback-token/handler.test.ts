@@ -188,3 +188,16 @@ Deno.test('Mux playback token can use an exact local development origin', async 
   }));
   assertEquals(denied.status, 403);
 });
+
+Deno.test('Mux playback token honours the configured origin and still rejects others', async () => {
+  const handler = createMuxPlaybackTokenHandler({ MUX_UPLOAD_ALLOWED_ORIGIN: 'https://app.example.test' });
+  const allowed = await handler(new Request('https://edge.example.test/token', {
+    method: 'OPTIONS', headers: { origin: 'https://app.example.test' },
+  }));
+  assertEquals(allowed.status, 204);
+  assertEquals(allowed.headers.get('access-control-allow-origin'), 'https://app.example.test');
+  const other = await handler(new Request('https://edge.example.test/token', {
+    method: 'OPTIONS', headers: { origin: 'https://story.peaces.lol' },
+  }));
+  assertEquals(other.status, 403);
+});

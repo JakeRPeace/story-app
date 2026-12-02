@@ -1,6 +1,7 @@
 type Environment = Partial<Record<
   'SUPABASE_URL' | 'SUPABASE_ANON_KEY' | 'SUPABASE_SERVICE_ROLE_KEY' |
-  'MUX_TOKEN_ID' | 'MUX_TOKEN_SECRET' | 'STORY_CLEANUP_CRON_SECRET', string
+  'SUPABASE_PUBLISHABLE_KEY' | 'MUX_TOKEN_ID' | 'MUX_TOKEN_SECRET' | 'STORY_CLEANUP_CRON_SECRET' |
+  'STORY_CLEANUP_ALLOWED_ORIGIN' | 'MUX_UPLOAD_ALLOWED_ORIGIN', string
 >>;
 
 type Deletion = {
@@ -53,7 +54,7 @@ export function createStoryCleanupHandler(
 ) {
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin');
-    const allowedOrigin = 'https://story.peaces.lol';
+    const allowedOrigin = env.STORY_CLEANUP_ALLOWED_ORIGIN || env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
     const headers = {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
@@ -68,7 +69,7 @@ export function createStoryCleanupHandler(
     if (request.method !== 'POST') return reply(405, { error: 'Request unavailable' });
 
     const supabaseUrl = env.SUPABASE_URL;
-    const anonKey = env.SUPABASE_ANON_KEY;
+    const anonKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
     const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !serviceKey) return reply(501, { error: 'Cleanup is not configured' });
     let baseUrl: URL;

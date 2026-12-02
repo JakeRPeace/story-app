@@ -5,8 +5,7 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with every migration through `0014_reader_invitations.sql`
-on master, plus `0015_reader_invitation_limits.sql` in open draft PR #75,
+Compare actual history with every migration through `0017_story_deletion_list_titles.sql`
 before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
@@ -207,6 +206,14 @@ synthetic Mux preview:
 - `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to `https://story.peaces.lol`. Local
   development can set its exact origin (for example `http://localhost:8082`)
   in local Edge Function secrets only; the Mux upload CORS origin must match.
+  `mux-upload`, `mux-upload-status`, `mux-playback-token` and (as a fallback)
+  `story-cleanup` honour it; `story-cleanup` also accepts its own
+  `STORY_CLEANUP_ALLOWED_ORIGIN`, which takes precedence.
+- `MUX_UPLOAD_ALLOWED_PROJECT_REFS` (comma-separated project refs) limits which
+  Supabase project `mux-upload` serves. Unset defaults to `rpnvfmdaceodbcvysdra`;
+  an explicitly empty value rejects every project.
+- `MUX_TEST_MODE`: Mux assets are created in test mode (watermarked, 10 s cap,
+  deleted after 24 h) unless this is exactly `off`. Set `off` for real uploads.
 - `SUPABASE_SERVICE_ROLE_KEY` for server-only database operations. Never expose
   it through an `EXPO_PUBLIC_*` variable.
 
@@ -585,8 +592,14 @@ voices, child names, or family content. Keep production's gate closed.
 
    ```sql
    SELECT cron.schedule('purge-closed-reader-invitations', '17 3 * * *',
-     'SELECT public.purge_closed_reader_invitations();');
+     $$SELECT public.purge_closed_reader_invitations()
+       FROM (SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)) AS claims;$$);
    ```
+
+   The function only runs for the `service_role` JWT claim, which a `pg_cron`
+   job does not carry by default; the transaction-local `set_config` supplies
+   it. A bare `SELECT public.purge_closed_reader_invitations();` fails with
+   42501. Confirm the first scheduled run in `cron.job_run_details`.
 
    The ledger retains send events for 48 hours, covering the 24-hour rate-limit
    window.
@@ -628,8 +641,8 @@ voices, child names, or family content. Keep production's gate closed.
 8. Provision invented Parent/Reader accounts and an active Reader membership
    through authorized admin tooling. Examples are `parent@example.com`,
    `reader@example.com`, and **Test Child A**. `seed.sql` is for local SQL
-   verification, not a hosted login bootstrap. The Library form sends links
-   only for existing accounts. `@example.com` addresses do not receive mail:
+   verification, not a hosted login bootstrap. Sign-in links can also create
+   accounts: the app calls `signInWithOtp` with `shouldCreateUser`. `@example.com` addresses do not receive mail:
    arrange test mail capture or a separately provisioned synthetic session
    before the smoke check. Open a PKCE link in the browser/app that requested
    it so its code verifier is available.

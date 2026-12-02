@@ -687,3 +687,22 @@ Deno.test('Sweep fails closed when its cron secret is not configured', async () 
   assertEquals(response.status, 503);
   assertEquals(state.calls.length, 0);
 });
+
+Deno.test('Story cleanup origin: STORY_CLEANUP_ALLOWED_ORIGIN, then MUX_UPLOAD_ALLOWED_ORIGIN, then the default; others stay 403', async () => {
+  const preflight = async (extra: Record<string, string>, origin: string) =>
+    (await createStoryCleanupHandler({ ...environment, ...extra })(new Request('https://edge.example.test/cleanup', {
+      method: 'OPTIONS', headers: { origin },
+    })));
+  const defaultAllowed = await preflight({}, 'https://story.peaces.lol');
+  assertEquals(defaultAllowed.status, 204);
+  assertEquals(defaultAllowed.headers.get('access-control-allow-origin'), 'https://story.peaces.lol');
+  const muxOrigin = await preflight({ MUX_UPLOAD_ALLOWED_ORIGIN: 'https://mux.example.test' }, 'https://mux.example.test');
+  assertEquals(muxOrigin.status, 204);
+  assertEquals(muxOrigin.headers.get('access-control-allow-origin'), 'https://mux.example.test');
+  const own = { MUX_UPLOAD_ALLOWED_ORIGIN: 'https://mux.example.test', STORY_CLEANUP_ALLOWED_ORIGIN: 'https://own.example.test' };
+  const ownAllowed = await preflight(own, 'https://own.example.test');
+  assertEquals(ownAllowed.status, 204);
+  assertEquals(ownAllowed.headers.get('access-control-allow-origin'), 'https://own.example.test');
+  assertEquals((await preflight(own, 'https://mux.example.test')).status, 403);
+  assertEquals((await preflight(own, 'https://story.peaces.lol')).status, 403);
+});

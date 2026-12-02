@@ -1,10 +1,10 @@
 type Environment = Partial<Record<
-  'MUX_UPLOAD_ALLOWED_ORIGIN' | 'MUX_UPLOAD_ENABLED' | 'MUX_TOKEN_ID' |
+  'MUX_UPLOAD_ALLOWED_ORIGIN' | 'MUX_UPLOAD_ALLOWED_PROJECT_REFS' | 'MUX_UPLOAD_ENABLED' | 'MUX_TEST_MODE' | 'MUX_TOKEN_ID' |
   'MUX_TOKEN_SECRET' | 'SUPABASE_SERVICE_ROLE_KEY' | 'SUPABASE_URL' |
   'SUPABASE_PUBLISHABLE_KEY' | 'SUPABASE_ANON_KEY', string
 >>;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const allowedProjectRefs = ['rpnvfmdaceodbcvysdra'];
+const defaultProjectRefs = ['rpnvfmdaceodbcvysdra'];
 type Reservation = {
   id: string;
   reader_id: string;
@@ -25,9 +25,15 @@ export function createMuxUploadHandler(
   env: Environment,
   fetcher: typeof fetch = fetch,
   logger: (message: string) => void = (message) => console.error(message),
-  // Tests may pass a placeholder ref; index.ts never overrides the allowlist.
-  projectRefs: readonly string[] = allowedProjectRefs,
+  // Tests may pass a placeholder ref to override the env-derived allowlist.
+  projectRefsOverride?: readonly string[],
 ) {
+  // Unset keeps the default project; an explicitly empty value fails closed.
+  const projectRefs = projectRefsOverride ?? (env.MUX_UPLOAD_ALLOWED_PROJECT_REFS === undefined
+    ? defaultProjectRefs
+    : env.MUX_UPLOAD_ALLOWED_PROJECT_REFS.split(',').map((ref) => ref.trim()).filter(Boolean));
+  // Mux test assets are watermarked, capped at 10s and deleted after 24h.
+  const muxTestMode = env.MUX_TEST_MODE !== 'off';
   return async (request: Request): Promise<Response> => {
     const allowedOrigin = env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
     const origin = request.headers.get('origin');
@@ -166,7 +172,7 @@ export function createMuxUploadHandler(
           },
           ...(!uploadId ? { body: JSON.stringify({
             timeout: 3600,
-            test: true, // TODO: remove before launch; Mux test assets are watermarked, capped at 10s, and deleted after 24h.
+            test: muxTestMode,
             cors_origin: allowedOrigin,
             new_asset_settings: { playback_policies: ['signed'], video_quality: 'basic', passthrough: storyId },
           }) } : {}),

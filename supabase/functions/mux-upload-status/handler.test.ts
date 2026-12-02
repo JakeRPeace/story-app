@@ -97,3 +97,16 @@ Deno.test('Mux upload status can use an exact local development origin', async (
   }));
   assertEquals(denied.status, 403);
 });
+
+Deno.test('Mux upload status honours the configured origin and still rejects others', async () => {
+  const handler = createMuxUploadStatusHandler({ ...environment, MUX_UPLOAD_ALLOWED_ORIGIN: 'https://app.example.test' });
+  const allowed = await handler(new Request('https://edge.example.test/status', {
+    method: 'OPTIONS', headers: { origin: 'https://app.example.test' },
+  }));
+  assertEquals(allowed.status, 204);
+  assertEquals(allowed.headers.get('access-control-allow-origin'), 'https://app.example.test');
+  const defaultOrigin = await handler(new Request('https://edge.example.test/status', {
+    method: 'OPTIONS', headers: { origin: 'https://story.peaces.lol' },
+  }));
+  assertEquals(defaultOrigin.status, 403);
+});
