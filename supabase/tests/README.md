@@ -29,6 +29,12 @@ the 0016 any-role creator permission, active membership and link requirements,
 restore cutoffs and leases, audit and list privacy, 30-day requeue clamping,
 and tombstoned Story and media visibility.
 
+`story-selection-metadata.sql` checks 0018: the Book Reading / Personal Story
+selection stored by the publish RPC (normalized Book title, author and prompt),
+rejection of an invalid story_type and over-long details, Book fields ignored
+for Personal Stories, first-published-wins retries, callers without the new
+arguments, and a single SECURITY DEFINER signature for authenticated only.
+
 `reader-invitations.sql` checks invitation lifecycle and active Parent
 authorization, Bookshelf-scoped acceptance, token rejection and retry
 idempotency, resend staging/finalization/discard behavior (including token

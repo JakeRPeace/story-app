@@ -9,7 +9,7 @@ import {
   type SupabaseStoryRecord,
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
-import { assertHostedSampleModule } from './hosted-preview';
+import { assertHostedMediaSource } from './hosted-preview';
 import { muxUploader } from './mux-upload';
 import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
@@ -19,6 +19,25 @@ const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_boo
 const STORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key: string | null };
+
+/**
+ * Book/Personal selection for the publish RPC (migration 0018). Omitted when the draft has none, so
+ * the call keeps the older argument shape. Cover URLs and notes are never sent.
+ */
+function selectionRpcArguments(selection: StoryMediaUpload['storySelection']) {
+  if (selection?.type === 'book-reading' && selection.book) {
+    return {
+      story_type: 'book-reading',
+      story_book_title: selection.book.title,
+      story_author: selection.book.author ?? null,
+      story_prompt: null,
+    };
+  }
+  if (selection?.type === 'personal') {
+    return { story_type: 'personal', story_book_title: null, story_author: null, story_prompt: selection.prompt ?? null };
+  }
+  return {};
+}
 
 const MUX_STATUS_POLL_INTERVAL_MS = 2000;
 const MUX_STATUS_POLL_TIMEOUT_MS = 3 * 60 * 1000;
@@ -299,10 +318,12 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
   async publishStory(upload): Promise<StoryPublishResult> {
     // Reject before auth, reservations, byte reads, or uploads; keep the DEV explanation.
-    assertHostedSampleModule(upload.mediaSource);
+    // Only the bundled sample passes by default; camera segments need EXPO_PUBLIC_CAMERA_UPLOAD=on.
+    assertHostedMediaSource(upload.mediaSource);
     // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
     try {
       if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
+      if (typeof upload.mediaSource === 'object' && upload.mediaSource.relativePaths.length !== upload.fileCount) throw new Error();
       const bookshelfIds = [...new Set(upload.bookshelfIds ?? [upload.bookshelfId])];
       const reservationBookshelfId = upload.reservedBookshelfId ?? upload.bookshelfId;
       if (!bookshelfIds.length || !bookshelfIds.includes(reservationBookshelfId)) throw new Error();
@@ -322,6 +343,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
           target_bookshelf_ids: bookshelfIds,
           story_title: sanitizeStoryTitle(upload.title) ?? null,
           story_note: null,
+          ...selectionRpcArguments(upload.storySelection),
         });
         if (error || !Array.isArray(linkedBookshelfIds) || linkedBookshelfIds.some((id: unknown) =>
           typeof id !== 'string' || !bookshelfIds.includes(id)) || new Set(linkedBookshelfIds).size !== linkedBookshelfIds.length) {
@@ -346,7 +368,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         return await finalize(paths);
       }
 
-      if (muxEnabled) {
+      // Mux direct upload takes exactly one file; multi-segment Stories use Storage instead.
+      if (muxEnabled && upload.fileCount === 1) {
         return await uploadWithMux(client, upload, storyId, bookshelfIds, reservationBookshelfId);
       }
 

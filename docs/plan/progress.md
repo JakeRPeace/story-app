@@ -1,5 +1,12 @@
 # Progress tracker
 
+## End-to-end functionality batch (branch `claude/practical-ptolemy-2f9rls`)
+
+- **Status:** In progress; pushed to the branch, no PR opened, not reviewed by Beatrix, Eiko or Freya.
+- **Result:** Camera recordings can publish to hosted Storage behind `EXPO_PUBLIC_CAMERA_UPLOAD=on` (off by default; web stays sample-only; limits are 20 segments of 50 MiB each). The Book or Personal Story selection rides onto the finished Story locally and, through migration 0018, on the hosted Storage path; Mux-path Stories stay `personal`. `mux-upload` reads `MUX_UPLOAD_ALLOWED_PROJECT_REFS` and `MUX_TEST_MODE`; the origin override reaches `mux-upload-status`, `mux-playback-token` and `story-cleanup`; an over-long Mux asset marks the upload errored. Story page, Story card and Your Library layout fixes at phone width.
+- **Validation:** `tsc --noEmit`, `expo lint --max-warnings 0`, the changed node test scripts and Deno function tests (109 passed) pass. Migration 0018 and `supabase/tests/story-selection-metadata.sql` have not been executed (no Postgres image available in the session). Playwright and the full sweep were not re-run after these changes. Synthetic data only; nothing run against hosted Supabase or Mux; no device run.
+- **Remaining:** Run the SQL suites; Freya review of the upload flag and 0018; deploy 0018 before any client that sends a selection; uploads above 50 MiB per segment (about 40 seconds at the recorder's 10 Mbps) need resumable Storage uploads or streamed Mux uploads; add the new variable names to the `.env.example` files.
+
 ## Review high/medium fixes (PR #83)
 
 - **Status:** draft (branch `cursor/review-high-medium-fixes-8ebf`, based on master `3893c36`).

@@ -35,7 +35,7 @@ export const mapStoryLinkRecord = (row) => row;
 export const mapStoryRecord = (row) => row;
 `);
   await writeFile(join(directory, 'local-manifest-core.mjs'), 'export const sanitizeStoryTitle = (value) => value;');
-  await writeFile(join(directory, 'hosted-preview.mjs'), 'export const assertHostedSampleModule = () => {};');
+  await writeFile(join(directory, 'hosted-preview.mjs'), 'export const assertHostedSampleModule = () => {}; export const assertHostedMediaSource = () => {};');
   await writeFile(join(directory, 'story-media.mjs'), `
 export const STORY_MEDIA_BUCKET = 'story-media';
 export const STORY_MEDIA_MAX_BYTES = 1;

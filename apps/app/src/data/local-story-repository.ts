@@ -931,14 +931,19 @@ export function getDraftPlaybackSource(id: string): StorySummary['playbackSource
 function localSummary(record: LocalStoryRecord): StorySummary {
   const reader = people.find((p) => p.id === record.readerId);
   const name = reader?.displayName.trim();
+  // The draft's Book/Personal choice rides onto the finished Story, mirroring hosted story_type/book_title/prompt.
+  const selection = record.storySelection;
+  const book = selection?.type === 'book-reading' ? selection.book : undefined;
+  const fallbackTitle = book ? book.title : selection?.type === 'personal' ? selection.prompt : undefined;
   return {
     id: record.id,
     readerId: record.readerId,
     ...(record.title ? { customTitle: record.title } : {}),
     titleEditable: true,
     noteEditable: true,
-    type: 'personal',
-    title: displayStoryTitle(record.title),
+    type: book ? 'book-reading' : 'personal',
+    title: displayStoryTitle(record.title, fallbackTitle),
+    ...(book?.author ? { author: book.author } : {}),
     readerName: name || READER_FALLBACK_NAME,
     readerNameMissing: !name,
     readerImageUrl: reader?.profileImageUrl,

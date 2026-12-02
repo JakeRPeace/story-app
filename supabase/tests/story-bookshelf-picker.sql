@@ -44,8 +44,8 @@ VALUES
 DO $$
 DECLARE is_definer boolean; has_empty_path boolean; result_type text;
 BEGIN
-  IF has_function_privilege('anon', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE')
-     OR NOT has_function_privilege('authenticated', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE') THEN
+  IF has_function_privilege('anon', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text,text,text,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Only authenticated callers may execute the Bookshelf picker publish RPC';
   END IF;
   IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')

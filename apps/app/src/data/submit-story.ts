@@ -1,5 +1,5 @@
 import type { ManifestRecord } from './local-manifest-core';
-import type { StoryMediaUpload, StoryPublishResult } from './story-media';
+import type { StoryMediaSource, StoryMediaUpload, StoryPublishResult } from './story-media';
 import { hostedStoryMediaSource } from './hosted-preview';
 
 /** Do not release any local bytes until the server confirms finalization. */
@@ -7,7 +7,7 @@ export async function submitStory(
   draft: ManifestRecord,
   options: { title?: string; note?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string } | undefined,
   dependencies: {
-    files(source: number): (() => Promise<ArrayBuffer>)[];
+    files(source: StoryMediaSource): (() => Promise<ArrayBuffer>)[];
     publish(upload: StoryMediaUpload): Promise<StoryPublishResult>;
     discard(id: string): Promise<void>;
     reserveDraftBookshelf?(id: string, readerId: string, bookshelfId: string): Promise<void>;
@@ -29,6 +29,7 @@ export async function submitStory(
     reservedBookshelfId: bookshelfId,
     readerId: draft.readerId,
     title: options ? options.title : draft.title,
+    ...(draft.storySelection ? { storySelection: draft.storySelection } : {}),
     // Notes stay in local state; preview publication never sends family notes.
     note: null,
     mediaSource,
