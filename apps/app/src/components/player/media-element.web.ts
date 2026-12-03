@@ -13,6 +13,9 @@ import type { VideoPlayer, VideoSource } from 'expo-video';
 const LOAD_EVENTS = ['error', 'emptied', 'loadstart', 'loadeddata', 'canplay'] as const;
 const NETWORK_NO_SOURCE = 3;
 
+/** The hls.js instance that owns each <video>, so a later segment can reuse it. */
+const hlsByVideo = new WeakMap<HTMLVideoElement, { loadSource(source: string): void }>();
+
 function videoIn(container: unknown): HTMLVideoElement | null {
   return typeof HTMLElement !== 'undefined' && container instanceof HTMLElement
     ? container.querySelector('video')
@@ -54,7 +57,11 @@ export function attachHlsSource(container: unknown, source: unknown): () => void
     // browser's native .m3u8 handling.
     hls.attachMedia(video);
     hls.loadSource(source);
-    destroy = () => hls.destroy();
+    hlsByVideo.set(video, hls);
+    destroy = () => {
+      if (hlsByVideo.get(video) === hls) hlsByVideo.delete(video);
+      hls.destroy();
+    };
   }).catch(() => {
     // The regular media error state handles an unavailable HLS runtime.
   });
@@ -113,4 +120,36 @@ export function reloadMedia(
   if (!video) return player.replaceAsync(source).then(() => player.play());
   video.load();
   return video.play();
+}
+
+/**
+ * Loads another segment of a multi-segment Story and plays it. An element owned by hls.js keeps its
+ * MediaSource, so replacing its src (what replaceAsync does) would hand the next .m3u8 to the
+ * browser's native handler, which fails outside Safari. Give the next segment to hls.js instead and
+ * start playing once its first data is ready. Without hls.js (Safari native HLS, MP4) the source is
+ * simply replaced.
+ */
+export function loadSourceAndPlay(
+  player: VideoPlayer,
+  container: unknown,
+  source: VideoSource,
+): Promise<void> {
+  const video = videoIn(container);
+  const hls = video ? hlsByVideo.get(video) : undefined;
+  if (!video || !hls || typeof source !== 'string') {
+    return player.replaceAsync(source).then(() => player.play());
+  }
+  return new Promise<void>((resolve, reject) => {
+    const settle = (action: () => void) => {
+      video.removeEventListener('loadeddata', ready);
+      video.removeEventListener('error', failed);
+      action();
+    };
+    const ready = () => settle(() => { video.play().then(resolve, reject); });
+    const failed = () => settle(() => reject(new Error('Playback failed')));
+    video.addEventListener('loadeddata', ready);
+    video.addEventListener('error', failed);
+    delete video.dataset.hlsError;
+    hls.loadSource(source);
+  });
 }

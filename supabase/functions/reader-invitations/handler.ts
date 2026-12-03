@@ -247,7 +247,7 @@ export function createReaderInvitationsHandler(
           }
           const delivery = await sendInvitationEmail({
             to: email,
-            subject: 'You’re invited to read a Story',
+            subject: 'You’re invited to add Stories',
             html: invitationEmailHtml(link),
             text: invitationEmailText(link),
             idempotencyKey: `reader-invitation/${invitation.invitation_id}/send`,
@@ -382,7 +382,7 @@ export function createReaderInvitationsHandler(
           let providerStatus: number | null = null;
           const delivery = await sendInvitationEmail({
             to: invitation.email,
-            subject: 'You’re invited to read a Story',
+            subject: 'You’re invited to add Stories',
             html: invitationEmailHtml(link),
             text: invitationEmailText(link),
             idempotencyKey: 'reader-invitation/' + invitation.id + '/' + stagedEpoch,

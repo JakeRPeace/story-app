@@ -1,6 +1,7 @@
 type Environment = Partial<Record<
   'SUPABASE_URL' | 'SUPABASE_ANON_KEY' | 'SUPABASE_SERVICE_ROLE_KEY' |
-  'MUX_TOKEN_ID' | 'MUX_TOKEN_SECRET' | 'STORY_CLEANUP_CRON_SECRET', string
+  'SUPABASE_PUBLISHABLE_KEY' | 'MUX_TOKEN_ID' | 'MUX_TOKEN_SECRET' | 'STORY_CLEANUP_CRON_SECRET' |
+  'STORY_CLEANUP_ALLOWED_ORIGIN' | 'MUX_UPLOAD_ALLOWED_ORIGIN', string
 >>;
 
 type Deletion = {
@@ -53,7 +54,7 @@ export function createStoryCleanupHandler(
 ) {
   return async (request: Request): Promise<Response> => {
     const origin = request.headers.get('origin');
-    const allowedOrigin = 'https://story.peaces.lol';
+    const allowedOrigin = env.STORY_CLEANUP_ALLOWED_ORIGIN || env.MUX_UPLOAD_ALLOWED_ORIGIN || 'https://story.peaces.lol';
     const headers = {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
@@ -68,7 +69,7 @@ export function createStoryCleanupHandler(
     if (request.method !== 'POST') return reply(405, { error: 'Request unavailable' });
 
     const supabaseUrl = env.SUPABASE_URL;
-    const anonKey = env.SUPABASE_ANON_KEY;
+    const anonKey = env.SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_ANON_KEY;
     const serviceKey = env.SUPABASE_SERVICE_ROLE_KEY;
     if (!supabaseUrl || !serviceKey) return reply(501, { error: 'Cleanup is not configured' });
     let baseUrl: URL;
@@ -126,10 +127,12 @@ export function createStoryCleanupHandler(
       bookshelf_id: string | null;
       mux_upload_id: string | null;
       mux_asset_id: string | null;
+      /** Null for a single-asset reservation (and for rows from before migration 0020). */
+      mux_segment_count: number | null;
     } | null> => {
       const url = restUrl('story_uploads');
       url.search = new URLSearchParams({
-        select: 'bookshelf_id,mux_upload_id,mux_asset_id', id: 'eq.' + storyId, limit: '1',
+        select: 'bookshelf_id,mux_upload_id,mux_asset_id,mux_segment_count', id: 'eq.' + storyId, limit: '1',
       }).toString();
       let response: Response;
       try { response = await fetcher(url, { headers: serviceHeaders }); }
@@ -145,15 +148,42 @@ export function createStoryCleanupHandler(
       const bookshelfId = (row as { bookshelf_id?: unknown }).bookshelf_id;
       const uploadId = (row as { mux_upload_id?: unknown }).mux_upload_id;
       const assetId = (row as { mux_asset_id?: unknown }).mux_asset_id;
+      const segmentCount = (row as { mux_segment_count?: unknown }).mux_segment_count ?? null;
       if (!(bookshelfId === null || typeof bookshelfId === 'string') ||
-        !(uploadId === null || typeof uploadId === 'string') || !(assetId === null || typeof assetId === 'string')) {
+        !(uploadId === null || typeof uploadId === 'string') || !(assetId === null || typeof assetId === 'string') ||
+        !(segmentCount === null || (Number.isInteger(segmentCount) && (segmentCount as number) >= 1 && (segmentCount as number) <= 20))) {
         throw new CleanupFailure('database_invalid');
       }
       return {
         bookshelf_id: typeof bookshelfId === 'string' && uuid.test(bookshelfId) ? bookshelfId : null,
         mux_upload_id: uploadId,
         mux_asset_id: assetId,
+        mux_segment_count: segmentCount as number | null,
       };
+    };
+    /** Every Mux upload and asset recorded for a multi-segment reservation (migration 0020). */
+    const readSegments = async (storyId: string): Promise<Array<{ mux_upload_id: string; mux_asset_id: string | null }>> => {
+      const url = restUrl('story_mux_segments');
+      url.search = new URLSearchParams({
+        select: 'mux_upload_id,mux_asset_id', story_id: 'eq.' + storyId, order: 'segment_index.asc', limit: '20',
+      }).toString();
+      let response: Response;
+      try { response = await fetcher(url, { headers: serviceHeaders }); }
+      catch { throw new CleanupFailure('database_network'); }
+      if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'database_5xx' : 'database_invalid');
+      let rows: unknown;
+      try { rows = await response.json(); }
+      catch { throw new CleanupFailure('database_invalid'); }
+      if (!Array.isArray(rows) || rows.length > 20) throw new CleanupFailure('database_invalid');
+      return rows.map((row) => {
+        const uploadId = (row as { mux_upload_id?: unknown } | null)?.mux_upload_id;
+        const assetId = (row as { mux_asset_id?: unknown } | null)?.mux_asset_id ?? null;
+        if (typeof uploadId !== 'string' || uploadId.length === 0 ||
+          !(assetId === null || (typeof assetId === 'string' && assetId.length > 0))) {
+          throw new CleanupFailure('database_invalid');
+        }
+        return { mux_upload_id: uploadId, mux_asset_id: assetId };
+      });
     };
     const markFailed = async (id: string, code: FailureCode): Promise<boolean> => {
       let abandoned = false;
@@ -239,11 +269,16 @@ export function createStoryCleanupHandler(
           if (muxSearchPage !== null && (!Number.isSafeInteger(muxSearchPage) || muxSearchPage === 0)) {
             throw new CleanupFailure('database_invalid');
           }
+          // A multi-segment reservation keeps one upload and asset per segment; all of them
+          // are listed here so a Story deletion or an expired upload removes every asset.
+          const segments = liveUpload && liveUpload.mux_segment_count !== null
+            ? await readSegments(deletion.story_id) : [];
           const hasMuxIds = [
             deletion.mux_asset_id,
             deletion.mux_upload_id,
             liveUpload?.mux_asset_id,
             liveUpload?.mux_upload_id,
+            ...segments.flatMap((segment) => [segment.mux_asset_id, segment.mux_upload_id]),
           ].some((id) => typeof id === 'string' && id.length > 0);
           const muxConfigured = typeof env.MUX_TOKEN_ID === 'string' && env.MUX_TOKEN_ID.length > 0 &&
             typeof env.MUX_TOKEN_SECRET === 'string' && env.MUX_TOKEN_SECRET.length > 0;
@@ -312,10 +347,14 @@ export function createStoryCleanupHandler(
               resolvedAssetIds.add(deletion.mux_asset_id);
             }
             if (liveUpload?.mux_asset_id) resolvedAssetIds.add(liveUpload.mux_asset_id);
+            for (const segment of segments) {
+              if (segment.mux_asset_id) resolvedAssetIds.add(segment.mux_asset_id);
+            }
 
             const uploadIds = new Set<string>();
             if (liveUpload?.mux_upload_id) uploadIds.add(liveUpload.mux_upload_id);
             if (deletion.mux_upload_id) uploadIds.add(deletion.mux_upload_id);
+            for (const segment of segments) uploadIds.add(segment.mux_upload_id);
             for (const uploadId of uploadIds) {
               const uploadUrl = 'https://api.mux.com/video/v1/uploads/' + encodeURIComponent(uploadId);
               const readUpload = async (): Promise<{ assetId: string | null; status: string | null } | null> => {
@@ -399,7 +438,9 @@ export function createStoryCleanupHandler(
                 for (const value of data) {
                   if (!value || typeof value !== 'object') throw new CleanupFailure('mux_4xx');
                   const asset = value as { id?: unknown; passthrough?: unknown };
-                  if (asset.passthrough === deletion.story_id) {
+                  // Passthrough is the bare Story id, or `<storyId>:<segmentIndex>` for a segment.
+                  if (asset.passthrough === deletion.story_id ||
+                    (typeof asset.passthrough === 'string' && asset.passthrough.startsWith(deletion.story_id + ':'))) {
                     if (typeof asset.id !== 'string' || asset.id.length === 0) throw new CleanupFailure('mux_4xx');
                     if (!resolvedAssetIds.has(asset.id)) fallbackAssetIds.add(asset.id);
                   }

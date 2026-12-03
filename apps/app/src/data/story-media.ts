@@ -1,9 +1,30 @@
+import type { DraftStorySelection } from './local-manifest-core';
+
 export const STORY_MEDIA_BUCKET = 'story-media';
 export const STORY_MEDIA_URL_TTL_SECONDS = 300;
 export const STORY_MEDIA_MAX_BYTES = 50 * 1024 * 1024;
 export const STORY_MEDIA_MAX_SEGMENTS = 20;
+/**
+ * Largest single camera file streamed to Mux: the recorder's own 30 minute budget,
+ * maxRecordingFileSize(30 * 60) in components/record/recording-budget.ts (a test keeps them equal;
+ * data/ does not import a component module). About 0.95 GiB at the 4 Mbps capture bitrate.
+ */
+export const STORY_MEDIA_CAMERA_MAX_BYTES = 1_021_680_000;
+/** The bundled sample clip is a few seconds long; camera files can take much longer to process. */
+export const MUX_PUBLICATION_TIMEOUT_SAMPLE_MS = 3 * 60 * 1000;
+export const MUX_PUBLICATION_TIMEOUT_CAMERA_MS = 20 * 60 * 1000;
 
-/** Hosted previews accept only the bundled synthetic sample; notes stay local. */
+/** Shown when camera segments exceed the hosted per-file or segment limits. */
+export const STORY_MEDIA_TOO_LONG_MESSAGE = 'This Story is too long to add right now.';
+
+/**
+ * Where the bytes of a hosted upload come from: a bundled sample module id, or
+ * camera segments saved on this device (document-relative paths, in play order).
+ * Camera sources are accepted only behind EXPO_PUBLIC_CAMERA_UPLOAD=on.
+ */
+export type StoryMediaSource = number | { kind: 'camera'; relativePaths: readonly string[] };
+
+/** Hosted previews upload the bundled sample, or camera segments when the flag is on; notes stay local. */
 export interface StoryMediaUpload {
   submissionId: string;
   bookshelfId: string;
@@ -12,10 +33,18 @@ export interface StoryMediaUpload {
   reservedBookshelfId?: string;
   readerId: string;
   title?: string;
+  /** Book Reading / Personal choice from the draft; cover URLs and notes never leave the device. */
+  storySelection?: DraftStorySelection;
   note: null;
-  mediaSource: number;
+  mediaSource: StoryMediaSource;
   fileCount: number;
   readFile(index: number): Promise<ArrayBuffer>;
+  /**
+   * Native camera files only: stream segment `index` from disk to an HTTPS PUT upload URL without
+   * reading it into memory. Resolves only on a 2xx response; throws otherwise. Absent for the
+   * bundled sample and on web, which upload the bytes from `readFile`.
+   */
+  uploadFile?(index: number, url: string): Promise<void>;
 }
 
 /** The Story id and only the Bookshelves that have an active link after publish. */

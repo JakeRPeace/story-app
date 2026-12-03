@@ -97,3 +97,28 @@ Deno.test('Mux upload status can use an exact local development origin', async (
   }));
   assertEquals(denied.status, 403);
 });
+
+Deno.test('Mux upload status honours the configured origin and still rejects others', async () => {
+  const handler = createMuxUploadStatusHandler({ ...environment, MUX_UPLOAD_ALLOWED_ORIGIN: 'https://app.example.test' });
+  const allowed = await handler(new Request('https://edge.example.test/status', {
+    method: 'OPTIONS', headers: { origin: 'https://app.example.test' },
+  }));
+  assertEquals(allowed.status, 204);
+  assertEquals(allowed.headers.get('access-control-allow-origin'), 'https://app.example.test');
+  const defaultOrigin = await handler(new Request('https://edge.example.test/status', {
+    method: 'OPTIONS', headers: { origin: 'https://story.peaces.lol' },
+  }));
+  assertEquals(defaultOrigin.status, 403);
+});
+
+Deno.test('Mux upload status reports the aggregate state of a multi-segment upload and links only when published', async () => {
+  for (const status of ['waiting', 'processing', 'errored']) {
+    const response = await createMuxUploadStatusHandler(environment, async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/auth/v1/user') return jsonResponse({ id: readerId });
+      if (url.pathname === '/rest/v1/story_uploads') return jsonResponse([{ id: storyId, reader_id: readerId, mux_status: status }]);
+      throw new Error('A partially ready multi-segment upload must not read Bookshelf links');
+    })(request());
+    assertEquals(await response.json(), { status });
+  }
+});

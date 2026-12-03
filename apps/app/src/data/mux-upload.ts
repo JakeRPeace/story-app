@@ -7,6 +7,14 @@ export interface DirectMediaUploader {
     bookshelfIds: string[];
     storyId: string;
     storyTitle?: string;
+    /** Book/Personal selection (migration 0019). Never cover URLs or notes. */
+    storyType?: 'book-reading' | 'personal';
+    bookTitle?: string | null;
+    author?: string | null;
+    prompt?: string | null;
+    /** Multi-segment recordings only (migration 0020): one Mux upload per segment, in play order. */
+    segmentCount?: number;
+    segmentIndex?: number;
   }): Promise<DirectMediaUpload>;
 }
 

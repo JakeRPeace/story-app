@@ -173,6 +173,31 @@ try {
       'expired and published reservations must be rejected before any Mux call');
   }
 
+  // Optional Book/Personal selection (migration 0019): type-checked, forwarded only when present,
+  // and cover URLs or notes are rejected like any other unknown key.
+  for (const body of [{ ...input, storyType: 'podcast' }, { ...input, storyType: 3 }, { ...input, bookTitle: 7 },
+    { ...input, author: {} }, { ...input, prompt: [] }, { ...input, bookTitle: 'x'.repeat(1001) },
+    { ...input, coverUrl: 'https://covers.example.com/a.png' }, { ...input, note: 'Synthetic note' }]) {
+    assert.equal((await handler(request(body))).status, 400, JSON.stringify(body));
+  }
+  {
+    const prepared = [];
+    const forwarding = fixture();
+    const spy = createMuxUploadHandler(environment, async (url, options = {}) => {
+      if (new URL(String(url)).pathname === '/rest/v1/rpc/prepare_mux_story_upload') {
+        prepared.push(JSON.parse(options.body));
+        return new Response(null, { status: 204 });
+      }
+      return forwarding.fetcher(url, options);
+    }, () => {});
+    assert.equal((await spy(request({ ...input, storyType: 'book-reading', bookTitle: 'Synthetic Book',
+      author: 'Sample Author', prompt: null }))).status, 201);
+    assert.deepEqual(prepared[0], {
+      target_upload_id: input.storyId, target_bookshelf_ids: [input.bookshelfId], target_story_title: null,
+      target_story_type: 'book-reading', target_book_title: 'Synthetic Book', target_author: 'Sample Author', target_prompt: null,
+    });
+  }
+
   // Signing variables are absent: the upload path only needs API credentials.
   const state = fixture();
   const liveHandler = createMuxUploadHandler(environment, state.fetcher);
@@ -409,6 +434,14 @@ try {
     '[mux-upload] cancel_failed story=' + input.storyId + ' upload=test-upload-id',
   ], 'failed best-effort cancellation logs ids only');
 
+  // Multi-segment fields (migration 0020) are validated before any network request: both or neither,
+  // integers, 1..20 segments, index inside the count.
+  for (const extra of [{ segmentCount: 3 }, { segmentIndex: 0 }, { segmentCount: 0, segmentIndex: 0 },
+    { segmentCount: 21, segmentIndex: 0 }, { segmentCount: 3, segmentIndex: 3 }, { segmentCount: 3, segmentIndex: -1 },
+    { segmentCount: 3.5, segmentIndex: 0 }, { segmentCount: '3', segmentIndex: 0 }, { segmentCount: null, segmentIndex: 0 }]) {
+    assert.equal((await handler(request({ ...input, ...extra }))).status, 400, JSON.stringify(extra));
+  }
+
   // Client seam is off until both the build gate and explicit public flag allow it.
   const clientSource = await readFile(new URL('../src/data/mux-upload.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'client.mjs'), compile(clientSource)
@@ -443,6 +476,19 @@ export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.
     await assert.rejects(muxUploader.createUpload(clientInput), /^Error: Mux upload is unavailable$/,
       'the client seam rejects non-HTTPS and malformed upload URLs');
   }
+  // The selection travels in the request body; nothing else is added.
+  globalThis.testInvoke = async (name, options) => {
+    assert.deepEqual(options.body, { ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
+    return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
+  };
+  await muxUploader.createUpload({ ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
+  // Segment fields travel in the request body too, and a segment can already be uploaded.
+  globalThis.testInvoke = async (name, options) => {
+    assert.deepEqual(options.body, { ...clientInput, segmentCount: 3, segmentIndex: 2 });
+    return { data: { uploadId: 'test-upload-2', assetId: 'test-asset-2' }, error: null };
+  };
+  assert.deepEqual(await muxUploader.createUpload({ ...clientInput, segmentCount: 3, segmentIndex: 2 }),
+    { uploadId: 'test-upload-2', assetId: 'test-asset-2', alreadyUploaded: true });
   globalThis.testInvoke = async () => ({
     data: { uploadId: 'test-upload', assetId: 'test-asset' }, error: null,
   });

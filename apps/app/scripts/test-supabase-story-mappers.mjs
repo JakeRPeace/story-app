@@ -24,6 +24,7 @@ try {
         .replaceAll("'expo-constants'", "'./constants.mjs'")
         .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
         .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
+        .replaceAll("'./story-media'", "'./story-media.mjs'")
         .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'"),
     );
   }

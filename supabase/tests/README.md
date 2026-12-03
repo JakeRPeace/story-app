@@ -29,6 +29,33 @@ the 0016 any-role creator permission, active membership and link requirements,
 restore cutoffs and leases, audit and list privacy, 30-day requeue clamping,
 and tombstoned Story and media visibility.
 
+`story-selection-metadata.sql` checks 0018: the Book Reading / Personal Story
+selection stored by the publish RPC (normalized Book title, author and prompt),
+rejection of an invalid story_type and over-long details, Book fields ignored
+for Personal Stories, first-published-wins retries, callers without the new
+arguments, and a single SECURITY DEFINER signature for authenticated only.
+
+`mux-story-selection.sql` checks 0019: `prepare_mux_story_upload` stores the
+normalized Book/Personal selection on the reservation (first-prepared wins on
+retry, invalid types and over-long details rejected, callers without selection
+arguments default to personal), `finalize_mux_story_upload` writes it onto the
+Mux Story, the replaced signatures keep their grants (authenticated prepare,
+service_role-only finalize), and the selection helper and columns are not
+client-callable or client-writable.
+
+`mux-story-segments.sql` checks 0020: `prepare_mux_story_upload` fixes the segment
+count on first prepare (a different or missing count on retry is denied, 0 and 21
+rejected, no count keeps the single-asset reservation), the replaced Mux function
+signatures keep their grants, `story_mux_segments` is forced-RLS and has no client
+privileges, `finalize_mux_story_upload` publishes the Story and its Bookshelf links
+once and only when every segment is ready (partial readiness only reports
+processing, duplicate and redelivered events are idempotent), one errored segment
+fails the whole upload and a replaced segment can complete it, the 30 minute cap
+applies to the sum of segment durations, reservations prepared before 0020 and
+one-segment uploads still publish with a recordings row, the cleanup read sees every
+segment's upload and asset, and an expired reservation is queued and cascades its
+segment rows.
+
 `reader-invitations.sql` checks invitation lifecycle and active Parent
 authorization, Bookshelf-scoped acceptance, token rejection and retry
 idempotency, resend staging/finalization/discard behavior (including token

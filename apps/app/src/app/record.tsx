@@ -130,6 +130,7 @@ export default function RecordScreen() {
   const [busy, setBusy] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [tooLong, setTooLong] = useState(false);
   const [newTake, setNewTake] = useState(false);
   const [interruptedReview, setInterruptedReview] = useState(false);
   const pending = useRef(false);
@@ -203,10 +204,15 @@ export default function RecordScreen() {
     pending.current = true;
     setBusy(true);
     setError(false);
+    setTooLong(false);
     try {
       await operation();
     } catch (caught) {
-      if (mountedRef.current) setError(!(caught instanceof NeedsCheckError));
+      if (mountedRef.current) {
+        setError(!(caught instanceof NeedsCheckError));
+        // Mirrors STORY_MEDIA_TOO_LONG_MESSAGE from data/story-media (camera upload over the hosted limits).
+        setTooLong(caught instanceof Error && caught.message === 'This Story is too long to add right now.');
+      }
     } finally {
       pending.current = false;
       if (mountedRef.current) setBusy(false);
@@ -479,7 +485,7 @@ export default function RecordScreen() {
               )}
             </>
           )}
-          {error && <ThemedText>{draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
+          {error && <ThemedText>{tooLong ? 'This Story is too long to add right now.' : draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>

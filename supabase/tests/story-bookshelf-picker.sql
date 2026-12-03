@@ -44,8 +44,8 @@ VALUES
 DO $$
 DECLARE is_definer boolean; has_empty_path boolean; result_type text;
 BEGIN
-  IF has_function_privilege('anon', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE')
-     OR NOT has_function_privilege('authenticated', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE') THEN
+  IF has_function_privilege('anon', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text,text,text,text,text)', 'EXECUTE')
+     OR NOT has_function_privilege('authenticated', 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text,text,text,text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Only authenticated callers may execute the Bookshelf picker publish RPC';
   END IF;
   IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')
@@ -64,7 +64,7 @@ BEGIN
   FROM pg_proc p
   JOIN pg_namespace n ON n.oid = p.pronamespace
   WHERE n.nspname = 'public' AND p.proname = 'publish_story_upload_to_bookshelves'
-    AND pg_get_function_identity_arguments(p.oid) = 'target_upload_id uuid, target_media_paths text[], target_bookshelf_ids uuid[], story_title text, story_note text';
+    AND pg_get_function_identity_arguments(p.oid) = 'target_upload_id uuid, target_media_paths text[], target_bookshelf_ids uuid[], story_title text, story_note text, story_type text, story_book_title text, story_author text, story_prompt text';
   IF NOT coalesce(is_definer, false) OR NOT coalesce(has_empty_path, false) OR result_type <> 'uuid[]' THEN
     RAISE EXCEPTION 'The Bookshelf picker publish RPC must be SECURITY DEFINER, return uuid[], and use an empty search_path';
   END IF;

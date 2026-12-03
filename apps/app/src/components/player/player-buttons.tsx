@@ -9,7 +9,7 @@ import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/t
  * WCAG 2.5.5). Primary and secondary actions use garden-green fills; tertiary
  * actions use the muted underline treatment.
  */
-export type PlayerButtonVariant = 'onMediaPrimary' | 'onMediaSecondary' | 'tertiary' | 'destructive';
+export type PlayerButtonVariant = 'onMediaPrimary' | 'onMediaSecondary' | 'tertiary' | 'destructive' | 'destructiveQuiet';
 
 type PlayerButtonProps = Omit<PressableProps, 'children' | 'style'> & {
   label: string;
@@ -23,12 +23,14 @@ export function PlayerButton({ label, variant = 'onMediaSecondary', accessibilit
       ? styles.onMediaSecondary
       : variant === 'destructive'
         ? styles.destructive
-        : undefined;
+        : variant === 'destructiveQuiet'
+          ? styles.destructiveQuiet
+          : undefined;
   const textColor = variant === 'onMediaPrimary'
     ? Palette.white
     : variant === 'onMediaSecondary'
       ? Palette.greenText
-      : variant === 'destructive'
+      : variant === 'destructive' || variant === 'destructiveQuiet'
         ? Palette.error
         : Palette.muted;
 
@@ -38,7 +40,7 @@ export function PlayerButton({ label, variant = 'onMediaSecondary', accessibilit
       accessibilityLabel={accessibilityLabel ?? label}
       {...pressableProps}
       style={({ pressed }) => [styles.button, face, pressed && styles.pressed]}>
-      <Text style={[styles.label, variant === 'tertiary' && styles.textLabel, { color: textColor }]}>
+      <Text style={[styles.label, (variant === 'tertiary' || variant === 'destructiveQuiet') && styles.textLabel, { color: textColor }]}>
         {label}
       </Text>
     </Pressable>
@@ -97,6 +99,11 @@ const styles = StyleSheet.create({
   },
   destructive: {
     backgroundColor: Palette.notice,
+  },
+  destructiveQuiet: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 0,
+    marginTop: SpacingScale.lg,
   },
   label: {
     fontSize: 14,

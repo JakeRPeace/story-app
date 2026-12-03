@@ -2,7 +2,9 @@ type Environment = Partial<Record<
   'MUX_WEBHOOK_SIGNING_SECRET' | 'SUPABASE_URL' | 'SUPABASE_SERVICE_ROLE_KEY', string
 >>;
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Passthrough is the bare Story id (single asset, the original shape) or
+// `<storyId>:<segmentIndex>` for one segment of a multi-segment Story.
+const passthroughPattern = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?::(\d{1,2}))?$/i;
 const MUX_TIMESTAMP_TOLERANCE_SECONDS = 5 * 60;
 
 type MuxWebhookEvent = {
@@ -58,12 +60,25 @@ async function verifySignature(rawBody: string, signatureHeader: string | null, 
   return constantTimeEqual(expected, signatureBytes);
 }
 
+function parsePassthrough(value: unknown): { storyId: string; segmentIndex: number | null } | null {
+  if (typeof value !== 'string') return null;
+  const match = passthroughPattern.exec(value);
+  if (!match) return null;
+  if (match[2] === undefined) return { storyId: match[1], segmentIndex: null };
+  const segmentIndex = Number(match[2]);
+  return segmentIndex >= 0 && segmentIndex <= 19 && String(segmentIndex) === match[2]
+    ? { storyId: match[1], segmentIndex }
+    : null;
+}
+
 function parseReadyEvent(event: MuxWebhookEvent): {
   eventId: string;
   uploadId: string;
   assetId: string;
   playbackId: string;
   storyId: string;
+  segmentIndex: number | null;
+  durationSeconds: number;
 } | null {
   const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
     ? event.data as Record<string, unknown>
@@ -71,7 +86,7 @@ function parseReadyEvent(event: MuxWebhookEvent): {
   if (!data || typeof event.id !== 'string' || !event.id || event.id.length > 255 ||
     typeof data.id !== 'string' || !data.id || data.id.length > 255 ||
     typeof data.upload_id !== 'string' || !data.upload_id || data.upload_id.length > 255 ||
-    typeof data.passthrough !== 'string' || !uuid.test(data.passthrough) ||
+    !parsePassthrough(data.passthrough) ||
     data.status !== 'ready' || typeof data.duration !== 'number' || !Number.isFinite(data.duration) ||
     data.duration <= 0 || data.duration > 30 * 60 || !Array.isArray(data.playback_ids)) return null;
   const playback = data.playback_ids.find((value) => value && typeof value === 'object' &&
@@ -79,13 +94,24 @@ function parseReadyEvent(event: MuxWebhookEvent): {
     typeof (value as { id?: unknown }).id === 'string' &&
     /^[A-Za-z0-9_-]{1,255}$/.test((value as { id: string }).id));
   if (!playback || typeof (playback as { id?: unknown }).id !== 'string') return null;
+  const passthrough = parsePassthrough(data.passthrough)!;
   return {
     eventId: event.id,
     uploadId: data.upload_id,
     assetId: data.id,
     playbackId: (playback as { id: string }).id,
-    storyId: data.passthrough,
+    storyId: passthrough.storyId,
+    segmentIndex: passthrough.segmentIndex,
+    durationSeconds: data.duration as number,
   };
+}
+
+function isOverlongReadyEvent(event: MuxWebhookEvent): boolean {
+  const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
+    ? event.data as Record<string, unknown>
+    : null;
+  return !!data && data.status === 'ready' && typeof data.duration === 'number' &&
+    Number.isFinite(data.duration) && data.duration > 30 * 60;
 }
 
 function parseErroredEvent(event: MuxWebhookEvent): {
@@ -93,15 +119,20 @@ function parseErroredEvent(event: MuxWebhookEvent): {
   uploadId: string;
   assetId: string;
   storyId: string;
+  segmentIndex: number | null;
 } | null {
   const data = event.data && typeof event.data === 'object' && !Array.isArray(event.data)
     ? event.data as Record<string, unknown>
     : null;
   if (!data || typeof event.id !== 'string' || !event.id || event.id.length > 255 ||
     typeof data.id !== 'string' || !data.id || data.id.length > 255 ||
-    typeof data.upload_id !== 'string' || !data.upload_id || data.upload_id.length > 255 ||
-    typeof data.passthrough !== 'string' || !uuid.test(data.passthrough)) return null;
-  return { eventId: event.id, uploadId: data.upload_id, assetId: data.id, storyId: data.passthrough };
+    typeof data.upload_id !== 'string' || !data.upload_id || data.upload_id.length > 255) return null;
+  const passthrough = parsePassthrough(data.passthrough);
+  if (!passthrough) return null;
+  return {
+    eventId: event.id, uploadId: data.upload_id, assetId: data.id,
+    storyId: passthrough.storyId, segmentIndex: passthrough.segmentIndex,
+  };
 }
 
 /** Accepts only signed Mux readiness events. Do not log request bodies or signatures. */
@@ -154,15 +185,37 @@ export function createMuxWebhookHandler(
     let rpcBody: object;
     if (event.type === 'video.asset.ready') {
       const parsed = parseReadyEvent(event);
-      if (!parsed) return reply(400, { error: 'Webhook unavailable' });
-      rpcName = 'finalize_mux_story_upload';
-      rpcBody = {
-        target_event_id: parsed.eventId,
-        target_upload_id: parsed.uploadId,
-        target_asset_id: parsed.assetId,
-        target_playback_id: parsed.playbackId,
-        target_story_id: parsed.storyId,
-      };
+      if (parsed) {
+        rpcName = 'finalize_mux_story_upload';
+        rpcBody = {
+          target_event_id: parsed.eventId,
+          target_upload_id: parsed.uploadId,
+          target_asset_id: parsed.assetId,
+          target_playback_id: parsed.playbackId,
+          target_story_id: parsed.storyId,
+          // Only segment events carry the new fields, so a bare passthrough keeps
+          // the original call shape and works before migration 0020.
+          ...(parsed.segmentIndex === null ? {} : {
+            target_segment_index: parsed.segmentIndex,
+            target_duration_seconds: parsed.durationSeconds,
+          }),
+        };
+      } else if (isOverlongReadyEvent(event)) {
+        // Over the 30 minute limit: mark the upload errored (as for
+        // video.asset.errored) and acknowledge so Mux stops retrying.
+        const failed = parseErroredEvent(event);
+        if (!failed) return reply(400, { error: 'Webhook unavailable' });
+        rpcName = 'fail_mux_story_upload';
+        rpcBody = {
+          target_event_id: failed.eventId,
+          target_upload_id: failed.uploadId,
+          target_asset_id: failed.assetId,
+          target_story_id: failed.storyId,
+          ...(failed.segmentIndex === null ? {} : { target_segment_index: failed.segmentIndex }),
+        };
+      } else {
+        return reply(400, { error: 'Webhook unavailable' });
+      }
     } else if (event.type === 'video.asset.errored') {
       const parsed = parseErroredEvent(event);
       if (!parsed) return reply(400, { error: 'Webhook unavailable' });
@@ -172,6 +225,7 @@ export function createMuxWebhookHandler(
         target_upload_id: parsed.uploadId,
         target_asset_id: parsed.assetId,
         target_story_id: parsed.storyId,
+        ...(parsed.segmentIndex === null ? {} : { target_segment_index: parsed.segmentIndex }),
       };
     } else {
       // Other Mux events are expected at this endpoint and need no retry.

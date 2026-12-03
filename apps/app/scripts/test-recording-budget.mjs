@@ -11,7 +11,7 @@ const { canCheckRecordingStorage, maxRecordingFileSize, RECORDING_BYTES_PER_MINU
   `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
 );
 
-assert.equal(RECORDING_BYTES_PER_MINUTE, Math.ceil((10_000_000 + 128_000) / 8 * 60 * 1.1));
+assert.equal(RECORDING_BYTES_PER_MINUTE, Math.ceil((4_000_000 + 128_000) / 8 * 60 * 1.1));
 for (const factor of [1, 2]) {
   for (const freeBytes of [Number.NaN, undefined, Infinity, -Infinity]) {
     assert.equal(canCheckRecordingStorage(freeBytes), false);
@@ -25,8 +25,8 @@ for (const factor of [1, 2]) {
   assert.equal(recordingMinutes(200_000_000 + RECORDING_BYTES_PER_MINUTE * factor, factor), 1);
   assert.equal(recordingMinutes(200_000_000 + RECORDING_BYTES_PER_MINUTE * factor * 31, factor), 30);
 }
-assert.equal(recordingMinutes(950_000_000, 1), 8);
-assert.equal(recordingMinutes(950_000_000, 2), 4);
+assert.equal(recordingMinutes(950_000_000, 1), 22);
+assert.equal(recordingMinutes(950_000_000, 2), 11);
 assert.equal(maxRecordingFileSize(60), RECORDING_BYTES_PER_MINUTE);
 assert.equal(maxRecordingFileSize(1800), RECORDING_BYTES_PER_MINUTE * 30);
 assert.equal(maxRecordingFileSize(1800), maxRecordingFileSize(900) * 2);

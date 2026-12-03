@@ -12,7 +12,7 @@ import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
-import { canCheckRecordingStorage, recordingMinutes, recordingSegmentLimits, recordingWarning } from './recording-budget';
+import { canCheckRecordingStorage, recordingMinutes, recordingSegmentLimits, recordingWarning, RECORDING_VIDEO_BITRATE } from './recording-budget';
 import { elapsedRecordingMs, pauseRecordingMode, RECORDING_COUNTDOWN } from './recording-controls';
 import type { StoryType } from '@/domain/types';
 
@@ -602,7 +602,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             mode="video"
             facing={facing}
             videoQuality="720p"
-            videoBitrate={10_000_000}
+            videoBitrate={RECORDING_VIDEO_BITRATE}
             style={styles.camera}
             accessibilityRole="image"
             accessibilityLabel="Camera preview"

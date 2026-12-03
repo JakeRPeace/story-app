@@ -2,7 +2,10 @@ import { createStoryCleanupHandler } from './handler.ts';
 
 Deno.serve(createStoryCleanupHandler({
   SUPABASE_URL: Deno.env.get('SUPABASE_URL'),
+  SUPABASE_PUBLISHABLE_KEY: Deno.env.get('SUPABASE_PUBLISHABLE_KEY'),
   SUPABASE_ANON_KEY: Deno.env.get('SUPABASE_ANON_KEY'),
+  STORY_CLEANUP_ALLOWED_ORIGIN: Deno.env.get('STORY_CLEANUP_ALLOWED_ORIGIN'),
+  MUX_UPLOAD_ALLOWED_ORIGIN: Deno.env.get('MUX_UPLOAD_ALLOWED_ORIGIN'),
   SUPABASE_SERVICE_ROLE_KEY: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY'),
   MUX_TOKEN_ID: Deno.env.get('MUX_TOKEN_ID'),
   MUX_TOKEN_SECRET: Deno.env.get('MUX_TOKEN_SECRET'),

@@ -53,3 +53,16 @@ export async function reloadMedia(
   await player.replaceAsync(source);
   player.play();
 }
+
+/**
+ * Loads another segment of a multi-segment Story and plays it. Segments are separate sources
+ * (MP4 or HLS URLs); the native player swaps them through replaceAsync.
+ */
+export async function loadSourceAndPlay(
+  player: VideoPlayer,
+  _container: unknown,
+  source: VideoSource,
+): Promise<void> {
+  await player.replaceAsync(source);
+  player.play();
+}

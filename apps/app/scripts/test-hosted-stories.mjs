@@ -18,12 +18,14 @@ try {
       .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
       .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
       .replaceAll("'./story-media'", "'./story-media.mjs'")
+      .replaceAll("'./local-store'", "'./local-store.mjs'")
       .replaceAll("'expo-asset'", "'./media-host.mjs'")
       .replaceAll("'expo-file-system'", "'./media-host.mjs'")
       .replaceAll('__DEV__', 'globalThis.testDevelopment')
       .replaceAll('process.env.EXPO_PUBLIC_STORY_REPOSITORY', 'globalThis.testStoryProvider')
       .replaceAll('process.env.EXPO_PUBLIC_AUTH_PROVIDER', 'globalThis.testAuthProvider'));
   }
+  await writeFile(join(directory, 'local-store.mjs'), 'export const localStore = { resolveClipUri() { return undefined; } };');
   await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
   await writeFile(join(directory, 'sample-media.mjs'), `
 export const sampleClipByKey = {
@@ -43,6 +45,8 @@ export class File {
   size = 1;
   async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; }
 }
+export const UploadType = { BINARY_CONTENT: 0, MULTIPART: 1 };
+export class UploadTask {}
 `);
   const { default: constants } = await import(pathToFileURL(join(directory, 'constants.mjs')));
   let iteration = 0;

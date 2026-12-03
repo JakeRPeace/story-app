@@ -52,11 +52,13 @@ export const mapStoryRecord = value => value;
   await writeFile(join(directory, 'local-manifest-core.mjs'), `
 export const sanitizeStoryTitle = value => value?.trim() || undefined;
 `);
-  await writeFile(join(directory, 'hosted-preview.mjs'), `export const assertHostedSampleModule = () => {};`);
+  await writeFile(join(directory, 'hosted-preview.mjs'), `export const assertHostedSampleModule = () => {}; export const assertHostedMediaSource = () => {};`);
   await writeFile(join(directory, 'story-media.mjs'), `
 export const STORY_MEDIA_BUCKET = 'story-media';
 export const STORY_MEDIA_MAX_BYTES = 1;
 export const STORY_MEDIA_MAX_SEGMENTS = 1;
+export const MUX_PUBLICATION_TIMEOUT_SAMPLE_MS = 180000;
+export const MUX_PUBLICATION_TIMEOUT_CAMERA_MS = 1200000;
 export const STORY_MEDIA_URL_TTL_SECONDS = 1;
 export const storyMediaPath = () => '';
 `);

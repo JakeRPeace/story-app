@@ -1,6 +1,15 @@
 \set ON_ERROR_STOP on
 
 DO $$
+DECLARE
+  -- Migration 0018 replaces the picker RPC with a wider signature. This suite
+  -- runs right after 0010 and again after every later migration.
+  picker_signature text := CASE
+    WHEN pg_catalog.to_regprocedure(
+      'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text,text,text,text,text)') IS NOT NULL
+      THEN 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text,text,text,text,text)'
+    ELSE 'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)'
+  END;
 BEGIN
   IF pg_catalog.has_table_privilege('authenticated', 'public.stories', 'INSERT')
      OR pg_catalog.has_column_privilege('authenticated', 'public.stories', 'id', 'INSERT')
@@ -22,11 +31,11 @@ BEGIN
   END IF;
 
   IF NOT pg_catalog.has_function_privilege('authenticated',
-      'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE')
+      picker_signature, 'EXECUTE')
      OR NOT pg_catalog.has_function_privilege('authenticated',
       'public.publish_story_upload(uuid,text[],text,text)', 'EXECUTE')
      OR pg_catalog.has_function_privilege('anon',
-      'public.publish_story_upload_to_bookshelves(uuid,text[],uuid[],text,text)', 'EXECUTE')
+      picker_signature, 'EXECUTE')
      OR pg_catalog.has_function_privilege('anon',
       'public.publish_story_upload(uuid,text[],text,text)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Publish RPCs must allow authenticated execution and deny anon execution';
@@ -53,8 +62,9 @@ BEGIN
     JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
     WHERE n.nspname = 'public'
       AND p.proname = 'publish_story_upload_to_bookshelves'
-      AND pg_catalog.pg_get_function_identity_arguments(p.oid) =
-        'target_upload_id uuid, target_media_paths text[], target_bookshelf_ids uuid[], story_title text, story_note text'
+      AND pg_catalog.pg_get_function_identity_arguments(p.oid) IN (
+        'target_upload_id uuid, target_media_paths text[], target_bookshelf_ids uuid[], story_title text, story_note text',
+        'target_upload_id uuid, target_media_paths text[], target_bookshelf_ids uuid[], story_title text, story_note text, story_type text, story_book_title text, story_author text, story_prompt text')
       AND pg_catalog.pg_get_function_result(p.oid) = 'uuid[]'
       AND p.prosecdef
       AND p.proconfig @> ARRAY['search_path=""']

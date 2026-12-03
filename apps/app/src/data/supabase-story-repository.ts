@@ -9,9 +9,9 @@ import {
   type SupabaseStoryRecord,
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
-import { assertHostedSampleModule } from './hosted-preview';
+import { assertHostedMediaSource } from './hosted-preview';
 import { muxUploader } from './mux-upload';
-import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
+import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
@@ -20,8 +20,42 @@ const STORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 
 type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key: string | null };
 
+/**
+ * Book/Personal selection for the publish RPC (migration 0018). Omitted when the draft has none, so
+ * the call keeps the older argument shape. Cover URLs and notes are never sent.
+ */
+function selectionRpcArguments(selection: StoryMediaUpload['storySelection']) {
+  if (selection?.type === 'book-reading' && selection.book) {
+    return {
+      story_type: 'book-reading',
+      story_book_title: selection.book.title,
+      story_author: selection.book.author ?? null,
+      story_prompt: null,
+    };
+  }
+  if (selection?.type === 'personal') {
+    return { story_type: 'personal', story_book_title: null, story_author: null, story_prompt: selection.prompt ?? null };
+  }
+  return {};
+}
+
+/** Same selection as selectionRpcArguments, in the mux-upload request shape (migration 0019). */
+function muxSelectionArguments(selection: StoryMediaUpload['storySelection']) {
+  if (selection?.type === 'book-reading' && selection.book) {
+    return { storyType: 'book-reading' as const, bookTitle: selection.book.title, author: selection.book.author ?? null, prompt: null };
+  }
+  if (selection?.type === 'personal') {
+    return { storyType: 'personal' as const, bookTitle: null, author: null, prompt: selection.prompt ?? null };
+  }
+  return {};
+}
+
 const MUX_STATUS_POLL_INTERVAL_MS = 2000;
-const MUX_STATUS_POLL_TIMEOUT_MS = 3 * 60 * 1000;
+
+/** Long camera videos take longer to process than the few-second sample. */
+function muxPublicationTimeoutMs(upload: StoryMediaUpload): number {
+  return typeof upload.mediaSource === 'object' ? MUX_PUBLICATION_TIMEOUT_CAMERA_MS : MUX_PUBLICATION_TIMEOUT_SAMPLE_MS;
+}
 
 /** Permanent mux-upload-status failures (auth/client/config) — do not keep polling. */
 export function isPermanentMuxStatusInvokeError(error: unknown): boolean {
@@ -63,9 +97,10 @@ async function waitForMuxPublication(
   client: Awaited<ReturnType<typeof getSupabaseClient>>,
   storyId: string,
   requestedBookshelfIds: string[],
+  timeoutMs: number,
 ): Promise<StoryPublishResult> {
   const userError = 'Your Story is still here. Please try again.';
-  const deadline = Date.now() + MUX_STATUS_POLL_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     let terminalFailure = false;
     try {
@@ -103,24 +138,36 @@ async function uploadWithMux(
   bookshelfIds: string[],
   reservationBookshelfId: string,
 ): Promise<StoryPublishResult> {
-  if (upload.fileCount !== 1) throw new Error('Your Story is still here. Please try again.');
-  const directUpload = await muxUploader.createUpload({
-    bookshelfId: reservationBookshelfId,
-    bookshelfIds,
-    storyId,
-    storyTitle: sanitizeStoryTitle(upload.title),
-  });
-  if (!directUpload.alreadyUploaded) {
-    const bytes = await upload.readFile(0);
-    if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
-    const response = await fetch(directUpload.url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'video/mp4' },
-      body: bytes,
+  // One Mux asset per segment, uploaded one after another in play order. A single file keeps the
+  // original request shape; several send segmentCount/segmentIndex (migration 0020).
+  const segmented = upload.fileCount > 1;
+  for (let index = 0; index < upload.fileCount; index++) {
+    const directUpload = await muxUploader.createUpload({
+      bookshelfId: reservationBookshelfId,
+      bookshelfIds,
+      storyId,
+      storyTitle: sanitizeStoryTitle(upload.title),
+      ...muxSelectionArguments(upload.storySelection),
+      ...(segmented ? { segmentCount: upload.fileCount, segmentIndex: index } : {}),
     });
-    if (!response.ok) throw new Error();
+    // A retry gets alreadyUploaded for every segment Mux already has (after a processing timeout or a
+    // failure on a later segment), so only the missing segments are sent again.
+    if (directUpload.alreadyUploaded) continue;
+    if (upload.uploadFile) {
+      // Native camera file: streamed from disk, never held in memory, no 50 MiB cap.
+      await upload.uploadFile(index, directUpload.url);
+    } else {
+      const bytes = await upload.readFile(index);
+      if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
+      const response = await fetch(directUpload.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'video/mp4' },
+        body: bytes,
+      });
+      if (!response.ok) throw new Error();
+    }
   }
-  return waitForMuxPublication(client, storyId, bookshelfIds);
+  return waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
 }
 
 async function addMuxProviders(
@@ -144,12 +191,18 @@ async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderP
       try {
         const client = await getSupabaseClient();
         const { data, error } = await client.functions.invoke('mux-playback-token', { body: { storyId: row.id } });
-        const source = typeof data?.source === 'string' ? new URL(data.source) : undefined;
         const expiresAt = data?.expiresAt;
-        if (error || !source || source.protocol !== 'https:' || source.hostname !== 'stream.mux.com' ||
-          !source.pathname.endsWith('.m3u8') || !source.searchParams.has('token') ||
-          typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error();
-        return { source: source.toString(), expiresAt };
+        if (error || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error();
+        // `sources` is the ordered list for a multi-segment Story; `source` is the single asset.
+        const candidates: unknown = data.sources !== undefined ? data.sources : [data.source];
+        if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
+        const sources = candidates.map((value) => {
+          const source = typeof value === 'string' ? new URL(value) : undefined;
+          if (!source || source.protocol !== 'https:' || source.hostname !== 'stream.mux.com' ||
+            !source.pathname.endsWith('.m3u8') || !source.searchParams.has('token')) throw new Error();
+          return source.toString();
+        });
+        return { source: sources.length === 1 ? sources[0] : sources, expiresAt };
       } catch {
         throw new Error('Could not open this Story media');
       }
@@ -299,10 +352,12 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
   async publishStory(upload): Promise<StoryPublishResult> {
     // Reject before auth, reservations, byte reads, or uploads; keep the DEV explanation.
-    assertHostedSampleModule(upload.mediaSource);
+    // Only the bundled sample passes by default; camera segments need EXPO_PUBLIC_CAMERA_UPLOAD=on.
+    assertHostedMediaSource(upload.mediaSource);
     // Keep vendor errors (which can contain URLs/tokens) out of UI and logs.
     try {
       if (!Number.isInteger(upload.fileCount) || upload.fileCount < 1 || upload.fileCount > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
+      if (typeof upload.mediaSource === 'object' && upload.mediaSource.relativePaths.length !== upload.fileCount) throw new Error();
       const bookshelfIds = [...new Set(upload.bookshelfIds ?? [upload.bookshelfId])];
       const reservationBookshelfId = upload.reservedBookshelfId ?? upload.bookshelfId;
       if (!bookshelfIds.length || !bookshelfIds.includes(reservationBookshelfId)) throw new Error();
@@ -322,6 +377,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
           target_bookshelf_ids: bookshelfIds,
           story_title: sanitizeStoryTitle(upload.title) ?? null,
           story_note: null,
+          ...selectionRpcArguments(upload.storySelection),
         });
         if (error || !Array.isArray(linkedBookshelfIds) || linkedBookshelfIds.some((id: unknown) =>
           typeof id !== 'string' || !bookshelfIds.includes(id)) || new Set(linkedBookshelfIds).size !== linkedBookshelfIds.length) {
@@ -336,7 +392,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         : await client.from('stories').select('id').eq('id', storyId).maybeSingle();
       if (existing.error) throw new Error();
       if ((existing.data as { media_provider?: string } | null)?.media_provider === 'mux') {
-        return await waitForMuxPublication(client, storyId, bookshelfIds);
+        return await waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
       }
       // A lost finalization response retries the locked RPC to get the active
       // links for these requested shelves; it never uploads over a finished Story.
@@ -346,6 +402,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         return await finalize(paths);
       }
 
+      // With Mux on, every segment goes to Mux (one asset each); only Mux off uses Storage.
       if (muxEnabled) {
         return await uploadWithMux(client, upload, storyId, bookshelfIds, reservationBookshelfId);
       }

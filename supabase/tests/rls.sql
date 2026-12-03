@@ -15,6 +15,7 @@ DECLARE
     'profiles',
     'children',
     'mux_webhook_events',
+    'story_mux_segments',
     'reader_invitations',
     'reader_invitation_bookshelves',
     'reader_invitation_send_events',
@@ -108,6 +109,7 @@ BEGIN
      OR has_table_privilege('anon', 'public.story_bookshelves', 'SELECT')
      OR has_table_privilege('anon', 'public.recordings', 'SELECT')
      OR has_table_privilege('anon', 'public.story_uploads', 'SELECT')
+     OR has_table_privilege('anon', 'public.story_mux_segments', 'SELECT')
      OR has_table_privilege('anon', 'public.story_deletions', 'SELECT')
      OR has_table_privilege('anon', 'public.profiles', 'SELECT')
      OR has_table_privilege('anon', 'public.children', 'SELECT')
@@ -176,6 +178,15 @@ BEGIN
 
   IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN
     RAISE EXCEPTION 'Expected authenticated to have no recordings SELECT grant';
+  END IF;
+  IF has_table_privilege('authenticated', 'public.story_mux_segments', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.story_mux_segments', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.story_mux_segments', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.story_mux_segments', 'DELETE')
+     OR has_any_column_privilege('authenticated', 'public.story_mux_segments', 'SELECT')
+     OR has_any_column_privilege('authenticated', 'public.story_mux_segments', 'INSERT')
+     OR has_any_column_privilege('authenticated', 'public.story_mux_segments', 'UPDATE') THEN
+    RAISE EXCEPTION 'Mux segment state must be service-role only';
   END IF;
   IF NOT has_column_privilege('authenticated', 'public.stories', 'title', 'UPDATE')
      OR has_column_privilege('authenticated', 'public.stories', 'author', 'UPDATE')

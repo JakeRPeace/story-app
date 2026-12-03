@@ -5,8 +5,7 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with every migration through `0014_reader_invitations.sql`
-on master, plus `0015_reader_invitation_limits.sql` in open draft PR #75,
+Compare actual history with every migration through `0020_mux_story_segments.sql`
 before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
@@ -189,8 +188,21 @@ lets the uploading Parent or Reader wait for publication. The authenticated
 `functions/mux-playback-token` endpoint checks Story visibility under caller
 RLS, then signs a short-lived playback token on the server.
 
-The app's Mux path accepts only the bundled **Use sample clip** asset as one
-MP4. Camera recordings and segmented Stories remain on the device. On web, the
+By default the app's Mux path accepts only the bundled **Use sample clip** asset
+as one MP4, and camera recordings remain on the device. With
+`EXPO_PUBLIC_CAMERA_UPLOAD=on` as well, a camera recording that is a single file
+(up to the recorder's 30 minute budget, about 2.3 GB) is streamed from disk to the
+Mux direct-upload URL with a native binary PUT, without loading it into memory;
+the app then waits up to 20 minutes for Mux to process it (3 minutes for the
+sample). A recording with several segments (after a pause or interruption, up to 20
+and 30 minutes in total) is sent the same way, one Mux asset per segment, one after
+another; the Story is published only when every segment is ready (migration
+`0020_mux_story_segments.sql`) and plays back in order. Each segment and their sum
+are bounded by the recorder's 30 minute budget before anything is reserved. With
+the Mux switch off, segments still use Storage, each at most 50 MiB. Migration
+`0019_mux_story_selection.sql`
+stores the Book Reading / Personal selection on the reservation so the
+webhook-finalized Story carries it; cover URLs and notes never leave the device. On web, the
 Player uses `hls.js` where Media Source Extensions are needed and native HLS
 where the browser supports it. Local mocked tests do not verify hosted RLS,
 account configuration, or the browser/device matrix.
@@ -207,6 +219,14 @@ synthetic Mux preview:
 - `MUX_UPLOAD_ALLOWED_ORIGIN` defaults to `https://story.peaces.lol`. Local
   development can set its exact origin (for example `http://localhost:8082`)
   in local Edge Function secrets only; the Mux upload CORS origin must match.
+  `mux-upload`, `mux-upload-status`, `mux-playback-token` and (as a fallback)
+  `story-cleanup` honour it; `story-cleanup` also accepts its own
+  `STORY_CLEANUP_ALLOWED_ORIGIN`, which takes precedence.
+- `MUX_UPLOAD_ALLOWED_PROJECT_REFS` (comma-separated project refs) limits which
+  Supabase project `mux-upload` serves. Unset defaults to `rpnvfmdaceodbcvysdra`;
+  an explicitly empty value rejects every project.
+- `MUX_TEST_MODE`: Mux assets are created in test mode (watermarked, 10 s cap,
+  deleted after 24 h) unless this is exactly `off`. Set `off` for real uploads.
 - `SUPABASE_SERVICE_ROLE_KEY` for server-only database operations. Never expose
   it through an `EXPO_PUBLIC_*` variable.
 
@@ -514,7 +534,7 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0017_story_deletion_list_titles.sql`; do not assume only `0008` is pending. In particular, historical
+   through `0020_mux_story_segments.sql`; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
@@ -523,7 +543,23 @@ voices, child names, or family content. Keep production's gate closed.
 3. Apply and verify migration `0016_creator_story_delete_restore.sql` before
    deploying `story-cleanup`; the handler depends on the creator delete/restore
    RPC. Apply `0017_story_deletion_list_titles.sql` with the release, alongside
-   the other migrations. Then deploy the Edge Functions from this repository. The Mux webhook verifies
+   the other migrations. Apply `0018_story_selection_metadata.sql` (Book/Personal
+   selection on Storage Stories) and `0019_mux_story_selection.sql` (the same
+   selection on Mux Stories) **before** installing an app build from the
+   camera-upload branch: that client sends the selection to the publish RPC and
+   to `mux-upload`, and `prepare_mux_story_upload` only accepts it after 0019.
+   Deploy `mux-upload` after 0019. Apply `0020_mux_story_segments.sql`
+   (multi-segment Stories on Mux) **after 0018 and 0019 and before** deploying
+   the updated `mux-upload`, `mux-webhook`, `mux-playback-token` and
+   `story-cleanup` Functions and before installing an app build that sends more
+   than one segment: the functions call the new `story_mux_segments` table and
+   the widened `prepare_mux_story_upload`, `finalize_mux_story_upload` and
+   `fail_mux_story_upload` signatures. `mux-upload-status` needs no change.
+   The new migration is backward compatible: reservations prepared earlier keep
+   finalizing as single assets. Reverse order (functions before 0020) breaks
+   `story-cleanup` and playback of multi-segment Stories. For recordings longer than 10 seconds the
+   `mux-upload` secret `MUX_TEST_MODE` must be `off`; test-mode assets are
+   watermarked and capped at 10 s. Then deploy the Edge Functions from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep
    credentials itself, so each uses `verify_jwt = false`; the other Mux
    functions keep JWT verification enabled:
@@ -585,8 +621,14 @@ voices, child names, or family content. Keep production's gate closed.
 
    ```sql
    SELECT cron.schedule('purge-closed-reader-invitations', '17 3 * * *',
-     'SELECT public.purge_closed_reader_invitations();');
+     $$SELECT public.purge_closed_reader_invitations()
+       FROM (SELECT set_config('request.jwt.claims', '{"role":"service_role"}', true)) AS claims;$$);
    ```
+
+   The function only runs for the `service_role` JWT claim, which a `pg_cron`
+   job does not carry by default; the transaction-local `set_config` supplies
+   it. A bare `SELECT public.purge_closed_reader_invitations();` fails with
+   42501. Confirm the first scheduled run in `cron.job_run_details`.
 
    The ledger retains send events for 48 hours, covering the 24-hour rate-limit
    window.
@@ -628,8 +670,8 @@ voices, child names, or family content. Keep production's gate closed.
 8. Provision invented Parent/Reader accounts and an active Reader membership
    through authorized admin tooling. Examples are `parent@example.com`,
    `reader@example.com`, and **Test Child A**. `seed.sql` is for local SQL
-   verification, not a hosted login bootstrap. The Library form sends links
-   only for existing accounts. `@example.com` addresses do not receive mail:
+   verification, not a hosted login bootstrap. Sign-in links can also create
+   accounts: the app calls `signInWithOtp` with `shouldCreateUser`. `@example.com` addresses do not receive mail:
    arrange test mail capture or a separately provisioned synthetic session
    before the smoke check. Open a PKCE link in the browser/app that requested
    it so its code verifier is available.

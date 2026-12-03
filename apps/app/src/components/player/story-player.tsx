@@ -18,6 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import {
   attachHlsSource,
   hasMediaError,
+  loadSourceAndPlay,
   playMedia,
   reloadMedia,
   restartMedia,
@@ -150,7 +151,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
         return;
       }
       segmentIndexRef.current += 1;
-      void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => setPlayRefused(true));
+      void loadSourceAndPlay(player, container, sources[segmentIndexRef.current]).catch(() => setPlayRefused(true));
       return;
     }
     setPhase('ended');
@@ -221,7 +222,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
     segmentIndexRef.current = 0;
     setPhase('playing');
     if (sources.length > 1) {
-      player.replaceAsync(source).then(() => restartMedia(player, container)).catch(handlePlaybackRejection);
+      loadSourceAndPlay(player, container, source).catch(handlePlaybackRejection);
     } else {
       restartMedia(player, container).catch(handlePlaybackRejection);
     }
@@ -310,10 +311,12 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
           onPress={play}
           accessibilityRole="button"
           accessibilityLabel={`Play ${story.title}, read by ${story.readerName}`}>
-          <View style={styles.playCircle}>
-            <View style={styles.playTriangle} />
+          <View style={styles.playPill}>
+            <View style={styles.playCircle}>
+              <View style={styles.playTriangle} />
+            </View>
+            <Text style={styles.playLabel} maxFontSizeMultiplier={1.4}>Play Story</Text>
           </View>
-          <Text style={styles.playLabel} maxFontSizeMultiplier={1.4}>Play Story</Text>
         </Pressable>
       ) : phase === 'ended' ? (
         <Overlay>
@@ -497,14 +500,25 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     left: 0,
+    alignItems: 'flex-start',
+    justifyContent: 'flex-end',
+    padding: SpacingScale.sm,
+  },
+  // One control anchored bottom-left so the poster's title stays readable.
+  playPill: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
     gap: SpacingScale.sm,
-    backgroundColor: Palette.playScrim,
+    minHeight: SpacingScale.touchTarget,
+    paddingVertical: SpacingScale.xs / 2,
+    paddingLeft: SpacingScale.xs / 2,
+    paddingRight: SpacingScale.md,
+    borderRadius: Radii.pill * 1.5,
+    backgroundColor: Palette.playLabel,
   },
   playCircle: {
-    width: 72,
-    height: 72,
+    width: 40,
+    height: 40,
     borderRadius: Radii.pill * 1.5,
     backgroundColor: Palette.white,
     alignItems: 'center',
@@ -513,10 +527,10 @@ const styles = StyleSheet.create({
   playTriangle: {
     width: 0,
     height: 0,
-    marginLeft: 6,
-    borderTopWidth: 14,
-    borderBottomWidth: 14,
-    borderLeftWidth: 22,
+    marginLeft: 4,
+    borderTopWidth: 9,
+    borderBottomWidth: 9,
+    borderLeftWidth: 14,
     borderTopColor: `${Palette.black}00`,
     borderBottomColor: `${Palette.black}00`,
     borderLeftColor: Palette.ink,
@@ -526,11 +540,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     lineHeight: 24,
     fontFamily: FontFamily.bodySemiBold,
-    paddingHorizontal: SpacingScale.lg,
-    paddingVertical: SpacingScale.xs,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.playLabel,
-    overflow: 'hidden',
   },
   pressed: {
     opacity: 0.8,

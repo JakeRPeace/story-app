@@ -51,6 +51,10 @@ export function createMuxUploadStatusHandler(env: Environment, fetcher: typeof f
         !['waiting', 'processing', 'ready', 'errored'].includes(reservations[0]?.mux_status)) {
         return reply(404, { error: 'Upload unavailable' });
       }
+      // For a multi-segment upload (migration 0020) mux_status is the aggregate kept by the
+      // finalize/fail functions: 'ready' only once the Story is published (all segments
+      // ready), 'errored' as soon as any segment fails or the duration sum is over the cap,
+      // 'processing' while some but not all segments are ready, otherwise 'waiting'.
       const status = reservations[0].mux_status as 'waiting' | 'processing' | 'ready' | 'errored';
       if (status !== 'ready') return reply(200, { status });
 

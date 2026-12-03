@@ -133,3 +133,90 @@ Deno.test('Mux webhook retries when the finalization transaction fails', async (
   assertEquals(response.status, 503);
   assertEquals(await response.json(), { error: 'Webhook processing unavailable' });
 });
+
+Deno.test('Mux webhook marks an over-long ready asset errored through the failure RPC and acknowledges it', async () => {
+  const now = 1_800_000_000_000;
+  const body = JSON.stringify({ ...readyEvent, id: 'evt_synthetic_overlong', data: { ...readyEvent.data, duration: 30 * 60 + 1 } });
+  const calls: Array<{ url: URL; body: unknown }> = [];
+  const handler = createMuxWebhookHandler(environment, async (input, init = {}) => {
+    calls.push({ url: new URL(String(input)), body: JSON.parse(String(init.body)) });
+    return jsonResponse(null, 200);
+  }, () => now);
+  const response = await handler(new Request('https://edge.example.test/mux-webhook', {
+    method: 'POST', headers: { 'mux-signature': await signature(body, environment.MUX_WEBHOOK_SIGNING_SECRET, String(Math.floor(now / 1000))) }, body,
+  }));
+  assertEquals(response.status, 200);
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].url.pathname, '/rest/v1/rpc/fail_mux_story_upload');
+  assertEquals(calls[0].body, {
+    target_event_id: 'evt_synthetic_overlong', target_upload_id: 'synthetic-upload-id',
+    target_asset_id: 'synthetic-asset-id', target_story_id: storyId,
+  });
+});
+
+async function deliver(event: unknown, now = 1_800_000_000_000) {
+  const body = JSON.stringify(event);
+  const calls: Array<{ url: URL; body: unknown }> = [];
+  const handler = createMuxWebhookHandler(environment, async (input, init = {}) => {
+    calls.push({ url: new URL(String(input)), body: JSON.parse(String(init.body)) });
+    return jsonResponse(null, 200);
+  }, () => now);
+  const response = await handler(new Request('https://edge.example.test/mux-webhook', {
+    method: 'POST',
+    headers: { 'mux-signature': await signature(body, environment.MUX_WEBHOOK_SIGNING_SECRET, String(Math.floor(now / 1000))) },
+    body,
+  }));
+  return { response, calls };
+}
+
+Deno.test('Mux webhook finalizes a segment from the <storyId>:<index> passthrough with its duration', async () => {
+  const { response, calls } = await deliver({
+    ...readyEvent, id: 'evt_synthetic_segment_ready',
+    data: { ...readyEvent.data, passthrough: `${storyId}:2`, duration: 123.5 },
+  });
+  assertEquals(response.status, 200);
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].url.pathname, '/rest/v1/rpc/finalize_mux_story_upload');
+  assertEquals(calls[0].body, {
+    target_event_id: 'evt_synthetic_segment_ready', target_upload_id: 'synthetic-upload-id',
+    target_asset_id: 'synthetic-asset-id', target_playback_id: 'synthetic-playback-id', target_story_id: storyId,
+    target_segment_index: 2, target_duration_seconds: 123.5,
+  });
+});
+
+Deno.test('Mux webhook keeps the original call shape for the old bare passthrough', async () => {
+  const { response, calls } = await deliver({ ...readyEvent, id: 'evt_synthetic_bare' });
+  assertEquals(response.status, 200);
+  assertEquals(Object.keys(calls[0].body as object).sort(), [
+    'target_asset_id', 'target_event_id', 'target_playback_id', 'target_story_id', 'target_upload_id',
+  ]);
+});
+
+Deno.test('Mux webhook fails a segment (errored and over-long) through the failure RPC with its index', async () => {
+  const errored = await deliver({ id: 'evt_synthetic_segment_errored', type: 'video.asset.errored', data: {
+    id: 'synthetic-asset-id', upload_id: 'synthetic-upload-id', passthrough: `${storyId}:19`,
+  } });
+  assertEquals(errored.response.status, 200);
+  assertEquals(errored.calls[0].url.pathname, '/rest/v1/rpc/fail_mux_story_upload');
+  assertEquals(errored.calls[0].body, {
+    target_event_id: 'evt_synthetic_segment_errored', target_upload_id: 'synthetic-upload-id',
+    target_asset_id: 'synthetic-asset-id', target_story_id: storyId, target_segment_index: 19,
+  });
+  const overlong = await deliver({
+    ...readyEvent, id: 'evt_synthetic_segment_overlong',
+    data: { ...readyEvent.data, passthrough: `${storyId}:1`, duration: 30 * 60 + 1 },
+  });
+  assertEquals(overlong.response.status, 200);
+  assertEquals(overlong.calls[0].url.pathname, '/rest/v1/rpc/fail_mux_story_upload');
+  assertEquals((overlong.calls[0].body as { target_segment_index: number }).target_segment_index, 1);
+});
+
+Deno.test('Mux webhook rejects malformed segment passthrough values without a database call', async () => {
+  for (const passthrough of [`${storyId}:20`, `${storyId}:-1`, `${storyId}:01`, `${storyId}:`, `${storyId}:1:2`, `${storyId}:a`, `x:${storyId}`]) {
+    const { response, calls } = await deliver({
+      ...readyEvent, id: 'evt_synthetic_bad_passthrough', data: { ...readyEvent.data, passthrough },
+    });
+    assertEquals(response.status, 400, passthrough);
+    assertEquals(calls.length, 0);
+  }
+});

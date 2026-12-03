@@ -193,7 +193,7 @@ export const keepRecoveredRecording = (...args) => ui.repo.keepRecoveredRecordin
 export const submitRecoveredRecording = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await ui.repo.finishDraft(...args) });
 export const getDraftPlaybackSource = (...args) => ui.repo.getDraftPlaybackSource(...args);
 export const attachHlsSource = () => () => {}, hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
-export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};
+export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {}, loadSourceAndPlay = async () => {};
 export const consumeAutoplay = () => false, requestAutoplay = () => {};
 export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800, BookshelfMaxWidth = 800;
 export const ActivityIndicator = 'ActivityIndicator', View = 'View', Text = 'Text', TextInput = 'TextInput', Pressable = 'Pressable', ScrollView = 'ScrollView';
@@ -470,6 +470,32 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
       assert.equal(summary.title, expected ?? 'Untitled Story');
       assert.equal(summary.customTitle, expected);
     }
+
+    // The draft's Book / Personal selection rides onto the finished Story (synthetic titles only).
+    for (const [selection, expected] of [
+      [{ type: 'book-reading', book: { title: '  Synthetic Book Title  ', author: 'Sample Author', source: 'manual' } },
+        { type: 'book-reading', title: 'Synthetic Book Title', author: 'Sample Author' }],
+      [{ type: 'book-reading', book: { title: 'Synthetic Curated Book', source: 'curated', bookId: 'book-peter-rabbit' } },
+        { type: 'book-reading', title: 'Synthetic Curated Book', author: undefined }],
+      [{ type: 'personal', prompt: 'A synthetic prompt about summer' },
+        { type: 'personal', title: 'A synthetic prompt about summer', author: undefined }],
+      [{ type: 'personal' }, { type: 'personal', title: 'Untitled Story', author: undefined }],
+      [undefined, { type: 'personal', title: 'Untitled Story', author: undefined }],
+    ]) {
+      reset([{ ...base, state: 'draft', title: undefined, ...(selection ? { storySelection: selection } : {}) }]);
+      const selected = await launch();
+      await selected.finishDraft(base.id, base.readerId);
+      const finished = (await launch()).localStoryRepository.getStory(base.id, testParentViewer);
+      assert.equal(finished.type, expected.type);
+      assert.equal(finished.title, expected.title);
+      assert.equal(finished.author, expected.author);
+      assert.equal(finished.customTitle, undefined, 'the Book title is a fallback, not a custom title');
+    }
+    reset([{ ...base, state: 'draft', title: 'Reader title', storySelection: { type: 'book-reading', book: { title: 'Synthetic Book Title', source: 'manual' } } }]);
+    const customOverBook = await launch();
+    await customOverBook.finishDraft(base.id, base.readerId);
+    assert.equal(customOverBook.localStoryRepository.getStory(base.id, testParentViewer).title, 'Reader title');
+    assert.equal(customOverBook.localStoryRepository.getStory(base.id, testParentViewer).type, 'book-reading');
 
     // The Reader may edit a saved title; other Readers and Parents fail closed.
     reset([{ ...base, state: 'draft' }]);

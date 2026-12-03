@@ -126,7 +126,7 @@ async function runCase(flag: 'on' | 'off', inheritedPassthrough?: string): Promi
       if (select === 'id,reader_id,bookshelf_id,expires_at') {
         return jsonResponse(state.reservation ? [state.reservation] : []);
       }
-      if (select === 'bookshelf_id,mux_upload_id,mux_asset_id') {
+      if (select === 'bookshelf_id,mux_upload_id,mux_asset_id,mux_segment_count') {
         // Simulate a reservation that disappeared before cleanup, leaving only
         // the passthrough on the Mux asset for the tombstone search to find.
         return jsonResponse([]);

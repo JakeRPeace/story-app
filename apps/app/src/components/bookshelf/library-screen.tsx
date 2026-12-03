@@ -286,6 +286,6 @@ const styles = StyleSheet.create({
   },
   cardHeading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md },
   cardText: { flex: 1, gap: SpacingScale.xs },
-  bookshelfName: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
+  bookshelfName: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold, fontSize: 22, lineHeight: 28 },
   pressed: { opacity: 0.72 },
 });
