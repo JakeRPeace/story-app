@@ -194,3 +194,167 @@ Deno.test('Mux upload rejects malformed selection fields and cover URLs or notes
     assertEquals(recorder.calls, [], 'invalid bodies never reach authorization, the database or Mux');
   }
 });
+
+type FakeSegment = {
+  story_id: string; segment_index: number; mux_upload_id: string; mux_asset_id: string | null;
+  status: 'waiting' | 'ready' | 'errored';
+};
+/** In-memory reservation, segment table and Mux; records every call. */
+function segmentFixture(initial: FakeSegment[] = [], muxUploads: Record<string, Record<string, unknown>> = {}) {
+  const state = {
+    segments: new Map<number, FakeSegment>(initial.map((segment) => [segment.segment_index, segment])),
+    uploads: new Map<string, Record<string, unknown>>(Object.entries(muxUploads)),
+    created: [] as Array<{ key: string | null; passthrough: string; uploadId: string }>,
+    prepared: [] as Array<Record<string, unknown>>,
+    reservationPatches: [] as Array<Record<string, unknown>>,
+    cancelled: [] as string[],
+    calls: [] as string[],
+    counter: 0,
+  };
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+  const fetcher: typeof fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const method = init.method ?? 'GET';
+    const headers = new Headers(init.headers);
+    state.calls.push(`${method} ${url.pathname}`);
+    if (url.pathname === '/auth/v1/user') return json({ id: readerId });
+    if (url.pathname === '/rest/v1/rpc/prepare_mux_story_upload') {
+      state.prepared.push(JSON.parse(String(init.body)));
+      return new Response(null, { status: 204 });
+    }
+    if (url.pathname === '/rest/v1/stories') return json([]);
+    if (url.pathname === '/rest/v1/story_uploads') {
+      if (method === 'PATCH') {
+        assertEquals(headers.get('authorization'), 'Bearer synthetic-service-role-key');
+        state.reservationPatches.push({ filter: url.searchParams.get('mux_status'), ...JSON.parse(String(init.body)) });
+        return json([{ id: storyId, reader_id: readerId, mux_upload_id: null, mux_asset_id: null, mux_status: 'waiting' }]);
+      }
+      if (url.searchParams.get('select') === 'id,reader_id,mux_upload_id,mux_asset_id,mux_status') {
+        return json([{ id: storyId, reader_id: readerId, mux_upload_id: null, mux_asset_id: null, mux_status: 'waiting' }]);
+      }
+      return json([{
+        id: storyId, reader_id: readerId, bookshelf_id: bookshelfId, expires_at: new Date(Date.now() + 60_000).toISOString(),
+      }]);
+    }
+    if (url.pathname === '/rest/v1/story_mux_segments') {
+      // Only the service role may touch segment state.
+      assertEquals(headers.get('authorization'), 'Bearer synthetic-service-role-key');
+      assertEquals(headers.get('apikey'), 'synthetic-service-role-key');
+      const index = Number((url.searchParams.get('segment_index') ?? '').replace('eq.', ''));
+      if (method === 'GET') {
+        assertEquals(url.searchParams.get('story_id'), `eq.${storyId}`);
+        const row = state.segments.get(index);
+        return json(row ? [row] : []);
+      }
+      if (method === 'POST') {
+        assertEquals(headers.get('prefer'), 'resolution=ignore-duplicates,return=representation');
+        const row = JSON.parse(String(init.body));
+        if (state.segments.has(row.segment_index)) return json([], 201);
+        const created = { mux_asset_id: null, status: 'waiting', ...row } as FakeSegment;
+        state.segments.set(row.segment_index, created);
+        return json([created], 201);
+      }
+      if (method === 'PATCH') {
+        const row = state.segments.get(index);
+        if (!row || `eq.${row.mux_upload_id}` !== url.searchParams.get('mux_upload_id')) return json([]);
+        Object.assign(row, JSON.parse(String(init.body)));
+        return json([row]);
+      }
+    }
+    if (url.hostname === 'api.mux.com') {
+      if (method === 'POST') {
+        const body = JSON.parse(String(init.body));
+        const key = headers.get('idempotency-key');
+        const passthrough = body.new_asset_settings.passthrough as string;
+        const existing = state.created.find((entry) => entry.key === key);
+        const uploadId = existing?.uploadId ?? `synthetic-upload-${state.counter += 1}`;
+        if (!existing) state.created.push({ key, passthrough, uploadId });
+        const upload = { id: uploadId, url: `https://uploads.example.test/${uploadId}`, status: 'waiting' };
+        state.uploads.set(uploadId, upload);
+        return json({ data: upload });
+      }
+      if (method === 'PUT') { state.cancelled.push(url.pathname); return new Response(null, { status: 200 }); }
+      const id = decodeURIComponent(url.pathname.split('/').at(-1) ?? '');
+      const upload = state.uploads.get(id);
+      return upload ? json({ data: upload }) : new Response(null, { status: 404 });
+    }
+    throw new Error('Unexpected synthetic request to ' + url.pathname);
+  };
+  const call = (segmentCount: number | undefined, segmentIndex: number | undefined) =>
+    createMuxUploadHandler(environment, fetcher, () => {})(new Request('https://edge.example.test/mux-upload', {
+      method: 'POST',
+      headers: { authorization: 'Bearer synthetic-user-jwt', 'content-type': 'application/json' },
+      body: JSON.stringify({
+        bookshelfId, storyId,
+        ...(segmentCount === undefined ? {} : { segmentCount }),
+        ...(segmentIndex === undefined ? {} : { segmentIndex }),
+      }),
+    }));
+  return { state, call };
+}
+
+Deno.test('Mux upload creates one upload per segment with the <storyId>:<index> passthrough', async () => {
+  const { state, call } = segmentFixture();
+  for (let index = 0; index < 3; index += 1) {
+    const response = await call(3, index);
+    assertEquals(response.status, 201);
+    assertEquals(await response.json(), {
+      uploadId: `synthetic-upload-${index + 1}`, url: `https://uploads.example.test/synthetic-upload-${index + 1}`,
+    });
+  }
+  assertEquals(state.created.map((entry) => [entry.key, entry.passthrough]), [
+    [`story-upload-${storyId}-seg-0`, `${storyId}:0`],
+    [`story-upload-${storyId}-seg-1`, `${storyId}:1`],
+    [`story-upload-${storyId}-seg-2`, `${storyId}:2`],
+  ]);
+  assertEquals(state.prepared.map((body) => body.target_segment_count), [3, 3, 3]);
+  assertEquals([...state.segments.values()].map((row) => [row.segment_index, row.mux_upload_id]), [
+    [0, 'synthetic-upload-1'], [1, 'synthetic-upload-2'], [2, 'synthetic-upload-3'],
+  ]);
+});
+
+Deno.test('Mux upload reuses a waiting segment upload and reports a ready one as already uploaded', async () => {
+  const { state, call } = segmentFixture([
+    { story_id: storyId, segment_index: 0, mux_upload_id: 'synthetic-upload-a', mux_asset_id: 'synthetic-asset-a', status: 'ready' },
+    { story_id: storyId, segment_index: 1, mux_upload_id: 'synthetic-upload-b', mux_asset_id: null, status: 'waiting' },
+  ], {
+    'synthetic-upload-a': { id: 'synthetic-upload-a', asset_id: 'synthetic-asset-a', status: 'asset_created' },
+    'synthetic-upload-b': { id: 'synthetic-upload-b', url: 'https://uploads.example.test/b', status: 'waiting' },
+  });
+  const ready = await call(2, 0);
+  assertEquals(ready.status, 200);
+  assertEquals(await ready.json(), { uploadId: 'synthetic-upload-a', assetId: 'synthetic-asset-a' });
+  const waiting = await call(2, 1);
+  assertEquals(waiting.status, 201);
+  assertEquals(await waiting.json(), { uploadId: 'synthetic-upload-b', url: 'https://uploads.example.test/b' });
+  assertEquals(state.created.length, 0, 'retries never create a second upload for a live segment');
+});
+
+Deno.test('Mux upload replaces only a failed segment upload and reopens the reservation', async () => {
+  const { state, call } = segmentFixture([
+    { story_id: storyId, segment_index: 1, mux_upload_id: 'synthetic-upload-old', mux_asset_id: 'synthetic-asset-old', status: 'errored' },
+  ], { 'synthetic-upload-old': { id: 'synthetic-upload-old', asset_id: 'synthetic-asset-old', status: 'asset_created' } });
+  const response = await call(2, 1);
+  assertEquals(response.status, 201);
+  assertEquals(state.created.map((entry) => [entry.key, entry.passthrough]), [
+    [`story-upload-${storyId}-seg-1-retry-synthetic-upload-old`, `${storyId}:1`],
+  ]);
+  const row = state.segments.get(1)!;
+  assertEquals([row.mux_upload_id, row.mux_asset_id, row.status], ['synthetic-upload-1', null, 'waiting']);
+  assertEquals(state.reservationPatches, [{ filter: 'eq.errored', mux_status: 'waiting' }]);
+});
+
+Deno.test('Mux upload validates segment fields and keeps the old request shape without them', async () => {
+  for (const [count, index] of [[0, 0], [21, 0], [3, 3], [3, -1], [1.5, 0], [3, undefined], [undefined, 0]] as const) {
+    const { state, call } = segmentFixture();
+    assertEquals((await call(count, index)).status, 400, JSON.stringify([count, index]));
+    assertEquals(state.calls, [], 'invalid segment fields are rejected before any request');
+  }
+  const { state, call } = segmentFixture();
+  const response = await call(undefined, undefined);
+  assertEquals(response.status, 502, 'the single-asset path is taken (this fixture does not model its reservation binding)');
+  assertEquals(state.prepared[0], {
+    target_upload_id: storyId, target_bookshelf_ids: [bookshelfId], target_story_title: null,
+  });
+  assertEquals(state.calls.some((entry) => entry.includes('story_mux_segments')), false);
+});

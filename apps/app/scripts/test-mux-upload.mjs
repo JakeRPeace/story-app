@@ -434,6 +434,14 @@ try {
     '[mux-upload] cancel_failed story=' + input.storyId + ' upload=test-upload-id',
   ], 'failed best-effort cancellation logs ids only');
 
+  // Multi-segment fields (migration 0020) are validated before any network request: both or neither,
+  // integers, 1..20 segments, index inside the count.
+  for (const extra of [{ segmentCount: 3 }, { segmentIndex: 0 }, { segmentCount: 0, segmentIndex: 0 },
+    { segmentCount: 21, segmentIndex: 0 }, { segmentCount: 3, segmentIndex: 3 }, { segmentCount: 3, segmentIndex: -1 },
+    { segmentCount: 3.5, segmentIndex: 0 }, { segmentCount: '3', segmentIndex: 0 }, { segmentCount: null, segmentIndex: 0 }]) {
+    assert.equal((await handler(request({ ...input, ...extra }))).status, 400, JSON.stringify(extra));
+  }
+
   // Client seam is off until both the build gate and explicit public flag allow it.
   const clientSource = await readFile(new URL('../src/data/mux-upload.ts', import.meta.url), 'utf8');
   await writeFile(join(directory, 'client.mjs'), compile(clientSource)
@@ -474,6 +482,13 @@ export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.
     return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
   };
   await muxUploader.createUpload({ ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
+  // Segment fields travel in the request body too, and a segment can already be uploaded.
+  globalThis.testInvoke = async (name, options) => {
+    assert.deepEqual(options.body, { ...clientInput, segmentCount: 3, segmentIndex: 2 });
+    return { data: { uploadId: 'test-upload-2', assetId: 'test-asset-2' }, error: null };
+  };
+  assert.deepEqual(await muxUploader.createUpload({ ...clientInput, segmentCount: 3, segmentIndex: 2 }),
+    { uploadId: 'test-upload-2', assetId: 'test-asset-2', alreadyUploaded: true });
   globalThis.testInvoke = async () => ({
     data: { uploadId: 'test-upload', assetId: 'test-asset' }, error: null,
   });

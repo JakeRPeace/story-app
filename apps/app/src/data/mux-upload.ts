@@ -12,6 +12,9 @@ export interface DirectMediaUploader {
     bookTitle?: string | null;
     author?: string | null;
     prompt?: string | null;
+    /** Multi-segment recordings only (migration 0020): one Mux upload per segment, in play order. */
+    segmentCount?: number;
+    segmentIndex?: number;
   }): Promise<DirectMediaUpload>;
 }
 

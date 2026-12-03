@@ -5,7 +5,7 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with every migration through `0019_mux_story_selection.sql`
+Compare actual history with every migration through `0020_mux_story_segments.sql`
 before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
@@ -194,8 +194,13 @@ as one MP4, and camera recordings remain on the device. With
 (up to the recorder's 30 minute budget, about 2.3 GB) is streamed from disk to the
 Mux direct-upload URL with a native binary PUT, without loading it into memory;
 the app then waits up to 20 minutes for Mux to process it (3 minutes for the
-sample). Recordings with several segments (after a pause or interruption) use
-Storage, each segment at most 50 MiB. Migration `0019_mux_story_selection.sql`
+sample). A recording with several segments (after a pause or interruption, up to 20
+and 30 minutes in total) is sent the same way, one Mux asset per segment, one after
+another; the Story is published only when every segment is ready (migration
+`0020_mux_story_segments.sql`) and plays back in order. Each segment and their sum
+are bounded by the recorder's 30 minute budget before anything is reserved. With
+the Mux switch off, segments still use Storage, each at most 50 MiB. Migration
+`0019_mux_story_selection.sql`
 stores the Book Reading / Personal selection on the reservation so the
 webhook-finalized Story carries it; cover URLs and notes never leave the device. On web, the
 Player uses `hls.js` where Media Source Extensions are needed and native HLS
@@ -529,7 +534,7 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0019_mux_story_selection.sql`; do not assume only `0008` is pending. In particular, historical
+   through `0020_mux_story_segments.sql`; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
@@ -543,7 +548,16 @@ voices, child names, or family content. Keep production's gate closed.
    selection on Mux Stories) **before** installing an app build from the
    camera-upload branch: that client sends the selection to the publish RPC and
    to `mux-upload`, and `prepare_mux_story_upload` only accepts it after 0019.
-   Deploy `mux-upload` after 0019. For recordings longer than 10 seconds the
+   Deploy `mux-upload` after 0019. Apply `0020_mux_story_segments.sql`
+   (multi-segment Stories on Mux) **after 0018 and 0019 and before** deploying
+   the updated `mux-upload`, `mux-webhook`, `mux-playback-token` and
+   `story-cleanup` Functions and before installing an app build that sends more
+   than one segment: the functions call the new `story_mux_segments` table and
+   the widened `prepare_mux_story_upload`, `finalize_mux_story_upload` and
+   `fail_mux_story_upload` signatures. `mux-upload-status` needs no change.
+   The new migration is backward compatible: reservations prepared earlier keep
+   finalizing as single assets. Reverse order (functions before 0020) breaks
+   `story-cleanup` and playback of multi-segment Stories. For recordings longer than 10 seconds the
    `mux-upload` secret `MUX_TEST_MODE` must be `off`; test-mode assets are
    watermarked and capped at 10 s. Then deploy the Edge Functions from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep

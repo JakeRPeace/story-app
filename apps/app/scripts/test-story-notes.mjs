@@ -193,7 +193,7 @@ export const keepRecoveredRecording = (...args) => ui.repo.keepRecoveredRecordin
 export const submitRecoveredRecording = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await ui.repo.finishDraft(...args) });
 export const getDraftPlaybackSource = (...args) => ui.repo.getDraftPlaybackSource(...args);
 export const attachHlsSource = () => () => {}, hasMediaError = () => false, setMediaFocusable = () => {}, subscribeToMediaElement = () => () => {};
-export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {};
+export const playMedia = async () => {}, reloadMedia = async () => {}, restartMedia = async () => {}, loadSourceAndPlay = async () => {};
 export const consumeAutoplay = () => false, requestAutoplay = () => {};
 export const Palette = {}, SpacingScale = {}, FontFamily = {}, Radii = {}, MaxContentWidth = 800, BookshelfMaxWidth = 800;
 export const ActivityIndicator = 'ActivityIndicator', View = 'View', Text = 'Text', TextInput = 'TextInput', Pressable = 'Pressable', ScrollView = 'ScrollView';

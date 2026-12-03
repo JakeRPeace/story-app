@@ -80,7 +80,9 @@ export class UploadTask {
   constructor(file, url, options) { this.file = file; this.url = url; this.options = options; }
   async uploadAsync() {
     globalThis.testUploads.push({ uri: this.file.uri, size: this.file.size, url: this.url, options: this.options });
-    const outcome = globalThis.testUploadOutcome;
+    globalThis.testTimeline?.push(['upload', this.file.uri]);
+    const outcome = typeof globalThis.testUploadOutcome === 'function'
+      ? globalThis.testUploadOutcome(this.file.uri) : globalThis.testUploadOutcome;
     if (outcome instanceof Error) throw outcome;
     return { status: outcome ?? 200, body: '', headers: {} };
   }
@@ -320,12 +322,31 @@ try {
       muxCalls.push(['put', url, options.method, options.body.byteLength]);
       return { ok: true };
     };
-    setFiles(segmentPaths);
-    ({ events } = await run({ kind: 'segments', relativePaths: segmentPaths }));
-    assert.deepEqual(muxCalls, [], 'multi-segment Stories never start a Mux upload');
-    assert.deepEqual(events.filter(([name]) => name === 'object').map(([, path]) => path), storagePaths,
-      'multi-segment Stories fall back to the Storage path');
-    assert.equal(events.some(([name]) => name === 'publish_story_upload_to_bookshelves'), true);
+    {
+      // Every segment goes to Mux, in play order, one asset each; Storage is not used.
+      const segmentEvents = [];
+      const segmentClient = fakeClient(segmentEvents);
+      segmentClient.functions = { async invoke(name, options) {
+        segmentEvents.push(['function', name]);
+        assert.equal(name, 'mux-upload-status');
+        return { data: { status: 'ready', storyId: options.body.storyId, linkedBookshelfIds: [shelf] }, error: null };
+      } };
+      globalThis.testClient = segmentClient;
+      setFiles(segmentPaths);
+      const multi = await on.submit.submitStory(draftFor({ kind: 'segments', relativePaths: segmentPaths }), undefined, {
+        files: on.native.storyMediaFiles,
+        publish: (upload) => on.repository.publishStory(upload),
+        async discard() { segmentEvents.push(['discard']); },
+      });
+      assert.deepEqual(multi, { storyId, linkedBookshelfIds: [shelf] });
+      assert.deepEqual(muxCalls.map(([kind, input]) => kind === 'createUpload' ? [kind, input.segmentCount, input.segmentIndex] : [kind]), [
+        ['createUpload', 3, 0], ['put'], ['createUpload', 3, 1], ['put'], ['createUpload', 3, 2], ['put'],
+      ], 'segments upload sequentially with their index');
+      assert.equal(segmentEvents.some(([name]) => name === 'object'), false, 'multi-segment Stories no longer use Storage on Mux');
+      assert.equal(segmentEvents.some(([name]) => name === 'publish_story_upload_to_bookshelves'), false);
+      assert.equal(segmentEvents.filter(([name]) => name === 'function').length, 1, 'one wait for publication');
+      muxCalls.length = 0;
+    }
 
     const muxEvents = [];
     const muxClient = fakeClient(muxEvents);
@@ -381,13 +402,16 @@ try {
   };
   const useRealClock = () => { Date.now = realNow; globalThis.setTimeout = realSetTimeout; };
   const UPLOAD_URL = 'https://uploads.example.com/secret-synthetic-path';
-  const muxHarness = ({ statuses = ['ready'], existingProvider, uploaded = false } = {}) => {
+  const muxHarness = ({ statuses = ['ready'], existingProvider, uploaded = false, uploadedIndexes = new Set() } = {}) => {
     const log = { createUpload: [], invoke: 0, puts: 0, events: [], consoleOutput: [] };
     globalThis.testMuxCreateUpload = async (input) => {
       log.createUpload.push(input);
-      return uploaded
-        ? { uploadId: 'camera-upload-a', assetId: 'camera-asset-a', alreadyUploaded: true }
-        : { uploadId: 'camera-upload-a', url: UPLOAD_URL, alreadyUploaded: false };
+      globalThis.testTimeline?.push(['create', input.segmentIndex ?? 0]);
+      // A single file keeps the bare ids; segments get one upload (and URL) each.
+      const suffix = input.segmentIndex === undefined ? '' : `-${input.segmentIndex}`;
+      return uploaded || uploadedIndexes.has(input.segmentIndex ?? 0)
+        ? { uploadId: `camera-upload-a${suffix}`, assetId: `camera-asset-a${suffix}`, alreadyUploaded: true }
+        : { uploadId: `camera-upload-a${suffix}`, url: input.segmentIndex === undefined ? UPLOAD_URL : `${UPLOAD_URL}/${input.segmentIndex}`, alreadyUploaded: false };
     };
     globalThis.fetch = async () => { log.puts++; return { ok: true }; };
     const client = fakeClient(log.events);
@@ -446,8 +470,10 @@ try {
     }), { message: TOO_LONG });
     assert.deepEqual(log.createUpload, []);
     assert.deepEqual(log.events, [], 'no begin_story_upload before the budget check');
-    // Multiple segments still use Storage at 50 MiB each, even with Mux on.
+    // Several segments may each exceed 50 MiB on Mux (streamed), but one over the recorder budget is rejected.
     setFiles(segmentPaths, [3, MAX_BYTES + 1, 3]);
+    assert.equal(on.native.storyMediaFiles(cameraSource).length, 3);
+    setFiles(segmentPaths, [3, CAMERA_MAX_BYTES + 1, 3]);
     assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: TOO_LONG });
 
     // Non-2xx and thrown uploads keep the draft and surface only the generic message; the URL is never logged.
@@ -536,6 +562,118 @@ try {
     await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log);
     assert.equal(['storyType', 'bookTitle', 'author', 'prompt'].some((key) => key in log.createUpload[0]), false,
       'a draft without a selection keeps the older createUpload shape');
+
+    // Several segments: one Mux asset each, sent one after another in play order, then one wait for publication.
+    const segmentSizes = [400_000_000, 300_000_000, 200_000_000];
+    const multiMedia = { kind: 'segments', relativePaths: segmentPaths };
+    setFiles(segmentPaths, segmentSizes);
+    log = muxHarness();
+    globalThis.testTimeline = [];
+    discards = [];
+    published = await submitStreaming(multiMedia, undefined, log, discards);
+    assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
+    assert.deepEqual(globalThis.testTimeline, [
+      ['create', 0], ['upload', uriOf(segmentPaths[0])], ['create', 1], ['upload', uriOf(segmentPaths[1])],
+      ['create', 2], ['upload', uriOf(segmentPaths[2])],
+    ], 'each segment is created and streamed before the next one starts');
+    assert.deepEqual(log.createUpload.map((input) => [input.segmentCount, input.segmentIndex]), [[3, 0], [3, 1], [3, 2]]);
+    assert.deepEqual(log.createUpload.map((input) => [input.storyId, input.bookshelfId, input.storyTitle]),
+      Array(3).fill([storyId, shelf, 'Synthetic title']));
+    assert.deepEqual(globalThis.testUploads.map(({ uri, size, url }) => [uri, size, url]),
+      segmentPaths.map((path, index) => [uriOf(path), segmentSizes[index], `${UPLOAD_URL}/${index}`]));
+    assert.equal(globalThis.testIo.some(([kind]) => kind === 'read'), false, 'no segment is read into memory');
+    assert.equal(log.invoke, 1, 'publication is awaited once, after the last segment');
+    assert.equal(log.events.some(([name]) => name === 'object'), false);
+    assert.deepEqual(discards, ['local-draft-a']);
+
+    // A failure on segment 2 keeps the draft; the retry asks Mux for every segment but re-uploads only the missing one.
+    setFiles(segmentPaths, segmentSizes);
+    log = muxHarness();
+    globalThis.testTimeline = [];
+    globalThis.testUploadOutcome = (uri) => uri === uriOf(segmentPaths[2]) ? new Error(`Synthetic native failure for ${UPLOAD_URL}/2`) : undefined;
+    discards = [];
+    await assert.rejects(submitStreaming(multiMedia, undefined, log, discards), { message: GENERIC });
+    assert.deepEqual(globalThis.testUploads.map(({ uri }) => uri), segmentPaths.map(uriOf), 'segments 0 and 1 were sent, segment 2 failed');
+    assert.deepEqual(discards, [], 'the draft survives the failed segment');
+    assert.equal(log.invoke, 0, 'a failed segment never polls for publication');
+    globalThis.testUploadOutcome = undefined;
+    globalThis.testUploads = [];
+    log = muxHarness({ uploadedIndexes: new Set([0, 1]) });
+    published = await submitStreaming(multiMedia, undefined, log, discards);
+    assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
+    assert.deepEqual(log.createUpload.map((input) => input.segmentIndex), [0, 1, 2], 'a retry asks about every segment');
+    assert.deepEqual(globalThis.testUploads.map(({ uri, url }) => [uri, url]), [[uriOf(segmentPaths[2]), `${UPLOAD_URL}/2`]],
+      'only the missing segment is uploaded again');
+    assert.deepEqual(discards, ['local-draft-a']);
+    delete globalThis.testTimeline;
+
+    // The SUM of segments is bounded by the recorder budget, before anything is reserved or contacted.
+    setFiles(segmentPaths, [600_000_000, 500_000_000, 3]);
+    log = muxHarness();
+    await assert.rejects(on.submit.submitStory(draftFor(multiMedia), undefined, {
+      files: on.native.storyMediaFiles, uploadFile: on.native.uploadStoryMediaFile,
+      publish() { assert.fail('an over-budget sum must not publish'); },
+      discard() { assert.fail('an over-budget sum must keep the draft'); },
+      reserveDraftBookshelf() { assert.fail('an over-budget sum must not reserve'); },
+    }), { message: TOO_LONG });
+    assert.deepEqual(log.createUpload, []);
+    assert.deepEqual(log.events, []);
+    setFiles(segmentPaths, [CAMERA_MAX_BYTES - 6, 3, 3]);
+    assert.equal(on.native.storyMediaFiles(cameraSource).length, 3, 'a sum of exactly the budget is allowed');
+    setFiles(segmentPaths, [CAMERA_MAX_BYTES - 5, 3, 3]);
+    assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: TOO_LONG });
+    // Over-budget bytes are also refused at upload time even if a caller skips the up-front check.
+    setFiles(segmentPaths, [CAMERA_MAX_BYTES + 1, 3, 3]);
+    await assert.rejects(on.native.uploadStoryMediaFile(cameraSource, 0, UPLOAD_URL), { message: TOO_LONG });
+
+    // Playback of a multi-segment Mux Story: the ordered list is validated like a single source.
+    const playbackStoryId = '20000000-0000-4000-8000-000000000124';
+    const hlsUrl = (id, extra = '') => `https://stream.mux.com/${id}.m3u8?token=synthetic-token-${id}${extra}`;
+    const openStory = async (tokenData) => {
+      globalThis.testClient = {
+        from(table) {
+          return {
+            select() { return this; }, eq() { return this; },
+            async in() { return { data: table === 'stories' ? [{ id: playbackStoryId, media_provider: 'mux' }] : [], error: null }; },
+            async maybeSingle() {
+              return { data: {
+                id: playbackStoryId, created_by: 'camera-reader-a', story_type: 'personal', title: 'Synthetic title',
+                book_title: null, author: null, prompt: null, created_at: '2026-10-18T12:00:00.000Z', media_paths: null,
+              }, error: null };
+            },
+          };
+        },
+        functions: { async invoke(name, options) {
+          assert.equal(name, 'mux-playback-token');
+          assert.deepEqual(options.body, { storyId: playbackStoryId });
+          return { data: tokenData(), error: null };
+        } },
+      };
+      return on.repository.getStory(playbackStoryId, { id: reader.id, role: 'reader' });
+    };
+    const future = () => Date.now() + 45 * 60 * 1000;
+    const ids = ['segment-a', 'segment-b', 'segment-c'];
+    const story = await openStory(() => ({ sources: ids.map((id) => hlsUrl(id)), expiresAt: future() }));
+    assert.deepEqual(story.playbackSource, ids.map((id) => hlsUrl(id)), 'segments play in the order the server returned them');
+    assert.ok(story.playbackExpiresAt > Date.now());
+    assert.deepEqual((await story.refreshPlayback()).source, ids.map((id) => hlsUrl(id)), 'a refresh signs the whole list again');
+    const single = await openStory(() => ({ source: hlsUrl('segment-a'), expiresAt: future() }));
+    assert.equal(single.playbackSource, hlsUrl('segment-a'), 'a single-asset Story keeps a string source');
+    const oneInList = await openStory(() => ({ sources: [hlsUrl('segment-a')], expiresAt: future() }));
+    assert.equal(oneInList.playbackSource, hlsUrl('segment-a'));
+    const malformed = [
+      { sources: 'not-a-list' }, { sources: [] }, { sources: [hlsUrl('a'), 'http://stream.mux.com/b.m3u8?token=t'] },
+      { sources: [hlsUrl('a'), 'https://evil.example.com/b.m3u8?token=t'] }, { sources: [hlsUrl('a'), 'https://stream.mux.com/b.m3u8'] },
+      { sources: [hlsUrl('a'), 'https://stream.mux.com/b.mp4?token=t'] }, { sources: [hlsUrl('a'), 42] },
+      { sources: [hlsUrl('a'), 'not a url'] }, { sources: Array.from({ length: 21 }, (_, index) => hlsUrl(`s${index}`)) },
+      { sources: [hlsUrl('a'), hlsUrl('b')], expiresAt: Date.now() - 1 }, { sources: [hlsUrl('a'), hlsUrl('b')], expiresAt: 'soon' },
+      { sources: [hlsUrl('a'), hlsUrl('b')], expiresAt: Number.NaN },
+      { source: hlsUrl('a'), sources: [hlsUrl('a'), 'https://evil.example.com/b.m3u8?token=t'] }, {},
+    ];
+    for (const data of malformed) {
+      await assert.rejects(openStory(() => ({ expiresAt: future(), ...data })), /^Error: Could not open this Story media$/,
+        `rejects ${JSON.stringify(data).slice(0, 80)}`);
+    }
   } finally {
     Object.assign(console, realConsole);
     useRealClock();
@@ -570,6 +708,6 @@ try {
   if (originalMuxFlag === undefined) delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
   else process.env.EXPO_PUBLIC_MUX_UPLOAD = originalMuxFlag;
   globalThis.fetch = originalFetch;
-  for (const name of ['testUploads', 'testUploadOutcome', 'testClient', 'testIo', 'testFiles', 'testClipUris', 'testMuxCreateUpload', '__DEV__']) delete globalThis[name];
+  for (const name of ['testUploads', 'testUploadOutcome', 'testClient', 'testIo', 'testFiles', 'testClipUris', 'testMuxCreateUpload', 'testTimeline', '__DEV__']) delete globalThis[name];
   await rm(directory, { recursive: true, force: true });
 }

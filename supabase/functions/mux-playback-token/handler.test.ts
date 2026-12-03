@@ -201,3 +201,85 @@ Deno.test('Mux playback token honours the configured origin and still rejects ot
   }));
   assertEquals(other.status, 403);
 });
+
+async function signingEnvironment() {
+  const keyPair = await crypto.subtle.generateKey({
+    name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256',
+  }, true, ['sign', 'verify']);
+  return {
+    SUPABASE_URL: 'http://127.0.0.1:54321',
+    SUPABASE_PUBLISHABLE_KEY: 'synthetic-public-key',
+    SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role-key',
+    MUX_SIGNING_KEY_ID: 'synthetic-key-id',
+    MUX_SIGNING_PRIVATE_KEY: btoa(pem(new Uint8Array(await crypto.subtle.exportKey('pkcs8', keyPair.privateKey)))),
+  };
+}
+
+function segmentFetcher(segments: unknown, calls: string[] = []): typeof fetch {
+  return async (input, init = {}) => {
+    const url = new URL(String(input));
+    const headers = new Headers(init.headers);
+    calls.push(url.pathname);
+    if (url.pathname === '/auth/v1/user') return jsonResponse({ id: readerId });
+    if (url.pathname === '/rest/v1/stories') {
+      assertEquals(headers.get('authorization'), 'Bearer synthetic-reader-jwt', 'Story visibility is checked once under caller RLS');
+      return jsonResponse([{ id: storyId, media_provider: 'mux' }]);
+    }
+    if (url.pathname === '/rest/v1/recordings') return jsonResponse([]);
+    if (url.pathname === '/rest/v1/story_mux_segments') {
+      assertEquals(headers.get('authorization'), 'Bearer synthetic-service-role-key', 'segment playback ids stay server-side');
+      assertEquals(url.searchParams.get('story_id'), `eq.${storyId}`);
+      assertEquals(url.searchParams.get('status'), 'eq.ready');
+      assertEquals(url.searchParams.get('order'), 'segment_index.asc');
+      return jsonResponse(segments);
+    }
+    throw new Error('Unexpected request');
+  };
+}
+
+Deno.test('Mux playback token returns ordered signed sources for a multi-segment Story', async () => {
+  const now = 1_800_000_000_000;
+  const calls: string[] = [];
+  const response = await createMuxPlaybackTokenHandler(await signingEnvironment(), segmentFetcher([
+    { segment_index: 0, mux_playback_id: 'synthetic-playback-0' },
+    { segment_index: 1, mux_playback_id: 'synthetic-playback-1' },
+    { segment_index: 2, mux_playback_id: 'synthetic-playback-2' },
+  ], calls), () => now)(request());
+  assertEquals(response.status, 200);
+  const result = await response.json();
+  assertEquals('source' in result, false, 'a partial first-segment source is never offered for a multi-segment Story');
+  assertEquals(result.expiresAt, (Math.floor(now / 1000) + 45 * 60) * 1000);
+  assertEquals(result.sources.length, 3);
+  result.sources.forEach((value: string, index: number) => {
+    const source = new URL(value);
+    assertEquals([source.origin, source.pathname], ['https://stream.mux.com', `/synthetic-playback-${index}.m3u8`]);
+    const claims = JSON.parse(new TextDecoder().decode(decodeBase64Url(source.searchParams.get('token')!.split('.')[1])));
+    assertEquals(claims, { sub: `synthetic-playback-${index}`, aud: 'v', exp: Math.floor(now / 1000) + 45 * 60, kid: 'synthetic-key-id' });
+  });
+  assertEquals(calls.filter((path) => path === '/rest/v1/stories').length, 1);
+});
+
+Deno.test('Mux playback token fails closed for incomplete or malformed segment lists', async () => {
+  const environment = await signingEnvironment();
+  for (const segments of [
+    [],
+    [{ segment_index: 1, mux_playback_id: 'synthetic-playback-1' }],
+    [{ segment_index: 0, mux_playback_id: 'synthetic-playback-0' }, { segment_index: 2, mux_playback_id: 'synthetic-playback-2' }],
+    [{ segment_index: 0, mux_playback_id: 'bad id/with space' }],
+    [{ segment_index: 0, mux_playback_id: null }],
+    'not-a-list',
+  ]) {
+    const response = await createMuxPlaybackTokenHandler(environment, segmentFetcher(segments))(request());
+    assertEquals(response.status, 404, JSON.stringify(segments));
+  }
+});
+
+Deno.test('Mux playback token keeps the single source field for a one-segment Story', async () => {
+  const response = await createMuxPlaybackTokenHandler(await signingEnvironment(), segmentFetcher([
+    { segment_index: 0, mux_playback_id: 'synthetic-playback-0' },
+  ]))(request());
+  const result = await response.json();
+  assertEquals(new URL(result.source).pathname, '/synthetic-playback-0.m3u8');
+  assertEquals('sources' in result, false);
+});

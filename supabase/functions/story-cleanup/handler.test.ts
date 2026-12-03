@@ -62,7 +62,11 @@ function fixture(options: {
   storageListStatus?: number;
   storageDeleteStatus?: number;
   sharedPaths?: string[];
-  liveUpload?: { bookshelf_id: string | null; mux_upload_id: string | null; mux_asset_id: string | null } | null;
+  liveUpload?: {
+    bookshelf_id: string | null; mux_upload_id: string | null; mux_asset_id: string | null; mux_segment_count?: number | null;
+  } | null;
+  segments?: Array<{ mux_upload_id: string; mux_asset_id: string | null }>;
+  segmentsStatus?: number;
   liveBookshelfId?: string | null;
   deletionBookshelfId?: string | null;
   mediaBookshelfIds?: string[] | null;
@@ -131,6 +135,11 @@ function fixture(options: {
         ? [{ bookshelf_id: options.liveBookshelfId === undefined ? bookshelfId : options.liveBookshelfId,
           mux_upload_id: 'live-upload-id', mux_asset_id: 'live-asset-id' }]
         : options.liveUpload ? [options.liveUpload] : []);
+    }
+    if (url.pathname === '/rest/v1/story_mux_segments') {
+      assertEquals(headers.get('authorization'), 'Bearer ' + environment.SUPABASE_SERVICE_ROLE_KEY);
+      assertEquals(url.searchParams.get('story_id'), 'eq.' + storyId);
+      return jsonResponse(options.segments ?? [], options.segmentsStatus ?? 200);
     }
     if (url.pathname === '/storage/v1/object/list/story-media') {
       assertEquals(method, 'POST');
@@ -322,7 +331,7 @@ Deno.test('Cleanup rereads the live upload, discovers passthrough assets on ever
   assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
   assertEquals(state.liveUploadGets, 2);
   const liveUploadRead = state.calls.find(({ url }) => url.pathname === '/rest/v1/story_uploads');
-  assertEquals(liveUploadRead?.url.searchParams.get('select'), 'bookshelf_id,mux_upload_id,mux_asset_id');
+  assertEquals(liveUploadRead?.url.searchParams.get('select'), 'bookshelf_id,mux_upload_id,mux_asset_id,mux_segment_count');
   const recordedAssetDelete = state.calls.findIndex(({ url, method }) =>
     url.pathname === '/video/v1/assets/snapshot-stale-asset' && method === 'DELETE');
   const fallbackSearch = state.calls.findIndex(({ url }) => url.pathname === '/video/v1/assets');
@@ -705,4 +714,74 @@ Deno.test('Story cleanup origin: STORY_CLEANUP_ALLOWED_ORIGIN, then MUX_UPLOAD_A
   assertEquals(ownAllowed.headers.get('access-control-allow-origin'), 'https://own.example.test');
   assertEquals((await preflight(own, 'https://mux.example.test')).status, 403);
   assertEquals((await preflight(own, 'https://story.peaces.lol')).status, 403);
+});
+
+const sweepRequest = () => request({ action: 'sweep' }, { 'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET });
+
+Deno.test('Cleanup deletes every Mux asset of a multi-segment reservation, cancelling waiting segment uploads', async () => {
+  const { state, fetcher } = fixture({
+    storagePages: [[]],
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: null, mux_asset_id: null, mux_segment_count: 3 },
+    deletionMuxAssetId: null,
+    deletionMuxUploadId: null,
+    segments: [
+      { mux_upload_id: 'segment-upload-0', mux_asset_id: 'segment-asset-0' },
+      { mux_upload_id: 'segment-upload-1', mux_asset_id: null },
+      { mux_upload_id: 'segment-upload-2', mux_asset_id: 'segment-asset-2' },
+    ],
+    muxUploadBodies: [
+      { data: { asset_id: 'segment-asset-0', status: 'asset_created' } },
+      { data: { asset_id: null, status: 'waiting' } },
+      { data: { asset_id: null, status: 'waiting' } },
+      { data: { asset_id: 'segment-asset-2', status: 'asset_created' } },
+    ],
+    muxAssets: [[
+      { id: 'segment-asset-unrecorded', passthrough: storyId + ':1' },
+      { id: 'other-story-asset', passthrough: 'another-synthetic-story:1' },
+    ]],
+  });
+  const response = await deletionHandler(fetcher)(sweepRequest());
+  assertEquals(await response.json(), { status: 'swept', deleted: 1, pending: 0, abandoned: 0, purged: 0 });
+  const deleted = state.calls.filter(({ method, url }) => method === 'DELETE' && url.pathname.startsWith('/video/v1/assets/'))
+    .map(({ url }) => url.pathname.split('/').at(-1)).sort();
+  assertEquals(deleted, ['segment-asset-0', 'segment-asset-2', 'segment-asset-unrecorded']);
+  assertEquals(state.calls.some(({ url, method }) => url.pathname === '/video/v1/uploads/segment-upload-1/cancel' && method === 'PUT'), true,
+    'a segment upload that never received its bytes is cancelled');
+  assertEquals(state.calls.some(({ url, method }) => url.pathname.endsWith('/cancel') && url.pathname.includes('segment-upload-0') && method === 'PUT'), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), true);
+});
+
+Deno.test('A failed segment asset delete keeps the row retryable and never finishes the deletion', async () => {
+  const { state, fetcher } = fixture({
+    storagePages: [[]],
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: null, mux_asset_id: null, mux_segment_count: 2 },
+    deletionMuxAssetId: null,
+    deletionMuxUploadId: null,
+    segments: [
+      { mux_upload_id: 'segment-upload-0', mux_asset_id: 'segment-asset-0' },
+      { mux_upload_id: 'segment-upload-1', mux_asset_id: 'segment-asset-1' },
+    ],
+    muxUploadBody: { data: { asset_id: null, status: 'asset_created' } },
+    muxDeleteStatus: 503,
+    muxAssets: [[]],
+  });
+  const response = await deletionHandler(fetcher)(sweepRequest());
+  assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 1, abandoned: 0, purged: 0 });
+  assertEquals(state.failedCodes, ['mux_5xx']);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/mark_story_deletion_bytes_deleted')), false);
+  assertEquals(state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
+});
+
+Deno.test('Cleanup only reads the segment table for multi-segment reservations and fails closed when it errors', async () => {
+  const legacy = fixture({ storagePages: [[]], muxAssets: [[]] });
+  await deletionHandler(legacy.fetcher)(sweepRequest());
+  assertEquals(legacy.state.calls.some(({ url }) => url.pathname === '/rest/v1/story_mux_segments'), false);
+
+  const broken = fixture({
+    storagePages: [[]], segmentsStatus: 500,
+    liveUpload: { bookshelf_id: bookshelfId, mux_upload_id: null, mux_asset_id: null, mux_segment_count: 2 },
+  });
+  await deletionHandler(broken.fetcher)(sweepRequest());
+  assertEquals(broken.state.failedCodes, ['database_5xx']);
+  assertEquals(broken.state.calls.some(({ url }) => url.pathname.endsWith('/finish_story_deletion')), false);
 });

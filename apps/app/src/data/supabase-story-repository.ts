@@ -138,22 +138,26 @@ async function uploadWithMux(
   bookshelfIds: string[],
   reservationBookshelfId: string,
 ): Promise<StoryPublishResult> {
-  if (upload.fileCount !== 1) throw new Error('Your Story is still here. Please try again.');
-  const directUpload = await muxUploader.createUpload({
-    bookshelfId: reservationBookshelfId,
-    bookshelfIds,
-    storyId,
-    storyTitle: sanitizeStoryTitle(upload.title),
-    ...muxSelectionArguments(upload.storySelection),
-  });
-  // A retry after a processing timeout gets alreadyUploaded from mux-upload, so it waits again
-  // without sending the video a second time.
-  if (!directUpload.alreadyUploaded) {
+  // One Mux asset per segment, uploaded one after another in play order. A single file keeps the
+  // original request shape; several send segmentCount/segmentIndex (migration 0020).
+  const segmented = upload.fileCount > 1;
+  for (let index = 0; index < upload.fileCount; index++) {
+    const directUpload = await muxUploader.createUpload({
+      bookshelfId: reservationBookshelfId,
+      bookshelfIds,
+      storyId,
+      storyTitle: sanitizeStoryTitle(upload.title),
+      ...muxSelectionArguments(upload.storySelection),
+      ...(segmented ? { segmentCount: upload.fileCount, segmentIndex: index } : {}),
+    });
+    // A retry gets alreadyUploaded for every segment Mux already has (after a processing timeout or a
+    // failure on a later segment), so only the missing segments are sent again.
+    if (directUpload.alreadyUploaded) continue;
     if (upload.uploadFile) {
       // Native camera file: streamed from disk, never held in memory, no 50 MiB cap.
-      await upload.uploadFile(0, directUpload.url);
+      await upload.uploadFile(index, directUpload.url);
     } else {
-      const bytes = await upload.readFile(0);
+      const bytes = await upload.readFile(index);
       if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
       const response = await fetch(directUpload.url, {
         method: 'PUT',
@@ -187,12 +191,18 @@ async function playableStory(row: SupabaseStoryRecord, profile?: SupabaseReaderP
       try {
         const client = await getSupabaseClient();
         const { data, error } = await client.functions.invoke('mux-playback-token', { body: { storyId: row.id } });
-        const source = typeof data?.source === 'string' ? new URL(data.source) : undefined;
         const expiresAt = data?.expiresAt;
-        if (error || !source || source.protocol !== 'https:' || source.hostname !== 'stream.mux.com' ||
-          !source.pathname.endsWith('.m3u8') || !source.searchParams.has('token') ||
-          typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error();
-        return { source: source.toString(), expiresAt };
+        if (error || typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= Date.now()) throw new Error();
+        // `sources` is the ordered list for a multi-segment Story; `source` is the single asset.
+        const candidates: unknown = data.sources !== undefined ? data.sources : [data.source];
+        if (!Array.isArray(candidates) || candidates.length < 1 || candidates.length > STORY_MEDIA_MAX_SEGMENTS) throw new Error();
+        const sources = candidates.map((value) => {
+          const source = typeof value === 'string' ? new URL(value) : undefined;
+          if (!source || source.protocol !== 'https:' || source.hostname !== 'stream.mux.com' ||
+            !source.pathname.endsWith('.m3u8') || !source.searchParams.has('token')) throw new Error();
+          return source.toString();
+        });
+        return { source: sources.length === 1 ? sources[0] : sources, expiresAt };
       } catch {
         throw new Error('Could not open this Story media');
       }
@@ -392,8 +402,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         return await finalize(paths);
       }
 
-      // Mux direct upload takes exactly one file; multi-segment Stories use Storage instead.
-      if (muxEnabled && upload.fileCount === 1) {
+      // With Mux on, every segment goes to Mux (one asset each); only Mux off uses Storage.
+      if (muxEnabled) {
         return await uploadWithMux(client, upload, storyId, bookshelfIds, reservationBookshelfId);
       }
 

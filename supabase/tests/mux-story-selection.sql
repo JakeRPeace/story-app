@@ -8,10 +8,13 @@ BEGIN;
 
 DO $$
 DECLARE
-  new_sig constant text := 'public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text)';
-  fin_sig constant text := 'public.finalize_mux_story_upload(text,text,text,text,uuid)';
+  -- Migration 0020 widens both signatures (segment count; segment index and duration). This suite
+  -- runs after every migration, so it pins the current ones; mux-story-segments.sql covers 0020.
+  new_sig constant text := 'public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer)';
+  fin_sig constant text := 'public.finalize_mux_story_upload(text,text,text,text,uuid,integer,double precision)';
 BEGIN
   IF to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text)') IS NOT NULL
+     OR to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text)') IS NOT NULL
      OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname = 'public' AND p.proname = 'prepare_mux_story_upload') <> 1
      OR to_regprocedure(new_sig) IS NULL
@@ -20,7 +23,7 @@ BEGIN
      OR has_function_privilege('public', new_sig, 'EXECUTE')
      OR NOT (SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
          FROM pg_proc p WHERE p.oid = to_regprocedure(new_sig)) THEN
-    RAISE EXCEPTION '0019 must replace prepare_mux_story_upload with one SECURITY DEFINER signature for authenticated only';
+    RAISE EXCEPTION 'prepare_mux_story_upload must have one SECURITY DEFINER signature, for authenticated only';
   END IF;
   IF to_regprocedure(fin_sig) IS NULL
      OR has_function_privilege('authenticated', fin_sig, 'EXECUTE')
@@ -29,7 +32,7 @@ BEGIN
      OR NOT has_function_privilege('service_role', fin_sig, 'EXECUTE')
      OR NOT (SELECT p.prosecdef AND p.proconfig @> ARRAY['search_path=""']
          FROM pg_proc p WHERE p.oid = to_regprocedure(fin_sig)) THEN
-    RAISE EXCEPTION '0019 must keep finalize_mux_story_upload SECURITY DEFINER and service_role only';
+    RAISE EXCEPTION 'finalize_mux_story_upload must stay SECURITY DEFINER and service_role only';
   END IF;
   IF has_function_privilege('authenticated', 'private.normalize_story_selection(text,text,text,text)', 'EXECUTE')
      OR has_function_privilege('anon', 'private.normalize_story_selection(text,text,text,text)', 'EXECUTE') THEN

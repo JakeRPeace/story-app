@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 
 const source = await readFile(new URL('../src/components/player/resolve-playable-sources.ts', import.meta.url), 'utf8');
@@ -254,12 +257,15 @@ const element = (type, props) => ({ type, props });
 const players = new Map();
 let player;
 let replacements = 0;
+const stageListeners = {};
+const loadedSegments = [];
+const hlsAttachments = [];
 const stageModule = { exports: {} };
 const stageRequire = (name) => {
   if (name === 'react') return fakeReact;
   if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element };
   if (name === 'react-native') return { Platform: { OS: 'web' }, StyleSheet: { create: value => value }, View: 'View', Text: 'Text', Pressable: 'Pressable' };
-  if (name === 'expo') return { useEventListener() {} };
+  if (name === 'expo') return { useEventListener(_target, event, callback) { stageListeners[event] = callback; } };
   if (name === 'expo-video') return { VideoView: 'VideoView', useVideoPlayer(source) {
     if (!players.has(source)) players.set(source, {
       status: 'readyToPlay', addListener: () => ({ remove() {} }),
@@ -269,7 +275,11 @@ const stageRequire = (name) => {
   } };
   if (name.endsWith('/signed-playback')) return { createSignedPlaybackSession };
   if (name.endsWith('/use-playable-sources')) return { usePlayableSources: sources => ({ sources, pending: false, failed: false, retry() {} }) };
-  if (name.endsWith('/media-element')) return { attachHlsSource() { return () => {}; }, hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {} };
+  if (name.endsWith('/media-element')) return {
+    attachHlsSource(_container, source) { hlsAttachments.push(source); return () => {}; },
+    hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {},
+    async loadSourceAndPlay(_player, _container, source) { loadedSegments.push(source); },
+  };
   if (name.endsWith('/player-buttons')) return { PlayerButton: 'PlayerButton', PlayerButtonRow: 'PlayerButtonRow' };
   if (name.endsWith('/theme')) return { FontFamily: {}, Palette: {}, Radii: {}, SpacingScale: {} };
   if (name.endsWith('/haptics')) return { hapticLightImpact() {} };
@@ -343,6 +353,107 @@ try {
   Date.now = originalNow;
   globalThis.setTimeout = originalSetTimeout;
   globalThis.clearTimeout = originalClearTimeout;
+}
+
+// Multi-segment Stories on Mux are a list of HLS sources: playToEnd hands the next one to the platform
+// helper in order (hls.js on web, replaceAsync natively) and only the last one ends the Story.
+{
+  const segmentUrls = ['a', 'b', 'c'].map((id) => `https://stream.mux.com/segment-${id}.m3u8?token=synthetic-token`);
+  const segmentHarness = createHookHarness(stageModule.exports.stage);
+  const segmentProps = { story: {
+    id: 'segmented-story', title: 'Synthetic Story', readerName: 'Test Reader',
+    playbackSource: segmentUrls, playbackExpiresAt: Date.now() + 45 * 60 * 1000,
+  } };
+  loadedSegments.length = 0;
+  hlsAttachments.length = 0;
+  try {
+    segmentHarness.render(segmentProps);
+    assert.deepEqual(hlsAttachments, [segmentUrls[0]], 'hls.js attaches to the first segment; later segments reuse it');
+    stageListeners.playToEnd();
+    stageListeners.playToEnd();
+    await flushMicrotasks();
+    assert.deepEqual(loadedSegments, [segmentUrls[1], segmentUrls[2]], 'segments are loaded one at a time, in order');
+    const beforeEnd = segmentHarness.render(segmentProps);
+    assert.equal(findElement(beforeEnd, (node) => node.props?.accessibilityLabel === 'The End'), undefined,
+      'the Story is not over before the last segment ends');
+    stageListeners.playToEnd();
+    const ended = segmentHarness.render(segmentProps);
+    assert.ok(findElement(ended, (node) => node.props?.accessibilityLabel === 'The End'), 'the last segment ends the Story');
+    assert.deepEqual(loadedSegments, [segmentUrls[1], segmentUrls[2]], 'nothing is loaded after the last segment');
+  } finally {
+    segmentHarness.unmount();
+  }
+}
+
+// The web helper gives the next segment to the hls.js instance that owns the <video>.
+{
+  const webSource = await readFile(new URL('../src/components/player/media-element.web.ts', import.meta.url), 'utf8');
+  const webDirectory = await mkdtemp(join(tmpdir(), 'media-element-web-'));
+  try {
+    await writeFile(join(webDirectory, 'media-element.web.mjs'),
+      ts.transpileModule(webSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
+        .outputText.replace("import('hls.js')", "import('./hls-stub.mjs')"));
+    await writeFile(join(webDirectory, 'hls-stub.mjs'), `
+export default class Hls {
+  static instances = [];
+  static Events = { MANIFEST_PARSED: 'manifest', ERROR: 'error' };
+  static isSupported() { return true; }
+  constructor() { this.loaded = []; this.destroyed = false; Hls.instances.push(this); }
+  on() {}
+  attachMedia() {}
+  loadSource(source) { this.loaded.push(source); }
+  destroy() { this.destroyed = true; }
+}`);
+    const { attachHlsSource, loadSourceAndPlay } = await import(pathToFileURL(join(webDirectory, 'media-element.web.mjs')));
+    const { default: Hls } = await import(pathToFileURL(join(webDirectory, 'hls-stub.mjs')));
+    class FakeVideo extends EventTarget {
+      dataset = {}; isConnected = true; plays = 0;
+      canPlayType() { return ''; }
+      play() { this.plays += 1; return Promise.resolve(); }
+    }
+    class FakeElement { constructor(video) { this.video = video; } querySelector() { return this.video; } }
+    const video = new FakeVideo();
+    globalThis.HTMLElement = FakeElement;
+    globalThis.window = {};
+    const fakePlayer = { replaced: [], plays: 0,
+      async replaceAsync(source) { this.replaced.push(source); }, play() { this.plays += 1; } };
+    const container = new FakeElement(video);
+    const first = 'https://stream.mux.com/segment-a.m3u8?token=t';
+    const second = 'https://stream.mux.com/segment-b.m3u8?token=t';
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    // Without hls.js the source is simply replaced.
+    await loadSourceAndPlay(fakePlayer, container, first);
+    assert.deepEqual(fakePlayer.replaced, [first]);
+    assert.equal(fakePlayer.plays, 1);
+
+    const detach = attachHlsSource(container, first);
+    await flush();
+    assert.equal(Hls.instances.length, 1);
+    assert.deepEqual(Hls.instances[0].loaded, [first]);
+    const loading = loadSourceAndPlay(fakePlayer, container, second);
+    assert.deepEqual(Hls.instances[0].loaded, [first, second], 'the next segment goes to the same hls.js instance');
+    assert.deepEqual(fakePlayer.replaced, [first], 'the media source is not replaced behind hls.js');
+    assert.equal(video.plays, 0, 'playback waits for the next segment to have data');
+    video.dispatchEvent(new Event('loadeddata'));
+    await loading;
+    assert.equal(video.plays, 1);
+
+    video.dataset.hlsError = 'true';
+    const failing = loadSourceAndPlay(fakePlayer, container, first);
+    assert.equal(video.dataset.hlsError, undefined, 'a new segment clears the previous hls error');
+    video.dispatchEvent(new Event('error'));
+    await assert.rejects(failing, /Playback failed/);
+
+    detach();
+    assert.equal(Hls.instances[0].destroyed, true);
+    await loadSourceAndPlay(fakePlayer, container, second);
+    assert.deepEqual(fakePlayer.replaced, [first, second], 'after hls.js is detached the source is replaced again');
+  } finally {
+    delete globalThis.HTMLElement;
+    delete globalThis.window;
+    await rm(webDirectory, { recursive: true, force: true });
+  }
 }
 
 console.info('Playable source tests passed');

@@ -110,3 +110,15 @@ Deno.test('Mux upload status honours the configured origin and still rejects oth
   }));
   assertEquals(defaultOrigin.status, 403);
 });
+
+Deno.test('Mux upload status reports the aggregate state of a multi-segment upload and links only when published', async () => {
+  for (const status of ['waiting', 'processing', 'errored']) {
+    const response = await createMuxUploadStatusHandler(environment, async (input) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/auth/v1/user') return jsonResponse({ id: readerId });
+      if (url.pathname === '/rest/v1/story_uploads') return jsonResponse([{ id: storyId, reader_id: readerId, mux_status: status }]);
+      throw new Error('A partially ready multi-segment upload must not read Bookshelf links');
+    })(request());
+    assertEquals(await response.json(), { status });
+  }
+});

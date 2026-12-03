@@ -43,6 +43,19 @@ Mux Story, the replaced signatures keep their grants (authenticated prepare,
 service_role-only finalize), and the selection helper and columns are not
 client-callable or client-writable.
 
+`mux-story-segments.sql` checks 0020: `prepare_mux_story_upload` fixes the segment
+count on first prepare (a different or missing count on retry is denied, 0 and 21
+rejected, no count keeps the single-asset reservation), the replaced Mux function
+signatures keep their grants, `story_mux_segments` is forced-RLS and has no client
+privileges, `finalize_mux_story_upload` publishes the Story and its Bookshelf links
+once and only when every segment is ready (partial readiness only reports
+processing, duplicate and redelivered events are idempotent), one errored segment
+fails the whole upload and a replaced segment can complete it, the 30 minute cap
+applies to the sum of segment durations, reservations prepared before 0020 and
+one-segment uploads still publish with a recordings row, the cleanup read sees every
+segment's upload and asset, and an expired reservation is queued and cascades its
+segment rows.
+
 `reader-invitations.sql` checks invitation lifecycle and active Parent
 authorization, Bookshelf-scoped acceptance, token rejection and retry
 idempotency, resend staging/finalization/discard behavior (including token

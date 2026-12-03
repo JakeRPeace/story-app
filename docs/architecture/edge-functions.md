@@ -9,9 +9,9 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
 | Function | Caller and authorization | Request | Successful response |
 |---|---|---|---|
 | `reader-invitations` | Signed-in Parent; caller is verified with Auth, ownership is checked in RLS/RPCs, and service-role operations are server-only. Gateway JWT verification is on. | `{ "action": "list", "bookshelfId": "<UUID>" }`, `send` with email/display name/Bookshelf IDs, or `cancel`, `resend`, `remove`, `accept`, or `decline` with the relevant invitation/Reader IDs or invitation token. | `{ "readers": [...] }` for list; `{ "ok": true, ... }` for mutations. Invitation tokens and email-provider credentials stay server-side. |
-| `mux-upload` | Signed-in app session; server checks the active reservation and Bookshelf access. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>", "bookshelfId": "<UUID>", "bookshelfIds"?: ["<UUID>"], "storyTitle"?: "...", "storyType"?: "book-reading" \| "personal", "bookTitle"?: "..." \| null, "author"?: "..." \| null, "prompt"?: "..." \| null }` | `{ "uploadId": "...", "assetId": "..." }` |
+| `mux-upload` | Signed-in app session; server checks the active reservation and Bookshelf access. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>", "bookshelfId": "<UUID>", "bookshelfIds"?: ["<UUID>"], "storyTitle"?: "...", "storyType"?: "book-reading" \| "personal", "bookTitle"?: "..." \| null, "author"?: "..." \| null, "prompt"?: "..." \| null, "segmentCount"?: 1-20, "segmentIndex"?: 0..segmentCount-1 }` | `{ "uploadId": "...", "url": "..." }` (201) or, when Mux already has that upload's asset, `{ "uploadId": "...", "assetId": "..." }` |
 | `mux-upload-status` | Signed-in uploading Reader; status is scoped to the caller. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>" }` | `{ "status": "waiting" | "processing" | "errored" }`, or when ready `{ "status": "ready", "storyId": "...", "linkedBookshelfIds": ["..."] }` |
-| `mux-playback-token` | Signed-in user with Story visibility through RLS. Gateway JWT verification is on. | `{ "storyId": "<UUID>" }` | `{ "source": "<short-lived signed HLS URL>", "expiresAt": "<ISO timestamp>" }` |
+| `mux-playback-token` | Signed-in user with Story visibility through RLS. Gateway JWT verification is on. | `{ "storyId": "<UUID>" }` | `{ "source": "<short-lived signed HLS URL>", "expiresAt": <epoch ms> }` for a single-asset Story, or `{ "sources": ["<signed HLS URL>", ...], "expiresAt": <epoch ms> }` (play order, one per segment) for a multi-segment Story |
 | `mux-webhook` | Mux webhook signature over the raw body. Gateway JWT verification is off so Mux can call it. | Mux `video.asset.ready` or `video.asset.errored` event | `{ "received": true }` after handling or safely ignoring a duplicate/irrelevant event |
 | `story-cleanup` delete | Signed-in app session; the function validates the user and delegates authorization to `request_story_deletion`. Gateway JWT verification is off because the same function also receives cron sweeps. | `{ "action": "delete", "storyId": "<UUID>" }` | `{ "status": "scheduled" | "in_progress", "purgeAfter": "<ISO timestamp>" }` |
 | `story-cleanup` sweep | Scheduler secret in `x-story-cleanup-cron-secret`, compared in constant time. No bearer service-role shortcut. | `{ "action": "sweep" }` | `{ "status": "swept", "deleted": 0, "pending": 0, "abandoned": 0, "purged": 0 }` (counts vary) |
@@ -45,6 +45,35 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
   applied before a client sends them). The first prepared selection wins.
 - A ready asset longer than 30 minutes is recorded as errored through
   `fail_mux_story_upload` and acknowledged with 200.
+- Multi-segment Stories (migration 0020, which must be applied before any function
+  or client below is deployed). `mux-upload` takes `segmentCount` and `segmentIndex`
+  together (both or neither; integers, count 1-20, index below the count; anything
+  else is 400). Each segment gets its own Mux direct upload, created idempotently
+  per Story and index (`Idempotency-Key: story-upload-<storyId>-seg-<index>`) with
+  passthrough `<storyId>:<index>`, and bound in the service-only
+  `story_mux_segments` table. A repeat request returns the same upload, or
+  `assetId` once Mux has the asset, so a client retry re-sends only missing
+  segments; a failed segment gets one deterministic replacement. Requests without
+  the two fields behave as before, with the bare `<storyId>` passthrough.
+- `mux-webhook` accepts both passthrough shapes. A bare Story id calls the
+  single-asset path; `<storyId>:<index>` passes `target_segment_index` and the
+  asset duration. Finalization marks one segment ready; the Story and its
+  Bookshelf links are created in one transaction only when every segment is ready
+  and the summed duration is at most 30 minutes. Any errored segment, or a longer
+  sum, marks the whole upload errored. `mux-upload-status` reports that aggregate
+  (`ready` only when the Story is published).
+- `mux-playback-token` authorizes the Story once under the caller's RLS, then signs
+  each segment with the same 45 minute TTL and claims. A multi-segment Story
+  returns only `sources` (no partial `source`), so an old client fails visibly
+  instead of playing the first segment alone.
+- `story-cleanup` removes every Mux asset of a Story: the legacy single asset and
+  each segment's upload and asset (cancelling uploads that never completed), plus
+  any asset whose passthrough is the Story id or starts with `<storyId>:`. A failed
+  delete leaves the deletion row retryable, as before. An abandoned or errored
+  multi-segment upload is cleaned by the existing reservation-expiry sweep
+  (`private.enqueue_expired_story_uploads` queues it, `story-cleanup` removes the
+  assets, `finish_story_deletion` drops the reservation and its segment rows); no
+  new scheduled job is needed.
 - The webhook verifies Mux's signature before processing. `mux-webhook` and
   `story-cleanup` deliberately set `verify_jwt = false`; their handlers enforce
   their own event-signature, user-token, or scheduler-secret checks.

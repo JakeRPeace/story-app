@@ -140,13 +140,42 @@ export function createMuxPlaybackTokenHandler(
       const recordingResponse = await fetcher(recordingUrl, { headers: serviceHeaders });
       if (!recordingResponse.ok) return reply(502, { error: 'Playback is unavailable' });
       const recordings = await recordingResponse.json();
-      const playbackId = Array.isArray(recordings) && recordings.length === 1
-        ? recordings[0]?.mux_playback_id : undefined;
+      if (!Array.isArray(recordings)) return reply(502, { error: 'Playback is unavailable' });
+
+      // The authorization above ran once; every asset below belongs to this Story.
+      const issuedAt = now();
+      if (recordings.length === 0) {
+        // No single-asset row: a multi-segment Story (migration 0020). Segments are returned
+        // in play order; each gets its own token with the same TTL and claims.
+        const segmentsUrl = new URL('/rest/v1/story_mux_segments', supabaseUrl);
+        segmentsUrl.search = new URLSearchParams({
+          select: 'segment_index,mux_playback_id', story_id: `eq.${storyId}`, status: 'eq.ready',
+          order: 'segment_index.asc',
+        }).toString();
+        const segmentsResponse = await fetcher(segmentsUrl, { headers: serviceHeaders });
+        if (!segmentsResponse.ok) return reply(502, { error: 'Playback is unavailable' });
+        const segments = await segmentsResponse.json();
+        if (!Array.isArray(segments) || segments.length < 1 || segments.length > 20 ||
+          segments.some((segment, index) => segment?.segment_index !== index ||
+            typeof segment.mux_playback_id !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(segment.mux_playback_id))) {
+          return reply(404, { error: 'Story unavailable' });
+        }
+        const sources: string[] = [];
+        let expiresAt = 0;
+        for (const segment of segments as Array<{ mux_playback_id: string }>) {
+          const signed = await signPlaybackToken(segment.mux_playback_id, signingKeyId, signingPrivateKey, issuedAt);
+          sources.push(`https://stream.mux.com/${segment.mux_playback_id}.m3u8?token=${signed.token}`);
+          expiresAt = signed.expiresAt;
+        }
+        // A one-segment Story keeps the single `source` field.
+        return reply(200, sources.length === 1 ? { source: sources[0], expiresAt } : { sources, expiresAt });
+      }
+      const playbackId = recordings.length === 1 ? recordings[0]?.mux_playback_id : undefined;
       if (typeof playbackId !== 'string' || !/^[A-Za-z0-9_-]{1,255}$/.test(playbackId)) {
         return reply(404, { error: 'Story unavailable' });
       }
 
-      const signed = await signPlaybackToken(playbackId, signingKeyId, signingPrivateKey, now());
+      const signed = await signPlaybackToken(playbackId, signingKeyId, signingPrivateKey, issuedAt);
       const source = `https://stream.mux.com/${playbackId}.m3u8?token=${signed.token}`;
       return reply(200, { source, expiresAt: signed.expiresAt });
     } catch {

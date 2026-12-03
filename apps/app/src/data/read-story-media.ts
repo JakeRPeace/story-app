@@ -10,12 +10,13 @@ import {
 } from './story-media';
 
 /**
- * Largest allowed segment. A lone camera file bound for Mux is streamed from disk, so it may be as
- * large as the recorder's 30 minute budget; every other file is read into memory for Storage (or the
- * sample upload) and stays at 50 MiB. Sizes are checked before anything is reserved or uploaded.
+ * Largest allowed segment. With Mux on, every camera segment is streamed from disk (never read into
+ * memory), so each may be as large as the recorder's 30 minute budget and storyMediaFiles also bounds
+ * their sum by it. Every other file is read into memory for Storage (or the sample upload) and stays
+ * at 50 MiB. Sizes are checked before anything is reserved or uploaded.
  */
 function segmentLimit(source: StoryMediaSource): number {
-  return typeof source === 'object' && source.relativePaths.length === 1 && process.env.EXPO_PUBLIC_MUX_UPLOAD === 'on'
+  return typeof source === 'object' && process.env.EXPO_PUBLIC_MUX_UPLOAD === 'on'
     ? STORY_MEDIA_CAMERA_MAX_BYTES
     : STORY_MEDIA_MAX_BYTES;
 }
@@ -46,6 +47,11 @@ export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayB
   if (typeof source === 'object') {
     const limit = segmentLimit(source);
     const segments = source.relativePaths.map((path) => cameraFile(path, limit));
+    // The segments of one Story share the recorder's 30 minute budget on Mux.
+    if (limit === STORY_MEDIA_CAMERA_MAX_BYTES &&
+      segments.reduce((total, file) => total + file.size, 0) > STORY_MEDIA_CAMERA_MAX_BYTES) {
+      throw new Error(STORY_MEDIA_TOO_LONG_MESSAGE);
+    }
     return segments.map((file) => () => read(file));
   }
   return [async () => {

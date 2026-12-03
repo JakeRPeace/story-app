@@ -18,6 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import {
   attachHlsSource,
   hasMediaError,
+  loadSourceAndPlay,
   playMedia,
   reloadMedia,
   restartMedia,
@@ -150,7 +151,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
         return;
       }
       segmentIndexRef.current += 1;
-      void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => setPlayRefused(true));
+      void loadSourceAndPlay(player, container, sources[segmentIndexRef.current]).catch(() => setPlayRefused(true));
       return;
     }
     setPhase('ended');
@@ -221,7 +222,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
     segmentIndexRef.current = 0;
     setPhase('playing');
     if (sources.length > 1) {
-      player.replaceAsync(source).then(() => restartMedia(player, container)).catch(handlePlaybackRejection);
+      loadSourceAndPlay(player, container, source).catch(handlePlaybackRejection);
     } else {
       restartMedia(player, container).catch(handlePlaybackRejection);
     }
