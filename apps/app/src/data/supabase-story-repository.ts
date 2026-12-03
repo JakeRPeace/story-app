@@ -11,7 +11,7 @@ import {
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedMediaSource } from './hosted-preview';
 import { muxUploader } from './mux-upload';
-import { STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
+import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
@@ -39,8 +39,23 @@ function selectionRpcArguments(selection: StoryMediaUpload['storySelection']) {
   return {};
 }
 
+/** Same selection as selectionRpcArguments, in the mux-upload request shape (migration 0019). */
+function muxSelectionArguments(selection: StoryMediaUpload['storySelection']) {
+  if (selection?.type === 'book-reading' && selection.book) {
+    return { storyType: 'book-reading' as const, bookTitle: selection.book.title, author: selection.book.author ?? null, prompt: null };
+  }
+  if (selection?.type === 'personal') {
+    return { storyType: 'personal' as const, bookTitle: null, author: null, prompt: selection.prompt ?? null };
+  }
+  return {};
+}
+
 const MUX_STATUS_POLL_INTERVAL_MS = 2000;
-const MUX_STATUS_POLL_TIMEOUT_MS = 3 * 60 * 1000;
+
+/** Long camera videos take longer to process than the few-second sample. */
+function muxPublicationTimeoutMs(upload: StoryMediaUpload): number {
+  return typeof upload.mediaSource === 'object' ? MUX_PUBLICATION_TIMEOUT_CAMERA_MS : MUX_PUBLICATION_TIMEOUT_SAMPLE_MS;
+}
 
 /** Permanent mux-upload-status failures (auth/client/config) — do not keep polling. */
 export function isPermanentMuxStatusInvokeError(error: unknown): boolean {
@@ -82,9 +97,10 @@ async function waitForMuxPublication(
   client: Awaited<ReturnType<typeof getSupabaseClient>>,
   storyId: string,
   requestedBookshelfIds: string[],
+  timeoutMs: number,
 ): Promise<StoryPublishResult> {
   const userError = 'Your Story is still here. Please try again.';
-  const deadline = Date.now() + MUX_STATUS_POLL_TIMEOUT_MS;
+  const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     let terminalFailure = false;
     try {
@@ -128,18 +144,26 @@ async function uploadWithMux(
     bookshelfIds,
     storyId,
     storyTitle: sanitizeStoryTitle(upload.title),
+    ...muxSelectionArguments(upload.storySelection),
   });
+  // A retry after a processing timeout gets alreadyUploaded from mux-upload, so it waits again
+  // without sending the video a second time.
   if (!directUpload.alreadyUploaded) {
-    const bytes = await upload.readFile(0);
-    if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
-    const response = await fetch(directUpload.url, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'video/mp4' },
-      body: bytes,
-    });
-    if (!response.ok) throw new Error();
+    if (upload.uploadFile) {
+      // Native camera file: streamed from disk, never held in memory, no 50 MiB cap.
+      await upload.uploadFile(0, directUpload.url);
+    } else {
+      const bytes = await upload.readFile(0);
+      if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
+      const response = await fetch(directUpload.url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'video/mp4' },
+        body: bytes,
+      });
+      if (!response.ok) throw new Error();
+    }
   }
-  return waitForMuxPublication(client, storyId, bookshelfIds);
+  return waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
 }
 
 async function addMuxProviders(
@@ -358,7 +382,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         : await client.from('stories').select('id').eq('id', storyId).maybeSingle();
       if (existing.error) throw new Error();
       if ((existing.data as { media_provider?: string } | null)?.media_provider === 'mux') {
-        return await waitForMuxPublication(client, storyId, bookshelfIds);
+        return await waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
       }
       // A lost finalization response retries the locked RPC to get the active
       // links for these requested shelves; it never uploads over a finished Story.

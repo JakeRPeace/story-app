@@ -4,6 +4,15 @@ export const STORY_MEDIA_BUCKET = 'story-media';
 export const STORY_MEDIA_URL_TTL_SECONDS = 300;
 export const STORY_MEDIA_MAX_BYTES = 50 * 1024 * 1024;
 export const STORY_MEDIA_MAX_SEGMENTS = 20;
+/**
+ * Largest single camera file streamed to Mux: the recorder's own 30 minute budget,
+ * maxRecordingFileSize(30 * 60) in components/record/recording-budget.ts (a test keeps them equal;
+ * data/ does not import a component module). About 2.33 GiB.
+ */
+export const STORY_MEDIA_CAMERA_MAX_BYTES = 2_506_680_000;
+/** The bundled sample clip is a few seconds long; camera files can take much longer to process. */
+export const MUX_PUBLICATION_TIMEOUT_SAMPLE_MS = 3 * 60 * 1000;
+export const MUX_PUBLICATION_TIMEOUT_CAMERA_MS = 20 * 60 * 1000;
 
 /** Shown when camera segments exceed the hosted per-file or segment limits. */
 export const STORY_MEDIA_TOO_LONG_MESSAGE = 'This Story is too long to add right now.';
@@ -30,6 +39,12 @@ export interface StoryMediaUpload {
   mediaSource: StoryMediaSource;
   fileCount: number;
   readFile(index: number): Promise<ArrayBuffer>;
+  /**
+   * Native camera files only: stream segment `index` from disk to an HTTPS PUT upload URL without
+   * reading it into memory. Resolves only on a 2xx response; throws otherwise. Absent for the
+   * bundled sample and on web, which upload the bytes from `readFile`.
+   */
+  uploadFile?(index: number, url: string): Promise<void>;
 }
 
 /** The Story id and only the Bookshelves that have an active link after publish. */

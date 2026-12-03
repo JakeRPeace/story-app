@@ -11,3 +11,8 @@ export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayB
     return response.arrayBuffer();
   }];
 }
+
+/** Web has no camera files to stream; the sample uploads through readFile. */
+export async function uploadStoryMediaFile(): Promise<void> {
+  throw new Error('Recording unavailable');
+}

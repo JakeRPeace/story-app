@@ -7,6 +7,11 @@ export interface DirectMediaUploader {
     bookshelfIds: string[];
     storyId: string;
     storyTitle?: string;
+    /** Book/Personal selection (migration 0019). Never cover URLs or notes. */
+    storyType?: 'book-reading' | 'personal';
+    bookTitle?: string | null;
+    author?: string | null;
+    prompt?: string | null;
   }): Promise<DirectMediaUpload>;
 }
 

@@ -45,6 +45,8 @@ export class File {
   size = 1;
   async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; }
 }
+export const UploadType = { BINARY_CONTENT: 0, MULTIPART: 1 };
+export class UploadTask {}
 `);
   const { default: constants } = await import(pathToFileURL(join(directory, 'constants.mjs')));
   let iteration = 0;

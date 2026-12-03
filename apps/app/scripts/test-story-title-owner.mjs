@@ -57,6 +57,8 @@ export const sanitizeStoryTitle = value => value?.trim() || undefined;
 export const STORY_MEDIA_BUCKET = 'story-media';
 export const STORY_MEDIA_MAX_BYTES = 1;
 export const STORY_MEDIA_MAX_SEGMENTS = 1;
+export const MUX_PUBLICATION_TIMEOUT_SAMPLE_MS = 180000;
+export const MUX_PUBLICATION_TIMEOUT_CAMERA_MS = 1200000;
 export const STORY_MEDIA_URL_TTL_SECONDS = 1;
 export const storyMediaPath = () => '';
 `);

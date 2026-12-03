@@ -3,7 +3,7 @@ import { supabaseStoryRepository } from './supabase-story-repository';
 import type { StoryRepository } from './story-repository';
 import type { RecordingRepository } from './recording-repository';
 import { supabaseStoriesSelected } from './hosted-preview';
-import { storyMediaFiles } from './read-story-media';
+import { storyMediaFiles, uploadStoryMediaFile } from './read-story-media';
 import { submitStory } from './submit-story';
 import type { StoryPublishResult } from './story-media';
 
@@ -32,6 +32,7 @@ export async function submitDraft(id: string, readerId?: string, options?: { tit
   if (readerId && readerId !== draft.readerId) throw new Error('Only the Reader who recorded this Story can add it');
   return submitStory(draft, options, {
     files: storyMediaFiles,
+    uploadFile: uploadStoryMediaFile,
     publish: (upload) => supabaseStoryRepository.publishStory(upload),
     discard: discardDraft,
     reserveDraftBookshelf: saveDraftReservedBookshelf,

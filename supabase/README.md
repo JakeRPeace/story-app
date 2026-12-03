@@ -5,7 +5,7 @@ Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
 Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
-Compare actual history with every migration through `0017_story_deletion_list_titles.sql`
+Compare actual history with every migration through `0019_mux_story_selection.sql`
 before any rollout. See
 [the readiness checklist](../docs/operations/production-readiness.md) and the
 [Edge Function contract map](../docs/architecture/edge-functions.md).
@@ -188,8 +188,16 @@ lets the uploading Parent or Reader wait for publication. The authenticated
 `functions/mux-playback-token` endpoint checks Story visibility under caller
 RLS, then signs a short-lived playback token on the server.
 
-The app's Mux path accepts only the bundled **Use sample clip** asset as one
-MP4. Camera recordings and segmented Stories remain on the device. On web, the
+By default the app's Mux path accepts only the bundled **Use sample clip** asset
+as one MP4, and camera recordings remain on the device. With
+`EXPO_PUBLIC_CAMERA_UPLOAD=on` as well, a camera recording that is a single file
+(up to the recorder's 30 minute budget, about 2.3 GB) is streamed from disk to the
+Mux direct-upload URL with a native binary PUT, without loading it into memory;
+the app then waits up to 20 minutes for Mux to process it (3 minutes for the
+sample). Recordings with several segments (after a pause or interruption) use
+Storage, each segment at most 50 MiB. Migration `0019_mux_story_selection.sql`
+stores the Book Reading / Personal selection on the reservation so the
+webhook-finalized Story carries it; cover URLs and notes never leave the device. On web, the
 Player uses `hls.js` where Media Source Extensions are needed and native HLS
 where the browser supports it. Local mocked tests do not verify hosted RLS,
 account configuration, or the browser/device matrix.
@@ -521,7 +529,7 @@ voices, child names, or family content. Keep production's gate closed.
    Replace the timestamp placeholders with the two versions actually listed;
    do not guess them or revert schema. Repair changes history records, not the
    applied schema. The dry run must match the reviewed set of missing migrations
-   through `0017_story_deletion_list_titles.sql`; do not assume only `0008` is pending. In particular, historical
+   through `0019_mux_story_selection.sql`; do not assume only `0008` is pending. In particular, historical
    notes report hosted `0009`, with `0010` still pending at that time. Verify
    current history and schema rather than treating that note as live state. Do
    not use hosted `db reset` or include the local seed. See the
@@ -530,7 +538,14 @@ voices, child names, or family content. Keep production's gate closed.
 3. Apply and verify migration `0016_creator_story_delete_restore.sql` before
    deploying `story-cleanup`; the handler depends on the creator delete/restore
    RPC. Apply `0017_story_deletion_list_titles.sql` with the release, alongside
-   the other migrations. Then deploy the Edge Functions from this repository. The Mux webhook verifies
+   the other migrations. Apply `0018_story_selection_metadata.sql` (Book/Personal
+   selection on Storage Stories) and `0019_mux_story_selection.sql` (the same
+   selection on Mux Stories) **before** installing an app build from the
+   camera-upload branch: that client sends the selection to the publish RPC and
+   to `mux-upload`, and `prepare_mux_story_upload` only accepts it after 0019.
+   Deploy `mux-upload` after 0019. For recordings longer than 10 seconds the
+   `mux-upload` secret `MUX_TEST_MODE` must be `off`; test-mode assets are
+   watermarked and capped at 10 s. Then deploy the Edge Functions from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep
    credentials itself, so each uses `verify_jwt = false`; the other Mux
    functions keep JWT verification enabled:

@@ -137,3 +137,60 @@ Deno.test('Mux upload project allowlist defaults to the current project, is over
   assertEquals(await run('', environment.SUPABASE_URL), 403, 'empty value fails closed');
   assertEquals(await run(' , ', otherUrl), 403, 'blank entries fail closed');
 });
+
+/** Records the body sent to prepare_mux_story_upload; stops at the (failing) Mux create call. */
+function prepareRecorder(): { fetcher: typeof fetch; prepared: Array<Record<string, unknown>>; calls: string[] } {
+  const prepared: Array<Record<string, unknown>> = [];
+  const calls: string[] = [];
+  const base = createCallRecorder().fetcher;
+  const fetcher: typeof fetch = (input, init = {}) => {
+    const url = new URL(String(input));
+    calls.push(url.pathname);
+    if (url.pathname === '/rest/v1/rpc/prepare_mux_story_upload') prepared.push(JSON.parse(String(init.body)));
+    return base(input, init);
+  };
+  return { fetcher, prepared, calls };
+}
+function requestWith(extra: Record<string, unknown>): Request {
+  return new Request('https://edge.example.test/mux-upload', {
+    method: 'POST',
+    headers: { authorization: 'Bearer synthetic-user-jwt', 'content-type': 'application/json' },
+    body: JSON.stringify({ bookshelfId, storyId, ...extra }),
+  });
+}
+
+Deno.test('Mux upload forwards the Book/Personal selection to the prepare RPC only when present', async () => {
+  const none = prepareRecorder();
+  await createMuxUploadHandler(environment, none.fetcher)(requestWith({}));
+  assertEquals(none.prepared, [{
+    target_upload_id: storyId, target_bookshelf_ids: [bookshelfId], target_story_title: null,
+  }], 'a request without a selection keeps the original RPC body');
+
+  const book = prepareRecorder();
+  await createMuxUploadHandler(environment, book.fetcher)(requestWith({
+    storyTitle: 'Synthetic title', storyType: 'book-reading', bookTitle: 'Synthetic Book', author: 'Sample Author', prompt: null,
+  }));
+  assertEquals(book.prepared, [{
+    target_upload_id: storyId, target_bookshelf_ids: [bookshelfId], target_story_title: 'Synthetic title',
+    target_story_type: 'book-reading', target_book_title: 'Synthetic Book', target_author: 'Sample Author', target_prompt: null,
+  }]);
+
+  const personal = prepareRecorder();
+  await createMuxUploadHandler(environment, personal.fetcher)(requestWith({ storyType: 'personal', prompt: 'A synthetic prompt' }));
+  assertEquals(personal.prepared, [{
+    target_upload_id: storyId, target_bookshelf_ids: [bookshelfId], target_story_title: null,
+    target_story_type: 'personal', target_book_title: null, target_author: null, target_prompt: 'A synthetic prompt',
+  }]);
+});
+
+Deno.test('Mux upload rejects malformed selection fields and cover URLs or notes before any network call', async () => {
+  for (const extra of [
+    { storyType: 'podcast' }, { storyType: 7 }, { bookTitle: 5 }, { author: ['x'] }, { prompt: { text: 'x' } },
+    { bookTitle: 'x'.repeat(1001) }, { coverUrl: 'https://covers.example.test/a.png' }, { note: 'Synthetic note' },
+  ]) {
+    const recorder = prepareRecorder();
+    const response = await createMuxUploadHandler(environment, recorder.fetcher)(requestWith(extra));
+    assertEquals(response.status, 400, JSON.stringify(extra));
+    assertEquals(recorder.calls, [], 'invalid bodies never reach authorization, the database or Mux');
+  }
+});

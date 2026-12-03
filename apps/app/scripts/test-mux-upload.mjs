@@ -173,6 +173,31 @@ try {
       'expired and published reservations must be rejected before any Mux call');
   }
 
+  // Optional Book/Personal selection (migration 0019): type-checked, forwarded only when present,
+  // and cover URLs or notes are rejected like any other unknown key.
+  for (const body of [{ ...input, storyType: 'podcast' }, { ...input, storyType: 3 }, { ...input, bookTitle: 7 },
+    { ...input, author: {} }, { ...input, prompt: [] }, { ...input, bookTitle: 'x'.repeat(1001) },
+    { ...input, coverUrl: 'https://covers.example.com/a.png' }, { ...input, note: 'Synthetic note' }]) {
+    assert.equal((await handler(request(body))).status, 400, JSON.stringify(body));
+  }
+  {
+    const prepared = [];
+    const forwarding = fixture();
+    const spy = createMuxUploadHandler(environment, async (url, options = {}) => {
+      if (new URL(String(url)).pathname === '/rest/v1/rpc/prepare_mux_story_upload') {
+        prepared.push(JSON.parse(options.body));
+        return new Response(null, { status: 204 });
+      }
+      return forwarding.fetcher(url, options);
+    }, () => {});
+    assert.equal((await spy(request({ ...input, storyType: 'book-reading', bookTitle: 'Synthetic Book',
+      author: 'Sample Author', prompt: null }))).status, 201);
+    assert.deepEqual(prepared[0], {
+      target_upload_id: input.storyId, target_bookshelf_ids: [input.bookshelfId], target_story_title: null,
+      target_story_type: 'book-reading', target_book_title: 'Synthetic Book', target_author: 'Sample Author', target_prompt: null,
+    });
+  }
+
   // Signing variables are absent: the upload path only needs API credentials.
   const state = fixture();
   const liveHandler = createMuxUploadHandler(environment, state.fetcher);
@@ -443,6 +468,12 @@ export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.
     await assert.rejects(muxUploader.createUpload(clientInput), /^Error: Mux upload is unavailable$/,
       'the client seam rejects non-HTTPS and malformed upload URLs');
   }
+  // The selection travels in the request body; nothing else is added.
+  globalThis.testInvoke = async (name, options) => {
+    assert.deepEqual(options.body, { ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
+    return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
+  };
+  await muxUploader.createUpload({ ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
   globalThis.testInvoke = async () => ({
     data: { uploadId: 'test-upload', assetId: 'test-asset' }, error: null,
   });

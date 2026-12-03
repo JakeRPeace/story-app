@@ -8,6 +8,8 @@ export async function submitStory(
   options: { title?: string; note?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string } | undefined,
   dependencies: {
     files(source: StoryMediaSource): (() => Promise<ArrayBuffer>)[];
+    /** Native only: streams a camera segment from disk to an upload URL. Never used for the sample. */
+    uploadFile?(source: StoryMediaSource, index: number, url: string): Promise<void>;
     publish(upload: StoryMediaUpload): Promise<StoryPublishResult>;
     discard(id: string): Promise<void>;
     reserveDraftBookshelf?(id: string, readerId: string, bookshelfId: string): Promise<void>;
@@ -35,6 +37,9 @@ export async function submitStory(
     mediaSource,
     fileCount: files.length,
     readFile: (index) => files[index](),
+    ...(dependencies.uploadFile && typeof mediaSource === 'object'
+      ? { uploadFile: (index: number, url: string) => dependencies.uploadFile!(mediaSource, index, url) }
+      : {}),
   });
   await dependencies.discard(draft.id);
   return published;

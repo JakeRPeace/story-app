@@ -1,14 +1,40 @@
 import { Asset } from 'expo-asset';
-import { File } from 'expo-file-system';
+import { File, UploadTask, UploadType } from 'expo-file-system';
 import { assertHostedMediaSource } from './hosted-preview';
 import { localStore } from './local-store';
-import { STORY_MEDIA_MAX_BYTES, STORY_MEDIA_TOO_LONG_MESSAGE, type StoryMediaSource } from './story-media';
+import {
+  STORY_MEDIA_CAMERA_MAX_BYTES,
+  STORY_MEDIA_MAX_BYTES,
+  STORY_MEDIA_TOO_LONG_MESSAGE,
+  type StoryMediaSource,
+} from './story-media';
+
+/**
+ * Largest allowed segment. A lone camera file bound for Mux is streamed from disk, so it may be as
+ * large as the recorder's 30 minute budget; every other file is read into memory for Storage (or the
+ * sample upload) and stays at 50 MiB. Sizes are checked before anything is reserved or uploaded.
+ */
+function segmentLimit(source: StoryMediaSource): number {
+  return typeof source === 'object' && source.relativePaths.length === 1 && process.env.EXPO_PUBLIC_MUX_UPLOAD === 'on'
+    ? STORY_MEDIA_CAMERA_MAX_BYTES
+    : STORY_MEDIA_MAX_BYTES;
+}
+
+function cameraFile(path: string, limit: number): File {
+  const uri = localStore.resolveClipUri(path);
+  if (!uri) throw new Error('Recording unavailable');
+  const file = new File(uri);
+  if (!file.exists || file.size <= 0) throw new Error('Recording size unavailable');
+  if (file.size > limit) throw new Error(STORY_MEDIA_TOO_LONG_MESSAGE);
+  return file;
+}
 
 /**
  * One byte reader per upload segment, in play order. The bundled sample is always allowed; camera
  * segments (document-relative paths resolved and integrity-checked by the local store) only when
  * assertHostedMediaSource accepts them, i.e. EXPO_PUBLIC_CAMERA_UPLOAD=on. Sizes are checked up
- * front so an oversize segment is rejected before anything is reserved or uploaded.
+ * front so an oversize segment is rejected before anything is reserved or uploaded. A reader never
+ * loads more than 50 MiB; larger single files go through uploadStoryMediaFile instead.
  */
 export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayBuffer>)[] {
   assertHostedMediaSource(source);
@@ -18,14 +44,8 @@ export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayB
     return file.arrayBuffer();
   };
   if (typeof source === 'object') {
-    const segments = source.relativePaths.map((path) => {
-      const uri = localStore.resolveClipUri(path);
-      if (!uri) throw new Error('Recording unavailable');
-      const file = new File(uri);
-      if (!file.exists || file.size <= 0) throw new Error('Recording size unavailable');
-      if (file.size > STORY_MEDIA_MAX_BYTES) throw new Error(STORY_MEDIA_TOO_LONG_MESSAGE);
-      return file;
-    });
+    const limit = segmentLimit(source);
+    const segments = source.relativePaths.map((path) => cameraFile(path, limit));
     return segments.map((file) => () => read(file));
   }
   return [async () => {
@@ -34,4 +54,30 @@ export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayB
     if (!asset.localUri) throw new Error('Recording unavailable');
     return read(new File(asset.localUri));
   }];
+}
+
+/**
+ * Streams one camera segment from disk to a Mux direct-upload URL with a native binary PUT
+ * (expo-file-system's UploadTask), so the file is never loaded into JavaScript memory. Resolves only
+ * on a 2xx response. Errors are replaced with a fixed message because native errors can embed the
+ * URL; the upload URL is never logged.
+ */
+export async function uploadStoryMediaFile(source: StoryMediaSource, index: number, url: string): Promise<void> {
+  assertHostedMediaSource(source);
+  if (typeof source !== 'object' || new URL(url).protocol !== 'https:') throw new Error('Recording unavailable');
+  const path = source.relativePaths[index];
+  if (path === undefined) throw new Error('Recording unavailable');
+  const file = cameraFile(path, segmentLimit(source));
+  let status: number;
+  try {
+    const result = await new UploadTask(file, url, {
+      httpMethod: 'PUT',
+      uploadType: UploadType.BINARY_CONTENT,
+      headers: { 'Content-Type': 'video/mp4' },
+    }).uploadAsync();
+    status = result.status;
+  } catch {
+    throw new Error('Upload failed');
+  }
+  if (!(status >= 200 && status < 300)) throw new Error('Upload failed');
 }

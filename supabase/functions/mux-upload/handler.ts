@@ -78,7 +78,7 @@ export function createMuxUploadHandler(
     try {
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
         !uuid.test(String(body.bookshelfId ?? '')) || !uuid.test(String(body.storyId ?? '')) ||
-        Object.keys(body).some((key) => !['bookshelfId', 'storyId', 'bookshelfIds', 'storyTitle'].includes(key))) {
+        Object.keys(body).some((key) => !['bookshelfId', 'storyId', 'bookshelfIds', 'storyTitle', 'storyType', 'bookTitle', 'author', 'prompt'].includes(key))) {
         return reply(400, { error: 'Upload identifiers required' });
       }
       const bookshelfId = body.bookshelfId as string;
@@ -95,6 +95,20 @@ export function createMuxUploadHandler(
       if (storyTitle === undefined || (storyTitle !== null && storyTitle.length > 60)) {
         return reply(400, { error: 'Upload identifiers required' });
       }
+      // Optional Book/Personal selection (migration 0019). Strings or null only; the
+      // database normalizes and enforces the final limits. Cover URLs and notes are
+      // not accepted keys, so they can never reach this function.
+      const selectionText = (value: unknown): string | null | undefined =>
+        value == null ? null : typeof value === 'string' && value.length <= 1000 ? value : undefined;
+      const storyType = body.storyType == null ? null :
+        body.storyType === 'book-reading' || body.storyType === 'personal' ? body.storyType : undefined;
+      const bookTitle = selectionText(body.bookTitle);
+      const author = selectionText(body.author);
+      const prompt = selectionText(body.prompt);
+      if (storyType === undefined || bookTitle === undefined || author === undefined || prompt === undefined) {
+        return reply(400, { error: 'Upload identifiers required' });
+      }
+      const hasSelection = ['storyType', 'bookTitle', 'author', 'prompt'].some((key) => body[key] != null);
       const authHeaders = { apikey: publicKey, Authorization: authorization };
       const userResponse = await fetcher(`${supabaseUrl}/auth/v1/user`, { headers: authHeaders });
       if (!userResponse.ok) return reply(401, { error: 'Sign-in required' });
@@ -107,6 +121,14 @@ export function createMuxUploadHandler(
           target_upload_id: storyId,
           target_bookshelf_ids: bookshelfIds,
           target_story_title: storyTitle,
+          // Sent only when the client chose a selection, so a request without one keeps the
+          // original argument shape. Requires migration 0019 once a selection is present.
+          ...(hasSelection ? {
+            target_story_type: storyType,
+            target_book_title: bookTitle,
+            target_author: author,
+            target_prompt: prompt,
+          } : {}),
         }),
       });
       if (!prepareResponse.ok) return reply(403, { error: 'Upload unavailable' });

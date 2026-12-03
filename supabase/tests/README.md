@@ -35,6 +35,14 @@ rejection of an invalid story_type and over-long details, Book fields ignored
 for Personal Stories, first-published-wins retries, callers without the new
 arguments, and a single SECURITY DEFINER signature for authenticated only.
 
+`mux-story-selection.sql` checks 0019: `prepare_mux_story_upload` stores the
+normalized Book/Personal selection on the reservation (first-prepared wins on
+retry, invalid types and over-long details rejected, callers without selection
+arguments default to personal), `finalize_mux_story_upload` writes it onto the
+Mux Story, the replaced signatures keep their grants (authenticated prepare,
+service_role-only finalize), and the selection helper and columns are not
+client-callable or client-writable.
+
 `reader-invitations.sql` checks invitation lifecycle and active Parent
 authorization, Bookshelf-scoped acceptance, token rejection and retry
 idempotency, resend staging/finalization/discard behavior (including token
