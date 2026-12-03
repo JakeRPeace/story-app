@@ -7,9 +7,9 @@ export const STORY_MEDIA_MAX_SEGMENTS = 20;
 /**
  * Largest single camera file streamed to Mux: the recorder's own 30 minute budget,
  * maxRecordingFileSize(30 * 60) in components/record/recording-budget.ts (a test keeps them equal;
- * data/ does not import a component module). About 2.33 GiB.
+ * data/ does not import a component module). About 0.95 GiB at the 4 Mbps capture bitrate.
  */
-export const STORY_MEDIA_CAMERA_MAX_BYTES = 2_506_680_000;
+export const STORY_MEDIA_CAMERA_MAX_BYTES = 1_021_680_000;
 /** The bundled sample clip is a few seconds long; camera files can take much longer to process. */
 export const MUX_PUBLICATION_TIMEOUT_SAMPLE_MS = 3 * 60 * 1000;
 export const MUX_PUBLICATION_TIMEOUT_CAMERA_MS = 20 * 60 * 1000;

@@ -17,21 +17,21 @@ for (const freeBytes of [undefined, Number.NaN, 'throw', 199_999_999]) {
 
 // A storage-limited first render must reach the native call, even though the
 // async start handler still belongs to the initial 30-minute UI render.
-const initial = await setup({ freeBytes: 200_000_000 + 2 * 83_556_000 });
+const initial = await setup({ freeBytes: 200_000_000 + 2 * 34_056_000 });
 await initial.start();
 assert.equal(initial.captures[0].maxDuration, 120);
-assert.equal(initial.captures[0].maxFileSize, 2 * 83_556_000);
+assert.equal(initial.captures[0].maxFileSize, 2 * 34_056_000);
 assert.equal(initial.captures[0].codec, 'avc1');
 await initial.finish(); await initial.close();
 
-const limited = await setup({ freeBytes: 200_000_000 + 2 * 83_556_000 });
+const limited = await setup({ freeBytes: 200_000_000 + 2 * 34_056_000 });
 await limited.start();
-limited.settings.fileBytes = 1.5 * 83_556_000;
+limited.settings.fileBytes = 1.5 * 34_056_000;
 await limited.pause();
 assert.equal(limited.captures.length, 1, 'fallback pause waits for Resume');
 const firstPath = mediaPaths(limited.draft.media)[0];
 await limited.press('resume-recording');
-assert.equal(limited.captures[1].maxFileSize, 0.5 * 83_556_000, 'saved bytes reduce the next segment cap');
+assert.equal(limited.captures[1].maxFileSize, 0.5 * 34_056_000, 'saved bytes reduce the next segment cap');
 assert.equal(limited.captures[1].maxDuration, 30, 'byte budget also caps duration');
 await limited.finish();
 assert.equal(limited.draft.media.kind, 'segments');
@@ -49,13 +49,13 @@ assert.equal(switched.draft.durationMs, 3000);
 assert.equal(switched.draft.media.relativePaths.length, 2);
 await switched.close();
 
-for (const freeBytes of [199_999_999, undefined, Number.NaN, 'throw', 200_000_000 + 83_556_000 / 4]) {
+for (const freeBytes of [199_999_999, undefined, Number.NaN, 'throw', 200_000_000 + 34_056_000 / 4]) {
   const session = await setup(); await session.start(); await session.pause();
   if (freeBytes === 'throw') session.settings.throwFree = true; else session.settings.freeBytes = freeBytes;
   await session.press('resume-recording');
   if (typeof freeBytes === 'number' && freeBytes > 200_000_000) {
     assert.equal(session.captures[1].maxDuration, 15, 'fresh free space caps the resumed duration');
-    assert.equal(session.captures[1].maxFileSize, 83_556_000 / 4);
+    assert.equal(session.captures[1].maxFileSize, 34_056_000 / 4);
     await session.finish();
   } else {
     assert.equal(session.captures.length, 1, 'no native capture below the reserve or with unknown free space');

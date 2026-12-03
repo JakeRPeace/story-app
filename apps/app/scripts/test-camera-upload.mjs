@@ -10,7 +10,7 @@ import ts from 'typescript';
 // build-time environment baked in, mirroring how Expo inlines EXPO_PUBLIC_* values.
 const TOO_LONG = 'This Story is too long to add right now.';
 const GENERIC = 'Your Story is still here. Please try again.';
-const CAMERA_MAX_BYTES = 2_506_680_000;
+const CAMERA_MAX_BYTES = 1_021_680_000;
 const SAMPLE_ONLY = 'Hosted preview is sample-clip only. Choose “Use sample clip” for a synthetic hosted upload; camera recordings stay on this device and never go to Mux.';
 const MAX_BYTES = 50 * 1024 * 1024;
 const directory = await mkdtemp(join(tmpdir(), 'camera-upload-'));
@@ -413,12 +413,12 @@ try {
   const realConsole = Object.fromEntries(consoleMethods.map((name) => [name, console[name]]));
   try {
     // A large single camera file streams from disk: never read into memory, never size-rejected at 50 MiB.
-    const large = 2_000_000_000;
+    const large = 900_000_000;
     setFiles(segmentPaths, [large]);
     let log = muxHarness();
     let discards = [];
     assert.equal(on.native.storyMediaFiles({ kind: 'camera', relativePaths: [segmentPaths[0]] }).length, 1,
-      'a 2 GB file is not rejected at 50 MiB when Mux streams it');
+      'a large file is not rejected at 50 MiB when Mux streams it');
     let published = await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, undefined, log, discards);
     assert.deepEqual(published, { storyId, linkedBookshelfIds: [shelf] });
     assert.equal(globalThis.testUploads.length, 1, 'the file is uploaded exactly once, natively');

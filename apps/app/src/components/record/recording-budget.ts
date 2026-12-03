@@ -1,5 +1,8 @@
-/** 10 Mbps video + 128 kbps audio with 10% headroom, rounded up per minute. */
-export const RECORDING_BYTES_PER_MINUTE = Math.ceil((10_000_000 + 128_000) / 8 * 60 * 1.1);
+/** Requested 720p capture bitrate (Jake, 2026-12-03: lowered from 10 Mbps to keep 30 minute uploads near 1 GB). */
+export const RECORDING_VIDEO_BITRATE = 4_000_000;
+
+/** Video + 128 kbps audio with 10% headroom, rounded up per minute. */
+export const RECORDING_BYTES_PER_MINUTE = Math.ceil((RECORDING_VIDEO_BITRATE + 128_000) / 8 * 60 * 1.1);
 const RESERVED_FREE_BYTES = 200_000_000;
 
 export function canCheckRecordingStorage(freeBytes: number | undefined): freeBytes is number {

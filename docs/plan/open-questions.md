@@ -11,7 +11,7 @@ No blocking items. Resolved 2026-10-16 (Jake, relayed by Zidane): a Story creato
 
 **Deferred with triggers (not blocking):**
 
-- **Recording limits** (30 min / 720p / 10 Mbps): revisit when measured on a physical phone (Roadmap 8).
+- **Recording limits** (30 min / 720p / 4 Mbps since 2026-12-03, was 10 Mbps): revisit when measured on a physical phone (Roadmap 8).
 - **Paid Mux usage:** revisit when testing nears the free 10-video limit.
 
 ## Housekeeping for Jake
