@@ -80,8 +80,12 @@ BEGIN
   legacy_id := public.begin_story_upload(shelf, 'synthetic-selection-legacy');
   paths := ARRAY[shelf::text || '/' || legacy_id::text || '/0000.mp4'];
   INSERT INTO storage.objects (bucket_id, name) VALUES ('story-media', paths[1]);
-  IF public.publish_story_upload(legacy_id, paths, 'Synthetic legacy') IS DISTINCT FROM legacy_id
-     OR NOT EXISTS (SELECT 1 FROM public.stories WHERE id = legacy_id AND story_type = 'personal') THEN
+  -- Publish in its own statement: a query cannot see rows inserted by a
+  -- function it calls, so the row check must run afterwards.
+  IF public.publish_story_upload(legacy_id, paths, 'Synthetic legacy') IS DISTINCT FROM legacy_id THEN
+    RAISE EXCEPTION 'The legacy single-shelf publish RPC must return the Story id';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.stories WHERE id = legacy_id AND story_type = 'personal') THEN
     RAISE EXCEPTION 'The legacy single-shelf publish RPC must keep working';
   END IF;
 
