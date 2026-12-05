@@ -1,15 +1,8 @@
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const source = await readFile(new URL('../src/components/record/recording-budget.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext },
-});
-const { canCheckRecordingStorage, maxRecordingFileSize, RECORDING_BYTES_PER_MINUTE, recordingMinutes, recordingSegmentLimits, recordingWarning } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-);
+const { canCheckRecordingStorage, maxRecordingFileSize, RECORDING_BYTES_PER_MINUTE, recordingMinutes, recordingSegmentLimits, recordingWarning } =
+  loadTsModule('@/components/record/recording-budget');
 
 assert.equal(RECORDING_BYTES_PER_MINUTE, Math.ceil((4_000_000 + 128_000) / 8 * 60 * 1.1));
 for (const factor of [1, 2]) {

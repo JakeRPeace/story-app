@@ -1,55 +1,47 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { createTsTestLoader, loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'hosted-stories-'));
 const originalFetch = globalThis.fetch;
+const originalDev = globalThis.__DEV__;
+const hadDev = Object.hasOwn(globalThis, '__DEV__');
+const originalStoryProvider = process.env.EXPO_PUBLIC_STORY_REPOSITORY;
+const originalAuthProvider = process.env.EXPO_PUBLIC_AUTH_PROVIDER;
 try {
-  for (const name of ['submit-story', 'remote-story-snapshot', 'hosted-preview', 'story-media', 'read-story-media', 'read-story-media.web']) {
-    const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
-    const { outputText } = ts.transpileModule(source, {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-    });
-    await writeFile(join(directory, `${name}.mjs`), outputText
-      .replaceAll("'expo-constants'", "'./constants.mjs'")
-      .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
-      .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
-      .replaceAll("'./story-media'", "'./story-media.mjs'")
-      .replaceAll("'./local-store'", "'./local-store.mjs'")
-      .replaceAll("'expo-asset'", "'./media-host.mjs'")
-      .replaceAll("'expo-file-system'", "'./media-host.mjs'")
-      .replaceAll('__DEV__', 'globalThis.testDevelopment')
-      .replaceAll('process.env.EXPO_PUBLIC_STORY_REPOSITORY', 'globalThis.testStoryProvider')
-      .replaceAll('process.env.EXPO_PUBLIC_AUTH_PROVIDER', 'globalThis.testAuthProvider'));
-  }
-  await writeFile(join(directory, 'local-store.mjs'), 'export const localStore = { resolveClipUri() { return undefined; } };');
-  await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
-  await writeFile(join(directory, 'sample-media.mjs'), `
-export const sampleClipByKey = {
-  'sample-recording': 101, 'other-sample': 102, 'path-sample': 'file://camera/take.mp4',
-};
-`);
-  await writeFile(join(directory, 'media-host.mjs'), `
-export const io = [];
-export const Asset = { fromModule(source) {
-  io.push(['asset', source]);
-  return { uri: 'https://bundled.example/sample.mp4', localUri: 'file://bundled/sample.mp4',
-    async downloadAsync() { io.push(['download']); } };
-} };
-export class File {
-  constructor(uri) { io.push(['file', uri]); }
-  exists = true;
-  size = 1;
-  async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; }
-}
-export const UploadType = { BINARY_CONTENT: 0, MULTIPART: 1 };
-export class UploadTask {}
-`);
-  const { default: constants } = await import(pathToFileURL(join(directory, 'constants.mjs')));
-  let iteration = 0;
+  const constants = { expoConfig: { extra: {} } };
+  const sampleMedia = {
+    sampleClipByKey: {
+      'sample-recording': 101, 'other-sample': 102, 'path-sample': 'file://camera/take.mp4',
+    },
+  };
+  const io = [];
+  const mediaHost = {
+    Asset: {
+      fromModule(source) {
+        io.push(['asset', source]);
+        return {
+          uri: 'https://bundled.example/sample.mp4',
+          localUri: 'file://bundled/sample.mp4',
+          async downloadAsync() { io.push(['download']); },
+        };
+      },
+    },
+    File: class {
+      constructor(uri) { io.push(['file', uri]); }
+      exists = true;
+      size = 1;
+      async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; }
+    },
+    UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+    UploadTask: class {},
+  };
+  const sharedStubs = {
+    'expo-constants': { __esModule: true, default: constants },
+    '@/fixtures/sample-media': sampleMedia,
+    '@/data/local-store': { localStore: { resolveClipUri() { return undefined; } } },
+    'expo-asset': mediaHost,
+    'expo-file-system': mediaHost,
+  };
+
   for (const [dev, preview, auth, stories, expected] of [
     [false, false, 'supabase', 'supabase', false],
     [true, false, 'supabase', 'supabase', true],
@@ -58,34 +50,33 @@ export class UploadTask {}
     [true, false, 'local', 'supabase', false],
     [true, false, 'supabase', 'local', false],
   ]) {
-    globalThis.testDevelopment = dev;
-    globalThis.testStoryProvider = stories;
-    globalThis.testAuthProvider = auth;
+    process.env.EXPO_PUBLIC_STORY_REPOSITORY = stories;
+    process.env.EXPO_PUBLIC_AUTH_PROVIDER = auth;
     constants.expoConfig.extra.familyStoryDevPreview = preview;
-    const module = await import(`${pathToFileURL(join(directory, 'hosted-preview.mjs'))}?case=${iteration++}`);
+    const module = loadTsModule('@/data/hosted-preview', { dev, stubs: sharedStubs });
     assert.equal(module.supabaseStoriesSelected, expected, 'hosted access requires a dev/preview build and both providers');
   }
 
-  const { assertHostedSampleModule } = await import(pathToFileURL(join(directory, 'hosted-preview.mjs')));
-  const { io } = await import(pathToFileURL(join(directory, 'media-host.mjs')));
+  const loader = createTsTestLoader({ stubs: sharedStubs });
+  const { assertHostedSampleModule } = loader.load('@/data/hosted-preview');
   const rejectionMessage = 'Hosted preview is sample-clip only. Choose “Use sample clip” for a synthetic hosted upload; camera recordings stay on this device and never go to Mux.';
   const invalidSources = ['file://camera/take.mp4', '/camera/take.mp4', 'take.mp4', '101', 102, NaN, null, undefined, { uri: 'file://camera/take.mp4' }];
-  globalThis.testDevelopment = true;
+  globalThis.__DEV__ = true;
   for (const source of invalidSources) {
     assert.throws(() => assertHostedSampleModule(source), { message: rejectionMessage });
   }
   assertHostedSampleModule(101);
-  globalThis.testDevelopment = false;
+  globalThis.__DEV__ = false;
   assert.throws(() => assertHostedSampleModule('file://camera/take.mp4'), { message: 'Hosted preview accepts only the bundled sample clip for uploads.' },
     'the allowlist also applies to non-DEV preview builds');
-  globalThis.testDevelopment = true;
+  globalThis.__DEV__ = true;
 
   globalThis.fetch = async (uri) => {
     io.push(['fetch', uri]);
     return { ok: true, async arrayBuffer() { io.push(['read']); return new Uint8Array([1]).buffer; } };
   };
   for (const name of ['read-story-media', 'read-story-media.web']) {
-    const { storyMediaFiles } = await import(pathToFileURL(join(directory, `${name}.mjs`)));
+    const { storyMediaFiles } = loader.load(`@/data/${name}`);
     for (const source of invalidSources) {
       io.length = 0;
       assert.throws(() => storyMediaFiles(source), { message: rejectionMessage });
@@ -97,7 +88,7 @@ export class UploadTask {}
     assert.deepEqual(io[0], ['asset', 101]);
   }
 
-  const { submitStory } = await import(pathToFileURL(join(directory, 'submit-story.mjs')));
+  const { submitStory } = loader.load('@/data/submit-story');
   const draft = {
     id: 'local-test-submission', readerId: 'test-reader', bookshelfId: 'test-shelf',
     state: 'draft', title: 'Synthetic title', note: 'Synthetic note',
@@ -203,7 +194,7 @@ export class UploadTask {}
   assert.equal(discarded, false, 'failed publication retains every local take');
   assert.deepEqual(draft, original);
 
-  const { remoteStorySnapshot } = await import(pathToFileURL(join(directory, 'remote-story-snapshot.mjs')));
+  const { remoteStorySnapshot } = loader.load('@/data/remote-story-snapshot');
   const deleted = [];
   const restored = [];
   const noteEdits = [];
@@ -256,8 +247,10 @@ export class UploadTask {}
   console.log('Hosted preview selection, sample-only readers/publication, local-only notes, snapshots, and safe submission passed.');
 } finally {
   globalThis.fetch = originalFetch;
-  delete globalThis.testDevelopment;
-  delete globalThis.testStoryProvider;
-  delete globalThis.testAuthProvider;
-  await rm(directory, { recursive: true, force: true });
+  if (hadDev) globalThis.__DEV__ = originalDev;
+  else delete globalThis.__DEV__;
+  if (originalStoryProvider === undefined) delete process.env.EXPO_PUBLIC_STORY_REPOSITORY;
+  else process.env.EXPO_PUBLIC_STORY_REPOSITORY = originalStoryProvider;
+  if (originalAuthProvider === undefined) delete process.env.EXPO_PUBLIC_AUTH_PROVIDER;
+  else process.env.EXPO_PUBLIC_AUTH_PROVIDER = originalAuthProvider;
 }

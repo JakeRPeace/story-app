@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
 const screenFiles = [
   'src/components/bookshelf/bookshelf-screen.tsx',
@@ -13,11 +14,7 @@ const screenFiles = [
   'src/components/bookshelf/empty-bookshelf.tsx',
 ];
 
-const paddingSource = await readFile(new URL('../src/lib/safe-area-content.ts', import.meta.url), 'utf8');
-const { outputText: paddingHelper } = ts.transpileModule(paddingSource, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-});
-const { addSafeAreaInset } = await import(`data:text/javascript;base64,${Buffer.from(paddingHelper).toString('base64')}`);
+const { addSafeAreaInset } = loadTsModule('@/lib/safe-area-content');
 assert.equal(addSafeAreaInset(24, 16), 40, 'the inset extends the existing content padding');
 assert.equal(addSafeAreaInset(24, 0), 24, 'zero insets preserve the existing content padding');
 assert.equal(addSafeAreaInset(24, -1), 24, 'invalid negative insets do not remove content padding');
