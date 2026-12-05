@@ -1,18 +1,7 @@
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const source = await readFile(new URL('../src/components/player/resolve-playable-sources.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext },
-});
-const { resolvePlayableSources } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-);
+const { resolvePlayableSources } = loadTsModule('@/components/player/resolve-playable-sources');
 
 const webSources = [17, 'https://example.test/story.mp4'];
 let webLoaderCalls = 0;
@@ -42,9 +31,7 @@ assert.deepEqual(await resolvePlayableSources(stringSources, 'android', async ()
 }), stringSources);
 assert.equal(stringLoaderCalls, 0);
 
-const signedSource = await readFile(new URL('../src/components/player/signed-playback.ts', import.meta.url), 'utf8');
-const signedOutput = ts.transpileModule(signedSource, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText;
-const { createSignedPlaybackSession } = await import(`data:text/javascript;base64,${Buffer.from(signedOutput).toString('base64')}`);
+const { createSignedPlaybackSession } = loadTsModule('@/components/player/signed-playback');
 let clock = 1000;
 let signings = 0;
 let rejectSigning = false;
@@ -91,10 +78,6 @@ await assert.rejects(
 
 // Exercise the hook with a small hook runner so source changes, cleanup, retry,
 // and its timeout can be verified without mounting Expo or starting Metro.
-const hookSource = await readFile(new URL('../src/components/player/use-playable-sources.ts', import.meta.url), 'utf8');
-const hookOutput = ts.transpileModule(hookSource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
 let cursor = 0;
 let state = [];
 let effectSlots = new Map();
@@ -139,16 +122,18 @@ const fakeAsset = {
   },
 };
 const fakePlatform = { OS: 'android' };
-const hookModule = { exports: {} };
-const hookRequire = (name) => {
-  if (name === 'expo-asset') return { Asset: fakeAsset };
-  if (name === 'react') return fakeReact;
-  if (name === 'react-native') return { Platform: fakePlatform };
-  if (name === '@/components/player/resolve-playable-sources') return { resolvePlayableSources };
-  throw new Error(`Unexpected hook import: ${name}`);
-};
-new Function('require', 'module', 'exports', hookOutput)(hookRequire, hookModule, hookModule.exports);
-const { usePlayableSources, PLAYABLE_SOURCE_RESOLUTION_TIMEOUT_MS } = hookModule.exports;
+const { usePlayableSources, PLAYABLE_SOURCE_RESOLUTION_TIMEOUT_MS } = loadTsModule(
+  '@/components/player/use-playable-sources',
+  {
+    defaultStubs: false,
+    stubs: {
+      'expo-asset': { Asset: fakeAsset },
+      react: fakeReact,
+      'react-native': { Platform: fakePlatform },
+      '@/components/player/resolve-playable-sources': { resolvePlayableSources },
+    },
+  },
+);
 const sameDeps = (left, right) => left.length === right.length && left.every((value, index) => Object.is(value, right[index]));
 function createHookHarness(renderHook = usePlayableSources) {
   state = [];
@@ -248,11 +233,6 @@ try {
 }
 
 // Exercise the actual Player's expiry effect, playback error, and Try Again.
-const stageSource = await readFile(new URL('../src/components/player/story-player.tsx', import.meta.url), 'utf8');
-const stageOutput = ts.transpileModule(stageSource, {
-  fileName: 'story-player.tsx',
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-}).outputText;
 const element = (type, props) => ({ type, props });
 const players = new Map();
 let player;
@@ -260,32 +240,39 @@ let replacements = 0;
 const stageListeners = {};
 const loadedSegments = [];
 const hlsAttachments = [];
-const stageModule = { exports: {} };
-const stageRequire = (name) => {
-  if (name === 'react') return fakeReact;
-  if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element };
-  if (name === 'react-native') return { Platform: { OS: 'web' }, StyleSheet: { create: value => value }, View: 'View', Text: 'Text', Pressable: 'Pressable' };
-  if (name === 'expo') return { useEventListener(_target, event, callback) { stageListeners[event] = callback; } };
-  if (name === 'expo-video') return { VideoView: 'VideoView', useVideoPlayer(source) {
-    if (!players.has(source)) players.set(source, {
-      status: 'readyToPlay', addListener: () => ({ remove() {} }),
-      async replaceAsync() { replacements++; this.status = 'readyToPlay'; },
-    });
-    return player = players.get(source);
-  } };
-  if (name.endsWith('/signed-playback')) return { createSignedPlaybackSession };
-  if (name.endsWith('/use-playable-sources')) return { usePlayableSources: sources => ({ sources, pending: false, failed: false, retry() {} }) };
-  if (name.endsWith('/media-element')) return {
-    attachHlsSource(_container, source) { hlsAttachments.push(source); return () => {}; },
-    hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {},
-    async loadSourceAndPlay(_player, _container, source) { loadedSegments.push(source); },
-  };
-  if (name.endsWith('/player-buttons')) return { PlayerButton: 'PlayerButton', PlayerButtonRow: 'PlayerButtonRow' };
-  if (name.endsWith('/theme')) return { FontFamily: {}, Palette: {}, Radii: {}, SpacingScale: {} };
-  if (name.endsWith('/haptics')) return { hapticLightImpact() {} };
-  return {};
-};
-new Function('require', 'module', 'exports', '__DEV__', `${stageOutput}\nexports.stage = StoryPlayerStage;`)(stageRequire, stageModule, stageModule.exports, false);
+const { StoryPlayer } = loadTsModule('@/components/player/story-player', {
+  dev: false,
+  stubs: {
+    react: fakeReact,
+    'react/jsx-runtime': { jsx: element, jsxs: element, Fragment: 'Fragment' },
+    'react-native': { Platform: { OS: 'web' }, StyleSheet: { create: value => value }, View: 'View', Text: 'Text', Pressable: 'Pressable', ScrollView: 'ScrollView' },
+    expo: { useEventListener(_target, event, callback) { stageListeners[event] = callback; } },
+    'expo-video': {
+      VideoView: 'VideoView',
+      useVideoPlayer(source) {
+        if (!players.has(source)) players.set(source, {
+          status: 'readyToPlay', addListener: () => ({ remove() {} }),
+          async replaceAsync() { replacements++; this.status = 'readyToPlay'; },
+        });
+        return player = players.get(source);
+      },
+    },
+    '@/components/player/signed-playback': { createSignedPlaybackSession },
+    '@/components/player/use-playable-sources': { usePlayableSources: sources => ({ sources, pending: false, failed: false, retry() {} }) },
+    '@/components/player/media-element': {
+      attachHlsSource(_container, source) { hlsAttachments.push(source); return () => {}; },
+      hasMediaError: () => false, setMediaFocusable() {}, async playMedia() {},
+      async loadSourceAndPlay(_player, _container, source) { loadedSegments.push(source); },
+    },
+    '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerButtonRow: 'PlayerButtonRow', PlayerLinkButton: 'PlayerLinkButton' },
+    '@/components/player/source-loading-status': { SourceLoadingStatus: 'SourceLoadingStatus' },
+    '@/components/player/autoplay-intent': { consumeAutoplay: () => false, requestAutoplay() {} },
+    '@/components/player/safe-playback-error-message': { safePlaybackErrorMessage: (m) => m || 'unknown' },
+    '@/components/story-note': { StoryNote: 'StoryNote' },
+    '@/constants/theme': { FontFamily: {}, Palette: {}, Radii: {}, SpacingScale: {} },
+    '@/lib/haptics': { hapticLightImpact() {} },
+  },
+});
 const findElement = (node, match) => {
   if (!node || typeof node !== 'object') return undefined;
   if (match(node)) return node;
@@ -294,15 +281,20 @@ const findElement = (node, match) => {
     if (found) return found;
   }
 };
+const StoryPlayerStage = findElement(StoryPlayer({ story: { id: 'probe' } }), (node) => typeof node.type === 'function')?.type;
+assert.equal(typeof StoryPlayerStage, 'function', 'StoryPlayer renders StoryPlayerStage');
 const originalNow = Date.now;
+const hadDev = Object.hasOwn(globalThis, '__DEV__');
+const originalDev = globalThis.__DEV__;
 let stageClock = 10_000;
 let stageSignings = 0;
 let stageSigningFails = false;
 const stageTimers = [];
+globalThis.__DEV__ = false;
 globalThis.setTimeout = (callback, delay) => { const timer = { callback, delay, cleared: false }; stageTimers.push(timer); return timer; };
 globalThis.clearTimeout = timer => { if (timer) timer.cleared = true; };
 Date.now = () => stageClock;
-const stageHarness = createHookHarness(stageModule.exports.stage);
+const stageHarness = createHookHarness(StoryPlayerStage);
 const sameSignedSource = 'https://media.example/same-signed-url';
 const stageProps = { story: {
   id: 'signed-story', title: 'Synthetic Story', readerName: 'Test Reader', playbackSource: sameSignedSource,
@@ -359,7 +351,7 @@ try {
 // helper in order (hls.js on web, replaceAsync natively) and only the last one ends the Story.
 {
   const segmentUrls = ['a', 'b', 'c'].map((id) => `https://stream.mux.com/segment-${id}.m3u8?token=synthetic-token`);
-  const segmentHarness = createHookHarness(stageModule.exports.stage);
+  const segmentHarness = createHookHarness(StoryPlayerStage);
   const segmentProps = { story: {
     id: 'segmented-story', title: 'Synthetic Story', readerName: 'Test Reader',
     playbackSource: segmentUrls, playbackExpiresAt: Date.now() + 45 * 60 * 1000,
@@ -382,30 +374,27 @@ try {
     assert.deepEqual(loadedSegments, [segmentUrls[1], segmentUrls[2]], 'nothing is loaded after the last segment');
   } finally {
     segmentHarness.unmount();
+    if (hadDev) globalThis.__DEV__ = originalDev;
+    else delete globalThis.__DEV__;
   }
 }
 
 // The web helper gives the next segment to the hls.js instance that owns the <video>.
 {
-  const webSource = await readFile(new URL('../src/components/player/media-element.web.ts', import.meta.url), 'utf8');
-  const webDirectory = await mkdtemp(join(tmpdir(), 'media-element-web-'));
+  class Hls {
+    static instances = [];
+    static Events = { MANIFEST_PARSED: 'manifest', ERROR: 'error' };
+    static isSupported() { return true; }
+    constructor() { this.loaded = []; this.destroyed = false; Hls.instances.push(this); }
+    on() {}
+    attachMedia() {}
+    loadSource(source) { this.loaded.push(source); }
+    destroy() { this.destroyed = true; }
+  }
   try {
-    await writeFile(join(webDirectory, 'media-element.web.mjs'),
-      ts.transpileModule(webSource, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } })
-        .outputText.replace("import('hls.js')", "import('./hls-stub.mjs')"));
-    await writeFile(join(webDirectory, 'hls-stub.mjs'), `
-export default class Hls {
-  static instances = [];
-  static Events = { MANIFEST_PARSED: 'manifest', ERROR: 'error' };
-  static isSupported() { return true; }
-  constructor() { this.loaded = []; this.destroyed = false; Hls.instances.push(this); }
-  on() {}
-  attachMedia() {}
-  loadSource(source) { this.loaded.push(source); }
-  destroy() { this.destroyed = true; }
-}`);
-    const { attachHlsSource, loadSourceAndPlay } = await import(pathToFileURL(join(webDirectory, 'media-element.web.mjs')));
-    const { default: Hls } = await import(pathToFileURL(join(webDirectory, 'hls-stub.mjs')));
+    const { attachHlsSource, loadSourceAndPlay } = loadTsModule('@/components/player/media-element.web', {
+      stubs: { 'hls.js': { __esModule: true, default: Hls } },
+    });
     class FakeVideo extends EventTarget {
       dataset = {}; isConnected = true; plays = 0;
       canPlayType() { return ''; }
@@ -452,7 +441,6 @@ export default class Hls {
   } finally {
     delete globalThis.HTMLElement;
     delete globalThis.window;
-    await rm(webDirectory, { recursive: true, force: true });
   }
 }
 

@@ -1,18 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'mux-upload-stub-'));
+const originalMuxFlag = process.env.EXPO_PUBLIC_MUX_UPLOAD;
 try {
-  const compile = (source) => ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const serverSource = await readFile(new URL('../../../supabase/functions/mux-upload/handler.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'handler.mjs'), compile(serverSource));
-  const { createMuxUploadHandler } = await import(pathToFileURL(join(directory, 'handler.mjs')));
+  const { createMuxUploadHandler } = loadTsModule(
+    new URL('../../../supabase/functions/mux-upload/handler.ts', import.meta.url),
+  );
 
   // TEST DATA ONLY. Real process.env credentials are never read by this suite.
   const input = {
@@ -443,26 +436,27 @@ try {
   }
 
   // Client seam is off until both the build gate and explicit public flag allow it.
-  const clientSource = await readFile(new URL('../src/data/mux-upload.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'client.mjs'), compile(clientSource)
-    .replaceAll("'./hosted-preview'", "'./preview.mjs'")
-    .replaceAll("'./supabase-client'", "'./supabase.mjs'")
-    .replaceAll('process.env.EXPO_PUBLIC_MUX_UPLOAD', 'globalThis.testMuxFlag'));
-  await writeFile(join(directory, 'preview.mjs'), 'export const isHostedPreviewEnabled = () => globalThis.testPreview;');
-  await writeFile(join(directory, 'supabase.mjs'), `
-export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.testInvoke } });
-`);
-  const { muxUploader } = await import(pathToFileURL(join(directory, 'client.mjs')));
+  let testPreview = false;
+  let testInvoke = neverFetch;
+  const { muxUploader } = loadTsModule('@/data/mux-upload', {
+    stubs: {
+      '@/data/hosted-preview': { isHostedPreviewEnabled: () => testPreview },
+      '@/data/supabase-client': {
+        getSupabaseClient: async () => ({ functions: { invoke: (...args) => testInvoke(...args) } }),
+      },
+    },
+  });
   const clientInput = { ...input, bookshelfIds: [input.bookshelfId], storyTitle: 'Synthetic title' };
-  globalThis.testInvoke = neverFetch;
+  testInvoke = neverFetch;
   for (const [preview, flag] of [[true, undefined], [true, 'off'], [false, 'on']]) {
-    globalThis.testPreview = preview;
-    globalThis.testMuxFlag = flag;
+    testPreview = preview;
+    if (flag === undefined) delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
+    else process.env.EXPO_PUBLIC_MUX_UPLOAD = flag;
     await assert.rejects(muxUploader.createUpload(clientInput), /disabled/);
   }
-  globalThis.testPreview = true;
-  globalThis.testMuxFlag = 'on';
-  globalThis.testInvoke = async (name, options) => {
+  testPreview = true;
+  process.env.EXPO_PUBLIC_MUX_UPLOAD = 'on';
+  testInvoke = async (name, options) => {
     assert.equal(name, 'mux-upload');
     assert.deepEqual(options.body, { ...clientInput, storyTitle: 'Synthetic title' });
     return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
@@ -472,35 +466,33 @@ export const getSupabaseClient = async () => ({ functions: { invoke: globalThis.
     uploadId: 'test-upload', url: 'https://uploads.example.com/test', alreadyUploaded: false,
   });
   for (const url of ['http://uploads.example.com/test', 'ftp://uploads.example.com/test', 'not-a-url']) {
-    globalThis.testInvoke = async () => ({ data: { uploadId: 'test-upload', url }, error: null });
+    testInvoke = async () => ({ data: { uploadId: 'test-upload', url }, error: null });
     await assert.rejects(muxUploader.createUpload(clientInput), /^Error: Mux upload is unavailable$/,
       'the client seam rejects non-HTTPS and malformed upload URLs');
   }
   // The selection travels in the request body; nothing else is added.
-  globalThis.testInvoke = async (name, options) => {
+  testInvoke = async (name, options) => {
     assert.deepEqual(options.body, { ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
     return { data: { uploadId: 'test-upload', url: 'https://uploads.example.com/test' }, error: null };
   };
   await muxUploader.createUpload({ ...clientInput, storyType: 'personal', bookTitle: null, author: null, prompt: 'A synthetic prompt' });
   // Segment fields travel in the request body too, and a segment can already be uploaded.
-  globalThis.testInvoke = async (name, options) => {
+  testInvoke = async (name, options) => {
     assert.deepEqual(options.body, { ...clientInput, segmentCount: 3, segmentIndex: 2 });
     return { data: { uploadId: 'test-upload-2', assetId: 'test-asset-2' }, error: null };
   };
   assert.deepEqual(await muxUploader.createUpload({ ...clientInput, segmentCount: 3, segmentIndex: 2 }),
     { uploadId: 'test-upload-2', assetId: 'test-asset-2', alreadyUploaded: true });
-  globalThis.testInvoke = async () => ({
+  testInvoke = async () => ({
     data: { uploadId: 'test-upload', assetId: 'test-asset' }, error: null,
   });
   const uploaded = await muxUploader.createUpload(clientInput);
   assert.deepEqual(uploaded, { uploadId: 'test-upload', assetId: 'test-asset', alreadyUploaded: true });
   assert.equal('url' in uploaded, false, 'completed uploads have no URL, so callers skip the PUT');
-  globalThis.testInvoke = async () => ({ error: new Error('Synthetic private upstream error') });
+  testInvoke = async () => ({ error: new Error('Synthetic private upstream error') });
   await assert.rejects(muxUploader.createUpload(input), /^Error: Mux upload is unavailable$/);
   console.log('Mux upload gates, retry/concurrency idempotency, server-owned ids, test settings, and signing-free uploads passed.');
 } finally {
-  delete globalThis.testPreview;
-  delete globalThis.testMuxFlag;
-  delete globalThis.testInvoke;
-  await rm(directory, { recursive: true, force: true });
+  if (originalMuxFlag === undefined) delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
+  else process.env.EXPO_PUBLIC_MUX_UPLOAD = originalMuxFlag;
 }

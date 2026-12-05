@@ -1,98 +1,83 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { createTsTestLoader } from './ts-test-loader.mjs';
 
 // Hosted camera upload (EXPO_PUBLIC_CAMERA_UPLOAD) with synthetic ids, paths and bytes only.
-// Each flag configuration compiles the real data modules into its own tree with the
-// build-time environment baked in, mirroring how Expo inlines EXPO_PUBLIC_* values.
+// Each flag configuration loads the real data modules with its own per-loader
+// EXPO_PUBLIC_* overrides, mirroring how Expo inlines build-time env values.
 const TOO_LONG = 'This Story is too long to add right now.';
 const GENERIC = 'Your Story is still here. Please try again.';
 const CAMERA_MAX_BYTES = 1_021_680_000;
 const SAMPLE_ONLY = 'Hosted preview is sample-clip only. Choose “Use sample clip” for a synthetic hosted upload; camera recordings stay on this device and never go to Mux.';
 const MAX_BYTES = 50 * 1024 * 1024;
-const directory = await mkdtemp(join(tmpdir(), 'camera-upload-'));
 const originalMuxFlag = process.env.EXPO_PUBLIC_MUX_UPLOAD;
 const originalFetch = globalThis.fetch;
 delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
 globalThis.__DEV__ = true;
 
-const modules = ['story-summary', 'story-title-permissions', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core',
-  'story-media', 'hosted-preview', 'submit-story', 'read-story-media', 'read-story-media.web', 'supabase-story-repository'];
-const specifiers = {
-  "'./story-summary'": "'./story-summary.mjs'", "'@/data/story-summary'": "'./story-summary.mjs'",
-  "'./story-title-permissions'": "'./story-title-permissions.mjs'", "'./local-manifest-core'": "'./local-manifest-core.mjs'",
-  "'./sweep-policy'": "'./sweep-policy.mjs'", "'./hosted-preview'": "'./hosted-preview.mjs'",
-  "'./story-media'": "'./story-media.mjs'", "'./mux-upload'": "'./mux-upload.mjs'",
-  "'./local-store'": "'./local-store.mjs'", "'expo-constants'": "'./constants.mjs'",
-  "'expo-asset'": "'./media-host.mjs'", "'expo-file-system'": "'./media-host.mjs'",
-  "'@/fixtures/sample-media'": "'./sample-media.mjs'", "'@/domain/family-setup'": "'./family-setup.mjs'",
-  "'@/data/story-repository'": "'./story-repository.mjs'", "'@/data/supabase-client'": "'./supabase-client.mjs'",
-  "'@/data/supabase-story-mappers'": "'./supabase-story-mappers.mjs'",
+const mediaHost = {
+  Asset: {
+    fromModule(source) {
+      globalThis.testIo.push(['asset', source]);
+      return { uri: 'https://bundled.example/sample.mp4', localUri: 'file://bundled/sample.mp4', async downloadAsync() {} };
+    },
+  },
+  File: class {
+    constructor(uri) {
+      this.uri = uri;
+      const info = globalThis.testFiles[uri];
+      this.exists = !!info;
+      this.size = info?.size ?? 0;
+      globalThis.testIo.push(['file', uri]);
+    }
+    async arrayBuffer() {
+      globalThis.testIo.push(['read', this.uri]);
+      return new Uint8Array(globalThis.testFiles[this.uri].bytes ?? [1]).buffer;
+    }
+  },
+  UploadType: { BINARY_CONTENT: 0, MULTIPART: 1 },
+  UploadTask: class {
+    constructor(file, url, options) { this.file = file; this.url = url; this.options = options; }
+    async uploadAsync() {
+      globalThis.testUploads.push({ uri: this.file.uri, size: this.file.size, url: this.url, options: this.options });
+      globalThis.testTimeline?.push(['upload', this.file.uri]);
+      const outcome = typeof globalThis.testUploadOutcome === 'function'
+        ? globalThis.testUploadOutcome(this.file.uri) : globalThis.testUploadOutcome;
+      if (outcome instanceof Error) throw outcome;
+      return { status: outcome ?? 200, body: '', headers: {} };
+    }
+  },
 };
-const compile = (source) => ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-}).outputText;
 
-async function build(name, { stories, auth = 'supabase', camera }) {
-  const root = join(directory, name);
-  await mkdir(root);
-  for (const module of modules) {
-    let text = compile(await readFile(new URL(`../src/data/${module}.ts`, import.meta.url), 'utf8'));
-    for (const [from, to] of Object.entries(specifiers)) text = text.replaceAll(from, to);
-    text = text
-      .replaceAll('process.env.EXPO_PUBLIC_STORY_REPOSITORY', JSON.stringify(stories))
-      .replaceAll('process.env.EXPO_PUBLIC_AUTH_PROVIDER', JSON.stringify(auth))
-      .replaceAll('process.env.EXPO_PUBLIC_CAMERA_UPLOAD', JSON.stringify(camera));
-    await writeFile(join(root, `${module}.mjs`), text);
-  }
-  await writeFile(join(root, 'recording-budget.mjs'), compile(await readFile(new URL('../src/components/record/recording-budget.ts', import.meta.url), 'utf8')));
-  const family = compile(await readFile(new URL('../src/domain/family-setup.ts', import.meta.url), 'utf8'));
-  await writeFile(join(root, 'family-setup.mjs'), family);
-  await writeFile(join(root, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
-  await writeFile(join(root, 'sample-media.mjs'), "export const sampleClipByKey = { 'sample-recording': 101 };");
-  await writeFile(join(root, 'story-repository.mjs'), "export { canEditStoryTitle } from './story-title-permissions.mjs';");
-  await writeFile(join(root, 'supabase-client.mjs'), 'export async function getSupabaseClient() { return globalThis.testClient; }');
-  await writeFile(join(root, 'mux-upload.mjs'), 'export const muxUploader = { createUpload(input) { return globalThis.testMuxCreateUpload(input); } };');
-  await writeFile(join(root, 'local-store.mjs'), 'export const localStore = { resolveClipUri(path) { return globalThis.testClipUris[path]; } };');
-  await writeFile(join(root, 'media-host.mjs'), `
-export const Asset = { fromModule(source) {
-  globalThis.testIo.push(['asset', source]);
-  return { uri: 'https://bundled.example/sample.mp4', localUri: 'file://bundled/sample.mp4', async downloadAsync() {} };
-} };
-export class File {
-  constructor(uri) {
-    this.uri = uri;
-    const info = globalThis.testFiles[uri];
-    this.exists = !!info;
-    this.size = info?.size ?? 0;
-    globalThis.testIo.push(['file', uri]);
-  }
-  async arrayBuffer() {
-    globalThis.testIo.push(['read', this.uri]);
-    return new Uint8Array(globalThis.testFiles[this.uri].bytes ?? [1]).buffer;
-  }
-}
-export const UploadType = { BINARY_CONTENT: 0, MULTIPART: 1 };
-export class UploadTask {
-  constructor(file, url, options) { this.file = file; this.url = url; this.options = options; }
-  async uploadAsync() {
-    globalThis.testUploads.push({ uri: this.file.uri, size: this.file.size, url: this.url, options: this.options });
-    globalThis.testTimeline?.push(['upload', this.file.uri]);
-    const outcome = typeof globalThis.testUploadOutcome === 'function'
-      ? globalThis.testUploadOutcome(this.file.uri) : globalThis.testUploadOutcome;
-    if (outcome instanceof Error) throw outcome;
-    return { status: outcome ?? 200, body: '', headers: {} };
-  }
-}
-`);
-  const load = (module) => import(pathToFileURL(join(root, `${module}.mjs`)));
+async function build(_name, { stories, auth = 'supabase', camera }) {
+  const loader = createTsTestLoader({
+    dev: true,
+    env: {
+      EXPO_PUBLIC_STORY_REPOSITORY: stories,
+      EXPO_PUBLIC_AUTH_PROVIDER: auth,
+      EXPO_PUBLIC_CAMERA_UPLOAD: camera,
+    },
+    defaultStubs: false,
+    stubs: {
+      'expo-constants': { __esModule: true, default: { expoConfig: { extra: {} } } },
+      'expo-asset': mediaHost,
+      'expo-file-system': mediaHost,
+      '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 101 } },
+      '@/data/story-repository': {
+        get canEditStoryTitle() { return loader.load('@/data/story-title-permissions').canEditStoryTitle; },
+      },
+      '@/data/supabase-client': { async getSupabaseClient() { return globalThis.testClient; } },
+      '@/data/mux-upload': { muxUploader: { createUpload(input) { return globalThis.testMuxCreateUpload(input); } } },
+      '@/data/local-store': { localStore: { resolveClipUri(path) { return globalThis.testClipUris[path]; } } },
+    },
+  });
   return {
-    budget: await load('recording-budget'), media: await load('story-media'),
-    hosted: await load('hosted-preview'), submit: await load('submit-story'), native: await load('read-story-media'),
-    web: await load('read-story-media.web'), repository: (await load('supabase-story-repository')).supabaseStoryRepository,
+    budget: loader.load('@/components/record/recording-budget'),
+    media: loader.load('@/data/story-media'),
+    hosted: loader.load('@/data/hosted-preview'),
+    submit: loader.load('@/data/submit-story'),
+    native: loader.load('@/data/read-story-media'),
+    web: loader.load('@/data/read-story-media.web'),
+    repository: loader.load('@/data/supabase-story-repository').supabaseStoryRepository,
   };
 }
 
@@ -709,5 +694,4 @@ try {
   else process.env.EXPO_PUBLIC_MUX_UPLOAD = originalMuxFlag;
   globalThis.fetch = originalFetch;
   for (const name of ['testUploads', 'testUploadOutcome', 'testClient', 'testIo', 'testFiles', 'testClipUris', 'testMuxCreateUpload', 'testTimeline', '__DEV__']) delete globalThis[name];
-  await rm(directory, { recursive: true, force: true });
 }

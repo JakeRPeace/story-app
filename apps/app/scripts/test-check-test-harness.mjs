@@ -19,6 +19,15 @@ try {
       'console.log(js);',
     ].join('\n'),
   );
+  // Shared loader itself is exempt.
+  await writeFile(
+    join(tempDir, 'ts-test-loader.mjs'),
+    [
+      "import Module from 'node:module';",
+      "import ts from 'typescript';",
+      'export const load = () => ({ prev: Module._load, js: ts.transpileModule("export const x = 1;", {}) });',
+    ].join('\n'),
+  );
   // Migrated script using the shared loader.
   await writeFile(
     join(tempDir, 'test-migrated.mjs'),
@@ -29,11 +38,11 @@ try {
     ].join('\n'),
   );
 
-  // 1. Unallowlisted direct transpileModule + Module._load must fail and name the fix.
-  const unallowlisted = checkTestHarness({ scriptsDir: tempDir, allowlist: [] });
-  assert.equal(unallowlisted.ok, false, 'catches unallowlisted ts.transpileModule and Module._load');
+  // 1. Direct transpileModule + Module._load must fail and name the fix.
+  const combined = checkTestHarness({ scriptsDir: tempDir });
+  assert.equal(combined.ok, false, 'catches direct ts.transpileModule and Module._load');
   assert.ok(
-    unallowlisted.errors.some(
+    combined.errors.some(
       (line) =>
         line.includes('test-legacy-screen.mjs') &&
         line.includes('ts.transpileModule') &&
@@ -42,7 +51,7 @@ try {
     'transpileModule error names loadTsModule from ts-test-loader.mjs',
   );
   assert.ok(
-    unallowlisted.errors.some(
+    combined.errors.some(
       (line) =>
         line.includes('test-legacy-screen.mjs') &&
         line.includes('Module._load') &&
@@ -51,7 +60,7 @@ try {
     'Module._load error names loadTsModule from ts-test-loader.mjs',
   );
 
-  // 2. Allowlisted legacy script without Module._load passes; stale migrated allowlist entry fails.
+  // 2. Standalone direct ts.transpileModule (e.g. pre-fix 633ee37 legacy scripts) also fails.
   await writeFile(
     join(tempDir, 'test-legacy-screen.mjs'),
     [
@@ -60,30 +69,25 @@ try {
       'console.log(js);',
     ].join('\n'),
   );
-  const allowlistedPass = checkTestHarness({
-    scriptsDir: tempDir,
-    allowlist: ['test-legacy-screen.mjs'],
-  });
-  assert.equal(allowlistedPass.ok, true, 'allowlisted legacy transpile script passes');
-
-  const staleAllowlist = checkTestHarness({
-    scriptsDir: tempDir,
-    allowlist: ['test-legacy-screen.mjs', 'test-migrated.mjs'],
-  });
-  assert.equal(staleAllowlist.ok, false, 'migrated script still in allowlist fails');
+  const transpileOnly = checkTestHarness({ scriptsDir: tempDir });
+  assert.equal(transpileOnly.ok, false, 'catches standalone ts.transpileModule with no allowlist');
   assert.ok(
-    staleAllowlist.errors.some(
-      (line) => line.includes('test-migrated.mjs') && line.includes('Stale allowlist entry'),
+    transpileOnly.errors.some(
+      (line) =>
+        line.includes('test-legacy-screen.mjs') &&
+        line.includes('ts.transpileModule') &&
+        line.includes('loadTsModule from ts-test-loader.mjs'),
     ),
-    'stale allowlist error names the migrated file',
+    'standalone transpileModule error names loadTsModule from ts-test-loader.mjs',
   );
 
-  // 3. Migrated-only tree with empty allowlist passes.
+  // 3. Migrated-only tree passes (with ts-test-loader.mjs exempt).
   await rm(join(tempDir, 'test-legacy-screen.mjs'));
-  const cleanTree = checkTestHarness({ scriptsDir: tempDir, allowlist: [] });
-  assert.equal(cleanTree.ok, true, 'clean migrated tree passes with empty allowlist');
+  const cleanTree = checkTestHarness({ scriptsDir: tempDir });
+  assert.equal(cleanTree.ok, true, 'clean migrated tree passes');
+  assert.equal(cleanTree.checkedCount, 1, 'counts only non-loader scripts');
 
-  console.log('Test harness ratchet self-tests passed.');
+  console.log('Test harness check self-tests passed.');
 } finally {
   await rm(tempDir, { recursive: true, force: true });
 }

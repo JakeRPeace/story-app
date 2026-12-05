@@ -1,15 +1,7 @@
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const source = await readFile(new URL('../src/components/player/safe-playback-error-message.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext },
-});
-const { safePlaybackErrorMessage } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
-);
+const { safePlaybackErrorMessage } = loadTsModule('@/components/player/safe-playback-error-message');
 
 assert.equal(safePlaybackErrorMessage(undefined), 'unknown');
 assert.equal(safePlaybackErrorMessage('Could not load https://cdn.example.test/story.mp4'), 'Could not load [redacted]');
