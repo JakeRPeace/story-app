@@ -1,6 +1,12 @@
 export const AUTH_CALLBACK_PATH = '/auth/callback';
 export const APP_AUTH_SCHEME = 'com.alipeace.familystory:';
 
+/** Normalize trailing slashes before checking whether a pathname targets the auth callback route. */
+export function isAuthCallbackPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  return pathname.replace(/\/+$/, '') === AUTH_CALLBACK_PATH;
+}
+
 /** Accept only a bare hostname for app-link configuration. */
 export function getConfiguredAuthLinkHost(value = process.env.EXPO_PUBLIC_AUTH_LINK_HOST): string | undefined {
   const candidate = value?.trim();

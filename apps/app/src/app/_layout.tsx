@@ -22,6 +22,7 @@ import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type Previou
 import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { useAuth, AuthProvider } from '@/auth/auth-provider';
+import { isAuthCallbackPath } from '@/auth/auth-redirect';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { FontFamily, Palette } from '@/constants/theme';
@@ -87,8 +88,8 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
 
 export default function RootLayout() {
   const pathname = usePathname();
-  const isAuthCallbackRoute = pathname.replace(/\/+$/, '') === '/auth/callback' ||
-    (Platform.OS === 'web' && typeof window !== 'undefined' && window.location.pathname.replace(/\/+$/, '') === '/auth/callback');
+  const isAuthCallbackRoute = isAuthCallbackPath(pathname) ||
+    (Platform.OS === 'web' && typeof window !== 'undefined' && isAuthCallbackPath(window.location.pathname));
   const webInvitationCapture = useSyncExternalStore(
     subscribeToWebInvitationCapture,
     getWebInvitationCaptureSnapshot,
@@ -114,8 +115,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     if (Platform.OS !== 'web' || webInvitationCapture.sequence === 0 || typeof window === 'undefined') return;
-    const pathname = new URL(window.location.href).pathname.replace(/\/+$/, '') || '/';
-    if (pathname !== '/auth/callback') router.replace('/auth/callback');
+    if (!isAuthCallbackPath(new URL(window.location.href).pathname)) router.replace('/auth/callback');
   }, [webInvitationCapture.sequence]);
 
   const [loaded, error] = useFonts({
