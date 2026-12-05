@@ -1,13 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
 import { Disk, boot, json, now, record, normalize } from './storage-test-harness.mjs';
-const code = ts.transpileModule(await readFile(new URL('../src/data/media-sha256.ts', import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-const exports = {};
-new Script(`(function(exports) { ${code} })`).runInContext(createContext({ setTimeout }))(exports);
-const { MediaSha256, hashMedia, hashMediaAsync, MEDIA_HASH_CHUNK_BYTES } = exports;
+import { loadTsModule } from './ts-test-loader.mjs';
+
+const { MediaSha256, hashMedia, hashMediaAsync, MEDIA_HASH_CHUNK_BYTES } = loadTsModule('@/data/media-sha256');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 for (const size of [0,1,3,55,56,63,64,65,127,128,65535,65536,65537,1000000]) {
   const bytes = Buffer.alloc(size); for (let i=0;i<size;i++) bytes[i]=(i*73+19)%256;

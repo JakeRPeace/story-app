@@ -1,14 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'web-invitation-capture-'));
 const pendingKey = 'family-story.pending-invitation';
 const token = 'SyntheticToken_00000000000000000001';
-let importSequence = 0;
 
 function makeBrowser(href, pendingValue) {
   let currentHref = new URL(href, 'https://app.example.com').href;
@@ -62,31 +56,17 @@ function makeBrowser(href, pendingValue) {
   return browser;
 }
 
-async function loadCapture(browser) {
+function loadCapture(browser) {
   if (browser) globalThis.window = browser;
   else delete globalThis.window;
-  const url = `${pathToFileURL(join(directory, 'web-invitation-capture.mjs')).href}?case=${importSequence++}`;
-  return import(url);
+  return loadTsModule('@/auth/web-invitation-capture.web');
 }
 
 try {
-  const pendingSource = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
-  const captureSource = await readFile(new URL('../src/auth/web-invitation-capture.web.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'pending-invitation.mjs'), ts.transpileModule(pendingSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
-  const captureOutput = ts.transpileModule(captureSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText.replace("from './pending-invitation'", "from './pending-invitation.mjs'");
-  await writeFile(join(directory, 'web-invitation-capture.mjs'), captureOutput);
-
-  const nativeSource = await readFile(new URL('../src/auth/web-invitation-capture.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'native-capture.mjs'), ts.transpileModule(nativeSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
+  const pending = loadTsModule('@/auth/pending-invitation');
 
   const browser = makeBrowser(`/auth/callback?code=c#token=${token}`);
-  const capture = await loadCapture(browser);
+  const capture = loadCapture(browser);
   const initialLength = browser.history.length;
   assert.equal(new URL(browser.location.href).pathname + new URL(browser.location.href).search, '/auth/callback?code=c');
   assert.deepEqual(capture.getWebInvitationCaptureSnapshot(), { token, sequence: 1 }, 'captures the initial fragment token in memory');
@@ -114,33 +94,32 @@ try {
   assert.equal(browser.history.length, lengthBeforeRepeat, 'reopening the same token does not grow history');
 
   const queryTokenBrowser = makeBrowser(`/auth/callback?code=c&token_hash=h&type=invite&token=${token}#`);
-  const queryCapture = await loadCapture(queryTokenBrowser);
+  const queryCapture = loadCapture(queryTokenBrowser);
   const queryUrl = new URL(queryTokenBrowser.location.href);
   assert.equal(queryUrl.pathname + queryUrl.search, '/auth/callback?code=c&token_hash=h&type=invite', 'removes only the token query and fragment');
   assert.deepEqual(queryCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 }, 'ignores a token query');
 
   const stalePending = JSON.stringify({ token, expiresAt: Date.now() - 1 });
   const rootOwnedCleanupBrowser = makeBrowser('/', stalePending);
-  await loadCapture(rootOwnedCleanupBrowser);
+  loadCapture(rootOwnedCleanupBrowser);
   assert.equal(rootOwnedCleanupBrowser.values.get(pendingKey), stalePending, 'web capture leaves startup storage cleanup to the root layout');
 
   const historyBrowser = makeBrowser(`/auth/callback#token=${token}`);
-  const historyCapture = await loadCapture(historyBrowser);
-  const pending = await import(pathToFileURL(join(directory, 'pending-invitation.mjs')).href);
+  const historyCapture = loadCapture(historyBrowser);
   await pending.savePendingInvitation(historyCapture.getWebInvitationCaptureSnapshot().token, historyBrowser.localStorage);
   historyBrowser.setHref('/');
-  await loadCapture(historyBrowser);
+  loadCapture(historyBrowser);
   historyBrowser.setHref('/auth/callback');
-  await loadCapture(historyBrowser);
+  loadCapture(historyBrowser);
   assert.equal(await pending.loadPendingInvitation(historyBrowser.localStorage), token, 'retains the invitation across back and forward app starts');
 
-  const noWindowCapture = await loadCapture(undefined);
+  const noWindowCapture = loadCapture(undefined);
   assert.deepEqual(noWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
 
-  const emptyWindowCapture = await loadCapture({});
+  const emptyWindowCapture = loadCapture({});
   assert.deepEqual(emptyWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
   let listenerCalls = 0;
-  const missingLocationCapture = await loadCapture({ addEventListener() { listenerCalls++; } });
+  const missingLocationCapture = loadCapture({ addEventListener() { listenerCalls++; } });
   assert.equal(listenerCalls, 0);
   assert.deepEqual(missingLocationCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
 
@@ -149,9 +128,9 @@ try {
   try {
     delete globalThis.location;
     delete globalThis.addEventListener;
-    const globalWindowCapture = await loadCapture(globalThis);
+    const globalWindowCapture = loadCapture(globalThis);
     assert.deepEqual(globalWindowCapture.getWebInvitationCaptureSnapshot(), { sequence: 0 });
-    const nativeModule = await import(pathToFileURL(join(directory, 'native-capture.mjs')).href);
+    const nativeModule = loadTsModule('@/auth/web-invitation-capture');
     const snapshot = nativeModule.getWebInvitationCaptureSnapshot();
     assert.deepEqual(snapshot, { sequence: 0 });
     assert.equal(nativeModule.getWebInvitationCaptureSnapshot(), snapshot);
@@ -172,5 +151,4 @@ try {
   console.log('Web invitation capture passed.');
 } finally {
   delete globalThis.window;
-  await rm(directory, { recursive: true, force: true });
 }
