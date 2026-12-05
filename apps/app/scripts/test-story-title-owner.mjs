@@ -235,8 +235,10 @@ export const storyMediaPath = () => '';
       if (request === 'react-native') return native;
       if (request === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) };
       if (request === 'expo-router') return {
-        Link: 'Link', router: { replace: value => routes.push(value) },
+        Link: 'Link', router: { replace: value => routes.push(value), back() {} },
         useLocalSearchParams: () => ({ id: summary.id, bookshelfId: shelf.id }),
+        useNavigation: () => ({ getState: () => ({ routes: [{ name: 'bookshelf/[id]', params: { id: shelf.id } }, { name: 'story/[id]' }], index: 1 }) }),
+        usePreventRemove: () => () => {},
         // Keep focus callbacks separate from useEffect (e.g. repository-ref sync) so harness loads stay targeted.
         useFocusEffect: callback => focusEffects.push(callback),
       };
@@ -246,6 +248,14 @@ export const storyMediaPath = () => '';
       if (request === '@/components/bookshelf/story-date') return { StoryDate: 'StoryDate' };
       if (request === '@/components/player/player-buttons') return { PlayerButton, PlayerLinkButton };
       if (request === '@/components/player/story-player') return { StoryPlayer: 'StoryPlayer' };
+      if (request === '@/components/player/player-back') return {
+        resolvePlayerBack: () => ({ kind: 'back' }),
+        playerBackLabel: () => 'Bookshelf',
+      };
+      if (request === '@/components/player/player-back-prevention') return {
+        releasePlayerBackPrevention() {},
+        setPlayerBackPreventionReleaser() {},
+      };
       if (request === '@/components/story-note') return { StoryNote: 'StoryNote' };
       if (request === '@/components/confirm') return { confirmStoryRemoval: async (...args) => {
         removalConfirmations.push(args);

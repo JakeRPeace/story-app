@@ -233,6 +233,7 @@ function filesystem(disk) {
     }
     async text() { return this.textSync(); }
     write(text) { disk.write(this.uri, text); }
+    writeSync(text) { disk.write(this.uri, text); }
     delete() { disk.unlink(this.uri); }
     async copy(target, options = {}) {
       if (target.exists && !options.overwrite) throw new Error('Destination exists');

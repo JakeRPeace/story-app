@@ -33,9 +33,12 @@ assert.equal(playerBackLabel({ kind: 'back' }), 'Bookshelf');
 const layout = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
 assert.match(layout, /anchor:\s*'index'/, 'the Player keeps the Library as the cold-link anchor');
 assert.match(layout, /BackHandler\.addEventListener\('hardwareBackPress'/, 'Android hardware back is handled by the Player header');
-assert.match(layout, /navigation\.addListener\('beforeRemove'/, 'native back and gesture removals use the Player resolver');
+assert.match(layout, /releasePlayerBackPrevention/, 'header replace clears SDK 58 screen removal prevention');
 assert.match(layout, /resolveBackAction\(\)/, 'system back resolves the same destination as the header');
 assert.match(layout, /HeaderBackButton label=\{playerBackLabel\(resolveBackAction\(\)\)\}/, 'the header label names its resolved destination');
+const storyRoute = await readFile(new URL('../src/app/story/[id].tsx', import.meta.url), 'utf8');
+assert.match(storyRoute, /usePreventRemove/, 'gesture and system back use SDK 58 usePreventRemove on the Story screen');
+assert.match(storyRoute, /StoryPlayerBackGuard/, 'the Story screen mounts the Player back guard');
 assert.doesNotMatch(source, /console\.log\(/, 'the pure Player back module has no module-level console output');
 
 console.log('Player back and header wiring tests passed');

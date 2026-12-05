@@ -1,5 +1,12 @@
 # Progress tracker
 
+## Expo SDK 58 upgrade (draft)
+
+- **Status:** Draft PR in progress (branch `cursor/expo-sdk-58-upgrade-220d`), based on master `71528e2`.
+- **Result:** `apps/app` bumped from Expo SDK 57 to SDK 58 (`expo@~58.1.1`, React Native 0.88.1, React 19.3.0) with `pnpm exec expo install --fix`. Applied SDK 58 migrations: `File.write` → `writeSync` for verified local stages; `beforeRemove` → `usePreventRemove` for Record leave-guard and Story Player back; kept `web.output: "static"`; added SDK 58 config plugins (`expo-image`, `expo-status-bar`, `expo-web-browser`). Optional `story-media-backup` still loads through `requireOptionalNativeModule` and degrades in Expo Go. Did not add `expo-dev-client` (Expo Go path remains). Auth redirect allowlist unchanged; Expo Go stays local/demo auth only because `auth-redirect.ts` rejects `exp://`.
+- **Docs:** README, `apps/app/README.md`, `docs/plan/current-state.md`, and this entry name SDK 58.
+- **Validation (local):** `tsc --noEmit`, `expo lint --max-warnings 0`, `expo-doctor` (20/20), full `test:sweep` including storage-crash and 126 Deno function tests, `expo export --platform web`, `check:dev-login`, prototype check, and SECURITY DEFINER audits passed. Docker SQL suite not available in this environment (CI runs it). Playwright e2e deferred to CI. Synthetic data only; nothing against hosted Supabase/Mux; no device run.
+
 ## End-to-end functionality batch (branch `claude/practical-ptolemy-2f9rls`)
 
 - **Status:** In progress; draft PR #85, not reviewed by Beatrix, Eiko or Freya.

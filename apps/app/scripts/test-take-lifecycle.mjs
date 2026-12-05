@@ -56,7 +56,7 @@ const matrix = [
     await session.start(); await session.pause();
     await session.leave(); await session.answer(); await session.answer();
     await session.waitForDispatch(1);
-    assert.deepEqual(session.dispatches, ['GO_BACK']);
+    assert.deepEqual(session.dispatches, [{ type: 'GO_BACK' }]);
   } },
   { rule: 'A', name: 'cancel', cancelConfirmation: true, event: async ({ session }) => {
     assert.equal(session.draft.previousMedia, undefined, 'cancelling Record Again keeps the saved take');

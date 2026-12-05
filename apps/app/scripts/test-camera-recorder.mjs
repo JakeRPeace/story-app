@@ -133,7 +133,7 @@ for (const reuse of [false, true]) for (const leaveDuring of ['paused', 'recordi
     releaseSave(); await session.waitForDispatch(1);
   }
   await session.waitForDispatch(1);
-  assert.deepEqual(session.dispatches, ['GO_BACK'], 'navigation waits for durable discard');
+  assert.deepEqual(session.dispatches, [{ type: 'GO_BACK' }], 'navigation waits for durable discard');
   assert.ok(discardedPaths.every(path => !session.disk.data.has(`document/${path}`)), 'discard removes saved attempt segments');
   if (reuse) {
     assert.deepEqual(normalize(session.draft.media), prior.media);

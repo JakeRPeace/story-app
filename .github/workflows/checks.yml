@@ -29,7 +29,7 @@ jobs:
         with:
           version: 10
 
-      # React Native 0.86 requires Node ^20.19.4 || ^22.13.0 || ^24.3.0; use Node 22 LTS.
+      # React Native 0.88 / Expo SDK 58 require Node ^22.13.0 || ^24.3.0 || 26+; use Node 22 LTS.
       - uses: actions/setup-node@v7
         with:
           node-version: 22

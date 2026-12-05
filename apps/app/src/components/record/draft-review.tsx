@@ -1,7 +1,7 @@
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useRef } from 'react';
-import { Keyboard, Platform, StyleSheet, TextInput, View } from 'react-native';
+import { Keyboard, Platform, StyleSheet, TextInput, View, type TextInputInstance } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
 import { SourceLoadingStatus } from '@/components/player/source-loading-status';
@@ -31,7 +31,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
     segmentIndexRef.current += 1;
     void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => {});
   });
-  const input = useRef<TextInput>(null);
+  const input = useRef<TextInputInstance>(null);
   const label = `Note to ${listenerName?.trim() || 'your listener'}`;
   const hint = 'Anyone who can watch this Story on this Bookshelf will see this note.';
   const titleLength = Array.from(title).length;

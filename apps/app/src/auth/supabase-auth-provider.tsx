@@ -68,7 +68,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
     let authClient: SupabaseClient | undefined;
     let lastUserId: string | undefined;
 
-    const syncAutoRefresh = (nextState: AppStateStatus | null) => {
+    const syncAutoRefresh = (nextState: AppStateStatus | string | null | undefined) => {
       if (!authClient) return;
       if (nextState === 'active') {
         void authClient.auth.startAutoRefresh();

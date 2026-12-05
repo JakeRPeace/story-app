@@ -41,7 +41,7 @@ Then open [http://127.0.0.1:4173](http://127.0.0.1:4173). You can also open `dis
 
 ### Expo app
 
-The Expo app lives in `apps/app/`. You need [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/).
+The Expo app lives in `apps/app/` and targets **Expo SDK 58** (React Native 0.88) so current App Store / Play Store Expo Go can open it. You need [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/).
 
 ```sh
 cd apps/app

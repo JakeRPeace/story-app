@@ -93,7 +93,7 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
     'testID="recording-countdown"', '● Recording', 'label={paused ? \'Resume\' : \'Pause\'}',
     'label="Switch camera"', 'label="Stop"', 'pauseRecordingMode(toggleRecordingAsyncAvailable)',
   ]) assert.ok(cameraSource.includes(required), `recording UI is missing ${required}`);
-  assert.ok(routeSource.includes("navigation.addListener('beforeRemove'"));
+  assert.ok(routeSource.includes('usePreventRemove'));
   assert.ok(routeSource.includes('confirmLeaveRecording()'));
   assert.ok(routeSource.includes('confirmDiscard()'));
   assert.ok(cameraSource.includes('if (reuseExistingDraft) {\n      await discardDraftReplacement(draftId);'),

@@ -19,6 +19,7 @@ import { BackHandler, Platform } from 'react-native';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
+import { releasePlayerBackPrevention } from '@/components/player/player-back-prevention';
 import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { useAuth, AuthProvider } from '@/auth/auth-provider';
@@ -41,10 +42,6 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
   getPreviousRoute: () => PreviousRoute;
   navigation: {
     isFocused(): boolean;
-    addListener(event: 'beforeRemove', listener: (event: {
-      data: { action: { type: string } };
-      preventDefault(): void;
-    }) => void): () => void;
   };
 }) {
   const { repository } = useLocalStories();
@@ -60,16 +57,14 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
     else if (action.kind === 'replace') router.replace({ pathname: '/bookshelf/[id]', params: { id: action.bookshelfId } });
     else router.replace('/');
   }, []);
-  const onPress = useCallback(() => performBackAction(resolveBackAction()), [performBackAction, resolveBackAction]);
+  const onPress = useCallback(() => {
+    const action = resolveBackAction();
+    // SDK 58: screen-level usePreventRemove blocks replaces until released.
+    if (action.kind !== 'back') releasePlayerBackPrevention();
+    performBackAction(action);
+  }, [performBackAction, resolveBackAction]);
 
   useEffect(() => {
-    const unsubscribe = navigation.addListener('beforeRemove', (event) => {
-      if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(event.data.action.type)) return;
-      const action = resolveBackAction();
-      if (action.kind === 'back') return;
-      event.preventDefault();
-      performBackAction(action);
-    });
     const hardwareBack = Platform.OS === 'android'
       ? BackHandler.addEventListener('hardwareBackPress', () => {
         if (!navigation.isFocused()) return false;
@@ -78,10 +73,9 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
       })
       : undefined;
     return () => {
-      unsubscribe();
       hardwareBack?.remove();
     };
-  }, [navigation, onPress, performBackAction, resolveBackAction]);
+  }, [navigation, onPress]);
 
   return <HeaderBackButton label={playerBackLabel(resolveBackAction())} onPress={onPress} />;
 }
