@@ -114,6 +114,11 @@ try {
   assert.equal(values.size, 0, 'Readers-on startup still removes stale invites on the auth callback route');
 
   const rootSource = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
+  const authRedirectSource = await readFile(new URL('../src/auth/auth-redirect.ts', import.meta.url), 'utf8');
+  const authRedirectModule = new Module('auth-redirect-test');
+  authRedirectModule._compile(ts.transpileModule(authRedirectSource, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, 'auth-redirect-test');
   const readersHelpersSource = await readFile(new URL('../src/components/readers/readers-helpers.ts', import.meta.url), 'utf8');
   const readersHelpersModule = new Module('readers-helpers-test');
   readersHelpersModule._compile(ts.transpileModule(readersHelpersSource, {
@@ -150,6 +155,7 @@ try {
       '@/components/navigation/header-back-button': { HeaderBackButton: 'HeaderBackButton' },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
+      '@/auth/auth-redirect': { isAuthCallbackPath: authRedirectModule.exports.isAuthCallbackPath },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
       '@/constants/theme': { FontFamily: {}, Palette: {} },
       '@/data': { hydrateLocalStories() {}, useLocalStories() {} },

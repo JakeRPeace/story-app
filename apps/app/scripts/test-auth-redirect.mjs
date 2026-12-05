@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { ESLint } from 'eslint';
 import ts from 'typescript';
 
 const directory = await mkdtemp(join(tmpdir(), 'auth-redirect-'));
@@ -19,11 +20,27 @@ try {
     getConfiguredAuthLinkHost,
     isAllowedAuthRedirect,
     isAllowedDevelopmentAuthRedirect,
+    isAuthCallbackPath,
     resolveAuthRedirectUrl,
   } = await import(pathToFileURL(modulePath));
 
   assert.equal(AUTH_CALLBACK_PATH, '/auth/callback');
   assert.equal(APP_AUTH_SCHEME, 'com.alipeace.familystory:');
+  for (const matchingPath of ['/auth/callback', '/auth/callback/', '/auth/callback///']) {
+    assert.equal(isAuthCallbackPath(matchingPath), true, `${matchingPath} matches the auth callback path`);
+  }
+  for (const nonMatchingPath of [
+    '',
+    '/',
+    '/auth/callback/extra',
+    '/other/auth/callback',
+    'auth/callback',
+    '/auth/callback?code=fixture-code',
+    null,
+    undefined,
+  ]) {
+    assert.equal(isAuthCallbackPath(nonMatchingPath), false, `${String(nonMatchingPath)} does not match the auth callback path`);
+  }
   assert.equal(
     resolveAuthRedirectUrl(' https://links.example.test/auth/callback ', () => {
       throw new Error('The override should take priority');
@@ -160,6 +177,36 @@ try {
   assert.equal(queriedTrailingSlashTarget.pathname, '/auth/callback/');
   assert.equal(queriedTrailingSlashTarget.search, '', 'the static callback fallback never receives the auth code query');
   assert.equal(nextCalled, false, 'the queried trailing-slash callback does not serve the static fallback');
+
+  // Reproducible guard check: raw '/auth/callback' comparisons (as in 508e74a^ _layout.tsx)
+  // must fail ESLint outside src/auth/auth-redirect.ts, while auth-redirect.ts stays exempt.
+  const appDir = fileURLToPath(new URL('..', import.meta.url));
+  const eslint = new ESLint({ cwd: appDir });
+  const offendingSnippet = [
+    "export function check(pathname: string, AUTH_CALLBACK_PATH: string) {",
+    "  const a = pathname === '/auth/callback';",
+    "  const b = pathname.replace(/\\/+$/, '') === '/auth/callback';",
+    "  const c = pathname !== '/auth/callback/';",
+    "  const d = pathname === AUTH_CALLBACK_PATH;",
+    "  return a || b || c || d;",
+    "}",
+  ].join('\n');
+  const [offendingResult] = await eslint.lintText(offendingSnippet, {
+    filePath: join(appDir, 'src/app/_layout.tsx'),
+  });
+  const restrictedErrors = offendingResult.messages.filter((m) => m.ruleId === 'no-restricted-syntax');
+  assert.equal(restrictedErrors.length, 4, 'every raw auth callback comparison fails no-restricted-syntax');
+  assert.match(restrictedErrors[0].message, /isAuthCallbackPath\(\) from @\/auth\/auth-redirect/);
+
+  const [exemptResult] = await eslint.lintText(source, {
+    filePath: join(appDir, 'src/auth/auth-redirect.ts'),
+  });
+  assert.equal(
+    exemptResult.messages.filter((m) => m.ruleId === 'no-restricted-syntax').length,
+    0,
+    'src/auth/auth-redirect.ts is exempt from the raw auth callback comparison rule',
+  );
+
   console.log('Auth redirect helper passed.');
 } finally {
   await rm(directory, { recursive: true, force: true });
