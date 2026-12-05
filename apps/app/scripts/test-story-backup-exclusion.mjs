@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { loadTsModule } from './ts-test-loader.mjs';
+
 const require = createRequire(import.meta.url);
 const expoRequire = createRequire(require.resolve('expo/package.json'));
 const { queryAutolinkingModulesFromProjectAsync } = expoRequire('expo-modules-autolinking/exports');
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
 const config = JSON.parse(await readFile(new URL('../modules/story-media-backup/expo-module.config.json', import.meta.url)));
 assert.deepEqual(config.platforms, ['apple']);
 assert.deepEqual(config.apple.modules, ['StoryMediaBackupModule']);
@@ -15,12 +15,17 @@ for (const platform of ['apple','android']) {
   assert.equal(!!module, platform==='apple');
   if (module) { assert.equal(module.pods[0].podName,'StoryMediaBackup');assert.equal(module.modules[0].class,'StoryMediaBackupModule'); }
 }
-const source = await readFile(new URL('../src/data/story-backup-exclusion.ts', import.meta.url),'utf8');
-const code=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function seam(native) {
-  const exports={};
-  new Script(`(function(require,exports){${code}})`).runInContext(createContext({}))(()=>({requireOptionalNativeModule:name=>{assert.equal(name,'StoryMediaBackup');return native;}}),exports);
-  return exports;
+  return loadTsModule('@/data/story-backup-exclusion', {
+    stubs: {
+      expo: {
+        requireOptionalNativeModule: (name) => {
+          assert.equal(name, 'StoryMediaBackup');
+          return native;
+        },
+      },
+    },
+  });
 }
 for (const native of [null,{apply(){throw new Error('OS failure');},status(){throw new Error('OS failure');}}]) {
   const api=seam(native);api.applyStoryBackupExclusion();assert.equal(api.storyBackupExclusionStatus().verified,false);assert.equal(api.storyBackupExclusionStatus().applied,false);

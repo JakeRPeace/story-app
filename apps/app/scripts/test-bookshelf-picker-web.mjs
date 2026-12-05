@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
 const require = createRequire(import.meta.url);
 const React = require('react');
@@ -23,19 +22,14 @@ function ThemedText({ type: _type, themeColor: _themeColor, ...props }) {
   return React.createElement(Text, props, props.children);
 }
 
-const source = await readFile(new URL('../src/components/record/bookshelf-picker.tsx', import.meta.url), 'utf8');
-const output = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-}).outputText;
-const module = { exports: {} };
-const localRequire = (name) => {
-  if (name === 'react-native') return ReactNativeWeb;
-  if (name === '@/constants/theme') return theme;
-  if (name === '@/components/themed-text') return { ThemedText };
-  return require(name);
-};
-new Function('require', 'exports', 'module', output)(localRequire, module.exports, module);
-const { BookshelfPicker } = module.exports;
+const { BookshelfPicker } = loadTsModule('@/components/record/bookshelf-picker', {
+  defaultStubs: false,
+  stubs: {
+    'react-native': ReactNativeWeb,
+    '@/constants/theme': theme,
+    '@/components/themed-text': { ThemedText },
+  },
+});
 
 const shelves = [
   { id: 'shelf-a', name: "Test Child A's Bookshelf" },
