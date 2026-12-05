@@ -1,76 +1,20 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { createTsTestLoader } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'reader-filter-'));
+// The local repository's read path is exercised with an empty storage adapter;
+// its sample Stories still come from the real fixture repository loaded via the shared cache.
+const loader = createTsTestLoader({
+  stubs: {
+    '@/fixtures/sample-media': { sampleMediaByStoryId: {}, sampleClipByKey: {} },
+    '@/data/local-store': { localStore: { subscribe() {} } },
+    '@/data/draft-expiry-notice': { clearDraftReminder: async () => {} },
+  },
+});
 
-try {
-  const familySource = await readFile(new URL('../src/fixtures/family.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'family.mjs'), ts.transpileModule(familySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
-  await writeFile(join(directory, 'sample-media.mjs'), 'export const sampleMediaByStoryId = {}, sampleClipByKey = {};');
-  const summarySource = await readFile(new URL('../src/data/story-summary.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'story-summary.mjs'), ts.transpileModule(summarySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
-  const titlePermissionsSource = await readFile(new URL('../src/data/story-title-permissions.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'story-title-permissions.mjs'), ts.transpileModule(titlePermissionsSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
-
-  const viewerSource = await readFile(new URL('../src/auth/story-viewer.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'story-viewer.mjs'), ts.transpileModule(viewerSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
-
-  const repositorySource = await readFile(new URL('../src/data/story-repository.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'story-repository.mjs'), ts.transpileModule(repositorySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-    .replaceAll("'@/fixtures/family'", "'./family.mjs'")
-    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
-    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
-    .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'"));
-
-  // The local repository's read path is exercised with an empty storage adapter;
-  // its sample Stories still come from the real fixture repository above.
-  const localRepositorySource = await readFile(new URL('../src/data/local-story-repository.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'local-story-repository.mjs'), ts.transpileModule(localRepositorySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-    .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")
-    .replaceAll("'react'", "'./react.mjs'")
-    .replaceAll("'@/fixtures/family'", "'./family.mjs'")
-    .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
-    .replaceAll("'./story-repository'", "'./story-repository.mjs'")
-    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
-    .replaceAll("'./local-store'", "'./local-store.mjs'")
-    .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
-    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'"));
-
-  await writeFile(join(directory, 'async-storage.mjs'), 'export default {};');
-  await writeFile(join(directory, 'react.mjs'), 'export const useSyncExternalStore = (_, get) => get();');
-  await writeFile(join(directory, 'local-store.mjs'), 'export const localStore = { subscribe() {} };');
-  await writeFile(join(directory, 'draft-expiry-notice.mjs'), 'export const clearDraftReminder = async () => {};');
-  await writeFile(join(directory, 'local-manifest-core.mjs'), `
-export const checkProtection = async () => ({}), cleanupManifest = async () => [], fileReferences = () => new Set();
-export const loadManifest = async () => ({ records: [] }), persistManifest = async () => {};
-export const recoverMissingMedia = async (_, records) => records;
-export const repairPendingStoryRemovals = async () => ({}), sanitizeStoryNote = value => value, sanitizeStoryTitle = value => value;
-export const sanitizeDraftStorySelection = value => value, draftStorySelectionEqual = (left, right) => JSON.stringify(left) === JSON.stringify(right);
-export const validManifestRecord = () => true, restoreFromNewestBackup = async () => ({}), startFresh = async () => {};
-export const DRAFT_RETENTION_DAYS = 14;
-export class NeedsCheckError extends Error {}
-`);
-
-  const family = await import(pathToFileURL(join(directory, 'family.mjs')));
-  const { resolveStoryViewer } = await import(pathToFileURL(join(directory, 'story-viewer.mjs')));
-  const { fixtureStoryRepository, resolveRecordingBookshelf } = await import(pathToFileURL(join(directory, 'story-repository.mjs')));
-  const { localStoryRepository, createSnapshot } = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
+const family = loader.load('@/fixtures/family');
+const { resolveStoryViewer } = loader.load('@/auth/story-viewer');
+const { fixtureStoryRepository, resolveRecordingBookshelf } = loader.load('@/data/story-repository');
+const { localStoryRepository, createSnapshot } = loader.load('@/data/local-story-repository');
   const grandma = { id: 'person-grandma', role: 'reader' };
   const auntSarah = { id: 'person-aunt-sarah', role: 'reader' };
   const signedOutViewer = resolveStoryViewer(null);
@@ -214,6 +158,3 @@ export class NeedsCheckError extends Error {}
   assert.equal(fixtureStoryRepository.listStories(bookshelfId, { id: 'unrelated-parent', role: 'parent' }).length, 0);
 
   console.log('Reader Story visibility and Bookshelf-scoped Library/recording picker tests passed.');
-} finally {
-  await rm(directory, { recursive: true, force: true });
-}

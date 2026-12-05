@@ -63,6 +63,7 @@
     "test:definer-privileges": "node ../../scripts/test-check-definer-privileges.mjs",
     "check:row-mapping": "node e2e/scripts/check-row-mapping.mjs",
     "check:agent-docs": "node ../../scripts/check-agent-docs.mjs",
+    "check:test-harness": "node scripts/check-test-harness.mjs && node scripts/test-check-test-harness.mjs",
     "phone": "expo start --tunnel --go",
     "eas-build-pre-install": "node scripts/production-build-gate.cjs",
     "test:recipients": "node scripts/test-recipient-flow.mjs",
