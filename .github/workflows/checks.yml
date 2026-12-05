@@ -174,3 +174,9 @@ jobs:
 
       # Self-contained script against dist/; no install needed.
       - run: node scripts/prototype-check.cjs
+
+      - name: SECURITY DEFINER privilege audit
+        run: node scripts/check-definer-privileges.mjs
+
+      - name: SECURITY DEFINER privilege audit fixtures
+        run: node scripts/test-check-definer-privileges.mjs
