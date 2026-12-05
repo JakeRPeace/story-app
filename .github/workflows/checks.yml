@@ -70,6 +70,9 @@ jobs:
       - name: E2E row mapping matches tagged tests
         run: pnpm run check:row-mapping
 
+      - name: Agent docs and config invariants
+        run: pnpm run check:agent-docs
+
   e2e:
     name: Web UI tests (Playwright)
     runs-on: ubuntu-latest

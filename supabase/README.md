@@ -14,36 +14,23 @@ Real family media remains gated by Freya/A-08; production builds remain blocked.
 ## App configuration
 
 Copy `apps/app/.env.example` to `apps/app/.env.local` for local development.
-Environment files are ignored at the repository and app levels except for the
-checked-in `.env.example` template. Map the dashboard's public `SUPABASE_URL`
-and `SUPABASE_PUBLISHABLE_KEY` to `EXPO_PUBLIC_SUPABASE_URL` and
-`EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`. The URL reader strips trailing slashes
-and a copied `/rest/v1` suffix. `EXPO_PUBLIC_SUPABASE_ANON_KEY` is a compatibility
-fallback when the publishable key is absent. The template shows
-`https://rpnvfmdaceodbcvysdra.supabase.co` and a placeholder key.
+Map the dashboard's public `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` to
+`EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`
+(`EXPO_PUBLIC_SUPABASE_ANON_KEY` is a compatibility fallback). The template
+points at `https://rpnvfmdaceodbcvysdra.supabase.co` with a placeholder key.
 No service-role key or Mux credential belongs in app code, app env files, EAS
 client configuration, or the repository. Mux secrets are server environment
 values read only by the Edge Function through `Deno.env.get(...)`.
 
-Defaults are `EXPO_PUBLIC_AUTH_PROVIDER=local` and
-`EXPO_PUBLIC_STORY_REPOSITORY=local`. Supabase auth and repository selection
-are enabled only in `__DEV__` or when app config marks the committed internal
-EAS `preview` profile. That profile selects both Supabase providers and pins
-`EXPO_PUBLIC_AUTH_REDIRECT_URL=https://story.peaces.lol/auth/callback`.
-For a local development build, explicitly select both providers as `supabase`.
-Library, Bookshelf, recorder, and Player await remote reads via `useAppStories`;
-local drafts retain their recovery behavior. Sign-out clears the remote view,
-and cloud errors never fall back to fixtures. The Library provides create-account
-and sign-in magic links in the internal preview. New accounts complete a private
-profile before creating their first Child and Bookshelf. Roles come from active
-Bookshelf membership and ownership, never user metadata. Profile and Child avatars
-use bundled garden symbols; this setup flow does not upload family photos.
-
-`EXPO_PUBLIC_MUX_UPLOAD=off` is the default, including in the preview profile.
-Production still pins `FAMILY_STORY_HOSTED_GATE=closed`; dashboard environment
-variables cannot override the committed production build gate.
-`EXPO_PUBLIC_READERS=off` is the default; set it to `on` to enable the Readers
-screens in a development build.
+Defaults are `EXPO_PUBLIC_AUTH_PROVIDER=local`,
+`EXPO_PUBLIC_STORY_REPOSITORY=local`, `EXPO_PUBLIC_MUX_UPLOAD=off`, and
+`EXPO_PUBLIC_READERS=off`. Supabase providers activate only in `__DEV__` or the
+committed internal EAS `preview` profile (which pins
+`EXPO_PUBLIC_AUTH_REDIRECT_URL=https://story.peaces.lol/auth/callback`). For a
+local development build, explicitly select both providers as `supabase`; set
+`EXPO_PUBLIC_READERS=on` to enable Readers screens in dev. Roles come from
+active Bookshelf membership and ownership, never user metadata. Profile and
+Child avatars use bundled garden symbols, never uploaded family photos.
 
 ## Magic-link redirect setup
 
@@ -109,103 +96,40 @@ redirect allowlist entries, and physical-device link verification are complete.
 The custom URI scheme remains available as a callback path; it does not verify
 Universal Links or App Links.
 
-## Database boundary
+## Database and media boundary
 
-`migrations/0001_init.sql` defines Bookshelves, contextual memberships, Stories,
-Story-to-Bookshelf links, and a metadata-only recordings table. All public tables
-enable and force RLS. Authenticated clients can read Bookshelves,
-membership rows visible to the caller, visible Stories, and authorized
-Story-to-Bookshelf links. Readers see only Stories they created on active
-Bookshelves; Parents can see Stories on their Bookshelves. The membership policy
-lets a Reader see their own membership and Parent membership rows on an active
-Bookshelf; pending and removed Readers can see their own status row but cannot
-read that Bookshelf or its Stories. Parent reads of Reader membership rows are
-deferred, matching the current migration policy.
-The `recordings` table still has no client grant or policy. Migration 0004
-allows only owning active Readers to update Story titles; 0005 adds the Book
-title fallback. Migration 0006 adds narrowly granted upload reservations and
-publication through caller/RLS-enforced `begin_story_upload` and
-`publish_story_upload` functions. Other writes remain unavailable. Reader
-Migration 0012 adds private `profiles` and `children` rows with contextual
-Reader-profile and Child visibility. Parent setup stores a display name and an
-optional bundled avatar key, not uploaded family photos. Remote Story attribution
-uses the profile display name when RLS allows it and falls back to “someone
-special.” Book covers remain absent. New preview recordings are Personal Stories,
-matching the current local draft metadata contract.
+Schema and authorization live in `supabase/migrations/` (`0001_init.sql` through
+`0020_mux_story_segments.sql`) and are verified by [`supabase/tests/rls.sql`](tests/rls.sql),
+[`supabase/tests/storage-rls.sql`](tests/storage-rls.sql), and
+[`supabase/tests/story-deletion.sql`](tests/story-deletion.sql) (see
+[`supabase/tests/README.md`](tests/README.md)); HTTP/auth contracts live in
+[`docs/architecture/edge-functions.md`](../docs/architecture/edge-functions.md)
+(with signature/cron-secret checks tested in `supabase/functions/mux-webhook/handler.test.ts`
+and `supabase/functions/story-cleanup/handler.test.ts`). Key operational constraints:
 
-Migration 0006 creates the private `story-media` bucket (`public=false`, MP4
-only, 50 MiB per object). Its id-only paths are
-`<bookshelf_id>/<server_story_id>/<ordered_index>.mp4`. An active Reader or
-owning Parent may insert/update/delete their objects; reads require active Bookshelf access
-and the existing Parent/own-Story visibility rule. Pending media is readable
-only by its owning Reader. Restrictive policies prevent unrelated broad Storage
-policies from opening this bucket, including for anon.
-
-One reservation per active recorder/local submission keeps retries on the same server
-id and retains its single Mux upload binding. Reservations expire after 24 hours;
-expired reservations cannot accept media writes or publication. Stories contain
-1–20 ordered segments, checked by the client, publication RPC, and table constraint
-(legacy metadata-only Stories may have null `media_paths`).
-Migration 0008 replaces `private.cleanup_expired_story_uploads()` with a
-server-only enqueue operation for expired, unpublished reservations. It keeps
-the reservation row until cloud bytes are removed. The `story-cleanup` Edge
-Function removes queued Storage objects and Mux assets before calling the
-service-only finish function to remove Story and reservation metadata.
-Publication checks every ordered object and atomically inserts the Story
-and Bookshelf link. Only after finalization succeeds does the client discard
-the local draft using its existing cleanup contract. A lost successful response
-is safe to retry without overwriting published media. Titles stay in the
-RLS-protected Story row; listener notes stay local. Object paths and vendor metadata contain
-ids only. Signed playback URLs are issued on Player open/refresh for 300 seconds
-and are never persisted. The Player re-signs expired URLs, automatically retries
-signing once on a playback error, and always re-signs on Try Again. Use short
-synthetic clips; resumable transfer remains deferred. A-05 cloud deletion is
-implemented in migration 0008 and `functions/story-cleanup`; hosted rollout and
-operational verification remain pending.
-
-Storage remains the default provider. Mux is a separate synthetic-preview path
-that requires both `EXPO_PUBLIC_MUX_UPLOAD=on` and the server-side
-`MUX_UPLOAD_ENABLED=on`; both remain off by default. Missing credentials or an
-off server switch returns 501. The server allowlists only hosted Storytime's
-project ref, `rpnvfmdaceodbcvysdra`; another project receives 403. It validates
-the caller and its recordable reservation under RLS, requests only
-`playback_policies: ["signed"]`, uses Mux test mode with a 3600-second upload
-timeout, and sends only the Story UUID in passthrough. Creation uses
-`Idempotency-Key: story-upload-<reservation_id>`. Retries reuse the reservation;
-errored, timed-out, or cancelled uploads receive one deterministic replacement.
-The service-role key is used only by Edge Functions and never shipped to the
-app. Upload/playback URLs and signed tokens are never persisted.
-
-Migration `0013_mux_finalization.sql` adds the media provider, server-owned
-upload status, frozen target Bookshelves/title, webhook event deduplication,
-and service-only finalization/failure RPCs. It runs after migrations 0011
-(Parent recording) and 0012 (Parent setup). `functions/mux-webhook` verifies
-the raw request signature and handles signed `video.asset.ready` and
-`video.asset.errored` events. A ready asset publishes one Story only after
-passthrough, signed playback ID, duration, and current recordable Bookshelf
-access checks pass. The authenticated `functions/mux-upload-status` endpoint
-lets the uploading Parent or Reader wait for publication. The authenticated
-`functions/mux-playback-token` endpoint checks Story visibility under caller
-RLS, then signs a short-lived playback token on the server.
-
-By default the app's Mux path accepts only the bundled **Use sample clip** asset
-as one MP4, and camera recordings remain on the device. With
-`EXPO_PUBLIC_CAMERA_UPLOAD=on` as well, a camera recording that is a single file
-(up to the recorder's 30 minute budget, about 2.3 GB) is streamed from disk to the
-Mux direct-upload URL with a native binary PUT, without loading it into memory;
-the app then waits up to 20 minutes for Mux to process it (3 minutes for the
-sample). A recording with several segments (after a pause or interruption, up to 20
-and 30 minutes in total) is sent the same way, one Mux asset per segment, one after
-another; the Story is published only when every segment is ready (migration
-`0020_mux_story_segments.sql`) and plays back in order. Each segment and their sum
-are bounded by the recorder's 30 minute budget before anything is reserved. With
-the Mux switch off, segments still use Storage, each at most 50 MiB. Migration
-`0019_mux_story_selection.sql`
-stores the Book Reading / Personal selection on the reservation so the
-webhook-finalized Story carries it; cover URLs and notes never leave the device. On web, the
-Player uses `hls.js` where Media Source Extensions are needed and native HLS
-where the browser supports it. Local mocked tests do not verify hosted RLS,
-account configuration, or the browser/device matrix.
+- **Default privileges, RLS, and service-only RPCs:** All public tables enable
+  and force RLS (asserted in [`tests/rls.sql`](tests/rls.sql)). Migrations
+  0002–0003 revoke `anon` and `authenticated` default privileges; every new
+  public table requires explicit, minimal grants plus enabled and forced RLS
+  before app use. `SECURITY DEFINER` helpers belong in the non-exposed `private`
+  schema with a fixed empty `search_path` and a `BYPASSRLS` owner (local
+  `postgres`). The `story-cleanup` Edge Function removes queued Storage objects
+  and Mux assets before calling the service-only finish function to remove Story
+  and reservation metadata; migration 0013 uses service-only finalization/failure RPCs.
+- **Private Storage (`story-media`) and non-persistence:** `public=false`, MP4
+  only, 50 MiB per object. Object paths and vendor metadata contain ids only
+  (`<bookshelf_id>/<server_story_id>/<ordered_index>.mp4`). Signed playback URLs
+  are issued on Player open/refresh for 300 seconds and are never persisted. The
+  service-role key is used only by Edge Functions and never shipped to the app.
+  Upload/playback URLs and signed tokens are never persisted. Log IDs only.
+  Notes stay local-only on device (migration 0010 dropped `stories.note`).
+- **Mux preview (default-off):** Requires both `EXPO_PUBLIC_MUX_UPLOAD=on` and
+  server `MUX_UPLOAD_ENABLED=on`. By default only the bundled sample clip is
+  uploaded; `EXPO_PUBLIC_CAMERA_UPLOAD=on` streams native camera segments (up to
+  20 segments / 30 min total, migration 0020) directly from disk to Mux. On web,
+  the Player uses `hls.js` when MSE is needed and native HLS otherwise.
+- **US region:** `supabase/config.toml` configures local CLI services only;
+  confirm the hosted project's US region in the Supabase dashboard.
 
 Configure these as Edge Function secrets only when intentionally running the
 synthetic Mux preview:
@@ -237,14 +161,13 @@ No vendor keys are committed; keep both switches off by default. See the
 
 ## Reader invitation preview
 
-Reader invitation persistence and the authenticated `reader-invitations` Edge
-Function landed in merged PR #71. The hardening in draft PR #75 adds migration
-0015 and updates the function. The hosted flow remains unavailable until
-migration 0015 is applied and the hardened function is deployed. Use synthetic
-recipients and data only.
+Reader invitation persistence and the hardened `reader-invitations` Edge
+Function (migrations 0014–0015) are on master; hosted rollout remains
+unavailable until migrations are applied, the function is deployed, and all five
+real-recipient gates in [production readiness](../docs/operations/production-readiness.md)
+are met. Use synthetic recipients and data only.
 
-Configure these names as Edge Function settings/secrets only, never as app
-environment variables:
+Configure these names as Edge Function settings/secrets only:
 
 - `READER_INVITATION_RESEND_API_KEY`
 - `READER_INVITATION_EMAIL_FROM` (verified sender; its display name must never
@@ -276,233 +199,52 @@ Supabase mail catcher (Inbucket/Mailpit web UI, CLI default
 Real test-inbox addresses live only in the server
 `READER_INVITATION_RECIPIENT_ALLOWLIST` setting, never in the repo, docs or tests.
 
-`READER_INVITATION_ALLOWED_PROJECT_REFS` replaces the hard-coded project-ref
-guard. It accepts comma-separated refs and fails closed when unset. Set it to
-the hosted project's ref for hosted deployment. Including `local` additionally
-allows `http://kong:8000`, `http://127.0.0.1:54321`, and
-`http://localhost:54321`.
+`READER_INVITATION_ALLOWED_PROJECT_REFS` accepts comma-separated refs and fails
+closed when unset (include `local` for local Supabase CLI URLs). Keep
+`READER_INVITATION_TOKEN_ENCRYPTION_KEY` stable while resends are staged and
+`READER_INVITATION_RECIPIENT_HMAC_KEY` stable because rotation resets recipient
+rate-limit history. Resend is the current sender in
+`supabase/functions/reader-invitations/email-sender.ts` (provider choice
+remains pending Jake's sign-off).
 
-The Parent's invitation message is sent through
-`supabase/functions/reader-invitations/email-sender.ts`; Supabase Auth handles
-the separate sign-in email. The sender interface returns `sent`, `not_sent`,
-or `uncertain`, and sends the `Idempotency-Key`
-`reader-invitation/<invitationId>/<stagedCreatedAtEpochMs>` for resends; the
-staged batch creation time alone identifies the key. Creates use
-`reader-invitation/<invitationId>/send`. An exact duplicate returns Resend's
-original 2xx response. Resend 409 means `invalid_idempotent_request` (the key
-was reused with a different payload) or `concurrent_idempotent_requests` (the
-same key is still in progress), so it is uncertain: the batch is neither
-discarded nor released, and the handler uses its “couldn't confirm” response.
-Definite provider 4xx responses other than 408 and 409, including 429, count as
-`not_sent`: a new resend batch is discarded and a reused retry is released.
-Network errors, timeouts, 408, 409 and 5xx responses are uncertain and retain
-the staged send. Resend is the current
-implementation; Jake's provider choice remains pending. The provider integration
-is isolated to `email-sender.ts`.
-
-The `READER_INVITATION_TOKEN_ENCRYPTION_KEY` and
-`READER_INVITATION_RECIPIENT_HMAC_KEY` are read by `readReaderInvitationEnv`
-and passed through `index.ts`; an index-level test enforces that passthrough.
-The database stores active invitation token hashes. Staged resend ciphertext is
-AES-GCM encrypted with the invitation id as `additionalData`, and is cleared
-when promoted, declined, cancelled, accepted, or expired. A definite provider
-rejection discards ciphertext only for a newly staged batch; for a reused stage
-it releases only the send, retaining ciphertext until promotion, cancellation,
-or expiry. Keep the key stable while a resend is staged.
-
-Invitation links carry the token in the fragment, for example
-`/auth/callback#token=…`. Fragments are not sent to servers or included in
-access logs. On web, `apps/app/index.js` loads `src/auth/web-invitation-capture.web.ts`
-to capture and strip the fragment before Expo Router reads the URL; `?token=`
-is stripped and ignored. Native uses the no-op `src/auth/web-invitation-capture.ts` and reads the fragment via `Linking.useURL()`,
-falling back to the router `#` param. The app keeps the token in memory and short-lived pending storage
-(SecureStore on native, localStorage on web) across sign-in. Each stored entry has
-a one-hour expiry. Reads reject expired entries, which are deleted at the next app
-start or read; there is no background deletion while the app is closed. Valid entries
-are cleared on explicit sign-out, accept, decline, or an unavailable/wrong-email
-result. On the wrong-email path, the in-memory token is saved again with a new
-one-hour expiry only when the user requests a new sign-in link. It sends the token
-only in the accept/decline request body. `emailRedirectTo` is
-the plain callback URL. The invite link is sent by this function, not by Auth,
-so its fragment is irrelevant to Auth's redirect allowlist; hosted Auth must
-allow the plain web and native callback URLs listed above. Require email
-confirmation because acceptance trusts `email_confirmed_at` to match the
-invited address.
-
-Run the function tests with
-`deno test --allow-read=supabase/functions supabase/functions`; the index-level
-test reads the function source files to check the environment passthrough.
-`pnpm run test:sweep` passes that scoped permission automatically.
-
-SQL definer RPCs enforce rolling send limits and return SQLSTATE `RL429`, which
-the function maps to HTTP 429. Defaults are defined in migration 0015:
-
-- Per Parent: 10 sends per hour and 30 per 24 hours, counting creates and
-  resends in rolling windows.
-- Per recipient HMAC: 2 sends per hour and 3 per 24 hours across all Parents
-  and invitations, counting creates and resends in rolling windows. The handler
-  lowercases and strips `+tag` for every domain, and strips dots for
-  `gmail.com` and `googlemail.com` only; other providers' dot aliases are not
-  merged. SQL receives and stores only the keyed HMAC of that normalized value.
-- Per Bookshelf: 10 invitations per 24 hours.
-- Per invitation: a 60-second cooldown between sends, at most 3 attempts per
-  staged batch, and 5 new batches per 24 hours.
-- Definite provider 4xx responses, including 429, refund a reused retry. Resend
-  409 is uncertain and neither discards nor releases the batch.
-
-Resend, cancel, remove, and list operations require an active Parent
-membership, not merely `owner_id`. `list_bookshelf_readers` returns the
-Reader's current account email, which can differ from the invitation address.
-On acceptance, a picked Bookshelf where the invitee is already an active Parent
-keeps that Parent role and receives no Reader grant; the invitation is still
-accepted. Expired staged links are cleared on next access. Invitation emails
-use the plain greeting `Hello`, never a display name or email address.
-
-For hosted setup, configure a verified Auth email provider with confirmation
-required. Hosted web needs only the plain callback
-`https://story.peaces.lol/auth/callback` (already allowlisted); hosted native
-testing also needs `com.alipeace.familystory://auth/callback`. The local
-`[auth]`, `[auth.email]`, and `[inbucket]` configuration provides local web
-callbacks and a mail catcher. Before rollout, exercise send, retryable provider
-failures, concurrent resend/cancel, expiry, wrong-email rejection, accept,
-decline, removal, and re-invitation with synthetic accounts. Hosted migration,
-function, Auth, and provider configuration still require operator verification.
-
-From the repository root, typecheck the four Mux Edge Function entrypoints
-without starting them or reading runtime secrets:
-
-```sh
-deno check supabase/functions/mux-upload/index.ts \
-  supabase/functions/mux-webhook/index.ts \
-  supabase/functions/mux-upload-status/index.ts \
-  supabase/functions/mux-playback-token/index.ts
-```
-
-The mocked handler/client suite runs in `apps/app` with
-`node scripts/test-mux-upload.mjs` and is included in `npm run -s test:sweep`.
+Invitation links carry the token in the URL fragment (`/auth/callback#token=…`),
+so hosted Auth needs only the plain web and native callback URLs listed above;
+require hosted Auth email confirmation because acceptance trusts
+`email_confirmed_at` to match the invited address. Run all Edge Function tests
+with `deno test --allow-read=supabase/functions supabase/functions` (included in
+`pnpm run test:sweep`). Before hosted rollout, exercise send, retryable
+provider failures, concurrent resend/cancel, expiry, wrong-email rejection,
+accept, decline, removal, and re-invitation with synthetic accounts.
 
 ## Cloud Story deletion (A-05)
 
-Migration `0008_story_cloud_delete.sql` adds a service-only tombstone queue and
-soft-removable Story-to-Bookshelf links. An owning active Reader can call
-`request_story_deletion`; the Story is hidden on every Bookshelf immediately,
-and `next_attempt_at` is set to `requested_at + interval '30 days'`. The inline
-delete action only queues the tombstone and returns `{ status: "scheduled",
-purgeAfter }`; it does not delete provider bytes. The Reader can undo during
-those 30 days with `restore_story_deletion`, provided cleanup has never claimed
-the row. A failed, unclaimed row remains restorable.
+Migrations `0008_story_cloud_delete.sql`, `0016_creator_story_delete_restore.sql`,
+`0017_story_deletion_list_titles.sql`, and `supabase/functions/story-cleanup`
+implement A-05 soft delete (30-day undo, then server sweep purge of DB rows,
+Storage prefix, and Mux uploads/assets) and Parent Bookshelf unlinking; see
+[`docs/architecture/edge-functions.md`](../docs/architecture/edge-functions.md)
+and the handler/SQL tests for exact retry, lease, and error semantics.
 
-An active Parent member of a specific Bookshelf can call
-`unlink_story_from_bookshelf` to soft-remove only that link. Other Bookshelves,
-the Story row, and its media remain intact. The same Parent can restore that
-link for 30 days with `restore_story_bookshelf_link`. Removing the last active
-link queues the Story with reason `last_link_removed` and the same 30-day
-window. Readers or Parents without the required active membership receive the
-same `42501 Story unavailable` response for delete and restore operations.
-
-Expired unpublished reservations are enqueued immediately by
-`private.cleanup_expired_story_uploads()` and remain in `story_uploads` until
-provider cleanup succeeds. The expiry worker locks each reservation before
-queueing; publication locks the same row and checks its expiry again.
-
-`functions/story-cleanup` accepts `{ action: "delete", storyId }` with a user
-JWT and `{ action: "sweep" }` only with the configured
-`STORY_CLEANUP_CRON_SECRET` in the `x-story-cleanup-cron-secret` header. The
-scheduled sweep enqueues expirations, abandons exhausted rows, and claims up to
-25 due rows using five-minute leases. Each tombstone stores
-`media_bookshelf_ids`, the distinct upload shelf ids from `story_uploads` and
-UUID shelf prefixes parsed from its `media_paths` snapshot. Cleanup also
-rereads the live upload shelf, then paginates Storage under every distinct
-`<media_bookshelf_id>/<story_id>/` prefix. It allows only snapshot and listed
-paths under those prefixes, then skips paths still referenced by another
-published Story. If paths or a reservation exist but no media shelf can be
-resolved, cleanup records `media_shelf_unresolved`. It does not mark bytes
-deleted until every expected media prefix has listed successfully.
-
-Story cleanup considers Mux configured when both `MUX_TOKEN_ID` and
-`MUX_TOKEN_SECRET` are present and non-empty; `MUX_UPLOAD_ENABLED` does not
-control cleanup. With tokens present, cleanup GETs the live and recorded
-uploads, cancels any that are still waiting, rereads each cancelled upload to
-catch assets created during cancellation, and deletes recorded and resolved
-asset ids before the passthrough search. The search catches legacy or
-incomplete rows whose assets were not recorded, and runs even when no ids were
-recorded.
-
-The passthrough search scans at most 10 pages per attempt. A positive
-`story_deletions.mux_search_page` resumes its first pass; a negative value
-resumes the verification pass from its absolute page number, and null starts at
-page 1. Once the first pass reaches a short or empty page, cleanup verifies from
-page 1 because deleting assets can shift page boundaries. If verification finds
-and deletes a matching asset, it restarts verification from page 1. Cleanup
-marks bytes deleted only after verification reaches the end without finding a
-new match. A saved next page fails the row as `mux_search_continuing` for a
-one-minute retry; these continuation retries do not consume the abandonment
-attempt count. Mux 404 uploads/assets count as success.
-
-If there are no Mux ids and no saved search progress, missing tokens cause
-cleanup to skip Mux so Storage-only previews can complete. If Mux ids exist
-without both tokens, cleanup still deletes owned Storage objects, then records
-`mux_not_configured` and retains the tombstone; it never marks the row
-`bytes_deleted` or `done`. Other transient failures retry with backoff; the
-tenth failed attempt sets `abandoned` while the Story remains hidden. The sweep
-response includes `deleted`, `pending`, `abandoned`, and `purged` counts. Each
-sweep purges `done` tombstones older than 30 days. Logs contain deletion ids and
-short status codes only.
-
-Operators can requeue a tombstone after fixing its underlying issue, including
-`media_shelf_unresolved` or `mux_not_configured`, by calling service-role-only
-`public.requeue_story_deletion(target_deletion_id)`. It resets status to
-pending, attempts to zero, clears `last_error` and `mux_search_page`, and makes
-the row due now; it does not change the original request time or reopen the
-undo window.
-
-The function gateway has `verify_jwt = false` so cron-secret requests can reach
-the handler; the handler validates every delete JWT against Auth and rejects
-unauthorized sweeps itself. Runtime configuration uses these environment names
-only: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`,
-`MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and `STORY_CLEANUP_CRON_SECRET`. Supabase
-database access stays server-side; no vendor receives anything beyond stored
-Mux ids.
-
-**Required release step:** schedule `{ action: "sweep" }` every 15 minutes. A
-hosted `pg_cron` job using `pg_net` must send `STORY_CLEANUP_CRON_SECRET` from
-Supabase Vault in the `x-story-cleanup-cron-secret` header. The Edge Function
-also needs that name configured at runtime; missing runtime configuration
-returns 503, and a missing or incorrect header returns 401. Do not send a
-service-role bearer for sweeps. An external scheduler can send the same request
-and header. Migration 0008 does not install or enable either extension and does
-not create a schedule automatically. The schedule drives the day-30 Storage and
-Mux media purge and calls `purge_story_deletions`; that RPC also purges
-`story_deletion_events` older than 90 days, and the audit purge runs only inside
-that RPC.
-
-The handler tests use mocked Fetch responses and synthetic identifiers:
-
-```sh
-~/.deno/bin/deno check supabase/functions/story-cleanup/index.ts
-~/.deno/bin/deno test supabase/functions/story-cleanup
-```
-
-The app's `npm run test:sweep` also runs the complete Supabase function Deno
-suite through `apps/app/scripts/test-deno-functions.mjs`. It finds Deno on
-`PATH` or under `~/.deno/bin/`; if neither is installed, local runs print a
-skip message and succeed, while `CI=true` fails with an error.
-
-`SECURITY DEFINER` helpers belong in the non-exposed `private` schema, use a
-fixed empty `search_path`, and must be owned by a role with `BYPASSRLS` (the
-local Supabase `postgres` role). `FORCE ROW LEVEL SECURITY` applies to table
-owners that do not bypass RLS, so the definer owner must retain that attribute.
-
-Migration 0002 revokes `anon` default privileges, and 0003 revokes
-`authenticated` default privileges. Every new public table therefore needs
-explicit, minimal grants where access is required, plus enabled and forced RLS
-with policies before app use.
-
-The hosted project must use a US region. `config.toml` configures local CLI
-services only and does not select a hosted region. Confirm the region in the
-Supabase project settings before any hosted use.
+- **Mux cleanup switch:** `story-cleanup` cleans Mux whenever both `MUX_TOKEN_ID`
+  and `MUX_TOKEN_SECRET` are non-empty (`MUX_UPLOAD_ENABLED` does not gate
+  cleanup). If a tombstone has Mux IDs without both tokens, cleanup removes
+  owned Storage objects, records `mux_not_configured`, and retains the row.
+- **Requeueing abandoned rows:** After fixing the underlying cause (such as
+  `media_shelf_unresolved` or `mux_not_configured`), an operator can call
+  service-role-only `public.requeue_story_deletion(target_deletion_id)` (resets
+  attempts/error and makes the row due now without reopening Undo).
+- **Required release step:** Schedule `{ "action": "sweep" }` every 15 minutes
+  via hosted `pg_cron` + `pg_net` (or an external scheduler) sending
+  `STORY_CLEANUP_CRON_SECRET` from Supabase Vault in
+  `x-story-cleanup-cron-secret` (never a service-role bearer). Migration 0008
+  does not enable extensions or create a schedule. The sweep drives day-30 media
+  purges, day-30 `done` tombstone purges, and day-90 `story_deletion_events`
+  audit purges inside `purge_story_deletions`.
+- **Function tests:** `pnpm run test:sweep` in `apps/app` runs all Deno Edge
+  Function tests (skips locally if Deno is absent; fails in CI).
 
 <a id="hosted-steps-for-zidane"></a>
+<a id="a-05-cloud-deletion-handoff-for-zidane-stacked-on-54"></a>
 
 ## Hosted steps for Cid
 
@@ -744,100 +486,12 @@ voices, child names, or family content. Keep production's gate closed.
     rows are retained for 30 days before the sweep purges them. Never place
     secret values in SQL history, logs, or this repository.
 
-<a id="a-05-cloud-deletion-handoff-for-zidane-stacked-on-54"></a>
-
-### A-05 cloud deletion handoff for Cid (stacked on #54)
-
-These are future hosted steps only; no migration, deployment, secret change, or
-scheduler setup has been run for this worktree. Keep synthetic data only.
-
-1. This handoff was written for PR #55, when 0008 was the only new migration.
-   The repository now also has migrations 0009–0013; use the general hosted
-   steps above to inspect the complete pending sequence and dry-run before
-   applying any migrations. Do not create or edit 0007.
-2. Deploy `story-cleanup` with the repository's `verify_jwt = false` setting;
-   the handler validates user JWTs for deletes and the cron header for sweeps.
-3. Ensure the `story-cleanup` runtime has `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
-   `SUPABASE_SERVICE_ROLE_KEY`, `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, and
-   `STORY_CLEANUP_CRON_SECRET` configured by name. Supabase supplies its
-   standard project runtime values; configure the Mux and cron secret names
-   privately. Never copy secret values into this repository or the app. If
-   `mux-upload` is deployed, its separate `MUX_UPLOAD_ENABLED` switch controls
-   creation of new uploads; cleanup uses the two token names alone.
-4. Schedule a sweep every 15 minutes with `pg_cron` and `pg_net`; make its
-   `net.http_post` send the Vault-sourced `STORY_CLEANUP_CRON_SECRET` in
-   `x-story-cleanup-cron-secret` as shown in step 10. An external scheduler
-   must POST `{ "action": "sweep" }` with the same header. Sweeps do not accept
-   service-role bearer authorization.
-5. Run `story-deletion.sql` against the synthetic local database and perform a
-   hosted smoke check with synthetic data only. Verify the sweep's deletion,
-   abandonment, and 30-day purge counts. Record ids and status codes;
-   do not record titles, notes, names, media URLs, or credentials.
-
 ## Synthetic RLS test
 
-The seed includes only invented `@example.com` accounts and names, marked
-`TEST DATA ONLY`, with no media. The RLS test transaction adds a non-member,
-pending Reader, and removed Reader, plus one synthetic recording identifier.
-It includes a parent-only Bookshelf and Story so the Reader checks prove that
-unrelated rows stay hidden. The Reader must see exactly their own and the
-Parent membership rows on Bookshelf `...010`, Story `...020`, and its matching
-Story link; Bookshelf `...011` and Story `...021` stay hidden.
-
-There are two local test paths. The existing-stack script requires Docker, the
-Supabase CLI, `psql`, and an already-running local stack. From the repository
-root:
-
-```sh
-supabase start
-supabase db reset
-./scripts/test-supabase-rls.sh
-```
-
-`scripts/test-supabase-rls.sh` checks that Docker and the local Supabase stack
-are running, then uses `psql` against
-`postgresql://postgres:postgres@127.0.0.1:54322/postgres` by default. Set
-`SUPABASE_TEST_DATABASE_URL` to use another local test database. The SQL checks
-forced RLS on all thirteen public tables, exact Parent and Reader row ids,
-non-member and inactive-member visibility, and denial of writes outside the
-Reader title/upload grants. The shared Storage suite exercises the new
-reservation/publication path and private object policies. It also checks private definer
-ownership and anon's lack of SELECT grants, then grants SELECT inside a rolled-
-back transaction to prove anon receives zero rows under RLS. The same
-temporary grant checks that authenticated users still see zero recordings. No
-test grants or data changes survive the rollback.
-
-The direct-container path also runs `story-deletion.sql`, which checks Reader
-ownership, pending Story/media hiding, service-only queue access, expiry enqueue
-behavior, shared-path exclusion, and the finish gate.
-
-`scripts/test-supabase-rls-docker.sh` starts a disposable PostgreSQL container,
-runs the pinned GoTrue auth migrations, applies repository migrations and seed
-data, then runs the same RLS SQL with `ON_ERROR_STOP`. The pinned
-`supabase/storage-api:v1.74.0` migration entrypoint supplies the real Storage
-schema; no Storage API server is started. It checks enabled and
-forced RLS on every public table and removes the container on exit. Set
-`SUPABASE_RLS_CONTAINER_NAME` to choose a different container name. This path
-does not require the Supabase CLI or a pre-started stack.
-
-**Live result (2026-10-15): MET.** Re-ran
-`./scripts/test-supabase-rls-docker.sh` at 19:04 ET (exit 0, `ON_ERROR_STOP`)
-using `public.ecr.aws/supabase/postgres:17.11.0.004` and GoTrue v2.197.0 with
-host networking; all 75 auth migrations, `migrations/0001_init.sql`,
-`seed.sql`, and `tests/rls.sql` passed. All five public tables had
-`relrowsecurity = true` and `relforcerowsecurity = true`. `supabase start` with
-CLI 2.121.0 failed with `DbSetupError` / database container exit 1; the
-direct-container route supplied the live result. See
-[tests/README.md](tests/README.md) for both commands and evidence.
-
-Do not run `supabase db reset` against a hosted project. A static inspection is
-not a live database result.
-
-**2026-10-16 preview attempt:** the direct-container script could not run because
-Docker's daemon/socket is unavailable. A local PostgreSQL socket attempt was
-also denied by the sandbox. Migration 0006 and its behavioural Storage SQL
-therefore still require the operator's live local/hosted run; earlier passing
-results above cover the older metadata schema only.
+See [`supabase/tests/README.md`](tests/README.md) for the local stack,
+disposable Docker container, hosted read-only/synthetic, and offline helper
+test commands. Never run `supabase db reset` against a hosted project, and
+never treat static inspection as a live database result.
 
 ## Freya privacy gates
 
@@ -858,8 +512,8 @@ results above cover the older metadata schema only.
   3600-second direct-upload timeout. Put IDs only in Mux passthrough/metadata;
   never put names, titles, notes, URLs, or tokens there.
 - **Logs and notes:** log IDs only. Never log URLs, tokens, emails, titles, or
-  notes. Listener notes stay out of logs and backup/export artifacts; this
-  preview stores notes only on the RLS-protected Story row.
+  notes. Listener notes stay local-only on device (migration 0010 dropped
+  `stories.note`) and out of logs and backup/export artifacts.
 - **Default providers:** local auth and local StoryRepository remain the
   local defaults. The internal preview explicitly opts into remote Auth/Stories;
   production cannot opt in. Cloud errors must not silently fall back to fixtures.

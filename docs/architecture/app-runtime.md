@@ -20,9 +20,6 @@ separate from reusable components, data access, and domain types:
 | `src/data/` | Repository implementations, local persistence, media handling, and hosted upload submission. |
 | `src/domain/` | Shared family and Story types and setup rules. |
 
-Use Expo Router for navigation. Keep non-route modules outside `src/app/` so
-they do not become routes.
-
 ## Story data boundary
 
 `src/data/index.ts` is the app-facing repository seam. The local Story
@@ -51,10 +48,12 @@ the manifest and unrelated Documents data are not excluded by that module.
    pending-take marker; it is separate from the finished draft manifest.
 2. The review flow can update the title and destination Bookshelves. A local
    submission finishes the Story in the local repository.
-3. Hosted preview accepts only the bundled synthetic sample clip. `submit-story.ts`
-   reserves the primary Bookshelf, publishes through the selected repository,
-   and discards local media only after the server confirms publication. Notes
-   are kept local and are not sent by this preview upload path.
+3. By default, hosted preview accepts only the bundled synthetic sample clip
+   (with `EXPO_PUBLIC_CAMERA_UPLOAD=on` and Mux enabled, native camera segments
+   stream from disk). `submit-story.ts` reserves the primary Bookshelf,
+   publishes through the selected repository, and discards local media only
+   after the server confirms publication. Notes stay local and are never sent by
+   upload paths.
 4. The Player reads local media or requests authorized hosted playback sources.
    Hosted URLs are short-lived; the playback source resolver and signed playback
    helpers renew them as needed.
