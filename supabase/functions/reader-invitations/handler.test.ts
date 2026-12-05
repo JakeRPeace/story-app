@@ -667,7 +667,7 @@ Deno.test('Reader invitation send blocks recipients when the allowlist is unset 
     assertEquals(result.status, 403);
     assertEquals(parsedBody(result), {
       code: 'RECIPIENT_NOT_ALLOWED',
-      error: "Invitations can't be sent to this email address yet. No invitation was created.",
+      error: 'Invitations can’t be sent to this email address yet. No invitation was created.',
     });
     assertEquals(result.rpcCalls, []);
     assertEquals(result.resendCalls, []);
@@ -998,7 +998,7 @@ Deno.test('Reader invitation resend blocks an earlier invite after its stored ad
   assertEquals(result.status, 403);
   assertEquals(parsedBody(result), {
     code: 'RECIPIENT_NOT_ALLOWED',
-    error: "Invitations can't be sent to this email address right now. No email was sent; the earlier invite link is unchanged.",
+    error: 'Invitations can’t be sent to this email address right now. No email was sent; the earlier invite link is unchanged.',
   });
   assertEquals(result.rpcCalls, []);
   assertEquals(result.resendCalls, []);
@@ -1037,7 +1037,7 @@ Deno.test('Reader invitation resend 409 stays uncertain and reuses one key per b
     initialStagedSendCount: 1,
     initialStagedCreatedAt: batchCreatedAt,
   }, { authorization: 'Bearer synthetic-user-jwt' });
-  const expectedError = "Couldn't resend the email, and we couldn't confirm which invite link works. Check Readers before retrying.";
+  const expectedError = 'Couldn’t resend the email, and we couldn’t confirm which invite link works. Check Readers before retrying.';
   assertEquals(reused.invocationResults.map((result) => result.status), [502, 502]);
   assertEquals(parsedBody(reused), { error: expectedError });
   assertEquals(reused.rpcCalls.map((call) => call.name), [
@@ -1158,8 +1158,8 @@ Deno.test('Reader invitation resend reports legacy invitations that cannot be st
     }, { authorization: 'Bearer synthetic-user-jwt' });
     assertEquals(result.status, 409);
     assertEquals(parsedBody(result), { error: status === 'pending'
-      ? "This invitation can't be resent. Cancel it and send a new invitation."
-      : "This invitation can't be resent. Invite them again from Invite a Reader." });
+      ? 'This invitation can’t be resent. Cancel it and send a new invitation.'
+      : 'This invitation can’t be resent. Invite them again from Invite a Reader.' });
     assertEquals(result.resendCalls, []);
   }
 });
@@ -1178,7 +1178,7 @@ Deno.test('Reader invitation resend rate-limit copy reflects expired and decline
     },
     {
       state: { status: 'declined' },
-      expected: "Too many resends for this invitation. Try again later. The earlier invite was declined, so its link can't be used.",
+      expected: 'Too many resends for this invitation. Try again later. The earlier invite was declined, so its link can’t be used.',
     },
     {
       state: {
@@ -1223,7 +1223,7 @@ Deno.test('Reader invitation resend rejection discards the new stage and keeps t
   const result = await runHandler({ action: 'resend', invitationId },
     { action: 'resend', resendStatus: 422 }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
-  await assertResendFailure(result, 'Couldn\'t resend the email. The earlier invite link still works.', token);
+  await assertResendFailure(result, 'Couldn’t resend the email. The earlier invite link still works.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
   await assertDiscardUsesTokenHash(result, token);
   assertOriginalInviteStillWorks(result);
@@ -1234,7 +1234,7 @@ Deno.test('Reader invitation resend treats provider 429 as not sent and discards
   const result = await runHandler({ action: 'resend', invitationId },
     { action: 'resend', resendStatus: 429 }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
-  await assertResendFailure(result, 'Couldn\'t resend the email. The earlier invite link still works.', token);
+  await assertResendFailure(result, 'Couldn’t resend the email. The earlier invite link still works.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
   await assertDiscardUsesTokenHash(result, token);
   assertOriginalInviteStillWorks(result);
@@ -1245,7 +1245,7 @@ Deno.test('Reader invitation resend network failure keeps the new stage when del
     { action: 'resend', resendNetworkError: true }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'Couldn\'t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
+    'Couldn’t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend']);
   assertOriginalInviteStillWorks(result);
   assertEquals(latestInvitationRead(result).staged_token_hash, await hashToken(token));
@@ -1256,7 +1256,7 @@ Deno.test('Reader invitation resend 500 failure keeps the new stage when deliver
     { action: 'resend', resendStatus: 500 }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'Couldn\'t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
+    'Couldn’t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend']);
   assertOriginalInviteStillWorks(result);
   assertEquals(latestInvitationRead(result).staged_token_hash, await hashToken(token));
@@ -1269,7 +1269,7 @@ Deno.test('Reader invitation resend rejection reports both links when discarding
   }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'Couldn\'t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
+    'Couldn’t resend the email. The earlier invite link still works. If this email does arrive, its link will also work.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
   await assertDiscardUsesTokenHash(result, token);
   const latest = latestInvitationRead(result);
@@ -1298,7 +1298,7 @@ Deno.test('Reader invitation resend reused-stage rejection preserves the earlier
   }, { authorization: 'Bearer synthetic-user-jwt' });
   const deliveredToken = invitationTokenFromResend(result);
   assertEquals(deliveredToken, token);
-  await assertResendFailure(result, 'Couldn\'t resend the email. The invite link from the earlier resend still works.', token);
+  await assertResendFailure(result, 'Couldn’t resend the email. The invite link from the earlier resend still works.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'release_reader_invitation_send']);
   const release = result.rpcCalls.find((call) => call.name === 'release_reader_invitation_send');
   assertEquals(release?.args.target_token_hash, tokenHash);
@@ -1337,7 +1337,7 @@ Deno.test('Reader invitation resend rejection restores an expired invitation', a
   }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'Couldn\'t resend the email. The earlier invite had expired, so its link can\'t be used. Try again later.', token);
+    'Couldn’t resend the email. The earlier invite had expired, so its link can’t be used. Try again later.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
   await assertDiscardUsesTokenHash(result, token);
   const latest = latestInvitationRead(result);
@@ -1354,7 +1354,7 @@ Deno.test('Reader invitation resend rejection restores a declined invitation', a
   }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'Couldn\'t resend the email. The earlier invite was declined, so its link can\'t be used. Try again later.', token);
+    'Couldn’t resend the email. The earlier invite was declined, so its link can’t be used. Try again later.', token);
   assertEquals(resendRpcNames(result), ['stage_reader_invitation_resend', 'discard_staged_reader_invitation_resend']);
   await assertDiscardUsesTokenHash(result, token);
   const latest = latestInvitationRead(result);
@@ -1369,7 +1369,7 @@ Deno.test('Reader invitation resend finalize failure twice keeps both valid link
   }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'The email was sent and its link works, but we couldn\'t finish updating the invite. The earlier invite link also still works. Resending from Readers reuses the same link and finishes the update.', token);
+    'The email was sent and its link works, but we couldn’t finish updating the invite. The earlier invite link also still works. Resending from Readers reuses the same link and finishes the update.', token);
   assertEquals(resendRpcNames(result), [
     'stage_reader_invitation_resend',
     'finalize_reader_invitation_resend',
@@ -1396,7 +1396,7 @@ Deno.test('Reader invitation resend finalize failure does not claim an expired e
   }, { authorization: 'Bearer synthetic-user-jwt' });
   const token = invitationTokenFromResend(result);
   await assertResendFailure(result,
-    'The email was sent and its link works, but we couldn\'t finish updating the invite. Resending from Readers reuses the same link and finishes the update.', token);
+    'The email was sent and its link works, but we couldn’t finish updating the invite. Resending from Readers reuses the same link and finishes the update.', token);
   assertEquals(resendRpcNames(result), [
     'stage_reader_invitation_resend',
     'finalize_reader_invitation_resend',
