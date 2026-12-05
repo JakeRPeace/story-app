@@ -173,9 +173,9 @@ try {
   assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName \}\)/);
   assert.match(route, /return \(\) => \{ cancelled = true; \}/);
   assert.match(route, /childContext\?\.bookshelfId === bookshelfId && childContext\.viewerId === viewerId \? childContext\.name : undefined/);
-  assert.match(route, /if \(currentShelf\.current !== bookshelfId \|\| version !== requestVersion\.current\) return;[\s\S]*?setReaderList\(\{ bookshelfId, rows \}\)/,
-    'a late previous Bookshelf response cannot populate rows for the current Bookshelf');
-  assert.match(route, /readerList\?\.bookshelfId === bookshelfId \? readerList\.rows : \[\]/,
+  assert.match(route, /useAsyncLoad<ReaderInvitation\[\]>\(\{[\s\S]*?key: bookshelfId,/,
+    'Readers route loads invitations through the cancellation-safe useAsyncLoad hook keyed by bookshelfId');
+  assert.match(route, /readersLoad\.loadedKey !== bookshelfId \|\| !readers\.includes\(invitation\)/,
     'rows and Invite-again prefill are scoped to the current Bookshelf');
   const selection = await readFile(new URL('../src/components/record/story-selection.tsx', import.meta.url), 'utf8');
   const recordRoute = await readFile(new URL('../src/app/record.tsx', import.meta.url), 'utf8');
@@ -192,6 +192,8 @@ try {
     const previousFlag = process.env.EXPO_PUBLIC_READERS;
     let effectQueue = [], shelfCalls = 0, listCalls = 0, failNextListCall = false;
     const routeReact = { ...reactStub, useRef: (value) => ({ current: value }), useCallback: (fn) => fn, useEffect: (fn) => effectQueue.push(fn) };
+    const asyncLoadSource = await readFile(new URL('../src/hooks/use-async-load.ts', import.meta.url), 'utf8');
+    let asyncLoadExports;
     Module._load = function (request, parent, isMain) {
       if (request === 'react') return routeReact;
       if (request === 'react/jsx-runtime') return jsxRuntime;
@@ -204,6 +206,14 @@ try {
       if (request === '@/components/readers/readers-ui') return { ReadersUnavailableScreen: 'ReadersUnavailableScreen' };
       if (request === '@/data/invite-prefill') return { setInvitePrefill() {} };
       if (request === '@/data') return { storyRepository: { getBookshelf() { shelfCalls++; return Promise.resolve({}); } } };
+      if (request === '@/hooks/use-async-load') {
+        if (!asyncLoadExports) {
+          const hookModule = new Module('use-async-load-test');
+          hookModule._compile(ts.transpileModule(asyncLoadSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText, 'use-async-load-test');
+          asyncLoadExports = hookModule.exports;
+        }
+        return asyncLoadExports;
+      }
       if (request === '@/data/reader-invitation-repository') return { readerInvitationRepository: { available: true, async listForBookshelf() {
         listCalls++;
         if (failNextListCall) { failNextListCall = false; throw new Error('synthetic list failure'); }

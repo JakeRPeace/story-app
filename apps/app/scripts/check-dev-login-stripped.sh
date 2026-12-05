@@ -45,8 +45,8 @@ if [[ "$failed" -ne 0 ]]; then
 fi
 
 # Negative control: hosted-style production export must strip local demo login.
-# The gate at each require/render site must stay inline (`__DEV__ || AUTH_PROVIDER ===
-# 'local'`) so Metro can dead-code-eliminate the panel from this export.
+# The gate in optional-dev-login (`__DEV__ || AUTH_PROVIDER === 'local'`) must stay
+# evaluable at module load so Metro can dead-code-eliminate the panel from this export.
 EXPO_NO_DOTENV=1 \
   EXPO_PUBLIC_AUTH_PROVIDER=supabase \
   EXPO_PUBLIC_STORY_REPOSITORY=supabase \

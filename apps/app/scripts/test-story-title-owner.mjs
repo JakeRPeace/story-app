@@ -284,6 +284,7 @@ export const storyMediaPath = () => '';
       };
       if (request === '@/lib/safe-area-content') return { addSafeAreaInset: value => value };
       if (request === '@/components/auth/preview-account-access') return { PreviewAccountAccess: 'PreviewAccountAccess' };
+      if (request === '@/components/dev/optional-dev-login') return { DevLoginPanel: null };
       if (request === '@/components/garden/garden-artwork') return { GardenArtwork: 'GardenArtwork' };
       if (request === '@/components/parent-setup/profile-setup-card') return { ProfileSetupCard: 'ProfileSetupCard' };
       if (request === '@/components/parent-setup/family-avatar-choice') return { FamilyAvatarMark: 'FamilyAvatarMark' };

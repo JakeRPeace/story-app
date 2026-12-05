@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
@@ -11,6 +11,7 @@ import { isReaderListLoading, isReadersFeatureEnabled } from '@/components/reade
 import type { ReadersAccess } from '@/components/readers/readers-ui';
 import { storyRepository } from '@/data';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
+import { useAsyncLoad } from '@/hooks/use-async-load';
 
 export default function ReadersRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -20,19 +21,20 @@ export default function ReadersRoute() {
   const viewer = resolveStoryViewer(session, bookshelfId);
   const access: ReadersAccess = status === 'loading' ? 'loading' : viewer?.role === 'parent' ? 'parent' : 'restricted';
   const available = readersEnabled && provider === 'supabase' && readerInvitationRepository.available;
-  const [readerList, setReaderList] = useState<{ bookshelfId: string; rows: ReaderInvitation[] }>();
-  const currentShelf = useRef(bookshelfId);
-  const requestVersion = useRef(0);
-  useEffect(() => {
-    currentShelf.current = bookshelfId;
-    return () => { requestVersion.current += 1; };
-  }, [bookshelfId]);
-  const readers = readerList?.bookshelfId === bookshelfId ? readerList.rows : [];
-  const [loading, setLoading] = useState(access === 'parent' && available);
-  const [error, setError] = useState<string>();
-  const [failedBookshelfId, setFailedBookshelfId] = useState<string>();
-  const listLoadFailed = Boolean(bookshelfId) && failedBookshelfId === bookshelfId;
-  const listLoading = isReaderListLoading(loading, access, available, bookshelfId, readerList?.bookshelfId, listLoadFailed);
+  const readersLoad = useAsyncLoad<ReaderInvitation[]>({
+    enabled: access === 'parent' && available,
+    key: bookshelfId,
+    load: () => readerInvitationRepository.listForBookshelf(bookshelfId),
+    errorMessage: 'Check your connection, then try again. No access was changed.',
+  });
+  const readers = readersLoad.data ?? [];
+  const [actionBusy, setActionBusy] = useState(false);
+  const [actionErrorState, setActionErrorState] = useState<{ bookshelfId: string; message: string }>();
+  const actionError = actionErrorState?.bookshelfId === bookshelfId ? actionErrorState.message : undefined;
+  const listLoadFailed = Boolean(bookshelfId) && !actionError && readersLoad.failed;
+  const loading = actionBusy || readersLoad.loading;
+  const listLoading = isReaderListLoading(loading, access, available, bookshelfId, readersLoad.loadedKey, listLoadFailed);
+  const error = actionError ?? readersLoad.error;
   const [successMessage, setSuccessMessage] = useState<string>();
 
   const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string }>();
@@ -54,49 +56,23 @@ export default function ReadersRoute() {
     return () => clearTimeout(timer);
   }, [successMessage]);
 
-  const loadReaders = useCallback(async () => {
-    if (access !== 'parent' || !available) {
-      setLoading(false);
-      return;
-    }
-    const version = ++requestVersion.current;
-    setLoading(true);
-    setError(undefined);
-    setFailedBookshelfId(undefined);
-    try {
-      const rows = await readerInvitationRepository.listForBookshelf(bookshelfId);
-      if (currentShelf.current !== bookshelfId || version !== requestVersion.current) return;
-      setReaderList({ bookshelfId, rows });
-      setError(undefined);
-      setFailedBookshelfId(undefined);
-    } catch {
-      if (currentShelf.current !== bookshelfId || version !== requestVersion.current) return;
-      setError('Check your connection, then try again. No access was changed.');
-      setFailedBookshelfId(bookshelfId);
-    } finally {
-      if (currentShelf.current === bookshelfId && version === requestVersion.current) setLoading(false);
-    }
-  }, [access, available, bookshelfId]);
-
-  // `loadReaders` updates state after its awaited repository request completes.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void loadReaders(); }, [loadReaders]);
-
   async function runAction(action: () => Promise<void>, success?: string) {
-    setLoading(true);
-    setError(undefined);
-    setFailedBookshelfId(undefined);
+    setActionBusy(true);
+    setActionErrorState(undefined);
     setSuccessMessage(undefined);
     try {
       await action();
       if (success) setSuccessMessage(success);
-      await loadReaders();
-    } catch (actionError) {
-      setError(actionError instanceof Error
-        ? actionError.message
-        : 'We couldn’t update Reader access. No access was changed. Try again.');
-      setFailedBookshelfId(undefined);
-      setLoading(false);
+      await readersLoad.reload();
+    } catch (cause) {
+      setActionErrorState({
+        bookshelfId,
+        message: cause instanceof Error
+          ? cause.message
+          : 'We couldn’t update Reader access. No access was changed. Try again.',
+      });
+    } finally {
+      setActionBusy(false);
     }
   }
 
@@ -132,11 +108,11 @@ export default function ReadersRoute() {
         successMessage={successMessage}
         onBack={goBackToBookshelf}
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
-        onRetry={() => { setLoading(true); setError(undefined); setFailedBookshelfId(undefined); void loadReaders(); }}
+        onRetry={() => { setActionErrorState(undefined); void readersLoad.reload(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
         onResend={(invitation) => void runAction(() => readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}
         onInviteAgain={(invitation) => {
-          if (!available || access !== 'parent' || loading || readerList?.bookshelfId !== bookshelfId || !readerList.rows.includes(invitation)) return;
+          if (!available || access !== 'parent' || loading || readersLoad.loadedKey !== bookshelfId || !readers.includes(invitation)) return;
           setInvitePrefill({ bookshelfId, email: invitation.email, displayName: invitation.displayName });
           router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } });
         }}
