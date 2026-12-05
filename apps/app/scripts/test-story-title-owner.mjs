@@ -1,72 +1,29 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import Module from 'node:module';
-import ts from 'typescript';
+import { createTsTestLoader, loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'story-title-owner-'));
-try {
-  const helperSource = await readFile(new URL('../src/data/story-title-permissions.ts', import.meta.url), 'utf8');
-  const { outputText: helper } = ts.transpileModule(helperSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  });
-  await writeFile(join(directory, 'story-title-permissions.mjs'), helper);
-  const storySummarySource = await readFile(new URL('../src/data/story-summary.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'story-summary.mjs'), ts.transpileModule(storySummarySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText);
+const { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf } =
+  loadTsModule('@/data/story-title-permissions');
+const { displayStoryTitle } = loadTsModule('@/data/story-summary');
 
-  const repositorySource = await readFile(new URL('../src/data/supabase-story-repository.ts', import.meta.url), 'utf8');
-  const { outputText: repository } = ts.transpileModule(repositorySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  });
-  await writeFile(join(directory, 'supabase-story-repository.mjs'), repository
-    .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
-    .replaceAll("'@/data/story-repository'", "'./story-repository.mjs'")
-    .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
-    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
-    .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
-    .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
-    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
-    .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
-    .replaceAll("'./story-media'", "'./story-media.mjs'")
-    .replaceAll("'./mux-upload'", "'./mux-upload.mjs'"));
-  await writeFile(join(directory, 'story-repository.mjs'), `export { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf } from './story-title-permissions.mjs';`);
-  await writeFile(join(directory, 'family-setup.mjs'), `export const isFamilyAvatarKey = value => ['flower', 'leaf', 'bird', 'book'].includes(value);`);
-  await writeFile(join(directory, 'story-summary.mjs'), `
-export const READER_FALLBACK_NAME = 'someone special';
-export const UNTITLED_STORY_TITLE = 'Untitled Story';
-export function displayStoryTitle(title, fallback) { return title?.trim() || fallback?.trim() || UNTITLED_STORY_TITLE; }
-`);
-  await writeFile(join(directory, 'supabase-client.mjs'), `
-export const state = { calls: 0, client: undefined };
-export async function getSupabaseClient() { state.calls++; return state.client; }
-`);
-  await writeFile(join(directory, 'supabase-story-mappers.mjs'), `
-export const mapBookshelfRecord = value => value;
-export const mapStoryLinkRecord = value => value;
-export const mapStoryRecord = value => value;
-`);
-  await writeFile(join(directory, 'local-manifest-core.mjs'), `
-export const sanitizeStoryTitle = value => value?.trim() || undefined;
-`);
-  await writeFile(join(directory, 'hosted-preview.mjs'), `export const assertHostedSampleModule = () => {}; export const assertHostedMediaSource = () => {};`);
-  await writeFile(join(directory, 'story-media.mjs'), `
-export const STORY_MEDIA_BUCKET = 'story-media';
-export const STORY_MEDIA_MAX_BYTES = 1;
-export const STORY_MEDIA_MAX_SEGMENTS = 1;
-export const MUX_PUBLICATION_TIMEOUT_SAMPLE_MS = 180000;
-export const MUX_PUBLICATION_TIMEOUT_CAMERA_MS = 1200000;
-export const STORY_MEDIA_URL_TTL_SECONDS = 1;
-export const storyMediaPath = () => '';
-`);
-  await writeFile(join(directory, 'mux-upload.mjs'), 'export const muxUploader = { async createUpload() { throw new Error("unexpected Mux request"); } };');
+const state = { calls: 0, client: undefined };
+const { supabaseStoryRepository } = loadTsModule('@/data/supabase-story-repository', {
+  stubs: {
+    '@/data/supabase-client': {
+      async getSupabaseClient() { state.calls++; return state.client; },
+    },
+    '@/data/supabase-story-mappers': {
+      mapBookshelfRecord: value => value,
+      mapStoryLinkRecord: value => value,
+      mapStoryRecord: value => value,
+    },
+    '@/data/hosted-preview': { assertHostedSampleModule() {}, assertHostedMediaSource() {} },
+    '@/data/mux-upload': {
+      muxUploader: { async createUpload() { throw new Error('unexpected Mux request'); } },
+    },
+  },
+});
 
-  const { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf } = await import(pathToFileURL(join(directory, 'story-title-permissions.mjs')));
-  const { displayStoryTitle } = await import(pathToFileURL(join(directory, 'story-summary.mjs')));
-  const story = { id: 'synthetic-story', readerId: 'owning-reader' };
+const story = { id: 'synthetic-story', readerId: 'owning-reader' };
   const owner = { id: 'owning-reader', role: 'reader' };
   assert.equal(canEditStoryDetails(story, { ...owner, role: 'parent' }), true, 'a Parent who recorded the Story retains creator edits');
   assert.equal(canEditStoryDetails(story, owner), true, 'the Reader who recorded the Story can edit its details');
@@ -88,8 +45,6 @@ export const storyMediaPath = () => '';
   assert.equal(canUnlinkStoryFromBookshelf(story, { id: 'parent', role: 'parent' }, false), false,
     'local mode does not offer a remote Bookshelf unlink');
 
-  const { state } = await import(pathToFileURL(join(directory, 'supabase-client.mjs')));
-  const { supabaseStoryRepository } = await import(pathToFileURL(join(directory, 'supabase-story-repository.mjs')));
   await assert.rejects(
     supabaseStoryRepository.updateStoryTitle(story, 'Unauthorized title', { id: 'other-reader', role: 'reader' }),
     /Only the Reader who recorded this Story can change its title\./,
@@ -102,13 +57,6 @@ export const storyMediaPath = () => '';
 
   // Render the real Story and Library screens through delete, hide, restore, and show.
   {
-    const storySource = await readFile(new URL('../src/app/story/[id].tsx', import.meta.url), 'utf8');
-    const librarySource = await readFile(new URL('../src/components/bookshelf/library-screen.tsx', import.meta.url), 'utf8');
-    const storyPath = new URL('../src/app/story/[id].tsx', import.meta.url).pathname;
-    const libraryPath = new URL('../src/components/bookshelf/library-screen.tsx', import.meta.url).pathname;
-    const originalLoad = Module._load;
-    const oldDev = globalThis.__DEV__;
-    globalThis.__DEV__ = false;
     let activeViewer;
     let activeMode;
     let activeRepository;
@@ -139,17 +87,6 @@ export const storyMediaPath = () => '';
       useMemo(factory) { return factory(); },
       useCallback(callback) { return callback; },
     };
-    const jsx = {
-      jsx: (type, props, key) => ({ type, props, key }),
-      jsxs: (type, props, key) => ({ type, props, key }),
-      Fragment: 'Fragment',
-    };
-    const native = {
-      ScrollView: 'ScrollView', StyleSheet: { create: value => value }, TextInput: 'TextInput', View: 'View',
-      Pressable: 'Pressable',
-    };
-    const themeNumber = new Proxy({}, { get: () => 8 });
-    const themeColor = new Proxy({}, { get: () => '#f8f4e9' });
     const PlayerButton = ({ label, accessibilityLabel, ...props }) => ({ type: 'Pressable', props: {
       ...props, accessibilityRole: 'button', accessibilityLabel: accessibilityLabel ?? label, children: label,
     } });
@@ -228,78 +165,55 @@ export const storyMediaPath = () => '';
       };
       return repository;
     };
-    const originalLoadHandler = Module._load;
-    Module._load = function (request, parentModule, isMain) {
-      if (request === 'react') return react;
-      if (request === 'react/jsx-runtime') return jsx;
-      if (request === 'react-native') return native;
-      if (request === 'react-native-safe-area-context') return { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) };
-      if (request === 'expo-router') return {
-        Link: 'Link', router: { replace: value => routes.push(value) },
-        useLocalSearchParams: () => ({ id: summary.id, bookshelfId: shelf.id }),
-        // Keep focus callbacks separate from useEffect (e.g. repository-ref sync) so harness loads stay targeted.
-        useFocusEffect: callback => focusEffects.push(callback),
-      };
-      if (request === '@react-native-async-storage/async-storage') return {};
-      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
-      if (request === '@/components/bookshelf/story-card') return { ReaderAvatar: 'ReaderAvatar' };
-      if (request === '@/components/bookshelf/story-date') return { StoryDate: 'StoryDate' };
-      if (request === '@/components/player/player-buttons') return { PlayerButton, PlayerLinkButton };
-      if (request === '@/components/player/story-player') return { StoryPlayer: 'StoryPlayer' };
-      if (request === '@/components/story-note') return { StoryNote: 'StoryNote' };
-      if (request === '@/components/confirm') return { confirmStoryRemoval: async (...args) => {
-        removalConfirmations.push(args);
-        return true;
-      } };
-      if (request === '@/components/themed-text') return { ThemedText: 'ThemedText' };
-      if (request === '@/components/themed-view') return { ThemedView: 'ThemedView' };
-      if (request === '@/constants/theme') return {
-        FontFamily: themeNumber, Palette: themeColor, MaxContentWidth: 700, BookshelfMaxWidth: 700,
-        Radii: themeNumber, Shadows: {}, SpacingScale: themeNumber,
-      };
-      if (request === '@/auth/auth-provider') return { useAuth: () => ({
-        session: { identity: activeViewer }, provider: activeMode === 'hosted' ? 'supabase' : 'local', status: 'signed-in',
-        authLoadError: activeAuthLoadError, refresh: async () => { authRefreshCalls++; },
-      }) };
-      if (request === '@/auth/story-viewer') return { resolveStoryViewer: session => session?.identity ?? null };
-      if (request === '@/data') return {
-        STORY_NOTE_MAX_LENGTH: 280, STORY_TITLE_MAX_LENGTH: 60,
-        useAppStories: () => ({ repository: activeRepository, hydrated: activeHydrated, loadError: activeLoadError,
-          retryLoad: async () => {}, hosted: activeMode === 'hosted' }),
-      };
-      if (request === '@/data/story-repository') return {
-        canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf,
-        displayStoryTitle,
-        fixtureStoryRepository: { listStoryIds: () => [] },
-      };
-      if (request === '@/lib/safe-area-content') return { addSafeAreaInset: value => value };
-      if (request === '@/components/auth/preview-account-access') return { PreviewAccountAccess: 'PreviewAccountAccess' };
-      if (request === '@/components/garden/garden-artwork') return { GardenArtwork: 'GardenArtwork' };
-      if (request === '@/components/parent-setup/profile-setup-card') return { ProfileSetupCard: 'ProfileSetupCard' };
-      if (request === '@/components/parent-setup/family-avatar-choice') return { FamilyAvatarMark: 'FamilyAvatarMark' };
-      return originalLoadHandler.call(this, request, parentModule, isMain);
-    };
-    try {
-      const storyModule = new Module(storyPath);
-      storyModule.filename = storyPath;
-      storyModule.paths = Module._nodeModulePaths(directory);
-      storyModule._compile(ts.transpileModule(storySource, {
-        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-      }).outputText, storyPath);
-      const libraryModule = new Module(libraryPath);
-      libraryModule.filename = libraryPath;
-      libraryModule.paths = Module._nodeModulePaths(directory);
-      libraryModule._compile(ts.transpileModule(librarySource, {
-        compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-      }).outputText, libraryPath);
+    const screenLoader = createTsTestLoader({
+      stubs: {
+        react,
+        'expo-router': {
+          Link: 'Link', router: { replace: value => routes.push(value) },
+          useLocalSearchParams: () => ({ id: summary.id, bookshelfId: shelf.id }),
+          // Keep focus callbacks separate from useEffect (e.g. repository-ref sync) so harness loads stay targeted.
+          useFocusEffect: callback => focusEffects.push(callback),
+        },
+        '@/components/bookshelf/story-card': { ReaderAvatar: 'ReaderAvatar' },
+        '@/components/bookshelf/story-date': { StoryDate: 'StoryDate' },
+        '@/components/player/player-buttons': { PlayerButton, PlayerLinkButton },
+        '@/components/player/story-player': { StoryPlayer: 'StoryPlayer' },
+        '@/components/story-note': { StoryNote: 'StoryNote' },
+        '@/components/confirm': { confirmStoryRemoval: async (...args) => {
+          removalConfirmations.push(args);
+          return true;
+        } },
+        '@/auth/auth-provider': { useAuth: () => ({
+          session: { identity: activeViewer }, provider: activeMode === 'hosted' ? 'supabase' : 'local', status: 'signed-in',
+          authLoadError: activeAuthLoadError, refresh: async () => { authRefreshCalls++; },
+        }) },
+        '@/auth/story-viewer': { resolveStoryViewer: session => session?.identity ?? null },
+        '@/data': {
+          STORY_NOTE_MAX_LENGTH: 280, STORY_TITLE_MAX_LENGTH: 60,
+          useAppStories: () => ({ repository: activeRepository, hydrated: activeHydrated, loadError: activeLoadError,
+            retryLoad: async () => {}, hosted: activeMode === 'hosted' }),
+        },
+        '@/data/story-repository': {
+          canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf,
+          displayStoryTitle,
+          fixtureStoryRepository: { listStoryIds: () => [] },
+        },
+        '@/components/auth/preview-account-access': { PreviewAccountAccess: 'PreviewAccountAccess' },
+        '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
+        '@/components/parent-setup/profile-setup-card': { ProfileSetupCard: 'ProfileSetupCard' },
+        '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'FamilyAvatarMark' },
+      },
+    });
+    const storyModule = screenLoader.load('@/app/story/[id]');
+    const libraryModule = screenLoader.load('@/components/bookshelf/library-screen');
 
-      let storySlots = [];
-      let librarySlots = [];
-      const renderStory = () => { activeSlots = storySlots; slotIndex = 0; return resolve(storyModule.exports.default()); };
-      const renderLibrary = () => {
-        activeSlots = librarySlots; slotIndex = 0; refIndex = 0; activeRefs = []; effects = []; focusEffects = [];
-        return resolve(libraryModule.exports.LibraryScreen());
-      };
+    let storySlots = [];
+    let librarySlots = [];
+    const renderStory = () => { activeSlots = storySlots; slotIndex = 0; return resolve(storyModule.default()); };
+    const renderLibrary = () => {
+      activeSlots = librarySlots; slotIndex = 0; refIndex = 0; activeRefs = []; effects = []; focusEffects = [];
+      return resolve(libraryModule.LibraryScreen());
+    };
       const runLibraryFocus = () => {
         assert.equal(focusEffects.length, 1, 'Library registers one useFocusEffect for Recently Deleted');
         focusEffects[0]();
@@ -535,13 +449,6 @@ export const storyMediaPath = () => '';
         for (const id of collisionIds) assert.ok(findPressable(nodes, id), `${mode}: collision testID has a stable hash suffix`);
         assert.equal(new Set(collisionIds).size, 2);
       }
-    } finally {
-      Module._load = originalLoad;
-      if (oldDev === undefined) delete globalThis.__DEV__; else globalThis.__DEV__ = oldDev;
-    }
   }
-} finally {
-  await rm(directory, { recursive: true, force: true });
-}
 
 console.log('Story title owner checks passed.');

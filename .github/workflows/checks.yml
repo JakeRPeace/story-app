@@ -55,6 +55,9 @@ jobs:
       - name: Lint
         run: npx expo lint --max-warnings 0
 
+      - name: Shared TypeScript test harness ratchet
+        run: pnpm run check:test-harness
+
       - name: Storage, recovery, permissions, and function tests
         run: pnpm run test:sweep
 

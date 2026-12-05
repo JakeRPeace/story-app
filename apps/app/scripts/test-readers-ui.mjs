@@ -1,27 +1,15 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import Module from 'node:module';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { readFile } from 'node:fs/promises';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'readers-ui-'));
-try {
-  const source = await readFile(new URL('../src/components/readers/readers-helpers.ts', import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  });
-  const modulePath = join(directory, 'readers-helpers.mjs');
-  await writeFile(modulePath, outputText);
-  const {
-    getInitialSelectedBookshelfIds,
-    invitationFlowMode,
-    isReaderActionErrorForCard,
-    isReadersFeatureEnabled,
-    isReaderListLoading,
-    shouldShowReaderEmptyState,
-  } = await import(pathToFileURL(modulePath));
+const {
+  getInitialSelectedBookshelfIds,
+  invitationFlowMode,
+  isReaderActionErrorForCard,
+  isReadersFeatureEnabled,
+  isReaderListLoading,
+  shouldShowReaderEmptyState,
+} = loadTsModule('@/components/readers/readers-helpers');
 
   assert.equal(isReadersFeatureEnabled(undefined), false, 'unset Readers flag is off');
   assert.equal(isReadersFeatureEnabled('off'), false, 'off Readers flag is off');
@@ -51,10 +39,7 @@ try {
   assert.deepEqual(getInitialSelectedBookshelfIds('not-owned', ['owned-shelf']), [], 'drops an initial Bookshelf the Parent does not own');
   assert.deepEqual(getInitialSelectedBookshelfIds('', ['owned-shelf']), [], 'does not select when no initial Bookshelf is provided');
 
-  const prefillSource = await readFile(new URL('../src/data/invite-prefill.ts', import.meta.url), 'utf8');
-  const prefillPath = join(directory, 'prefill.mjs');
-  await writeFile(prefillPath, ts.transpileModule(prefillSource, { compilerOptions: { module: ts.ModuleKind.ESNext } }).outputText);
-  const { setInvitePrefill, peekInvitePrefill, consumeInvitePrefill, clearInvitePrefills } = await import(pathToFileURL(prefillPath));
+  const { setInvitePrefill, peekInvitePrefill, consumeInvitePrefill, clearInvitePrefills } = loadTsModule('@/data/invite-prefill');
   const entry = { bookshelfId: 'shelf-a', email: 'reader@example.com', displayName: 'Reader A' };
   setInvitePrefill(entry, 1000);
   assert.equal(peekInvitePrefill('shelf-b', 1001), undefined);
@@ -89,14 +74,9 @@ try {
 
   // Execute the exported TSX screen with small host/component stubs, then inspect and
   // interact with the rendered element tree without adding a renderer dependency.
-  const screenPath = new URL('../src/components/readers/readers-screen.tsx', import.meta.url);
-  const screenJs = ts.transpileModule(screen, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
   let slots = [];
   let cursor = 0;
   const reactStub = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; } };
-  const jsxRuntime = { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) };
-  const runtimeRequire = Module.createRequire(import.meta.url);
-  const native = { View: 'View', StyleSheet: { create: (value) => value }, Pressable: 'Pressable', ScrollView: 'ScrollView' };
   const text = ({ children, ...props }) => ({ type: 'Text', props: { ...props, children } });
   const ui = {
     ReaderAccessMessage: ({ children }) => children,
@@ -104,32 +84,21 @@ try {
     ReaderPageHeading: () => null, ReaderSectionHeading: ({ children }) => text({ children }), ReadersPage: ({ children }) => ({ type: 'View', props: { children } }),
     readersUiStyles: { section: {}, actionRow: {} },
   };
-  const realLoad = Module._load;
-  Module._load = function (request, parent, isMain) {
-    if (request === 'react') return reactStub;
-    if (request === 'react/jsx-runtime') return jsxRuntime;
-    if (request === 'react-native') return native;
-    if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
-    if (request === '@/components/themed-text') return { ThemedText: text };
-    if (request === '@/data/reader-invitation-repository') return {};
-    if (request === '@/constants/theme') return { Palette: {}, FontFamily: {}, Radii: {}, Shadows: {}, SpacingScale: {} };
-    if (request === './readers-helpers') return { isReaderActionErrorForCard: () => false, shouldShowReaderEmptyState: () => false };
-    if (request === './readers-ui') return ui;
-    return realLoad.call(this, request, parent, isMain);
-  };
   let rendered;
-  try {
-    const uiSource = await readFile(new URL('../src/components/readers/readers-ui.tsx', import.meta.url), 'utf8');
-    const uiCompiled = new Module('readers-ui-test');
-    uiCompiled.filename = screenPath.pathname;
-    uiCompiled.paths = Module._nodeModulePaths(new URL('../', import.meta.url).pathname);
-    uiCompiled._compile(ts.transpileModule(uiSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, uiCompiled.filename);
-    ui.ReaderActionButton = uiCompiled.exports.ReaderActionButton;
-    const compiled = new Module(screenPath.pathname);
-    compiled.filename = screenPath.pathname;
-    compiled.paths = Module._nodeModulePaths(new URL('../', import.meta.url).pathname);
-    compiled._compile(screenJs, screenPath.pathname);
-    const ReadersScreen = compiled.exports.ReadersScreen;
+  {
+    const { ReaderActionButton } = loadTsModule('@/components/readers/readers-ui', {
+      stubs: { react: reactStub, '@/components/themed-text': { ThemedText: text } },
+    });
+    ui.ReaderActionButton = ReaderActionButton;
+    const { ReadersScreen } = loadTsModule('@/components/readers/readers-screen', {
+      stubs: {
+        react: reactStub,
+        '@/components/themed-text': { ThemedText: text },
+        '@/data/reader-invitation-repository': {},
+        '@/components/readers/readers-helpers': { isReaderActionErrorForCard: () => false, shouldShowReaderEmptyState: () => false },
+        '@/components/readers/readers-ui': ui,
+      },
+    });
     const row = (id, status) => ({ id, status, email: `${id}@example.com`, displayName: id, storyCount: 0 });
     const data = [row('reader:r4', 'active'), row('reader-b', 'active'), row('inv-p1', 'pending'), row('invite-b', 'pending'), row('invite-old', 'expired'), row('invite-declined', 'declined'), row('invite-removed', 'removed'), row('reader:a', 'active'), row('reader?a', 'active')];
     const calls = [];
@@ -168,7 +137,7 @@ try {
     assert.ok(ids.includes('readers-row-pending-resend-inv-p1'));
     props.readers = [...data].reverse(); render();
     assert.deepEqual(all().map((n) => n.props?.testID).filter((id) => id && /^readers-row-active-action-reader-a-/.test(id)).sort(), ids.filter((id) => /^readers-row-active-action-reader-a-/.test(id)).sort());
-  } finally { Module._load = realLoad; }
+  }
   for (const id of ['reader-name', 'reader-email', 'send-reader-invitation', 'invite-back']) assert.ok(inviteScreen.includes(`testID="${id}"`), `Invite control has ${id}`);
   assert.match(route, /storyRepository\.getBookshelf\(bookshelfId, \{ id: viewerId, role: viewerRole \}\)\)[\s\S]*?if \(!cancelled\) setChildContext\(\{ bookshelfId, viewerId, name: shelf\?\.childName \}\)/);
   assert.match(route, /return \(\) => \{ cancelled = true; \}/);
@@ -188,32 +157,28 @@ try {
   }
   // Mount the Readers route with both feature flag states and count data calls.
   {
-    const previousLoad = Module._load;
     const previousFlag = process.env.EXPO_PUBLIC_READERS;
     let effectQueue = [], shelfCalls = 0, listCalls = 0, failNextListCall = false;
     const routeReact = { ...reactStub, useRef: (value) => ({ current: value }), useCallback: (fn) => fn, useEffect: (fn) => effectQueue.push(fn) };
-    Module._load = function (request, parent, isMain) {
-      if (request === 'react') return routeReact;
-      if (request === 'react/jsx-runtime') return jsxRuntime;
-      if (request === 'expo-router') return { Stack: { Screen: 'Screen' }, router: {}, useLocalSearchParams: () => ({ id: 'shelf-a' }) };
-      if (request === '@/auth/auth-provider') return { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: {} }) };
-      if (request === '@/auth/story-viewer') return { resolveStoryViewer: () => ({ id: 'parent-a', role: 'parent' }) };
-      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
-      if (request === '@/components/readers/readers-helpers') return { isReadersFeatureEnabled, isReaderListLoading };
-      if (request === '@/components/readers/readers-screen') return { ReadersScreen: 'ReadersScreen' };
-      if (request === '@/components/readers/readers-ui') return { ReadersUnavailableScreen: 'ReadersUnavailableScreen' };
-      if (request === '@/data/invite-prefill') return { setInvitePrefill() {} };
-      if (request === '@/data') return { storyRepository: { getBookshelf() { shelfCalls++; return Promise.resolve({}); } } };
-      if (request === '@/data/reader-invitation-repository') return { readerInvitationRepository: { available: true, async listForBookshelf() {
-        listCalls++;
-        if (failNextListCall) { failNextListCall = false; throw new Error('synthetic list failure'); }
-        return [{ id: 'reader-a', email: 'reader@example.com', status: 'active' }];
-      } } };
-      return previousLoad.call(this, request, parent, isMain);
-    };
     try {
-      const routeModule = new Module('readers-route-test');
-      routeModule._compile(ts.transpileModule(route, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, 'readers-route-test');
+      const routeModule = loadTsModule('@/app/bookshelf/[id]/readers', {
+        stubs: {
+          react: routeReact,
+          'expo-router': { Stack: { Screen: 'Screen' }, router: {}, useLocalSearchParams: () => ({ id: 'shelf-a' }) },
+          '@/auth/auth-provider': { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: {} }) },
+          '@/auth/story-viewer': { resolveStoryViewer: () => ({ id: 'parent-a', role: 'parent' }) },
+          '@/components/readers/readers-helpers': { isReadersFeatureEnabled, isReaderListLoading },
+          '@/components/readers/readers-screen': { ReadersScreen: 'ReadersScreen' },
+          '@/components/readers/readers-ui': { ReadersUnavailableScreen: 'ReadersUnavailableScreen' },
+          '@/data/invite-prefill': { setInvitePrefill() {} },
+          '@/data': { storyRepository: { getBookshelf() { shelfCalls++; return Promise.resolve({}); } } },
+          '@/data/reader-invitation-repository': { readerInvitationRepository: { available: true, async listForBookshelf() {
+            listCalls++;
+            if (failNextListCall) { failNextListCall = false; throw new Error('synthetic list failure'); }
+            return [{ id: 'reader-a', email: 'reader@example.com', status: 'active' }];
+          } } },
+        },
+      });
       const findNode = (node, type) => {
         if (Array.isArray(node)) { for (const child of node) { const found = findNode(child, type); if (found) return found; } return undefined; }
         if (!node || typeof node !== 'object') return undefined;
@@ -224,14 +189,14 @@ try {
         process.env.EXPO_PUBLIC_READERS = flag;
         slots = []; cursor = 0; effectQueue = [];
         failNextListCall = flag === 'on';
-        routeModule.exports.default();
+        routeModule.default();
         effectQueue.forEach((effect) => effect());
         await new Promise((resolve) => setImmediate(resolve));
         assert.equal(shelfCalls, flag === 'on' ? 1 : 0);
         assert.equal(listCalls, flag === 'on' ? 1 : 0);
         if (flag === 'on') {
           cursor = 0; effectQueue = [];
-          const failedScreen = findNode(routeModule.exports.default(), 'ReadersScreen');
+          const failedScreen = findNode(routeModule.default(), 'ReadersScreen');
           assert.equal(failedScreen.props.loading, false, 'failed current Bookshelf load no longer appears to be pending');
           assert.equal(failedScreen.props.canRetryListLoad, true, 'failed current Bookshelf load enables retry');
           assert.equal(failedScreen.props.error, 'Check your connection, then try again. No access was changed.');
@@ -239,7 +204,7 @@ try {
           failedScreen.props.onRetry();
           await new Promise((resolve) => setImmediate(resolve));
           cursor = 0; effectQueue = [];
-          const retriedScreen = findNode(routeModule.exports.default(), 'ReadersScreen');
+          const retriedScreen = findNode(routeModule.default(), 'ReadersScreen');
           assert.equal(listCalls, 2, 'retry makes exactly one additional Bookshelf list request');
           assert.equal(retriedScreen.props.loading, false);
           assert.equal(retriedScreen.props.canRetryListLoad, false);
@@ -248,41 +213,27 @@ try {
       }
     } finally {
       if (previousFlag === undefined) delete process.env.EXPO_PUBLIC_READERS; else process.env.EXPO_PUBLIC_READERS = previousFlag;
-      Module._load = previousLoad;
     }
   }
 
   // Exercise the rendered account control after a rejected sign-out.
   {
     slots = []; cursor = 0;
-    const accountSource = await readFile(new URL('../src/components/auth/preview-account-access.tsx', import.meta.url), 'utf8');
-    const previousLoad = Module._load;
     let attempts = 0;
-    Module._load = function (request, parent, isMain) {
-      if (request === 'react') return reactStub;
-      if (request === 'react/jsx-runtime') return jsxRuntime;
-      if (request === 'react-native') return native;
-      if (request === '@/auth/auth-provider') return { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: { identity: {} }, signOut: async () => { attempts++; throw new Error(); } }) };
-      if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
-      if (request === '@/components/player/player-buttons') return { PlayerButton: 'Button' };
-      if (request === '@/components/themed-text') return { ThemedText: 'Text' };
-      if (request === '@/components/parent-setup/family-avatar-choice') return { FamilyAvatarMark: 'Avatar' };
-      if (request === '@/constants/theme') return { FontFamily: {}, Palette: {}, Radii: {}, SpacingScale: {} };
-      return previousLoad.call(this, request, parent, isMain);
-    };
-    try {
-      const accountModule = new Module('account-test');
-      accountModule._compile(ts.transpileModule(accountSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, 'account-test');
-      const walkAccount = (node, nodes = []) => { if (Array.isArray(node)) node.forEach((n) => walkAccount(n, nodes)); else if (node && typeof node === 'object') { nodes.push(node); walkAccount(node.props?.children, nodes); } return nodes; };
-      const renderAccount = () => { cursor = 0; return walkAccount(accountModule.exports.PreviewAccountAccess()); };
-      renderAccount().find((node) => node.props?.label === 'Sign out').props.onPress();
-      await new Promise((resolve) => setImmediate(resolve));
-      assert.equal(attempts, 1);
-      assert.ok(renderAccount().some((node) => node.props?.children === 'We couldn’t sign you out. Try again.'));
-    } finally { Module._load = previousLoad; }
+    const { PreviewAccountAccess } = loadTsModule('@/components/auth/preview-account-access', {
+      stubs: {
+        react: reactStub,
+        '@/auth/auth-provider': { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: { identity: {} }, signOut: async () => { attempts++; throw new Error(); } }) },
+        '@/components/player/player-buttons': { PlayerButton: 'Button' },
+        '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'Avatar' },
+      },
+    });
+    const walkAccount = (node, nodes = []) => { if (Array.isArray(node)) node.forEach((n) => walkAccount(n, nodes)); else if (node && typeof node === 'object') { nodes.push(node); walkAccount(node.props?.children, nodes); } return nodes; };
+    const renderAccount = () => { cursor = 0; return walkAccount(PreviewAccountAccess()); };
+    renderAccount().find((node) => node.props?.label === 'Sign out').props.onPress();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(attempts, 1);
+    assert.ok(renderAccount().some((node) => node.props?.children === 'We couldn’t sign you out. Try again.'));
   }
 
   console.log('Readers UI rendered assertions passed.');
-} finally {
-  await rm(directory, { recursive: true, force: true });
-}
