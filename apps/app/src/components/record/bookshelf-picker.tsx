@@ -46,7 +46,7 @@ export function BookshelfPicker({
           return (
             <TouchableOpacity
               key={bookshelf.id}
-              testID={`bookshelf-checkbox-${bookshelf.id}`}
+              testID={`bookshelf-checkbox-${bookshelf.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
               accessibilityRole="checkbox"
               accessibilityLabel={bookshelf.name}
               accessibilityHint={isReserved ? 'This Bookshelf stays selected for this Story.' : undefined}

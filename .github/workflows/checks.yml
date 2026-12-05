@@ -67,6 +67,9 @@ jobs:
       - name: Development login absent from release bundle
         run: pnpm run check:dev-login
 
+      - name: E2E row mapping matches tagged tests
+        run: pnpm run check:row-mapping
+
   e2e:
     name: Web UI tests (Playwright)
     runs-on: ubuntu-latest

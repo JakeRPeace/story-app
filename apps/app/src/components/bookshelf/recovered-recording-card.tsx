@@ -21,6 +21,7 @@ type Props = {
 
 export function RecoveredRecordingCard({ record, number, signedInReaderId, busy, discardBlocked, onAssignReader, onAdd, onDiscard }: Props) {
   const [choosingReader, setChoosingReader] = useState(false);
+  const safeRecordId = record.id.replace(/[^A-Za-z0-9_-]/g, '-');
   const unassigned = record.readerId === 'unknown-reader';
   const readerName = people.find((person) => person.id === record.readerId)?.displayName.trim() || READER_FALLBACK_NAME;
   const availableReaders = people.filter((person) => readerRelationships.some((relationship) =>
@@ -45,7 +46,7 @@ export function RecoveredRecordingCard({ record, number, signedInReaderId, busy,
                 <PlayerButton
                   key={reader.id}
                   label={reader.displayName}
-                  testID={`assign-reader-${record.id}-${reader.id}`}
+                  testID={`assign-reader-${safeRecordId}-${reader.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
                   disabled={busy}
                   onPress={() => onAssignReader(reader.id)}
                 />
@@ -54,11 +55,11 @@ export function RecoveredRecordingCard({ record, number, signedInReaderId, busy,
           )}
         </>
       ) : signedInReaderId === record.readerId ? (
-        <PlayerButton label="Review" testID={`recovered-keep-${record.id}`} disabled={busy} onPress={onAdd} />
+        <PlayerButton label="Review" testID={`recovered-keep-${safeRecordId}`} disabled={busy} onPress={onAdd} />
       ) : (
         <ThemedText>{`Waiting for ${readerName} to add this.`}</ThemedText>
       )}
-      <PlayerButton label="Discard" testID={`recovered-discard-${record.id}`} variant="destructive" disabled={busy || discardBlocked} onPress={onDiscard} />
+      <PlayerButton label="Discard" testID={`recovered-discard-${safeRecordId}`} variant="destructive" disabled={busy || discardBlocked} onPress={onDiscard} />
     </View>
   );
 }
