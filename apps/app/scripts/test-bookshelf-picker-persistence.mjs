@@ -1,16 +1,8 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
 import { Disk, boot, realParse } from './storage-test-harness.mjs';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const stateSource = await readFile(new URL('../src/components/record/bookshelf-picker-state.ts', import.meta.url), 'utf8');
-const stateOutput = ts.transpileModule(stateSource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText;
-const stateExports = {};
-new Script(`(function(exports) { ${stateOutput}\n})`)
-  .runInContext(createContext({}))(stateExports);
+const stateExports = loadTsModule('@/components/record/bookshelf-picker-state');
 
 const disk = new Disk('web', []);
 const readerId = 'reader-picker-test';
