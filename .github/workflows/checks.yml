@@ -55,6 +55,9 @@ jobs:
       - name: Lint
         run: npx expo lint --max-warnings 0
 
+      - name: Copy typography check
+        run: pnpm run check:copy-typography
+
       - name: Storage, recovery, permissions, and function tests
         run: pnpm run test:sweep
 
