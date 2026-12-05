@@ -116,6 +116,7 @@ try {
       if (request === '@/components/bookshelf/empty-bookshelf') return { EmptyBookshelf: 'EmptyBookshelf' };
       if (request === '@/components/bookshelf/recovered-recording-card') return { RecoveredRecordingCard: 'RecoveredRecordingCard' };
       if (request === '@/components/bookshelf/story-card') return { StoryCard: 'StoryCard' };
+      if (request === '@/components/dev/optional-dev-login') return { DevLoginPanel: null };
       if (request === '@/components/player/autoplay-intent') return { clearAutoplayRequest() {} };
       if (request === '@/components/themed-text') return { ThemedText: 'ThemedText' };
       if (request === '@/components/themed-view') return { ThemedView: 'ThemedView' };

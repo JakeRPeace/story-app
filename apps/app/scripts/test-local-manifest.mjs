@@ -2514,6 +2514,7 @@ export const BookshelfPicker = 'BookshelfPicker';
 export const isReadersFeatureEnabled = value => value === 'on';
 export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', StoryCard = 'StoryCard';
 export const storiesForChild = (childName) => childName ? \`Stories for \${childName}\` : 'Stories for this child';
+export const DevLoginPanel = null;
 export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder', DraftReview = 'DraftReview';
 export const StorySelection = props => ({ type: 'StorySelection', props });
 export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlaybackSource(...args);

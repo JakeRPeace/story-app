@@ -12,6 +12,7 @@ import type { ReadersAccess } from '@/components/readers/readers-ui';
 import { familyRepository } from '@/data';
 import { readerInvitationRepository } from '@/data/reader-invitation-repository';
 import type { BookshelfSummary } from '@/data/story-repository';
+import { useAsyncLoad } from '@/hooks/use-async-load';
 
 export default function InviteReaderRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -31,28 +32,16 @@ function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
     if (available) consumeInvitePrefill(bookshelfId);
     return () => { consumeInvitePrefill(bookshelfId); };
   }, [available, bookshelfId]);
-  const [bookshelves, setBookshelves] = useState<BookshelfSummary[]>([]);
-  const [loadingBookshelves, setLoadingBookshelves] = useState(true);
-  const [bookshelfError, setBookshelfError] = useState<string>();
-
-  const loadBookshelves = useCallback(async () => {
-    if (access !== 'parent' || !session || !available) {
-      setLoadingBookshelves(false);
-      return;
-    }
-    try {
-      const owned = await familyRepository.listOwnedBookshelves(session.identity.id);
-      setBookshelves(owned.filter((shelf) => shelf.ownerId === session.identity.id));
-    } catch {
-      setBookshelfError('We couldn’t load the Bookshelves you own. Check your connection and try again.');
-    } finally {
-      setLoadingBookshelves(false);
-    }
-  }, [access, available, session]);
-
-  // `loadBookshelves` updates state after its awaited repository request completes.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
-  useEffect(() => { void loadBookshelves(); }, [loadBookshelves]);
+  const ownerId = session?.identity.id ?? '';
+  const bookshelvesLoad = useAsyncLoad<BookshelfSummary[]>({
+    enabled: access === 'parent' && Boolean(ownerId) && available,
+    key: ownerId,
+    load: async () => {
+      const owned = await familyRepository.listOwnedBookshelves(ownerId);
+      return owned.filter((shelf) => shelf.ownerId === ownerId);
+    },
+    errorMessage: 'We couldn’t load the Bookshelves you own. Check your connection and try again.',
+  });
 
   const goBackToReaders = useCallback(() => {
     router.replace({ pathname: '/bookshelf/[id]/readers', params: { id: bookshelfId } });
@@ -78,14 +67,14 @@ function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
       <InviteReaderScreen
         access={access}
         available={available}
-        bookshelves={bookshelves}
+        bookshelves={bookshelvesLoad.data ?? []}
         initialBookshelfId={bookshelfId}
         initialEmail={prefill?.email}
         initialDisplayName={prefill?.displayName}
-        loadingBookshelves={loadingBookshelves}
-        bookshelfError={bookshelfError}
+        loadingBookshelves={bookshelvesLoad.loading}
+        bookshelfError={bookshelvesLoad.error}
         onBack={goBackToReaders}
-        onRetryBookshelves={() => { setLoadingBookshelves(true); setBookshelfError(undefined); void loadBookshelves(); }}
+        onRetryBookshelves={() => { void bookshelvesLoad.reload(); }}
         onSend={(input) => readerInvitationRepository.send(input)}
       />
     </>
