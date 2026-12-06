@@ -58,6 +58,9 @@ jobs:
       - name: Copy typography check
         run: pnpm run check:copy-typography
 
+      - name: Shared TypeScript test harness ratchet
+        run: pnpm run check:test-harness
+
       - name: Storage, recovery, permissions, and function tests
         run: pnpm run test:sweep
 

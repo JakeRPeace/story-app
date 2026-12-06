@@ -1,23 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { readFile } from 'node:fs/promises';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'recording-controls-'));
 const source = (path) => readFile(new URL(path, import.meta.url), 'utf8');
-const compile = async (input, output, replace = (text) => text) => {
-  const text = await source(input);
-  const { outputText } = ts.transpileModule(text, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  });
-  await writeFile(join(directory, output), replace(outputText));
-};
 
 try {
-  await compile('../src/components/record/recording-controls.ts', 'recording-controls.mjs');
-  const controls = await import(pathToFileURL(join(directory, 'recording-controls.mjs')));
+  const controls = loadTsModule('@/components/record/recording-controls');
   assert.deepEqual(controls.RECORDING_COUNTDOWN, [3, 2, 1]);
   assert.equal(controls.pauseRecordingMode(true), 'native');
   assert.equal(controls.pauseRecordingMode(false), 'segmented');
@@ -34,14 +22,12 @@ try {
     completedDurationMs: 5_000, segmentStartedAt: 0, now: 20_000, pausedAt: 0, pausedDurationMs: 0,
   }), 5_000, 'the clock stays still between saved segments');
 
-  await writeFile(join(directory, 'react-native.mjs'), `
-export const dialogs = [];
-export const Alert = { alert(...args) { dialogs.push(args); } };
-`);
-  await compile('../src/components/confirm.ts', 'confirm-native.mjs', (text) => text.replace("from 'react-native'", "from './react-native.mjs'"));
-  await compile('../src/components/confirm.web.ts', 'confirm-web.mjs');
-  const native = await import(pathToFileURL(join(directory, 'confirm-native.mjs')));
-  const { dialogs: nativeDialogs } = await import(pathToFileURL(join(directory, 'react-native.mjs')));
+  const nativeDialogs = [];
+  const native = loadTsModule('@/components/confirm', {
+    stubs: {
+      'react-native': { Alert: { alert(...args) { nativeDialogs.push(args); } } },
+    },
+  });
 
   let result = native.confirmFinishStory();
   let [title, , buttons] = nativeDialogs.at(-1);
@@ -71,7 +57,7 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
   const webPrompts = [];
   let webConsent = false;
   globalThis.window = { confirm: (prompt) => { webPrompts.push(prompt); return webConsent; } };
-  const web = await import(pathToFileURL(join(directory, 'confirm-web.mjs')));
+  const web = loadTsModule('@/components/confirm.web');
   assert.equal(await web.confirmFinishStory(), false);
   assert.equal(webPrompts.at(-1), 'Finish your Story?');
   webConsent = true;
@@ -107,5 +93,4 @@ export const Alert = { alert(...args) { dialogs.push(args); } };
   console.info('Countdown, pause clocks, camera controls and finish/leave/discard confirmations passed.');
 } finally {
   delete globalThis.window;
-  await rm(directory, { recursive: true, force: true });
 }

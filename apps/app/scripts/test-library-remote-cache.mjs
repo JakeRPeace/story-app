@@ -1,18 +1,12 @@
 import assert from 'node:assert/strict';
-import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const source = await readFile(new URL('../src/data/library-remote-cache.ts', import.meta.url), 'utf8');
-const { outputText } = ts.transpileModule(source, {
-  compilerOptions: { module: ts.ModuleKind.ESNext },
-});
 const {
   LIBRARY_REMOTE_TTL_MS,
   libraryRemoteAccessKey,
   libraryRemoteCacheKey,
   shouldRefetchLibraryRemote,
-} = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+} = loadTsModule('@/data/library-remote-cache');
 
 assert.equal(libraryRemoteAccessKey(undefined), '{}');
 assert.equal(libraryRemoteAccessKey(null), '{}');

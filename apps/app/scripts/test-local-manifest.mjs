@@ -1,125 +1,104 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { createTsTestLoader, loadTsModule } from './ts-test-loader.mjs';
 
 const withoutChecksums = records => records.map(({ mediaChecksums, ...record }) => record);
-const directory = await mkdtemp(join(tmpdir(), 'local-manifest-'));
 const testParentViewer = { id: 'person-parent', role: 'parent' };
 try {
-  for (const name of ['media-sha256', 'story-backup-exclusion', 'sweep-policy', 'draft-expiry-notice', 'story-summary', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
-    const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
-    const { outputText } = ts.transpileModule(source, {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-    });
-    await writeFile(join(directory, `${name}.mjs`), outputText
-      .replaceAll("'./media-sha256'", "'./media-sha256.mjs'")
-      .replaceAll("'./story-backup-exclusion'", "'./story-backup-exclusion.mjs'")
-      .replaceAll("'expo'", "'./expo.mjs'")
-      .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
-      .replaceAll("'./draft-expiry-notice'", "'./draft-expiry-notice.mjs'")
-      .replaceAll("'./story-summary'", "'./story-summary.mjs'")
-      .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
-      .replaceAll("'./local-store'", "'./local-store.mjs'")
-      .replaceAll("'@react-native-async-storage/async-storage'", "'./async-storage.mjs'")
-      .replaceAll("'@/fixtures/family'", "'./family.mjs'")
-      .replace(/'(react|@\/fixtures\/sample-media|\.\/story-repository)'/g, "'./fixtures.mjs'")
-      .replaceAll("'expo-file-system'", "'./filesystem.mjs'"));
-  }
-  const familySource = await readFile(new URL('../src/fixtures/family.ts', import.meta.url), 'utf8');
-  await writeFile(join(directory, 'family.mjs'), ts.transpileModule(familySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText + `
-// Storage fixtures also have explicit contextual authorization.
-bookshelves.push({ id: 'bookshelf-test', childId: 'child-bitsy', ownerId: 'person-parent' });
-readerRelationships.push({ personId: 'reader-test', bookshelfId: 'bookshelf-test', status: 'active' });
-`);
-  await writeFile(join(directory, 'fixtures.mjs'), `
-export const useSyncExternalStore = (_, get) => get();
-export const sampleClipByKey = { 'sample-recording': 1 };
-export const PERSONAL_STORY_FALLBACK_TITLE = 'Story', READER_FALLBACK_NAME = 'Reader';
-export const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id);
-export const canEditStoryDetails = canEditStoryTitle;
-export const isStoryVisibleToViewer = (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id);
-export const fixtureStoryRepository = { listStories: () => [], getStory: () => undefined };
-`);
-  await writeFile(join(directory, 'async-storage.mjs'), `
-export const values = new Map();
-export default {
-  async getItem(key) { return values.get(key) ?? null; },
-  async setItem(key, value) { values.set(key, value); },
-  async removeItem(key) { values.delete(key); },
-};
-`);
-  await writeFile(join(directory, 'expo.mjs'), 'export const requireOptionalNativeModule = () => null;');
+  const canEditStoryTitle = (story, viewer) => Boolean(story && viewer && viewer.role === 'reader' && viewer.id && story.readerId === viewer.id);
+  const fixturesStub = {
+    useSyncExternalStore: (_, get) => get(),
+    sampleClipByKey: { 'sample-recording': 1 },
+    PERSONAL_STORY_FALLBACK_TITLE: 'Story',
+    READER_FALLBACK_NAME: 'Reader',
+    canEditStoryTitle,
+    canEditStoryDetails: canEditStoryTitle,
+    isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id),
+    fixtureStoryRepository: { listStories: () => [], getStory: () => undefined },
+  };
+  const reminderValues = new Map();
+  const asyncStorageStub = {
+    async getItem(key) { return reminderValues.get(key) ?? null; },
+    async setItem(key, value) { reminderValues.set(key, value); },
+    async removeItem(key) { reminderValues.delete(key); },
+  };
   globalThis.__DEV__ = false;
   // Exercise the native store with iOS-style overwrite and interrupted moves.
-  await writeFile(join(directory, 'filesystem.mjs'), `
-export const files = new Map();
-export const events = [];
-export const moveFaults = {};
-export const deleteFaults = new Set();
-export const readFaults = new Set();
-export const modificationTimes = new Map();
-export const lastModifiedTimes = new Map();
-export let wrongSize = false;
-export function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); deleteFaults.clear(); modificationTimes.clear(); lastModifiedTimes.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
-export const Paths = { document: 'document', cache: { uri: 'cache' } };
-export const FileMode = { ReadOnly: 'r' };
-export class File {
-  constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
-  get name() { return this.uri.split('/').at(-1); }
-  get exists() { return files.has(this.uri); }
-  get size() { events.push('size:' + this.name); return Buffer.byteLength(files.get(this.uri) ?? ''); }
-  get modificationTime() { return modificationTimes.has(this.uri) ? modificationTimes.get(this.uri) : 1770000000000; }
-  get lastModified() { return lastModifiedTimes.has(this.uri) ? lastModifiedTimes.get(this.uri) : this.modificationTime; }
-  textSync() { events.push('read:' + this.name); if (readFaults.has(this.uri)) throw new Error('File unreadable'); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
-  open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
-  async text() { return this.textSync(); }
-  write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.removalMarkerWrite && this.name === 'story-removals.json.tmp') throw new Error('Story removal marker write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
-  writeSync(text) { this.write(text); }
-  delete() { events.push('delete:' + this.name); if (deleteFaults.has(this.name)) throw new Error('Synthetic delete interrupted'); files.delete(this.uri); }
-  async copy(target, options = {}) {
-    events.push('copy:' + this.name);
-    if (moveFaults.clipCopy) throw new Error('Clip copy interrupted');
-    if (target.exists && !options.overwrite) throw new Error('Destination exists');
-    if (!this.exists) throw new Error('Source missing');
-    files.set(target.uri, moveFaults.destinationText ?? files.get(this.uri));
-  }
-  async move(target, options = {}) {
-    events.push('move:' + this.name);
-    if (target.exists) {
-      if (!options.overwrite) throw new Error('Destination exists');
-      target.delete();
+  const files = new Map();
+  const events = [];
+  const moveFaults = {};
+  const deleteFaults = new Set();
+  const readFaults = new Set();
+  const modificationTimes = new Map();
+  const lastModifiedTimes = new Map();
+  let wrongSize = false;
+  function reset(bad) { files.clear(); events.length = 0; readFaults.clear(); deleteFaults.clear(); modificationTimes.clear(); lastModifiedTimes.clear(); wrongSize = bad; for (const key of Object.keys(moveFaults)) delete moveFaults[key]; }
+  const Paths = { document: 'document', cache: { uri: 'cache' } };
+  const FileMode = { ReadOnly: 'r' };
+  class File {
+    constructor(...parts) { this.uri = parts.map(part => part.uri ?? part).join('/'); }
+    get name() { return this.uri.split('/').at(-1); }
+    get exists() { return files.has(this.uri); }
+    get size() { events.push('size:' + this.name); return Buffer.byteLength(files.get(this.uri) ?? ''); }
+    get modificationTime() { return modificationTimes.has(this.uri) ? modificationTimes.get(this.uri) : 1770000000000; }
+    get lastModified() { return lastModifiedTimes.has(this.uri) ? lastModifiedTimes.get(this.uri) : this.modificationTime; }
+    textSync() { events.push('read:' + this.name); if (readFaults.has(this.uri)) throw new Error('File unreadable'); if (!this.exists) throw new Error('File missing'); return files.get(this.uri); }
+    open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
+    async text() { return this.textSync(); }
+    write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.removalMarkerWrite && this.name === 'story-removals.json.tmp') throw new Error('Story removal marker write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
+    writeSync(text) { this.write(text); }
+    delete() { events.push('delete:' + this.name); if (deleteFaults.has(this.name)) throw new Error('Synthetic delete interrupted'); files.delete(this.uri); }
+    async copy(target, options = {}) {
+      events.push('copy:' + this.name);
+      if (moveFaults.clipCopy) throw new Error('Clip copy interrupted');
+      if (target.exists && !options.overwrite) throw new Error('Destination exists');
+      if (!this.exists) throw new Error('Source missing');
+      files.set(target.uri, moveFaults.destinationText ?? files.get(this.uri));
     }
-    if (moveFaults.interrupted) throw new Error('Move interrupted');
-    if (moveFaults.clipPromotion && target.name.endsWith('.mp4')) {
-      delete moveFaults.clipPromotion;
-      throw new Error('Clip move interrupted');
+    async move(target, options = {}) {
+      events.push('move:' + this.name);
+      if (target.exists) {
+        if (!options.overwrite) throw new Error('Destination exists');
+        target.delete();
+      }
+      if (moveFaults.interrupted) throw new Error('Move interrupted');
+      if (moveFaults.clipPromotion && target.name.endsWith('.mp4')) {
+        delete moveFaults.clipPromotion;
+        throw new Error('Clip move interrupted');
+      }
+      files.set(target.uri, moveFaults.destinationText ?? files.get(this.uri));
+      if (!moveFaults.leaveSource) files.delete(this.uri);
+      this.uri = target.uri;
     }
-    files.set(target.uri, moveFaults.destinationText ?? files.get(this.uri));
-    if (!moveFaults.leaveSource) files.delete(this.uri);
-    this.uri = target.uri;
   }
-}
-export class Directory {
-  constructor(parent, name) { this.uri = (parent.uri ?? parent) + (name ? '/' + name : ''); }
-  get exists() { return true; }
-  create() {}
-  list() {
-    const prefix = this.uri + '/';
-    const names = [...new Set([...files.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))];
-    return names.map(name => [...files.keys()].some(path => path.startsWith(prefix + name + '/')) ? new Directory(this, name) : new File(prefix + name));
+  class Directory {
+    constructor(parent, name) { this.uri = (parent.uri ?? parent) + (name ? '/' + name : ''); }
+    get exists() { return true; }
+    create() {}
+    list() {
+      const prefix = this.uri + '/';
+      const names = [...new Set([...files.keys()].filter(path => path.startsWith(prefix)).map(path => path.slice(prefix.length).split('/')[0]))];
+      return names.map(name => [...files.keys()].some(path => path.startsWith(prefix + name + '/')) ? new Directory(this, name) : new File(prefix + name));
+    }
   }
-}
-`);
-  const { MANIFEST_VERSION, backupWithoutStoryContent, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, sanitizeStoryTitle, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = await import(pathToFileURL(join(directory, 'local-manifest-core.mjs')));
-  const { localStore: store } = await import(pathToFileURL(join(directory, 'local-store.mjs')));
-  const repo = await import(pathToFileURL(join(directory, 'local-story-repository.mjs')));
-  const { values: reminderValues } = await import(pathToFileURL(join(directory, 'async-storage.mjs')));
-  const { files, events, moveFaults, deleteFaults, readFaults, modificationTimes, lastModifiedTimes, reset, Paths } = await import(pathToFileURL(join(directory, 'filesystem.mjs')));
+  const familyModule = loadTsModule('@/fixtures/family', { defaultStubs: false });
+  // Storage fixtures also have explicit contextual authorization.
+  familyModule.bookshelves.push({ id: 'bookshelf-test', childId: 'child-bitsy', ownerId: 'person-parent' });
+  familyModule.readerRelationships.push({ personId: 'reader-test', bookshelfId: 'bookshelf-test', status: 'active' });
+
+  const dataStubs = {
+    expo: { requireOptionalNativeModule: () => null },
+    react: fixturesStub,
+    '@/fixtures/family': familyModule,
+    '@/fixtures/sample-media': fixturesStub,
+    '@/data/story-repository': fixturesStub,
+    '@react-native-async-storage/async-storage': { __esModule: true, default: asyncStorageStub },
+    'expo-file-system': { Paths, FileMode, File, Directory },
+  };
+  const dataLoader = createTsTestLoader({ defaultStubs: false, stubs: dataStubs });
+  const localManifestCore = dataLoader.load('@/data/local-manifest-core');
+  const { MANIFEST_VERSION, backupWithoutStoryContent, fileReferences, loadManifest, cleanupManifest, persistManifest, restoreFromNewestBackup, startFresh, validManifestRecord, validPendingTake, sanitizeStoryTitle, NeedsCheckError, PROTECTION_CHECK_MESSAGE } = localManifestCore;
+  const { localStore: store } = dataLoader.load('@/data/local-store');
+  const repo = dataLoader.load('@/data/local-story-repository');
   const manifest = 'document/stories/manifest.json';
   const protection = 'document/stories/protected-clips.json';
   const tombstones = 'document/stories/tombstones.json';
@@ -957,12 +936,12 @@ export class Directory {
 
   // Fresh modules model an app kill: only the mock filesystem survives.
   const marker = 'document/stories/pending-take.json', uri = 'cache/Camera/take.mov';
-  let launchId = 0;
   const launch = async () => {
-    const name = `launch-${++launchId}.mjs`;
-    await writeFile(join(directory, name), (await readFile(join(directory, 'local-story-repository.mjs'), 'utf8'))
-      .replaceAll('./local-store.mjs', `./local-store.mjs?launch=${launchId}`));
-    const next = await import(pathToFileURL(join(directory, name)));
+    const launchLoader = createTsTestLoader({
+      defaultStubs: false,
+      stubs: { ...dataStubs, '@/data/local-manifest-core': localManifestCore },
+    });
+    const next = launchLoader.load('@/data/local-story-repository');
     await next.hydrateLocalStories();
     return next;
   };
@@ -1845,7 +1824,7 @@ export class Directory {
   }
   {
     // Earlier repository hydration has already swept the shared store once.
-    const { localStore: store } = await import(`${pathToFileURL(join(directory, 'local-store.mjs'))}?camera-cache`);
+    const { localStore: store } = loadTsModule('@/data/local-store', { defaultStubs: false, stubs: dataStubs });
     reset();
     for (const path of ['Camera/pending.mov', 'Camera/stray.mp4', 'Camera/nested/stray.MOV', 'Camera/photo.jpg', 'other/kept.mp4']) files.set('cache/' + path, 'synthetic');
     await store.writePendingTake({ ...pending, cacheFileName: 'pending.mov' });
@@ -1859,7 +1838,7 @@ export class Directory {
     store.clearPendingTake();
   }
   {
-    const { localStore: store } = await import(`${pathToFileURL(join(directory, 'local-store.mjs'))}?young-camera-cache`);
+    const { localStore: store } = loadTsModule('@/data/local-store', { defaultStubs: false, stubs: dataStubs });
     reset();
     const now = Date.now();
     const ages = [0, 599000, 601000, -1000];
@@ -1939,11 +1918,13 @@ export class Directory {
   }
 
   // Native and web both retain resolved backups for future recovery.
-  const { localStore: web } = await import(pathToFileURL(join(directory, 'local-store.web.mjs')));
-  const webRepository = join(directory, 'local-story-repository.web.mjs');
-  await writeFile(webRepository, (await readFile(join(directory, 'local-story-repository.mjs'), 'utf8'))
-    .replaceAll("'./local-store.mjs'", "'./local-store.web.mjs'"));
-  const webRepo = await import(pathToFileURL(webRepository));
+  const webLoader = createTsTestLoader({
+    defaultStubs: false,
+    stubs: { ...dataStubs, '@/data/local-manifest-core': localManifestCore },
+  });
+  const webStoreModule = webLoader.load('@/data/local-store.web');
+  const web = webStoreModule.localStore;
+  const webRepo = webLoader.load('@/data/local-story-repository', { '@/data/local-store': webStoreModule });
   const key = 'familystory.localStories.v1';
   const webWriteFaults = new Set();
   const webFresh = () => {
@@ -2406,145 +2387,161 @@ export class Directory {
   if (process.env.STORY_STORAGE_ONLY !== '1') {
   // Render the real screens and confirmation helpers with small host-component
   // stubs, then exercise their buttons against the real native repository.
-  await writeFile(join(directory, 'ui-fixtures.mjs'), `
-const reminderValues = new Map();
-const reminderKey = draftId => 'familystory.draft-reminder-dismissed.' + draftId;
-const AsyncStorage = {
-  async getItem(key) { return reminderValues.get(key) ?? null; },
-  async setItem(key, value) { reminderValues.set(key, value); },
-};
-export default AsyncStorage;
-export const uiState = {
-  snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [],
-  recordingSelection: undefined, editingSelection: false, hookIndex: 0,
-};
-export const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
-export const jsxs = jsx, Fragment = 'Fragment';
-export const useState = value => {
-  const index = uiState.hookIndex++;
-  if (index === 3) {
-    return [uiState.recordingSelection, next => { uiState.recordingSelection = next; }];
-  }
-  if (index === 4) {
-    return [uiState.editingSelection, next => { uiState.editingSelection = next; }];
-  }
-  return [value, () => {}];
-}, useRef = value => ({ current: value });
-export const useMemo = factory => factory();
-export const useCallback = value => value, useEffect = effect => effect(), useFocusEffect = effect => effect();
-export const useHeaderHeight = () => 64;
-export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
-export const addSafeAreaInset = (padding, inset) => padding + Math.max(0, inset);
-export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
-export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {}, getState: () => ({ routes: [], index: 0 }) });
-export const usePreventRemove = () => () => {};
-export const useLocalStories = () => uiState.snapshot;
-export const useAppStories = useLocalStories;
-export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });
-export const resolveStoryViewer = session => {
-  if (session) {
-    const role = session.identity.role;
-    if (role !== 'parent' && role !== 'reader') return null;
-    return { id: session.identity.id, role };
-  }
-  return null;
-};
-export const router = { replace() {}, push() {} }, clearAutoplayRequest = () => {};
-export const resolveRecordingBookshelf = (bookshelves, requestedId) => {
-  if (requestedId) {
-    const bookshelf = bookshelves.find(item => item.id === requestedId);
-    return bookshelf ? { kind: 'selected', bookshelf } : { kind: 'unavailable' };
-  }
-  if (bookshelves.length === 1) return { kind: 'selected', bookshelf: bookshelves[0] };
-  if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
-  return { kind: 'unavailable' };
-};
-export const filterActiveReaderBookshelves = bookshelves => bookshelves.filter(shelf => shelf.recordable !== false && (shelf.viewerRole === 'reader' || shelf.viewerRole === 'parent'));
-export const initialBookshelfSelection = (bookshelves, startedId) => bookshelves.length
-  ? bookshelves.some(shelf => shelf.id === startedId) ? [startedId] : bookshelves.length === 1 ? [bookshelves[0].id] : [] : [];
-export const restoreBookshelfSelection = (persisted, bookshelves, startedId, reservedId) => {
-  const allowed = new Set(bookshelves.map(shelf => shelf.id));
-  const selected = [...new Set((persisted ?? []).filter(id => allowed.has(id)))];
-  if (reservedId && allowed.has(reservedId) && !selected.includes(reservedId)) selected.unshift(reservedId);
-  if (persisted === undefined && !selected.length) selected.push(...initialBookshelfSelection(bookshelves, startedId));
-  return selected;
-};
-export const shouldShowBookshelfPicker = bookshelves => bookshelves.length > 0;
-export const canPublishToBookshelves = (selected, shelves, reservedId) => selected.length > 0
-  && selected.every(id => shelves.some(shelf => shelf.id === id)) && (!reservedId || selected.includes(reservedId));
-export const primaryBookshelfId = (selected, startedId, shelves, reservedId) => reservedId
-  ? selected.includes(reservedId) && shelves.some(shelf => shelf.id === reservedId) ? reservedId : undefined
-  : selected.includes(startedId) && shelves.some(shelf => shelf.id === startedId)
-    ? startedId : shelves.find(shelf => selected.includes(shelf.id))?.id;
-export const toggleBookshelfSelection = (selected, id, shelves, reservedId) => {
-  const allowed = new Set(shelves.map(shelf => shelf.id));
-  const result = [...new Set(selected)].filter(value => allowed.has(value));
-  if (reservedId && allowed.has(reservedId) && !result.includes(reservedId)) result.unshift(reservedId);
-  if (!allowed.has(id)) return result;
-  if (id === reservedId) return result;
-  if (result.includes(id)) return result.filter(value => value !== id);
-  return [...result, id];
-};
-export const hapticLightImpact = () => {}, hapticSuccess = () => {};
-export const draftNotice = () => null;
-export const DRAFT_EXPIRY_COPY = {
-  banner: days => days === 1
-    ? 'This draft will be deleted tomorrow. Finish your Story to keep it.'
-    : 'This draft will be deleted in ' + days + ' days. Finish your Story to keep it.',
-  row: days => days === 1 ? 'Deleted tomorrow' : 'Deleted in ' + days + ' days',
-};
-export const shouldShowDraftExpiryRow = (days, notice) => days !== undefined && notice?.kind !== 'expiry';
-export const draftHasTake = (draft) => !!draft.media && typeof draft.media === 'object';
-export const draftExpiryDays = (draft, now) => {
-  if (draft.state !== 'draft' || draft.recovered || draft.restoredAt || !draftHasTake(draft)) return undefined;
-  const elapsedMs = (now instanceof Date ? now.getTime() : now) - Date.parse(draft.createdAt);
-  if (!Number.isFinite(elapsedMs) || elapsedMs < 11 * 24 * 60 * 60 * 1000 || elapsedMs >= 14 * 24 * 60 * 60 * 1000) return undefined;
-  const remainingDays = Math.ceil((14 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000));
-  return remainingDays >= 1 && remainingDays <= 3 ? remainingDays : undefined;
-};
-export const isDraftReminderDismissed = async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed';
-export const dismissDraftReminder = async (storage, draftId) => storage.setItem(reminderKey(draftId), 'dismissed');
-export const Alert = { alert: (...args) => uiState.alerts.push(args) };
-export const Platform = { get OS() { return uiState.os; } }, StyleSheet = { create: value => value };
-export const Palette = {}, Radii = {}, SpacingScale = {}, FontFamily = { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth = 100;
-export const Pressable = 'Pressable', ScrollView = 'ScrollView', View = 'View', SafeAreaView = 'SafeAreaView', KeyboardAvoidingView = 'KeyboardAvoidingView';
-export const Keyboard = { dismiss() {} };
-export const ThemedText = 'ThemedText', ThemedView = 'ThemedView', PlayerButton = 'PlayerButton', PlayerLinkButton = 'PlayerLinkButton';
-export const BookshelfPicker = 'BookshelfPicker';
-export const isReadersFeatureEnabled = value => value === 'on';
-export const BookshelfHeader = 'BookshelfHeader', EmptyBookshelf = 'EmptyBookshelf', StoryCard = 'StoryCard';
-export const BackToBookshelf = 'BackToBookshelf', CameraRecorder = 'CameraRecorder', DraftReview = 'DraftReview';
-export const StorySelection = props => ({ type: 'StorySelection', props });
-export const getDraftPlaybackSource = (...args) => uiState.repo.getDraftPlaybackSource(...args);
-export const createDraft = (...args) => uiState.repo.createDraft(...args);
-export const saveDraftClip = (...args) => uiState.repo.saveDraftClip(...args);
-export const saveDraftTitle = (...args) => uiState.repo.saveDraftTitle(...args);
-export const saveDraftBookshelfSelection = (...args) => uiState.repo.saveDraftBookshelfSelection(...args);
-export const saveDraftStorySelection = (...args) => uiState.repo.saveDraftStorySelection(...args);
-export const finishDraft = (...args) => uiState.repo.finishDraft(...args);
-export const submitDraft = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await uiState.repo.finishDraft(...args) });
-export const discardDraft = (...args) => uiState.repo.discardDraft(...args);
-export const assignRecoveredRecordingReader = (...args) => uiState.repo.assignRecoveredRecordingReader(...args);
-export const keepRecoveredRecording = (...args) => uiState.repo.keepRecoveredRecording(...args);
-export const submitRecoveredRecording = async (...args) => ({ storyId: args[0], linkedBookshelfIds: await uiState.repo.finishDraft(...args) });
-export { people, readerRelationships } from './family.mjs';
-export { READER_FALLBACK_NAME } from './fixtures.mjs';
-export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE } from './local-manifest-core.mjs';
-`);
-  const compileScreen = async (sourcePath, outputName, platform) => {
-    const source = await readFile(new URL(`../src/${sourcePath}`, import.meta.url), 'utf8');
-    const { outputText } = ts.transpileModule(source, {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-    });
-    await writeFile(join(directory, outputName), outputText.replace(/from (['"])([^'"]+)\1/g, (_, quote, name) => {
-      const target = name === '@/components/confirm' ? `./ui-confirm-${platform}.mjs`
-        : name.endsWith('/recovered-recording-card') ? './ui-recovered-card.mjs' : './ui-fixtures.mjs';
-      return `from '${target}'`;
-    }));
-    return import(pathToFileURL(join(directory, outputName)));
+  const uiReminderValues = new Map();
+  const reminderKey = draftId => 'familystory.draft-reminder-dismissed.' + draftId;
+  const uiAsyncStorage = {
+    async getItem(key) { return uiReminderValues.get(key) ?? null; },
+    async setItem(key, value) { uiReminderValues.set(key, value); },
   };
-  await compileScreen('components/bookshelf/recovered-recording-card.tsx', 'ui-recovered-card.mjs');
-  const { uiState, PENDING_TAKE_UNSAVED_MESSAGE } = await import(pathToFileURL(join(directory, 'ui-fixtures.mjs')));
+  const uiState = {
+    snapshot: null, repo: null, readerId: '', bookshelfId: '', os: 'ios', alerts: [],
+    recordingSelection: undefined, editingSelection: false, hookIndex: 0,
+  };
+  const jsx = (type, props = {}) => typeof type === 'function' ? type(props) : { type, props };
+  const useLocalStories = () => uiState.snapshot;
+  const initialBookshelfSelection = (bookshelves, startedId) => bookshelves.length
+    ? bookshelves.some(shelf => shelf.id === startedId) ? [startedId] : bookshelves.length === 1 ? [bookshelves[0].id] : [] : [];
+  const draftHasTake = (draft) => !!draft.media && typeof draft.media === 'object';
+  const uiFixtures = {
+    __esModule: true,
+    default: uiAsyncStorage,
+    uiState,
+    jsx, jsxs: jsx, Fragment: 'Fragment',
+    useState: value => {
+      const index = uiState.hookIndex++;
+      if (index === 3) {
+        return [uiState.recordingSelection, next => { uiState.recordingSelection = next; }];
+      }
+      if (index === 4) {
+        return [uiState.editingSelection, next => { uiState.editingSelection = next; }];
+      }
+      return [value, () => {}];
+    },
+    useRef: value => ({ current: value }),
+    useMemo: factory => factory(),
+    useCallback: value => value, useEffect: effect => effect(), useFocusEffect: effect => effect(),
+    useHeaderHeight: () => 64,
+    useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+    addSafeAreaInset: (padding, inset) => padding + Math.max(0, inset),
+    useLocalSearchParams: () => ({ bookshelfId: uiState.bookshelfId }),
+    useNavigation: () => ({ addListener: () => () => {}, dispatch() {}, getState: () => ({ routes: [], index: 0 }) }),
+    usePreventRemove: () => () => {},
+    useLocalStories,
+    useAppStories: useLocalStories,
+    useAuth: () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } }),
+    resolveStoryViewer: session => {
+      if (session) {
+        const role = session.identity.role;
+        if (role !== 'parent' && role !== 'reader') return null;
+        return { id: session.identity.id, role };
+      }
+      return null;
+    },
+    router: { replace() {}, push() {} }, clearAutoplayRequest: () => {},
+    resolveRecordingBookshelf: (bookshelves, requestedId) => {
+      if (requestedId) {
+        const bookshelf = bookshelves.find(item => item.id === requestedId);
+        return bookshelf ? { kind: 'selected', bookshelf } : { kind: 'unavailable' };
+      }
+      if (bookshelves.length === 1) return { kind: 'selected', bookshelf: bookshelves[0] };
+      if (bookshelves.length > 1) return { kind: 'pick', bookshelves };
+      return { kind: 'unavailable' };
+    },
+    filterActiveReaderBookshelves: bookshelves => bookshelves.filter(shelf => shelf.recordable !== false && (shelf.viewerRole === 'reader' || shelf.viewerRole === 'parent')),
+    initialBookshelfSelection,
+    restoreBookshelfSelection: (persisted, bookshelves, startedId, reservedId) => {
+      const allowed = new Set(bookshelves.map(shelf => shelf.id));
+      const selected = [...new Set((persisted ?? []).filter(id => allowed.has(id)))];
+      if (reservedId && allowed.has(reservedId) && !selected.includes(reservedId)) selected.unshift(reservedId);
+      if (persisted === undefined && !selected.length) selected.push(...initialBookshelfSelection(bookshelves, startedId));
+      return selected;
+    },
+    shouldShowBookshelfPicker: bookshelves => bookshelves.length > 0,
+    canPublishToBookshelves: (selected, shelves, reservedId) => selected.length > 0
+      && selected.every(id => shelves.some(shelf => shelf.id === id)) && (!reservedId || selected.includes(reservedId)),
+    primaryBookshelfId: (selected, startedId, shelves, reservedId) => reservedId
+      ? selected.includes(reservedId) && shelves.some(shelf => shelf.id === reservedId) ? reservedId : undefined
+      : selected.includes(startedId) && shelves.some(shelf => shelf.id === startedId)
+        ? startedId : shelves.find(shelf => selected.includes(shelf.id))?.id,
+    toggleBookshelfSelection: (selected, id, shelves, reservedId) => {
+      const allowed = new Set(shelves.map(shelf => shelf.id));
+      const result = [...new Set(selected)].filter(value => allowed.has(value));
+      if (reservedId && allowed.has(reservedId) && !result.includes(reservedId)) result.unshift(reservedId);
+      if (!allowed.has(id)) return result;
+      if (id === reservedId) return result;
+      if (result.includes(id)) return result.filter(value => value !== id);
+      return [...result, id];
+    },
+    hapticLightImpact: () => {}, hapticSuccess: () => {},
+    draftNotice: () => null,
+    DRAFT_EXPIRY_COPY: {
+      banner: days => days === 1
+        ? 'This draft will be deleted tomorrow. Finish your Story to keep it.'
+        : 'This draft will be deleted in ' + days + ' days. Finish your Story to keep it.',
+      row: days => days === 1 ? 'Deleted tomorrow' : 'Deleted in ' + days + ' days',
+    },
+    shouldShowDraftExpiryRow: (days, notice) => days !== undefined && notice?.kind !== 'expiry',
+    draftHasTake,
+    draftExpiryDays: (draft, now) => {
+      if (draft.state !== 'draft' || draft.recovered || draft.restoredAt || !draftHasTake(draft)) return undefined;
+      const elapsedMs = (now instanceof Date ? now.getTime() : now) - Date.parse(draft.createdAt);
+      if (!Number.isFinite(elapsedMs) || elapsedMs < 11 * 24 * 60 * 60 * 1000 || elapsedMs >= 14 * 24 * 60 * 60 * 1000) return undefined;
+      const remainingDays = Math.ceil((14 * 24 * 60 * 60 * 1000 - elapsedMs) / (24 * 60 * 60 * 1000));
+      return remainingDays >= 1 && remainingDays <= 3 ? remainingDays : undefined;
+    },
+    isDraftReminderDismissed: async (storage, draftId) => (await storage.getItem(reminderKey(draftId))) === 'dismissed',
+    dismissDraftReminder: async (storage, draftId) => storage.setItem(reminderKey(draftId), 'dismissed'),
+    Alert: { alert: (...args) => uiState.alerts.push(args) },
+    Platform: { get OS() { return uiState.os; } }, StyleSheet: { create: value => value },
+    Palette: {}, Radii: {}, SpacingScale: {}, FontFamily: { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth: 100,
+    Pressable: 'Pressable', ScrollView: 'ScrollView', View: 'View', SafeAreaView: 'SafeAreaView', KeyboardAvoidingView: 'KeyboardAvoidingView',
+    Keyboard: { dismiss() {} },
+    ThemedText: 'ThemedText', ThemedView: 'ThemedView', PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton',
+    BookshelfPicker: 'BookshelfPicker',
+    isReadersFeatureEnabled: value => value === 'on',
+    BookshelfHeader: 'BookshelfHeader', EmptyBookshelf: 'EmptyBookshelf', StoryCard: 'StoryCard',
+    storiesForChild: (childName) => childName ? `Stories for ${childName}` : 'Stories for this child',
+    BackToBookshelf: 'BackToBookshelf', CameraRecorder: 'CameraRecorder', DraftReview: 'DraftReview',
+    DevLoginPanel: null,
+    StorySelection: props => ({ type: 'StorySelection', props }),
+    getDraftPlaybackSource: (...args) => uiState.repo.getDraftPlaybackSource(...args),
+    createDraft: (...args) => uiState.repo.createDraft(...args),
+    saveDraftClip: (...args) => uiState.repo.saveDraftClip(...args),
+    saveDraftTitle: (...args) => uiState.repo.saveDraftTitle(...args),
+    saveDraftBookshelfSelection: (...args) => uiState.repo.saveDraftBookshelfSelection(...args),
+    saveDraftStorySelection: (...args) => uiState.repo.saveDraftStorySelection(...args),
+    finishDraft: (...args) => uiState.repo.finishDraft(...args),
+    submitDraft: async (...args) => ({ storyId: args[0], linkedBookshelfIds: await uiState.repo.finishDraft(...args) }),
+    discardDraft: (...args) => uiState.repo.discardDraft(...args),
+    assignRecoveredRecordingReader: (...args) => uiState.repo.assignRecoveredRecordingReader(...args),
+    keepRecoveredRecording: (...args) => uiState.repo.keepRecoveredRecording(...args),
+    submitRecoveredRecording: async (...args) => ({ storyId: args[0], linkedBookshelfIds: await uiState.repo.finishDraft(...args) }),
+    people: familyModule.people,
+    readerRelationships: familyModule.readerRelationships,
+    READER_FALLBACK_NAME: fixturesStub.READER_FALLBACK_NAME,
+    NeedsCheckError: localManifestCore.NeedsCheckError,
+    PENDING_TAKE_CHECK_MESSAGE: localManifestCore.PENDING_TAKE_CHECK_MESSAGE,
+    PENDING_TAKE_UNSAVED_MESSAGE: localManifestCore.PENDING_TAKE_UNSAVED_MESSAGE,
+    PROTECTION_CHECK_MESSAGE: localManifestCore.PROTECTION_CHECK_MESSAGE,
+  };
+  const uiStubSpecifiers = [
+    'react', 'react/jsx-runtime', 'react-native', 'react-native-safe-area-context',
+    'expo-router', 'expo-router/react-navigation',
+    '@react-native-async-storage/async-storage',
+    '@/auth/auth-provider', '@/auth/story-viewer',
+    '@/components/bookshelf/bookshelf-header', '@/components/bookshelf/empty-bookshelf',
+    '@/components/bookshelf/story-card', '@/components/dev/dev-login-panel',
+    '@/components/dev/optional-dev-login',
+    '@/components/player/autoplay-intent', '@/components/player/player-buttons',
+    '@/components/readers/readers-helpers',
+    '@/components/record/bookshelf-picker', '@/components/record/bookshelf-picker-state',
+    '@/components/record/camera-recorder', '@/components/record/draft-review',
+    '@/components/record/story-selection',
+    '@/components/themed-text', '@/components/themed-view',
+    '@/constants/theme', '@/data', '@/data/draft-expiry-notice', '@/data/story-repository',
+    '@/fixtures/family', '@/lib/haptics', '@/lib/safe-area-content',
+  ];
+  const { PENDING_TAKE_UNSAVED_MESSAGE } = localManifestCore;
   const nodes = value => Array.isArray(value) ? value.flatMap(nodes) : value && typeof value === 'object'
     ? [value, ...nodes(value.props?.children)] : [];
   const button = (tree, testID) => nodes(tree).find(node => node.props?.testID === testID);
@@ -2562,10 +2559,15 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
     } };
   };
   for (const platform of ['native', 'web']) {
-    await compileScreen(`components/confirm${platform === 'web' ? '.web' : ''}.ts`, `ui-confirm-${platform}.mjs`);
-    const { BookshelfScreen: BookshelfComponent } = await compileScreen('components/bookshelf/bookshelf-screen.tsx', `ui-bookshelf-${platform}.mjs`, platform);
+    const uiLoader = createTsTestLoader({
+      defaultStubs: false,
+      stubs: Object.fromEntries(uiStubSpecifiers.map(spec => [spec, uiFixtures])),
+    });
+    const confirmModule = uiLoader.load(platform === 'web' ? '@/components/confirm.web' : '@/components/confirm');
+    const confirmOverride = { '@/components/confirm': confirmModule };
+    const { BookshelfScreen: BookshelfComponent } = uiLoader.load('@/components/bookshelf/bookshelf-screen', confirmOverride);
     const Bookshelf = () => BookshelfComponent({ bookshelfId: uiState.bookshelfId || valid.bookshelfId });
-    const { default: Record } = await compileScreen('app/record.tsx', `ui-record-${platform}.mjs`, platform);
+    const { default: Record } = uiLoader.load('@/app/record', confirmOverride);
     uiState.recordingSelection = undefined;
     uiState.editingSelection = false;
     const renderRecord = () => {
@@ -2720,5 +2722,5 @@ export { NeedsCheckError, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSA
   }
   console.info(process.env.STORY_STORAGE_ONLY === '1' ? 'Local manifest storage/recovery integration tests passed (UI suite excluded explicitly)' : 'Local manifest integration tests passed');
 } finally {
-  await rm(directory, { recursive: true, force: true });
+  delete globalThis.__DEV__;
 }

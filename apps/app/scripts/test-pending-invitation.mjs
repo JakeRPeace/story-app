@@ -1,33 +1,21 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
-import Module from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { DEFAULT_STUBS, loadTsModule } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'pending-invitation-'));
-try {
-  const source = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  });
-  const modulePath = join(directory, 'pending-invitation.mjs');
-  await writeFile(modulePath, outputText);
-  const {
-    cleanupPendingInvitationAtAppStart,
-    clearPendingInvitationOnSignOut,
-    getPendingInvitationEpoch,
-    cleanCallbackUrl,
-    clearPendingInvitation,
-    declineFailureMapsToExpiredInvitation,
-    loadPendingInvitation,
-    parseInvitationFragment,
-    savePendingInvitation,
-    sendSignInLink,
-    shouldClearPendingInvitation,
-    switchAccount,
-  } = await import(pathToFileURL(modulePath));
+const {
+  cleanupPendingInvitationAtAppStart,
+  clearPendingInvitationOnSignOut,
+  getPendingInvitationEpoch,
+  cleanCallbackUrl,
+  clearPendingInvitation,
+  declineFailureMapsToExpiredInvitation,
+  loadPendingInvitation,
+  parseInvitationFragment,
+  savePendingInvitation,
+  sendSignInLink,
+  shouldClearPendingInvitation,
+  switchAccount,
+} = loadTsModule('@/auth/pending-invitation');
 
   const token = 'Abcdefghijklmnopqrstuvwxyz_1234567890-';
   assert.equal(parseInvitationFragment(`#token=${token}`), token, 'parses a leading-hash fragment');
@@ -113,20 +101,8 @@ try {
   await cleanupPendingInvitationAtAppStart(storage, true, 1000, true);
   assert.equal(values.size, 0, 'Readers-on startup still removes stale invites on the auth callback route');
 
-  const rootSource = await readFile(new URL('../src/app/_layout.tsx', import.meta.url), 'utf8');
-  const authRedirectSource = await readFile(new URL('../src/auth/auth-redirect.ts', import.meta.url), 'utf8');
-  const authRedirectModule = new Module('auth-redirect-test');
-  authRedirectModule._compile(ts.transpileModule(authRedirectSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, 'auth-redirect-test');
-  const readersHelpersSource = await readFile(new URL('../src/components/readers/readers-helpers.ts', import.meta.url), 'utf8');
-  const readersHelpersModule = new Module('readers-helpers-test');
-  readersHelpersModule._compile(ts.transpileModule(readersHelpersSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText, 'readers-helpers-test');
-  const rootOutput = ts.transpileModule(rootSource, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText;
+  const { isAuthCallbackPath } = loadTsModule('@/auth/auth-redirect');
+  const { isReadersFeatureEnabled } = loadTsModule('@/components/readers/readers-helpers');
   const startupLog = [];
   const originalConsole = Object.fromEntries(['log', 'info', 'warn', 'error'].map((method) => [method, console[method]]));
   for (const method of Object.keys(originalConsole)) console[method] = (...args) => startupLog.push(args);
@@ -146,19 +122,16 @@ try {
       '@expo-google-fonts/cormorant-garamond': { CormorantGaramond_500Medium: 'font', CormorantGaramond_500Medium_Italic: 'font', CormorantGaramond_600SemiBold: 'font' },
       '@expo-google-fonts/lora': { Lora_400Regular: 'font', Lora_500Medium: 'font', Lora_500Medium_Italic: 'font', Lora_600SemiBold: 'font', Lora_700Bold: 'font' },
       'expo-font': { useFonts: () => [true, null] },
-      'expo-router': { DefaultTheme: {}, router: { replace() {} }, Stack: { Screen: 'Screen' }, ThemeProvider: 'ThemeProvider', usePathname: () => pathname },
+      'expo-router': { ...DEFAULT_STUBS['expo-router'], usePathname: () => pathname },
       'expo-splash-screen': { preventAutoHideAsync() {}, hideAsync() {} },
-      react: { useCallback: (callback) => callback, useEffect: (effect) => effects.push(effect), useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
-      'react-native': { BackHandler: {}, Platform: { OS: platform }, Pressable: 'Pressable', StyleSheet: { create: (styles) => styles }, Text: 'Text' },
-      'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+      react: { ...DEFAULT_STUBS.react, useEffect: (effect) => effects.push(effect) },
+      'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: platform } },
       '@/components/animated-icon': { AnimatedSplashOverlay: 'AnimatedSplashOverlay' },
-      '@/components/navigation/header-back-button': { HeaderBackButton: 'HeaderBackButton' },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/components/player/player-back-prevention': { releasePlayerBackPrevention() {}, setPlayerBackPreventionReleaser() {} },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
-      '@/auth/auth-redirect': { isAuthCallbackPath: authRedirectModule.exports.isAuthCallbackPath },
+      '@/auth/auth-redirect': { isAuthCallbackPath },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
-      '@/constants/theme': { FontFamily: {}, Palette: {} },
       '@/data': { hydrateLocalStories() {}, useLocalStories() {} },
       '@/auth/web-invitation-capture': { getWebInvitationCaptureSnapshot: () => ({ sequence: 0 }), subscribeToWebInvitationCapture() {} },
       '@/auth/pending-invitation': {
@@ -169,30 +142,23 @@ try {
         },
       },
       '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => startupStorage },
-      '@/components/readers/readers-helpers': { isReadersFeatureEnabled: readersHelpersModule.exports.isReadersFeatureEnabled },
+      '@/components/readers/readers-helpers': { isReadersFeatureEnabled },
     };
-    const originalLoad = Module._load;
     const hadFlag = Object.hasOwn(process.env, 'EXPO_PUBLIC_READERS');
     const previousFlag = process.env.EXPO_PUBLIC_READERS;
     const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
     process.env.EXPO_PUBLIC_READERS = flag;
     if (platform === 'web') globalThis.window = { location: { href: `https://app.example.com${browserPathname ?? pathname}`, pathname: browserPathname ?? pathname } };
     else delete globalThis.window;
-    Module._load = function (request, parent, isMain) {
-      if (Object.hasOwn(stubs, request)) return stubs[request];
-      return originalLoad.call(this, request, parent, isMain);
-    };
     try {
-      const rootModule = new Module(`root-layout-${platform}-${flag}-${pathname}`);
-      rootModule._compile(rootOutput, rootModule.id);
-      const rendered = rootModule.exports.default();
+      const rootModule = loadTsModule('@/app/_layout', { stubs });
+      const rendered = rootModule.default();
       for (const effect of effects) effect();
       await Promise.all(cleanupCalls);
       assert.ok(rendered, 'root layout renders without awaiting startup cleanup');
       assert.equal(cleanupCalls.length, 1, 'root layout invokes startup cleanup exactly once');
       return { values: startupValues, reads, removals, storage: startupStorage };
     } finally {
-      Module._load = originalLoad;
       if (hadFlag) process.env.EXPO_PUBLIC_READERS = previousFlag;
       else delete process.env.EXPO_PUBLIC_READERS;
       if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
@@ -393,38 +359,32 @@ try {
     async getSession() { return { data: { session: null }, error: null }; },
     startAutoRefresh() {}, stopAutoRefresh() {},
   } };
-  const originalLoad = Module._load;
-  Module._load = function (request, parent, isMain) {
-    if (request === 'react') return { useEffect: (fn) => effects.push(fn), useRef: (value) => ({ current: value }), useState: (value) => [value, () => {}] };
-    if (request === 'react/jsx-runtime') return { jsx: (type, props) => ({ type, props }) };
-    if (request === 'react-native') return { AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) } };
-    if (request === 'expo-linking') return {};
-    if (request === '@/auth/auth-context') return { AuthContext: { Provider: 'Provider' } };
-    if (request === '@/data/invite-prefill') return { clearInvitePrefills() { clearedPrefills += 1; } };
-    if (request === '@/auth/pending-invitation') return { clearPendingInvitationOnSignOut };
-    if (request === '@/auth/pending-invitation-storage') return { getPendingInvitationStorage: () => storage };
-    if (request === '@/auth/auth-redirect') return {};
-    if (request === '@/data/supabase-client') return { getSupabaseClient: async () => client };
-    return originalLoad.call(this, request, parent, isMain);
-  };
-  try {
-    const compiled = new Module('provider-test');
-    compiled._compile(ts.transpileModule(providerSource, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText, 'provider-test');
-    compiled.exports.SupabaseAuthProvider({ children: null });
-    const cleanup = effects[0]();
-    await new Promise((resolve) => setImmediate(resolve));
-    authListener('SIGNED_IN', { user: { id: 'reader-a' } });
-    authListener('TOKEN_REFRESHED', { user: { id: 'reader-a' } });
-    authListener('SIGNED_IN', { user: { id: 'reader-a' } });
-    assert.equal(clearedPrefills, 0, 'same-user refresh and sign-in preserve prefill');
-    authListener('SIGNED_IN', { user: { id: 'reader-b' } });
-    assert.equal(clearedPrefills, 1, 'different signed-in user clears prefill');
-    await savePendingInvitation(token, storage, 1000);
-    authListener('SIGNED_OUT', null);
-    await new Promise((resolve) => setImmediate(resolve));
-    assert.equal(values.size, 0, 'SIGNED_OUT clears pending invitation through the provider listener');
-    cleanup();
-  } finally { Module._load = originalLoad; }
+  const { SupabaseAuthProvider } = loadTsModule('@/auth/supabase-auth-provider', {
+    stubs: {
+      react: { ...DEFAULT_STUBS.react, useEffect: (fn) => effects.push(fn) },
+      'expo-linking': {},
+      '@/auth/auth-context': { AuthContext: { Provider: 'Provider' } },
+      '@/data/invite-prefill': { clearInvitePrefills() { clearedPrefills += 1; } },
+      '@/auth/pending-invitation': { clearPendingInvitationOnSignOut },
+      '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => storage },
+      '@/auth/auth-redirect': {},
+      '@/data/supabase-client': { getSupabaseClient: async () => client },
+    },
+  });
+  SupabaseAuthProvider({ children: null });
+  const cleanup = effects[0]();
+  await new Promise((resolve) => setImmediate(resolve));
+  authListener('SIGNED_IN', { user: { id: 'reader-a' } });
+  authListener('TOKEN_REFRESHED', { user: { id: 'reader-a' } });
+  authListener('SIGNED_IN', { user: { id: 'reader-a' } });
+  assert.equal(clearedPrefills, 0, 'same-user refresh and sign-in preserve prefill');
+  authListener('SIGNED_IN', { user: { id: 'reader-b' } });
+  assert.equal(clearedPrefills, 1, 'different signed-in user clears prefill');
+  await savePendingInvitation(token, storage, 1000);
+  authListener('SIGNED_OUT', null);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(values.size, 0, 'SIGNED_OUT clears pending invitation through the provider listener');
+  cleanup();
   assert.match(localProviderSource, /signOut: async \(\) => \{\s*clearInvitePrefills\(\);\s*const cleanup = clearPendingInvitationOnSignOut\(getPendingInvitationStorage\(\)\)/);
   assert.match(callbackSource, /savePendingInvitation\(incomingInvitationToken, storage, Date\.now\(\), invitationEpochRef\.current\)/);
   assert.match(callbackSource, /useEffect\(\(\) => subscribePendingInvitationEpoch\(\(\) => \{[\s\S]*?setInvitationToken\(undefined\);[\s\S]*?setAcceptedChildName\(undefined\)/,
@@ -451,6 +411,3 @@ try {
   assert.equal((callbackSource.match(/body:\s*\{\s*action:\s*'(?:accept|decline)',\s*token:\s*invitationToken/g) ?? []).length, 2, 'sends the token in accept and decline request bodies');
 
   console.log('Pending invitation helper passed.');
-} finally {
-  await rm(directory, { recursive: true, force: true });
-}

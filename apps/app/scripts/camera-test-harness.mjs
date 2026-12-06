@@ -1,20 +1,10 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
+import { createContext } from 'node:vm';
 import { Disk, boot, json, normalize, record } from './storage-test-harness.mjs';
+import { createTsTestLoader } from './ts-test-loader.mjs';
 
 // Execute the real recorder/route JSX with persistent hooks, controllable native
 // promises and timers, and the same real repository/disk used by the kill sweep.
-const scripts = new Map();
-for (const path of ['components/record/camera-recorder.tsx', 'components/record/recording-budget.ts',
-  'components/record/recording-controls.ts', 'components/record/bookshelf-picker-state.ts',
-  'components/confirm.ts', 'app/record.tsx']) {
-  const source = await readFile(new URL(`../src/${path}`, import.meta.url), 'utf8');
-  scripts.set(path, new Script(`(function(require, exports) { ${ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText}\n})`, { filename: path }));
-}
 const nodes = tree => Array.isArray(tree) ? tree.flatMap(nodes) : tree && typeof tree === 'object'
   ? [tree, ...nodes(tree.props?.children)] : [];
 const byId = (tree, id) => nodes(tree).find(node => node.props?.testID === id);
@@ -214,7 +204,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     '@/components/record/story-selection': { StorySelection: 'StorySelection' },
     '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
     '@/components/themed-text': { ThemedText: 'ThemedText' },
-    './permission-gate': { PermissionGate: 'PermissionGate' },
+    '@/components/record/permission-gate': { PermissionGate: 'PermissionGate' },
   };
   const context = createContext({
     ...clock,
@@ -223,20 +213,8 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     // record.tsx gates sample clip on process.env; keep auth non-local in this VM.
     process: { env: { EXPO_PUBLIC_AUTH_PROVIDER: 'supabase' } },
   });
-  const load = path => {
-    const exports = {};
-    scripts.get(path).runInContext(context)(name => {
-      assert.ok(hosts[name], `Unexpected camera dependency: ${name}`);
-      return hosts[name];
-    }, exports);
-    return exports;
-  };
-  hosts['./recording-budget'] = load('components/record/recording-budget.ts');
-  hosts['./recording-controls'] = load('components/record/recording-controls.ts');
-  hosts['@/components/confirm'] = load('components/confirm.ts');
-  hosts['@/components/record/bookshelf-picker-state'] = load('components/record/bookshelf-picker-state.ts');
-  const { CameraRecorder } = load('components/record/camera-recorder.tsx');
-  hosts['@/components/record/camera-recorder'] = { CameraRecorder: 'CameraRecorder' };
+  const loader = createTsTestLoader({ context, defaultStubs: false, stubs: hosts });
+  const { CameraRecorder } = loader.load('@/components/record/camera-recorder');
   let cameraKey;
   const mountCamera = props => {
     const cameraProps = route && props.onSaved
@@ -326,7 +304,9 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     async close() { cameraRenderer?.unmount(); routeRenderer?.unmount(); await settle(); },
   };
   if (route) {
-    routeRenderer = new Renderer(load('app/record.tsx').default);
+    routeRenderer = new Renderer(
+      loader.load('@/app/record', { '@/components/record/camera-recorder': { CameraRecorder: 'CameraRecorder' } }).default,
+    );
     const storySelection = nodes(routeRenderer.tree).find(node => node.type === 'StorySelection');
     if (storySelection) storySelection.props.onContinue({ type: 'personal' });
   }

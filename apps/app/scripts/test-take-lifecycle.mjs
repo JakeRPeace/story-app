@@ -1,28 +1,35 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
 import { Disk, boot, json, normalize, testParentViewer } from './storage-test-harness.mjs';
 import { setup, prior, manifest, mediaPaths, nodes } from './camera-test-harness.mjs';
+import { loadTsModule } from './ts-test-loader.mjs';
 
 // Render the real card/player wrappers; platform hosts and the player stage stay inert.
-const jsx = (type, props) => ({ type, props });
-const uiHost = {
-  jsx, jsxs: jsx, StyleSheet: { create: styles => styles },
-  Palette: {}, SpacingScale: {}, FontFamily: {}, Radii: {}, Shadows: {},
-  View: 'View', ThemedView: 'ThemedView', ThemedText: 'ThemedText', Link: 'Link',
-  useStoryDate: () => 'October 16, 2026',
+const uiStubs = {
+  expo: { useEventListener() {} },
+  'expo-image': { Image: 'Image' },
+  'expo-video': { useVideoPlayer: () => ({}), VideoView: 'VideoView' },
+  '@/components/bookshelf/story-date': { StoryDate: 'StoryDate' },
+  '@/data/story-repository': {},
+  '@/hooks/use-story-date': { useStoryDate: () => 'October 16, 2026' },
+  '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'FamilyAvatarMark' },
+  '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
+  '@/components/story-note': { StoryNote: 'StoryNote' },
+  '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerButtonRow: 'PlayerButtonRow', PlayerLinkButton: 'PlayerLinkButton' },
+  '@/components/player/source-loading-status': { SourceLoadingStatus: 'SourceLoadingStatus' },
+  '@/components/player/autoplay-intent': { consumeAutoplay: () => false, requestAutoplay() {} },
+  '@/components/player/safe-playback-error-message': { safePlaybackErrorMessage: (m) => m || 'unknown' },
+  '@/components/player/signed-playback': { createSignedPlaybackSession: () => ({}) },
+  '@/components/player/use-playable-sources': { usePlayableSources: (s) => ({ sources: s, pending: false, failed: false, retry() {} }) },
+  '@/components/player/media-element': {
+    attachHlsSource: () => () => {}, hasMediaError: () => false, loadSourceAndPlay: async () => {},
+    playMedia: async () => {}, reloadMedia: async () => {}, restartMedia: async () => {},
+    setMediaFocusable() {}, subscribeToMediaElement: () => () => {},
+  },
 };
-const surfaces = [];
-for (const [path, name] of [['bookshelf/story-card', 'StoryCard'], ['player/story-player', 'StoryPlayer']]) {
-  const source = await readFile(new URL(`../src/components/${path}.tsx`, import.meta.url), 'utf8');
-  const script = new Script(`(function(require, exports) { ${ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText}\n})`);
-  const exports = {};
-  script.runInContext(createContext({}))(() => uiHost, exports);
-  surfaces.push([name, exports[name]]);
-}
+const surfaces = [
+  ['StoryCard', loadTsModule('@/components/bookshelf/story-card', { stubs: uiStubs }).StoryCard],
+  ['StoryPlayer', loadTsModule('@/components/player/story-player', { stubs: uiStubs }).StoryPlayer],
+];
 const recoveryMessage = "Part of this Story couldn’t be recovered.";
 function assertRecoveryNotice(story, expected, label) {
   for (const [name, render] of surfaces) {

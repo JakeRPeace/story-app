@@ -130,14 +130,13 @@ Your Library
 
 ```text
 Your Library
-  ├─ Bitsy's Bookshelf
-  │   ├─ Your Stories
-  │   └─ Record a Story
-  ├─ Other Bookshelves to which the Reader has access
+  ├─ Stories for Bitsy (that child's Stories, newest first)
+  ├─ Stories for [each other child the Reader can record for]
+  ├─ Record a Story
   └─ Account/Profile
 ```
 
-Your Library is the cross-child starting point. A Bookshelf is always a child-specific destination. When navigating within a Bookshelf, “Next Story” means the next Story available in that same Bookshelf—not the next Story in the entire Library.
+Your Library is the cross-child starting point. For a Reader, it groups that Reader's own Stories by child under a **Stories for [child]** heading per child (even when only one child is available). A Bookshelf remains a child-specific destination when opened directly. When navigating within a Bookshelf, “Next Story” means the next Story available in that same Bookshelf—not the next Story in the entire Library.
 
 ## 8. Core User Journeys
 
@@ -228,24 +227,29 @@ Parent example:
 Reader example:
 
 > **Your Library**  
-> *Stories from loved ones*  
-> **Bitsy's Bookshelf**  
-> 8 Stories
+> **Stories for Bitsy**  
+> [that Reader’s Stories for Bitsy, newest first]  
+> **Stories for Jack**  
+> [that Reader’s Stories for Jack, newest first]
 
-A Reader's count and list reflect only their own Stories. A Parent sees the Bookshelf's full collection and Reader count.
+A Reader’s Library lists only their own Stories, grouped by child with a **Stories for [child]** heading for every child they can record for (including a single child). Reader Story cards omit “Read by …” attribution. A Parent sees Bookshelf rows with the Bookshelf’s full collection and Reader count, and keeps “Read by …” on Story cards.
 
 ### 9.4 Bookshelf — Stories
 
 **Purpose:** Be the central, personal home for one child's Stories.
 
-Header:
+Header (Parent):
 
 > **Bitsy's Bookshelf**  
 > *Stories from loved ones*
 
+Header (Reader):
+
+> **Stories for Bitsy**
+
 There are no tabs: the Bookshelf screen shows its Stories. For a Parent, a **Readers** link button opens the Readers screen; it appears only when the Readers feature flag is on (LIB-07) (Cid, 2026-11-01; merged in #79).
 
-Book Reading Story cards must use the book cover as the main visual when available, not a video thumbnail. Personal Story cards use a warm fallback visual treatment, such as the Reader profile image with a story-type badge. Each card shows:
+Book Reading Story cards must use the book cover as the main visual when available, not a video thumbnail. Personal Story cards use a warm fallback visual treatment with a story-type badge. Parent Story cards show:
 
 - Book cover from the book source, when available
 - Book title or Personal Story title
@@ -253,11 +257,13 @@ Book Reading Story cards must use the book cover as the main visual when availab
 - Reader name, e.g., **Read by Grandma**
 - Date as secondary information
 
+Reader Story cards show title, date, and story-type badge only — no “Read by …” line or Reader avatar, because the signed-in Reader is the Recorder.
+
 Stories display newest first. No sorting or filtering is required for MVP.
 
 Parent primary action: **+ Add a Story**. It opens the same recording flow available to Readers.
 
-Reader view: show **Your Stories** on that Bookshelf plus **Record a Story**. Readers must not browse Stories made by other Readers.
+Reader view: show that Reader’s Stories for the child under **Stories for [child]** plus **Record a Story** (with existing child/Bookshelf selection when recording). Readers must not browse Stories made by other Readers.
 
 #### Empty Bookshelf — approved copy
 

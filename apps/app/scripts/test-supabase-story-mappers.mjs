@@ -1,71 +1,31 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import ts from 'typescript';
+import { createTsTestLoader } from './ts-test-loader.mjs';
 
-const directory = await mkdtemp(join(tmpdir(), 'supabase-story-mappers-'));
 const originalMuxFlag = process.env.EXPO_PUBLIC_MUX_UPLOAD;
 const originalFetch = globalThis.fetch;
 delete process.env.EXPO_PUBLIC_MUX_UPLOAD;
 try {
-  for (const name of ['story-summary', 'story-title-permissions', 'supabase-story-mappers', 'sweep-policy', 'local-manifest-core', 'story-media', 'hosted-preview']) {
-    const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
-    const { outputText } = ts.transpileModule(source, {
-      compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-    });
-    await writeFile(
-      join(directory, `${name}.mjs`),
-      outputText
-        .replaceAll("'./story-summary'", "'./story-summary.mjs'")
-        .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
-        .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
-        .replaceAll("'expo-constants'", "'./constants.mjs'")
-        .replaceAll("'@/fixtures/sample-media'", "'./sample-media.mjs'")
-        .replaceAll("'./sweep-policy'", "'./sweep-policy.mjs'")
-        .replaceAll("'./story-media'", "'./story-media.mjs'")
-        .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'"),
-    );
-  }
-  const familySetupSource = await readFile(new URL('../src/domain/family-setup.ts', import.meta.url), 'utf8');
-  const familySetupModule = ts.transpileModule(familySetupSource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  });
-  await writeFile(join(directory, 'family-setup.mjs'), familySetupModule.outputText);
-  await writeFile(join(directory, 'constants.mjs'), 'export default { expoConfig: { extra: {} } };');
-  await writeFile(join(directory, 'sample-media.mjs'), "export const sampleClipByKey = { 'sample-recording': 101 };");
-  await writeFile(join(directory, 'story-repository.mjs'), "export { canEditStoryTitle } from './story-title-permissions.mjs';");
+  let activeClient;
+  const setClient = (client) => { activeClient = client; };
   globalThis.__DEV__ = true;
-  const repositorySource = await readFile(new URL('../src/data/supabase-story-repository.ts', import.meta.url), 'utf8');
-  const repositoryText = ts.transpileModule(repositorySource, {
-    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
-  }).outputText
-    .replaceAll("'./story-title-permissions'", "'./story-title-permissions.mjs'")
-    .replaceAll("'./story-summary'", "'./story-summary.mjs'")
-    .replaceAll("'@/data/supabase-client'", "'./supabase-client.mjs'")
-    .replaceAll("'@/data/story-repository'", "'./story-repository.mjs'")
-    .replaceAll("'@/data/story-summary'", "'./story-summary.mjs'")
-    .replaceAll("'@/data/supabase-story-mappers'", "'./supabase-story-mappers.mjs'")
-    .replaceAll("'./local-manifest-core'", "'./local-manifest-core.mjs'")
-    .replaceAll("'./hosted-preview'", "'./hosted-preview.mjs'")
-    .replaceAll("'@/domain/family-setup'", "'./family-setup.mjs'")
-    .replaceAll("'./story-media'", "'./story-media.mjs'")
-    .replaceAll("'./mux-upload'", "'./mux-upload.mjs'");
-  await writeFile(join(directory, 'supabase-story-repository.mjs'), repositoryText);
-  await writeFile(join(directory, 'supabase-client.mjs'), `
-export let activeClient;
-export function setClient(client) { activeClient = client; }
-export async function getSupabaseClient() { return activeClient; }
-`);
-  await writeFile(join(directory, 'mux-upload.mjs'), `
-export const muxUploader = { createUpload(input) { return globalThis.testMuxCreateUpload(input); } };
-`);
+  const loader = createTsTestLoader({
+    stubs: {
+      'expo-constants': { __esModule: true, default: { expoConfig: { extra: {} } } },
+      '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 101 } },
+      '@/data/story-repository': {
+        get canEditStoryTitle() { return loader.load('@/data/story-title-permissions').canEditStoryTitle; },
+      },
+      '@/data/supabase-client': {
+        async getSupabaseClient() { return activeClient; },
+      },
+      '@/data/mux-upload': {
+        muxUploader: { createUpload(input) { return globalThis.testMuxCreateUpload(input); } },
+      },
+    },
+  });
 
-  const { mapBookshelfRecord, mapStoryLinkRecord, mapStoryRecord } = await import(
-    pathToFileURL(join(directory, 'supabase-story-mappers.mjs'))
-  );
-  const { displayStoryTitle } = await import(pathToFileURL(join(directory, 'story-summary.mjs')));
+  const { mapBookshelfRecord, mapStoryLinkRecord, mapStoryRecord } = loader.load('@/data/supabase-story-mappers');
+  const { displayStoryTitle } = loader.load('@/data/story-summary');
 
   assert.deepEqual(mapBookshelfRecord({ id: 'shelf-a', child_name: 'Test Child A' }), {
     id: 'shelf-a',
@@ -265,8 +225,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   assert.equal(mapStoryLinkRecord({ stories: [personal] }).id, 'story-personal-a');
   assert.equal(mapStoryLinkRecord({ stories: null }), undefined);
 
-  const { supabaseStoryRepository, isPermanentMuxStatusInvokeError } = await import(pathToFileURL(join(directory, 'supabase-story-repository.mjs')));
-  const { setClient } = await import(pathToFileURL(join(directory, 'supabase-client.mjs')));
+  const { supabaseStoryRepository, isPermanentMuxStatusInvokeError } = loader.load('@/data/supabase-story-repository');
   const reader = { id: 'reader-a', role: 'reader' };
   const storyTarget = { id: 'story-a', readerId: reader.id };
   let request;
@@ -343,7 +302,7 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   assert.equal(readRequests.some((request) => /media_provider/.test(request.columns)), false,
     'default Storage reads do not require migration 0013');
 
-  const { STORY_MEDIA_MAX_BYTES } = await import(pathToFileURL(join(directory, 'story-media.mjs')));
+  const { STORY_MEDIA_MAX_BYTES } = loader.load('@/data/story-media');
   const upload = {
     submissionId: 'local-test-submission-started-on-test-shelf-a', bookshelfId: 'test-shelf-b',
     bookshelfIds: ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'], readerId: reader.id,
@@ -872,5 +831,4 @@ export const muxUploader = { createUpload(input) { return globalThis.testMuxCrea
   globalThis.fetch = originalFetch;
   delete globalThis.testMuxCreateUpload;
   delete globalThis.__DEV__;
-  await rm(directory, { recursive: true, force: true });
 }

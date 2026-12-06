@@ -124,7 +124,16 @@ export function ReaderAvatar({
   );
 }
 
-export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshelfId: string }) {
+export function StoryCard({
+  story,
+  bookshelfId,
+  showReaderAttribution = true,
+}: {
+  story: StorySummary;
+  bookshelfId: string;
+  /** Parents keep “Read by …”; Readers omit it because they are the signed-in Recorder. */
+  showReaderAttribution?: boolean;
+}) {
   const date = useStoryDate(story.createdAt);
   const recoveryNotice = story.recoveryIncomplete ? "Part of this Story couldn’t be recovered." : undefined;
 
@@ -132,7 +141,12 @@ export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshe
     <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>
       <Pressable
         accessibilityRole="link"
-        accessibilityLabel={[story.title, `read by ${story.readerName}`, date, recoveryNotice]
+        accessibilityLabel={[
+          story.title,
+          showReaderAttribution ? `read by ${story.readerName}` : undefined,
+          date,
+          recoveryNotice,
+        ]
           .filter(Boolean)
           .join(', ')}
         style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
@@ -142,15 +156,17 @@ export function StoryCard({ story, bookshelfId }: { story: StorySummary; bookshe
             <ThemedText type="default" style={styles.title}>
               {story.title}
             </ThemedText>
-            <View style={styles.readerRow}>
-              <ReaderAvatar
-                name={story.readerName}
-                nameMissing={story.readerNameMissing}
-                imageUrl={story.readerImageUrl}
-                avatarKey={story.readerAvatarKey}
-              />
-              <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>{`Read by ${story.readerName}`}</ThemedText>
-            </View>
+            {showReaderAttribution ? (
+              <View style={styles.readerRow}>
+                <ReaderAvatar
+                  name={story.readerName}
+                  nameMissing={story.readerNameMissing}
+                  imageUrl={story.readerImageUrl}
+                  avatarKey={story.readerAvatarKey}
+                />
+                <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>{`Read by ${story.readerName}`}</ThemedText>
+              </View>
+            ) : null}
             <StoryDate isoDate={story.createdAt} type="small" />
             {recoveryNotice && <ThemedText type="small" style={styles.recoveryNotice}>{recoveryNotice}</ThemedText>}
           </View>

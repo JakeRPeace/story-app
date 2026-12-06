@@ -5,24 +5,19 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { StoryCard } from '@/components/bookshelf/story-card';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
-import { useAppStories } from '@/data';
+import { storiesForChild, useAppStories } from '@/data';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
+import { DevLoginPanel } from '@/components/dev/optional-dev-login';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import type { DeletedStorySummary } from '@/data/story-repository';
-
-// Keep the gate inline so Metro can strip the require from hosted production exports.
-const DevLoginPanel =
-  (__DEV__ || process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
-    : null;
 
 /** Your Library is the signed-in person's role-scoped Bookshelf collection. */
 export function LibraryScreen() {
@@ -111,7 +106,9 @@ export function LibraryScreen() {
             {DevLoginPanel && provider === 'local' && <DevLoginPanel />}
             <View style={styles.heading}>
               <ThemedText type="title" accessibilityRole="header">Your Library</ThemedText>
-              <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
+              {(!viewer || viewer.role === 'parent') && (
+                <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
+              )}
             </View>
             <PreviewAccountAccess />
             {authLoadError ? (
@@ -155,6 +152,37 @@ export function LibraryScreen() {
                   <ThemedText>Your Bookshelves will appear here.</ThemedText>
                 </View>
               )
+            ) : viewer.role === 'reader' ? (
+              <View style={styles.list} testID="reader-library-by-child">
+                {bookshelves.map((bookshelf) => {
+                  const stories = repository.listStories(bookshelf.id, viewer);
+                  return (
+                    <View key={bookshelf.id} style={styles.childSection}>
+                      <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
+                        <Pressable
+                          accessibilityLabel={storiesForChild(bookshelf.childName)}
+                          style={({ pressed }) => [styles.childHeadingTarget, pressed && styles.pressed]}>
+                          <ThemedText type="subtitle" accessibilityRole="header" style={styles.childHeading}>
+                            {storiesForChild(bookshelf.childName)}
+                          </ThemedText>
+                        </Pressable>
+                      </Link>
+                      {stories.length === 0 ? (
+                        <ThemedText themeColor="textSecondary">No Stories yet for this child.</ThemedText>
+                      ) : (
+                        stories.map((story) => (
+                          <StoryCard
+                            key={`${bookshelf.id}:${story.id}`}
+                            story={story}
+                            bookshelfId={bookshelf.id}
+                            showReaderAttribution={false}
+                          />
+                        ))
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
             ) : (
               <View style={styles.list}>
                 {bookshelves.map((bookshelf) => (
@@ -273,6 +301,9 @@ const styles = StyleSheet.create({
   emptyState: { gap: SpacingScale.md },
   emptyArtwork: { width: 164, height: 92, alignSelf: 'center' },
   list: { gap: SpacingScale.md },
+  childSection: { gap: SpacingScale.md },
+  childHeadingTarget: { minHeight: SpacingScale.touchTarget, justifyContent: 'center' },
+  childHeading: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold, fontSize: 22, lineHeight: 28 },
   deletedCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md, padding: SpacingScale.md, borderWidth: 1, borderColor: Palette.cardBorder, borderRadius: Radii.lg },
   deletedCopy: { flex: 1, gap: SpacingScale.xs },
   deletedError: { gap: SpacingScale.sm },

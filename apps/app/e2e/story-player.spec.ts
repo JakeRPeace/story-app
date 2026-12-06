@@ -172,7 +172,7 @@ test('TTL-06: published title editor is inline on the Story page', { tag: ['@TTL
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
   await expect(page.getByRole('button', { name: 'Edit title' })).toHaveCount(0);
-  await page.getByRole('link', { name: /A Synthetic Story, read by Reader Synthetic/i }).click();
+  await page.getByRole('link', { name: /^A Synthetic Story,/i }).click();
   const title = page.getByTestId('story-title-edit-input');
   await expect(title).toBeVisible();
   await title.fill('Edited Inline Synthetic Story');

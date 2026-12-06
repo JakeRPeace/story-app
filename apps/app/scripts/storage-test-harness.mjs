@@ -1,19 +1,10 @@
 import assert from 'node:assert/strict';
 import { Buffer } from 'node:buffer';
-import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
+import { createContext } from 'node:vm';
+import { createTsTestLoader } from './ts-test-loader.mjs';
 
 // Each boot has a new module cache and JS realm. Only Disk.data survives a kill.
 // Host operations are poisoned after a kill: catches/finally cannot do more IO.
-const scripts = new Map();
-for (const name of ['media-sha256', 'story-backup-exclusion', 'sweep-policy', 'draft-expiry-notice', 'story-summary', 'story-title-permissions', 'local-manifest-core', 'local-store', 'local-store.web', 'local-story-repository']) {
-  const source = await readFile(new URL(`../src/data/${name}.ts`, import.meta.url), 'utf8');
-  const { outputText } = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  });
-  scripts.set(name, new Script(`(function(require, exports) { ${outputText}\n})`, { filename: name }));
-}
 const realParse = JSON.parse;
 const json = stories => JSON.stringify({ version: 2, stories });
 const key = 'familystory.localStories.v1';
@@ -312,34 +303,32 @@ function boot(disk) {
     JSON: { stringify: JSON.stringify, parse: (text, reviver) => disk.parse(text, reviver) },
     ...(disk.platform === 'web' ? { window: { localStorage: storage(disk), addEventListener() {} } } : {}),
   });
-  const modules = new Map();
-  const hosts = {
-    'expo-file-system': filesystem(disk),
-    expo: { requireOptionalNativeModule: () => null },
-    react: { useSyncExternalStore: (_, get) => get() },
-    '@react-native-async-storage/async-storage': { default: storage(disk) },
-    '@/fixtures/family': { people: [], bookshelves: fixtureBookshelves, readerRelationships: fixtureRelationships },
-    '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
-    './story-repository': {
-      fixtureStoryRepository: { listStories: () => [], getStory: () => undefined },
-      get canEditStoryTitle() { return require('./story-title-permissions').canEditStoryTitle; },
-      get canEditStoryDetails() { return require('./story-title-permissions').canEditStoryDetails; },
-      isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id),
-      PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader',
+  const loader = createTsTestLoader({
+    context,
+    defaultStubs: false,
+    stubs: {
+      'expo-file-system': filesystem(disk),
+      expo: { requireOptionalNativeModule: () => null },
+      react: { useSyncExternalStore: (_, get) => get() },
+      '@react-native-async-storage/async-storage': { __esModule: true, default: storage(disk) },
+      '@/fixtures/family': { people: [], bookshelves: fixtureBookshelves, readerRelationships: fixtureRelationships },
+      '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 } },
+      '@/data/story-repository': {
+        fixtureStoryRepository: { listStories: () => [], getStory: () => undefined },
+        get canEditStoryTitle() { return loader.load('@/data/story-title-permissions').canEditStoryTitle; },
+        get canEditStoryDetails() { return loader.load('@/data/story-title-permissions').canEditStoryDetails; },
+        isStoryVisibleToViewer: (readerId, viewer) => viewer.role === 'parent' || (viewer.role === 'reader' && readerId === viewer.id),
+        PERSONAL_STORY_FALLBACK_TITLE: 'Story', READER_FALLBACK_NAME: 'Reader',
+      },
     },
-  };
-  const require = name => {
-    if (hosts[name]) return hosts[name];
-    name = name.replace(/^\.\//, '');
-    if (name === 'local-store' && disk.platform === 'web') name += '.web';
-    if (modules.has(name)) return modules.get(name);
-    const exports = {};
-    modules.set(name, exports);
-    assert.ok(scripts.has(name), `Unexpected import ${name}`);
-    scripts.get(name).runInContext(context)(require, exports);
-    return exports;
-  };
-  return { store: require('./local-store').localStore, core: require('./local-manifest-core'), repo: require('./local-story-repository'), logs, fixtureRelationships, fixtureBookshelves };
+  });
+  const storeModule = loader.load(disk.platform === 'web' ? '@/data/local-store.web' : '@/data/local-store');
+  const core = loader.load('@/data/local-manifest-core');
+  const repo = loader.load(
+    '@/data/local-story-repository',
+    disk.platform === 'web' ? { '@/data/local-store': storeModule } : undefined,
+  );
+  return { store: storeModule.localStore, core, repo, logs, fixtureRelationships, fixtureBookshelves };
 }
 
 

@@ -64,7 +64,7 @@ test('DB-02: accepted Reader opens the invited Bookshelf', { tag: ['@DB-02', '@D
   await expect(page.getByTestId('callback-ready-title')).toHaveText(apos('You’re ready to read to Test Child A! ❤️', { exact: true, caseSensitive: true }));
   await expect(page.getByTestId('callback-record-story')).toBeVisible();
   await page.getByTestId('callback-open-bookshelf').click();
-  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stories for Test Child A', exact: true })).toBeVisible();
 });
 
 test('DB-03: an unconfirmed invited email cannot accept', { tag: ['@DB-03', '@INV-11'] }, async ({ loginAs, prepareInvitation, gotoApp, page, mock }) => {

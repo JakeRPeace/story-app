@@ -25,6 +25,7 @@ import {
   PENDING_TAKE_CHECK_MESSAGE,
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
+  storiesForChild,
   useAppStories,
 } from '@/data';
 import {
@@ -35,17 +36,10 @@ import {
   isDraftReminderDismissed,
   shouldShowDraftExpiryRow,
 } from '@/data/draft-expiry-notice';
+import { DevLoginPanel } from '@/components/dev/optional-dev-login';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
-
-// Local-demo login for Expo Go / local auth exports; hosted preview uses Supabase magic-link.
-// Keep the gate inline so Metro can strip the require from hosted production exports.
-const DevLoginPanel =
-  (__DEV__ || process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local')
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
-    : null;
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string; readerId?: string }) {
@@ -318,7 +312,8 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
             ) : bookshelf && viewer ? (
               <>
                 <BookshelfHeader
-                  name={bookshelf.name}
+                  name={viewer.role === 'reader' ? storiesForChild(bookshelf.childName) : bookshelf.name}
+                  tagline={viewer.role === 'reader' ? null : undefined}
                   childName={bookshelf.childName}
                   avatarKey={bookshelf.childAvatarKey}
                   photoPath={bookshelf.childPhotoPath}
@@ -458,13 +453,13 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                   />
                 ) : (
                   <View style={styles.list}>
-                    {viewer.role === 'reader' && (
-                      <ThemedText type="subtitle" accessibilityRole="header">
-                        Your Stories
-                      </ThemedText>
-                    )}
                     {stories.map((story) => (
-                      <StoryCard key={story.id} story={story} bookshelfId={bookshelf.id} />
+                      <StoryCard
+                        key={story.id}
+                        story={story}
+                        bookshelfId={bookshelf.id}
+                        showReaderAttribution={viewer.role === 'parent'}
+                      />
                     ))}
                   </View>
                 )}

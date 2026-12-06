@@ -67,13 +67,13 @@ test('DB-14: invitee receives only the selected Bookshelves', { tag: ['@DB-14'] 
   await page.getByTestId('callback-accept').click();
   await expect(page.getByTestId('callback-ready-title')).toBeVisible();
   await page.getByTestId('callback-open-bookshelf').click();
-  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stories for Test Child A', exact: true })).toBeVisible();
 
   await gotoApp('/');
   await expect(page.getByRole('heading', { name: 'Your Library' })).toBeVisible();
-  await expect(page.getByText(apos("Test Child A's Bookshelf", { exact: true }))).toBeVisible();
-  await expect(page.getByText(apos("Test Child B's Bookshelf", { exact: true }))).toBeVisible();
-  await expect(page.getByText(apos("Test Child C's Bookshelf", { exact: true }))).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Stories for Test Child A', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stories for Test Child B', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Stories for Test Child C', exact: true })).toHaveCount(0);
 });
 
 test('DB-16: Parent can cancel a pending invitation inline', { tag: ['@DB-16', '@INV-05'] }, async ({ loginAs, gotoApp, page, mock }) => {
