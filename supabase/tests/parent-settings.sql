@@ -154,16 +154,17 @@ END $$;
 RESET ROLE;
 
 DO $$
-DECLARE queued integer; child_id uuid;
+DECLARE queued integer; target_child uuid;
 BEGIN
-  SELECT c.id INTO child_id FROM public.children c
+  SELECT c.id INTO target_child FROM public.children c
   WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010';
-  UPDATE public.children SET photo_path = NULL WHERE id = child_id;
-  SELECT count(*) INTO queued FROM public.child_photo_deletions
-  WHERE child_id = child_id AND reason = 'removed' AND status = 'pending';
+  UPDATE public.children SET photo_path = NULL WHERE id = target_child;
+  SELECT count(*) INTO queued FROM public.child_photo_deletions AS deletion
+  WHERE deletion.child_id = target_child AND deletion.reason = 'removed' AND deletion.status = 'pending';
   IF queued <> 1 THEN RAISE EXCEPTION 'Removing a photo must queue cleanup'; END IF;
-  DELETE FROM public.children WHERE id = child_id;
-  IF (SELECT count(*) FROM public.child_photo_deletions WHERE child_id = child_id AND reason = 'child_deleted') <> 1 THEN
+  DELETE FROM public.children WHERE id = target_child;
+  IF (SELECT count(*) FROM public.child_photo_deletions AS deletion
+      WHERE deletion.child_id = target_child AND deletion.reason = 'child_deleted') <> 1 THEN
     RAISE EXCEPTION 'Deleting a child must queue photo cleanup';
   END IF;
 END $$;
