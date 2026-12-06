@@ -134,7 +134,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
   const appListeners = new Set(), dialogs = [], dispatches = [], saved = [], captures = [], sizes = new Map();
   const settings = { freeBytes, fileBytes: 1_000_000, freeReads: 0, throwFree: false, throwSize: false };
   const events = [];
-  let activeCapture, stops = 0, toggles = 0, routeRenderer, cameraRenderer, beforeRemove;
+  let activeCapture, stops = 0, toggles = 0, routeRenderer, cameraRenderer, preventRemoveCallback, preventRemoveActive = false;
   const camera = {
     getSupportedFeatures: () => ({ toggleRecordingAsyncAvailable: nativePause }),
     recordAsync(options) {
@@ -190,7 +190,11 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     },
     'expo-router': {
       router: { replace() {} }, useLocalSearchParams: () => params,
-      useNavigation: () => navigation,
+      usePreventRemove: (prevent, callback) => {
+        preventRemoveActive = !!prevent;
+        preventRemoveCallback = prevent ? callback : undefined;
+        return () => { preventRemoveActive = false; preventRemoveCallback = undefined; };
+      },
     },
     'expo-router/react-navigation': { useHeaderHeight: () => 92 },
     '@/auth/auth-provider': { useAuth: () => ({ session: { identity: { id: readerId } } }) },
@@ -212,8 +216,13 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     '@/components/themed-text': { ThemedText: 'ThemedText' },
     './permission-gate': { PermissionGate: 'PermissionGate' },
   };
-  const navigation = { addListener: (_, fn) => { beforeRemove = fn; return () => { beforeRemove = undefined; }; }, dispatch: action => dispatches.push(action) };
-  const context = createContext({ ...clock, __DEV__: false, console });
+  const context = createContext({
+    ...clock,
+    __DEV__: false,
+    console,
+    // record.tsx gates sample clip on process.env; keep auth non-local in this VM.
+    process: { env: { EXPO_PUBLIC_AUTH_PROVIDER: 'supabase' } },
+  });
   const load = path => {
     const exports = {};
     scripts.get(path).runInContext(context)(name => {
@@ -299,7 +308,15 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
       nodes(cameraRenderer.tree).find(node => node.type === 'PermissionGate').props.onPermissionLost();
       if (holdSave) await settle(); else await api.waitForSave();
     },
-    async leave() { let prevented = false; beforeRemove({ preventDefault: () => { prevented = true; }, data: { action: 'GO_BACK' } }); await settle(); assert.ok(prevented); },
+    async leave() {
+      assert.ok(preventRemoveActive, 'removal prevention is active while capturing');
+      assert.ok(preventRemoveCallback, 'usePreventRemove registered a leave callback');
+      preventRemoveCallback({
+        data: { action: { type: 'GO_BACK' } },
+        repeat: () => { dispatches.push({ type: 'GO_BACK' }); },
+      });
+      await settle();
+    },
     holdSave() { let resolve; const promise = new Promise(done => { resolve = done; }); holdSave = { promise }; return () => { holdSave = undefined; resolve(); }; },
     async mountRouteCamera() {
       const node = nodes(routeRenderer.tree).find(node => node.type === 'CameraRecorder'); assert.ok(node, 'route mounts the recorder');

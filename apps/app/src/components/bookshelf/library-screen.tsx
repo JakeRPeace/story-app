@@ -17,10 +17,12 @@ import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import type { DeletedStorySummary } from '@/data/story-repository';
 
-const DevLoginPanel = __DEV__
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
-  : null;
+// Keep the gate inline so Metro can strip the require from hosted production exports.
+const DevLoginPanel =
+  (__DEV__ || process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
+    : null;
 
 /** Your Library is the signed-in person's role-scoped Bookshelf collection. */
 export function LibraryScreen() {

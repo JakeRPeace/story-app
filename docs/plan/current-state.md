@@ -85,17 +85,19 @@ Earlier milestones:
 - **#50:** Reader-scoped Story lists in fixture, local, and Supabase reads; signed-out remote screens fail closed.
 - **#40:** project plan docs (merged). Ali's follow-up on master (`1dd8e5e`) moved the PRD to `docs/design/product-requirements.md` and added the design archive entry point, tokens, AGENTS.md, FigJam snapshot, and chair-fabric reference.
 
-The Expo Router app is in [apps/app](../../apps/app/). Local auth and the local
-repository remain defaults outside the synthetic internal preview. The hosted
-Storytime Supabase project exists, but its current migration/function state has
-not been verified from this worktree. The preview accepts only the bundled
-sample clip as a single MP4; camera recordings and segmented Stories stay on
-the device. PR #63 has merged Mux webhook finalization and signed playback into
-master, but the hosted project's migration and function state has not been
-verified. Migrations through 0017 are on master (0011 Parent recording, 0012
-Parent setup, 0013 Mux finalization, 0014 Reader invitations, 0015 invitation
-limits, 0016 creator delete/restore, 0017 deletion-list titles). A merge does
-not establish hosted rollout.
+The Expo Router app is in [apps/app](../../apps/app/) on **Expo SDK 58**
+(React Native 0.88), aligned so current store Expo Go can open the project.
+Local auth and the local repository remain defaults outside the synthetic
+internal preview. Expo Go remains local/demo auth only (`auth-redirect.ts`
+rejects `exp://`). The hosted Storytime Supabase project exists, but its
+current migration/function state has not been verified from this worktree. The
+preview accepts only the bundled sample clip as a single MP4; camera recordings
+and segmented Stories stay on the device. PR #63 has merged Mux webhook
+finalization and signed playback into master, but the hosted project's
+migration and function state has not been verified. Migrations through 0017 are
+on master (0011 Parent recording, 0012 Parent setup, 0013 Mux finalization,
+0014 Reader invitations, 0015 invitation limits, 0016 creator delete/restore,
+0017 deletion-list titles). A merge does not establish hosted rollout.
 
 ## Next work
 

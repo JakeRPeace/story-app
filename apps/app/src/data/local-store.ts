@@ -41,7 +41,7 @@ function verifyMedia(path: string): string | undefined {
     if (cached && cached.uri === current.uri && cached.size === current.size && cached.modifiedAt === current.modifiedAt &&
       checksum.exists && checksum.textSync() === cached.digest && (!staged.exists || staged.textSync() === cached.digest) && !failureFile(file).exists) return cached.digest;
     integrityFailures.add(path);
-    if (!failureFile(file).exists) failureFile(file).write('integrity-check-required');
+    if (!failureFile(file).exists) failureFile(file).writeSync('integrity-check-required');
     return;
   } catch { integrityFailures.add(path); return; }
 }
@@ -77,7 +77,7 @@ async function verifyMediaAsync(path: string, force = false): Promise<string | u
     integrityFailures.delete(path);
     return actual;
   } catch {
-    try { if (!failureFile(file).exists) failureFile(file).write('integrity-check-required'); } catch { /* Keep media even when full. */ }
+    try { if (!failureFile(file).exists) failureFile(file).writeSync('integrity-check-required'); } catch { /* Keep media even when full. */ }
     verifiedMedia.delete(path);
     integrityFailures.add(path);
     return;
@@ -97,7 +97,7 @@ async function sealChecksum(path: string, force = false): Promise<string | undef
       const value = staged.textSync();
       if (validSha256(value) && value !== digest) {
         integrityFailures.add(path);
-        if (!failureFile(file).exists) failureFile(file).write('integrity-check-required');
+        if (!failureFile(file).exists) failureFile(file).writeSync('integrity-check-required');
         return;
       }
     }
@@ -149,8 +149,8 @@ function verifyFile(file: File, json: string, validate: (json: string) => void, 
   validate(stored);
 }
 
-/** SDK 57 overwrites unlink first on iOS. The verified stage must stay readable
- * across that gap; promotion is a same-directory rename, never an overwrite copy.
+/** SDK 58 File.write is async; writeSync keeps the verified stage readable across
+ * iOS unlink-before-rename. Promotion is a same-directory rename, never an overwrite copy.
  */
 async function writeVerified(file: File, json: string, validate: (json: string) => void, message: string, temporary = new File(`${file.uri}.tmp`)) {
   validate(json);
@@ -178,7 +178,7 @@ async function writeVerified(file: File, json: string, validate: (json: string) 
     temporary = new File(uri);
     if (!file.name.startsWith('manifest.') && file.name !== 'pending-take.json') retained = aside;
   }
-  temporary.write(json);
+  temporary.writeSync(json);
   if (file.name === 'story-removals.json') applyStoryRemovalBackupExclusion();
   await replaceWithVerified(temporary, file, json, validate, message);
   if (retained?.exists) retained.delete();
@@ -487,7 +487,7 @@ export const localStore = {
     const flag = pendingWriteFailureFlag();
     if (!flag.exists) {
       const json = failedPendingTake ? JSON.stringify(failedPendingTake) : '1';
-      flag.write(json);
+      flag.writeSync(json);
       verifyFile(flag, json, failedPendingTake ? validatePendingJson : JSON.parse, 'Pending write protection failed');
     }
     if (!flag.exists) throw new Error('Pending write protection failed');

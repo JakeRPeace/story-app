@@ -154,6 +154,7 @@ try {
       '@/components/animated-icon': { AnimatedSplashOverlay: 'AnimatedSplashOverlay' },
       '@/components/navigation/header-back-button': { HeaderBackButton: 'HeaderBackButton' },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
+      '@/components/player/player-back-prevention': { releasePlayerBackPrevention() {}, setPlayerBackPreventionReleaser() {} },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
       '@/auth/auth-redirect': { isAuthCallbackPath: authRedirectModule.exports.isAuthCallbackPath },
       '@/auth/story-viewer': { resolveStoryViewer() {} },

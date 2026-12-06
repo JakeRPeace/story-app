@@ -2,30 +2,41 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-dev_output_dir=$(mktemp -d /tmp/dev-login-dev-export.XXXXXX)
+local_output_dir=$(mktemp -d /tmp/dev-login-local-export.XXXXXX)
 prod_output_dir=''
-trap 'rm -rf "$dev_output_dir" "${prod_output_dir:-}"' EXIT
+trap 'rm -rf "$local_output_dir" "${prod_output_dir:-}"' EXIT
 prod_output_dir=$(mktemp -d /tmp/dev-login-prod-export.XXXXXX)
 
+# SDK 58 production bundles no longer embed source-path substrings like
+# `components/dev/` or `dev-identities`. Grep stable runtime markers instead.
 patterns=(
   'familystory-dev-login-sentinel'
-  'components/dev/'
-  'dev-identities'
   'Sign in as demo'
 )
 
-npx expo export -p web --dev --output-dir "$dev_output_dir"
+# Positive control: production web export with local auth (same path Playwright uses).
+# Avoid `expo export --dev` — SDK 58 empty chunk hashes collide for same-basename routes.
+EXPO_NO_DOTENV=1 \
+  EXPO_PUBLIC_AUTH_PROVIDER=local \
+  EXPO_PUBLIC_STORY_REPOSITORY=local \
+  EXPO_PUBLIC_SUPABASE_URL='http://127.0.0.1:4394' \
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY='sb_publishable_qa_synthetic' \
+  EXPO_PUBLIC_AUTH_LINK_HOST='auth.qa.example.com' \
+  EXPO_PUBLIC_AUTH_REDIRECT_URL='https://auth.qa.example.com/auth/callback' \
+  EXPO_PUBLIC_MUX_UPLOAD=off \
+  EXPO_PUBLIC_READERS=on \
+  npx expo export -p web --output-dir "$local_output_dir"
 
 failed=0
 for pattern in "${patterns[@]}"; do
-  if grep -rqF --include='*.js' -- "$pattern" "$dev_output_dir"; then
-    echo "dev control: found $pattern"
+  if grep -rqF --include='*.js' -- "$pattern" "$local_output_dir"; then
+    echo "local control: found $pattern"
   else
     status=$?
     if [[ "$status" -ne 1 ]]; then
       exit 2
     fi
-    echo "dev control: MISSING $pattern"
+    echo "local control: MISSING $pattern"
     failed=1
   fi
 done
@@ -33,7 +44,19 @@ if [[ "$failed" -ne 0 ]]; then
   exit 1
 fi
 
-npx expo export -p web --output-dir "$prod_output_dir"
+# Negative control: hosted-style production export must strip local demo login.
+# The gate at each require/render site must stay inline (`__DEV__ || AUTH_PROVIDER ===
+# 'local'`) so Metro can dead-code-eliminate the panel from this export.
+EXPO_NO_DOTENV=1 \
+  EXPO_PUBLIC_AUTH_PROVIDER=supabase \
+  EXPO_PUBLIC_STORY_REPOSITORY=supabase \
+  EXPO_PUBLIC_SUPABASE_URL='http://127.0.0.1:4394' \
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY='sb_publishable_qa_synthetic' \
+  EXPO_PUBLIC_AUTH_LINK_HOST='auth.qa.example.com' \
+  EXPO_PUBLIC_AUTH_REDIRECT_URL='https://auth.qa.example.com/auth/callback' \
+  EXPO_PUBLIC_MUX_UPLOAD=off \
+  EXPO_PUBLIC_READERS=on \
+  npx expo export -p web --output-dir "$prod_output_dir"
 
 failed=0
 for pattern in "${patterns[@]}"; do

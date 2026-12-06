@@ -56,18 +56,31 @@ export class MediaSha256 {
   }
 }
 
-export type MediaReadHandle = { readBytes(length: number): Uint8Array; close(): void };
+/** SDK 58 FileHandle.readBytes is async; readBytesSync keeps the sync hasher. */
+export type MediaReadHandle = {
+  readBytes(length: number): Uint8Array | Promise<Uint8Array>;
+  readBytesSync?(length: number): Uint8Array;
+  close(): void;
+};
+
+function readBytesSync(handle: MediaReadHandle, length: number): Uint8Array {
+  if (handle.readBytesSync) return handle.readBytesSync(length);
+  const bytes = handle.readBytes(length);
+  if (bytes instanceof Promise) throw new Error('Sync media hash requires readBytesSync');
+  return bytes;
+}
+
 export function hashMedia(open: () => MediaReadHandle, size: number): string {
   if (!Number.isSafeInteger(size) || size <= 0) throw new Error('Invalid media size');
   const handle = open(), hash = new MediaSha256();
   try {
     let remaining = size;
     while (remaining > 0) {
-      const bytes = handle.readBytes(Math.min(remaining, MEDIA_HASH_CHUNK_BYTES));
+      const bytes = readBytesSync(handle, Math.min(remaining, MEDIA_HASH_CHUNK_BYTES));
       if (!bytes.length || bytes.length > remaining || bytes.length > MEDIA_HASH_CHUNK_BYTES) throw new Error('Incomplete media read');
       hash.update(bytes); remaining -= bytes.length;
     }
-    if (handle.readBytes(1).length) throw new Error('Media changed during verification');
+    if (readBytesSync(handle, 1).length) throw new Error('Media changed during verification');
     return hash.digest();
   } finally { handle.close(); }
 }
@@ -80,12 +93,12 @@ export async function hashMediaAsync(open: () => MediaReadHandle, size: number):
   try {
     let remaining = size;
     while (remaining > 0) {
-      const bytes = handle.readBytes(Math.min(remaining, MEDIA_HASH_CHUNK_BYTES));
+      const bytes = await handle.readBytes(Math.min(remaining, MEDIA_HASH_CHUNK_BYTES));
       if (!bytes.length || bytes.length > remaining || bytes.length > MEDIA_HASH_CHUNK_BYTES) throw new Error('Incomplete media read');
       hash.update(bytes); remaining -= bytes.length;
       await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
-    if (handle.readBytes(1).length) throw new Error('Media changed during verification');
+    if ((await handle.readBytes(1)).length) throw new Error('Media changed during verification');
     return hash.digest();
   } finally { handle.close(); }
 }

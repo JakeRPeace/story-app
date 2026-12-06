@@ -1,5 +1,5 @@
-// __DEV__-only demo login for local fixture auth. Preview/hosted uses Supabase magic-link
-// (PreviewAccountAccess); keep this panel stripped from production via check:dev-login.
+// Local-demo login for fixture auth (Expo Go + local auth exports). Preview/hosted uses
+// Supabase magic-link (PreviewAccountAccess); check:dev-login asserts hosted builds strip it.
 import { Pressable, StyleSheet } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';

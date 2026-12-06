@@ -1,7 +1,7 @@
 import { useEventListener } from 'expo';
 import { useVideoPlayer, VideoView, type VideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native';
 
 import {
   PlayerButton,
@@ -76,7 +76,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
   const sourceResolutionPending = assetResolutionPending || signing ||
     (!!refreshPlayback && phase !== 'playing' && signingSession.isExpired() && !signingFailed);
   // The element around the VideoView (a DOM node on web), for the media helpers.
-  const [container, setContainer] = useState<View | null>(null);
+  const [container, setContainer] = useState<ViewInstance | null>(null);
   // Set when starting playback is refused. Never logged or shown: no source,
   // URL or raw error message leaves this component (Freya's privacy rule).
   const [playRefused, setPlayRefused] = useState(false);

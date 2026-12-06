@@ -1,10 +1,12 @@
-import { router, useLocalSearchParams } from 'expo-router';
-import { useState } from 'react';
+import { router, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReaderAvatar } from '@/components/bookshelf/story-card';
 import { StoryDate } from '@/components/bookshelf/story-date';
+import { resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
+import { releasePlayerBackPrevention, setPlayerBackPreventionReleaser } from '@/components/player/player-back-prevention';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { StoryPlayer } from '@/components/player/story-player';
 import { StoryNote } from '@/components/story-note';
@@ -18,6 +20,65 @@ import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/
 import { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf, displayStoryTitle, type StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
+
+function performPlayerBackAction(action: PlayerBackAction): void {
+  if (action.kind === 'back') router.back();
+  else if (action.kind === 'replace') router.replace({ pathname: '/bookshelf/[id]', params: { id: action.bookshelfId } });
+  else router.replace('/');
+}
+
+/** SDK 58 replaced beforeRemove with usePreventRemove for gesture/system back. */
+function StoryPlayerBackGuard({
+  storyId,
+  bookshelfIdParam,
+}: {
+  storyId: string | undefined;
+  bookshelfIdParam: unknown;
+}) {
+  const navigation = useNavigation();
+  const { repository } = useAppStories();
+  const { session } = useAuth();
+  const viewer = resolveStoryViewer(session);
+  const [released, setReleased] = useState(false);
+
+  const resolveBackAction = useCallback(() => {
+    const state = navigation.getState() as { routes: PreviousRoute[]; index: number };
+    const previous = state.index > 0 ? state.routes[state.index - 1] : undefined;
+    return resolvePlayerBack(previous, bookshelfIdParam, () => {
+      if (!viewer || typeof storyId !== 'string') return undefined;
+      return repository.listBookshelves(viewer).find((item) => repository.getStory(storyId, viewer, item.id))?.id;
+    });
+  }, [bookshelfIdParam, navigation, repository, storyId, viewer]);
+
+  const shouldPrevent = !released && resolveBackAction().kind !== 'back';
+  const disablePrevention = usePreventRemove(shouldPrevent, ({ data, repeat }) => {
+    const type = String(data.action.type);
+    if (!['GO_BACK', 'POP', 'POP_TO_TOP'].includes(type)) {
+      setReleased(true);
+      repeat();
+      return;
+    }
+    const action = resolveBackAction();
+    setReleased(true);
+    if (action.kind === 'back') {
+      repeat();
+      return;
+    }
+    // Clears prevention via the effect-registered releaser before the custom replace.
+    releasePlayerBackPrevention();
+    performPlayerBackAction(action);
+  });
+
+  useEffect(() => {
+    setPlayerBackPreventionReleaser(() => {
+      setReleased(true);
+      disablePrevention();
+    });
+    return () => setPlayerBackPreventionReleaser(null);
+  }, [disablePrevention]);
+
+  return null;
+}
 
 /**
  * Layout without window measurements, so web server render, hydration and native
@@ -105,6 +166,7 @@ export default function StoryPlayerScreen() {
 
   return (
     <ThemedView style={styles.screen}>
+      <StoryPlayerBackGuard storyId={id} bookshelfIdParam={requestedBookshelfId} />
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         <ScrollView
           style={styles.scroll}

@@ -73,6 +73,7 @@ export class File {
   open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
   write(text) { if (writeFaults.has(this.uri)) throw new Error('Write failed'); files.set(this.uri, text); }
+  writeSync(text) { this.write(text); }
   delete() { if (deleteFaults.has(this.uri)) throw new Error('Delete failed'); files.delete(this.uri); }
   async copy(target, options = {}) {
     if (target.exists && !options.overwrite) throw new Error('Destination exists');
@@ -108,7 +109,8 @@ export const useState = initial => {
 };
 export const useRef = value => ({ current: value }), useEffect = () => {}, useCallback = value => value, useMemo = create => create();
 export const useFocusEffect = () => {}, clearAutoplayRequest = () => {};
-export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
+export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {}, getState: () => ({ routes: [], index: 0 }) });
+export const usePreventRemove = () => () => {};
 export const useSyncExternalStore = (_, get) => get();
 export const useEvent = (_, __, initial) => initial, useEventListener = () => {};
 export const confirmStoryRemoval = async () => true;
@@ -211,6 +213,8 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     '@/components/story-note': './ui-story-note.mjs',
     '@/components/player/story-player': './ui-story-player.mjs',
     '@/components/player/signed-playback': './ui-signed-playback.mjs',
+    '@/components/player/player-back': './ui-player-back.mjs',
+    '@/components/player/player-back-prevention': './ui-player-back-prevention.mjs',
   };
   for (const [path, output] of [
     ['components/record/draft-review.tsx', 'ui-draft-review.mjs'],
@@ -218,6 +222,8 @@ export { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH
     ['components/story-note.tsx', 'ui-story-note.mjs'],
     ['components/player/story-player.tsx', 'ui-story-player.mjs'],
     ['components/player/signed-playback.ts', 'ui-signed-playback.mjs'],
+    ['components/player/player-back.ts', 'ui-player-back.mjs'],
+    ['components/player/player-back-prevention.ts', 'ui-player-back-prevention.mjs'],
     ['app/record.tsx', 'ui-record.mjs'],
     ['app/story/[id].tsx', 'ui-details.mjs'],
   ]) {

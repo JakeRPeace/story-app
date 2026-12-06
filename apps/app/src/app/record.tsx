@@ -1,4 +1,4 @@
-import { router, useLocalSearchParams, useNavigation } from 'expo-router';
+import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
@@ -120,7 +120,6 @@ export default function RecordScreen() {
     : undefined;
   const readerPendingTake = reader && pendingTake?.readerId === reader.id ? pendingTake : null;
   const headerHeight = useHeaderHeight();
-  const navigation = useNavigation();
   const [draftNote, setDraftNote] = useState<{ draftId: string; value: string }>();
   const [draftTitle, setDraftTitle] = useState<{ draftId: string; value: string }>();
   const [recordingSelection, setRecordingSelection] = useState<RecordingSelection>();
@@ -133,11 +132,11 @@ export default function RecordScreen() {
   const [tooLong, setTooLong] = useState(false);
   const [newTake, setNewTake] = useState(false);
   const [interruptedReview, setInterruptedReview] = useState(false);
+  const [captureActive, setCaptureActive] = useState(false);
+  const [allowRemoval, setAllowRemoval] = useState(false);
   const pending = useRef(false);
   const mountedRef = useRef(true);
   const recorderRef = useRef<CameraRecorderHandle>(null);
-  const captureActiveRef = useRef(false);
-  const allowRemovalRef = useRef(false);
   const promptOpenRef = useRef(false);
   const routeStoryType = storyTypeParam === 'book-reading' || storyTypeParam === 'personal' ? storyTypeParam : undefined;
   const hasTake = !!draft?.media;
@@ -179,9 +178,8 @@ export default function RecordScreen() {
     return () => { mountedRef.current = false; };
   }, []);
 
-  useEffect(() => navigation.addListener('beforeRemove', (event) => {
-    if (!captureActiveRef.current || allowRemovalRef.current) return;
-    event.preventDefault();
+  // SDK 58: beforeRemove is gone; usePreventRemove covers gesture, header, and Android back.
+  usePreventRemove(captureActive && !allowRemoval, ({ repeat }) => {
     if (promptOpenRef.current) return;
     promptOpenRef.current = true;
     void (async () => {
@@ -189,15 +187,15 @@ export default function RecordScreen() {
         if (!await confirmLeaveRecording()) return;
         if (!await confirmDiscard()) return;
         await recorderRef.current?.discardAndWait();
-        allowRemovalRef.current = true;
-        navigation.dispatch(event.data.action);
+        setAllowRemoval(true);
+        repeat();
       } catch {
         if (mountedRef.current) setError(true);
       } finally {
         promptOpenRef.current = false;
       }
     })();
-  }), [navigation]);
+  });
 
   async function act(operation: () => Promise<void>) {
     if (pending.current || !mountedRef.current) return;
@@ -332,7 +330,8 @@ export default function RecordScreen() {
       />
     </>
   ) : null;
-  const sampleClipButton = __DEV__ ? (
+  // Keep the gate inline so Metro strips sample clip from hosted production exports.
+  const sampleClipButton = (__DEV__ || process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local') ? (
     <PlayerButton
       label="Use sample clip"
       testID="use-sample-clip"
@@ -471,7 +470,8 @@ export default function RecordScreen() {
                     initialBookshelfIds={initialBookshelfIds}
                     onBusyChange={setCameraBusy}
                     onCaptureActive={(active) => {
-                      captureActiveRef.current = active;
+                      setCaptureActive(active);
+                      if (active) setAllowRemoval(false);
                     }}
                     onSaved={({ interrupted }) => {
                       setInterruptedReview(interrupted);

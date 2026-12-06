@@ -79,6 +79,7 @@ export class File {
   open() { let offset = 0; return { readBytes: length => { const bytes = Buffer.from(this.textSync()); const part = bytes.subarray(offset, offset + length); offset += part.length; return part; }, close() {} }; }
   async text() { return this.textSync(); }
   write(text) { if (moveFaults.manifestWrite && this.name === 'manifest.json.tmp') throw new Error('Manifest write failed'); if (moveFaults.pendingWrite && this.name === 'pending-take.json.tmp') throw new Error('Pending write failed'); if (moveFaults.recoveryWrite && this.name.startsWith('pending-take.json.bad-recovery-')) throw new Error('Recovery write failed'); if (moveFaults.tombstoneWrite && this.name === 'tombstones.json.tmp') throw new Error('Tombstone write failed'); if (moveFaults.removalMarkerWrite && this.name === 'story-removals.json.tmp') throw new Error('Story removal marker write failed'); if (moveFaults.cameraDismissalWrite && this.name === 'camera-cache-dismissed.json.tmp') throw new Error('Dismissal write failed'); files.set(this.uri, wrongSize && this.name.startsWith('manifest.corrupt-') ? 'x' : text); events.push('write:' + this.name); }
+  writeSync(text) { this.write(text); }
   delete() { events.push('delete:' + this.name); if (deleteFaults.has(this.name)) throw new Error('Synthetic delete interrupted'); files.delete(this.uri); }
   async copy(target, options = {}) {
     events.push('copy:' + this.name);
@@ -2435,7 +2436,8 @@ export const useHeaderHeight = () => 64;
 export const useSafeAreaInsets = () => ({ top: 0, right: 0, bottom: 0, left: 0 });
 export const addSafeAreaInset = (padding, inset) => padding + Math.max(0, inset);
 export const useLocalSearchParams = () => ({ bookshelfId: uiState.bookshelfId });
-export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {} });
+export const useNavigation = () => ({ addListener: () => () => {}, dispatch() {}, getState: () => ({ routes: [], index: 0 }) });
+export const usePreventRemove = () => () => {};
 export const useLocalStories = () => uiState.snapshot;
 export const useAppStories = useLocalStories;
 export const useAuth = () => ({ provider: 'local', status: 'signed-in', session: { identity: { id: uiState.readerId, role: 'reader' } } });

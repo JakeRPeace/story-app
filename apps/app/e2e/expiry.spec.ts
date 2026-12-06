@@ -14,9 +14,12 @@ async function createLocalDraft(page: Page, gotoApp: GotoApp, role: 'reader' | '
   await signInLocal(page, gotoApp, role);
   if (shelf !== 'bookshelf-bitsy') {
     await page.locator(`a[href="/bookshelf/${shelf}"]`).click();
-    await page.getByRole('link', { name: 'Record a Story' }).click();
+    await expect(page).toHaveURL(new RegExp(`/bookshelf/${shelf}`));
+    // Prefer bookshelf testID: expo-router can keep Library mounted, so a role
+    // query for "Record a Story" may resolve the hidden library-record-story link.
+    await page.getByTestId('record-story').click();
   } else {
-    await page.getByRole('link', { name: 'Record a Story' }).click();
+    await page.getByTestId('library-record-story').click();
   }
   await page.getByTestId('choose-personal-story').click();
   await page.getByTestId('continue-personal-selection').click();
