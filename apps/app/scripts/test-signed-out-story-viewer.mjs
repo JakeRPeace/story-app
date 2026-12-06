@@ -110,6 +110,7 @@ try {
       if (request === 'expo-router') return { router: {}, useFocusEffect() {} };
       if (request === '@react-native-async-storage/async-storage') return {};
       if (request === '@/lib/haptics') return { hapticLightImpact() {}, hapticSuccess() {} };
+      if (request === '@/lib/local-dev-tools') return { isLocalDevToolsEnabled: () => false };
       if (request === '@/components/confirm') return { confirmDiscard() {}, confirmDismissPendingCheck() {}, confirmStartFresh() {} };
       if (request === '@/components/navigation/header-back-button') return { HeaderBackButton: 'HeaderBackButton' };
       if (request === '@/components/bookshelf/bookshelf-header') return { BookshelfHeader: 'BookshelfHeader' };

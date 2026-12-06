@@ -182,6 +182,7 @@ export const displayStoryTitle = (title, fallback) => title?.trim() || fallback?
 export const confirmDiscard = async () => true, confirmLeaveRecording = async () => true, confirmRecordAgain = async () => true;
 export const confirmDismissPendingCheck = async () => true, confirmKeepRecovered = async () => true, confirmStartFresh = async () => true;
 export const hapticSuccess = () => {}, hapticLightImpact = () => {};
+export const isLocalDevToolsEnabled = () => typeof globalThis.__DEV__ !== 'undefined' && !!globalThis.__DEV__;
 export const createDraft = (...args) => ui.repo.createDraft(...args);
 export const saveDraftClip = (...args) => ui.repo.saveDraftClip(...args);
 export const saveDraftTitle = (...args) => ui.repo.saveDraftTitle(...args);

@@ -14,11 +14,11 @@ import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
-import { localDevToolsEnabled } from '@/lib/local-dev-tools';
+import { isLocalDevToolsEnabled } from '@/lib/local-dev-tools';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import type { DeletedStorySummary } from '@/data/story-repository';
 
-const DevLoginPanel = localDevToolsEnabled
+const DevLoginPanel = isLocalDevToolsEnabled()
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
   : null;

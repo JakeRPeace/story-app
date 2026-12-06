@@ -1,6 +1,6 @@
 import type { Identity, Role } from '@/auth/types';
 import { people } from '@/fixtures/family';
-import { localDevToolsEnabled } from '@/lib/local-dev-tools';
+import { isLocalDevToolsEnabled } from '@/lib/local-dev-tools';
 
 function fixtureIdentity(id: string, role: Role): Identity {
   const person = people.find((person) => person.id === id);
@@ -8,7 +8,7 @@ function fixtureIdentity(id: string, role: Role): Identity {
   return { id: person.id, displayName: person.displayName, role };
 }
 
-export const devIdentities: readonly Identity[] = localDevToolsEnabled
+export const devIdentities: readonly Identity[] = isLocalDevToolsEnabled()
   ? [
       fixtureIdentity('person-grandma', 'reader'),
       fixtureIdentity('person-parent', 'parent'),
