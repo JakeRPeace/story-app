@@ -90,9 +90,6 @@ BEGIN
   IF (SELECT c.photo_path FROM public.children c WHERE c.id = child_id) <> photo_path THEN
     RAISE EXCEPTION 'Owning Parent must be able to save the uploaded photo';
   END IF;
-  IF (SELECT count(*) FROM public.child_photo_deletions) <> 0 THEN
-    RAISE EXCEPTION 'The first photo must not queue a deletion';
-  END IF;
 
   BEGIN
     UPDATE public.children SET photo_path = NULL WHERE id = child_id;
@@ -109,6 +106,16 @@ BEGIN
   IF NOT denied THEN RAISE EXCEPTION 'A Parent must not write another child photo path'; END IF;
 END $$;
 
+RESET ROLE;
+
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.child_photo_deletions) <> 0 THEN
+    RAISE EXCEPTION 'The first photo must not queue a deletion';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 
