@@ -27,10 +27,7 @@ target; there is no cookie-based session migration planned.
 
 ## EAS build gate
 
-`eas.json` keeps app versioning local and auto-increments preview and
-production builds. Do not run a production build or `eas submit` until every
-item in the hosted-project gate checklist in [the Supabase guide](../../supabase/README.md)
-is MET. There is no store submission profile.
+`eas.json` manages build numbers remotely (`appVersionSource: "remote"`) and auto-increments preview, internal TestFlight (`testflight`), and production builds. The `testflight` profile is for synthetic internal TestFlight testing only (it uses the `preview` EAS environment with `EXPO_PUBLIC_MUX_UPLOAD=off` and EAS Update channel `testflight`). Do not run a `production` build or App Store release until every item in the hosted-project gate checklist in [the Supabase guide](../../supabase/README.md) is MET.
 
 ## Web UI tests (Playwright)
 

@@ -23,6 +23,7 @@ function assertProductionBuildAllowed(env = process.env, easConfig = readCommitt
 
   const nonReleaseProfile = profile === 'development' || profile === 'preview';
   if (nonReleaseProfile && !storeDistribution) return;
+  if (isTestFlightPreview(env, easConfig)) return;
   if (hostedGateOpen) return;
 
   throw new Error(
@@ -34,7 +35,19 @@ function isInternalPreview(env = process.env, easConfig = readCommittedEasConfig
   return env.EAS_BUILD_PROFILE === 'preview' &&
     (env.EAS_BUILD_DISTRIBUTION || easConfig.build?.preview?.distribution) === 'internal';
 }
-module.exports = { assertProductionBuildAllowed, isInternalPreview };
+function isTestFlightPreview(env = process.env, easConfig = readCommittedEasConfig()) {
+  const configured = easConfig.build?.testflight;
+  const distribution = env.EAS_BUILD_DISTRIBUTION || configured?.distribution;
+  return (
+    env.EAS_BUILD_PROFILE === 'testflight' &&
+    typeof distribution === 'string' &&
+    distribution.toLowerCase() === 'store' &&
+    configured?.distribution === 'store' &&
+    configured?.environment === 'preview' &&
+    configured?.env?.EXPO_PUBLIC_MUX_UPLOAD === 'off'
+  );
+}
+module.exports = { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview };
 if (require.main === module) {
   try { assertProductionBuildAllowed(); } catch (e) { console.error(e.message); process.exit(1); }
 }

@@ -1,12 +1,23 @@
 {
   "expo": {
-    "name": "app",
+    "name": "Family Story",
     "slug": "app",
     "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/e0d76813-e3be-4a26-a03d-9915e2bb51dd"
+    },
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "com.alipeace.familystory",
     "userInterfaceStyle": "light",
+    "ios": {
+      "config": {
+        "usesNonExemptEncryption": false
+      }
+    },
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#faf6eb",

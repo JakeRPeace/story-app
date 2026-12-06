@@ -1,7 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { assertProductionBuildAllowed, isInternalPreview } = require('./scripts/production-build-gate.cjs');
+const { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview } = require('./scripts/production-build-gate.cjs');
 
 const appIdentifier = 'com.alipeace.familystory';
 
@@ -31,6 +31,7 @@ function getConfiguredAuthLinkHost(): string | undefined {
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   assertProductionBuildAllowed();
+  const hostedPreview = isInternalPreview() || isTestFlightPreview();
   const authLinkHost = getConfiguredAuthLinkHost();
   const ios: NonNullable<ExpoConfig['ios']> = {
     ...config.ios,
@@ -62,10 +63,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android,
     plugins: [...(config.plugins ?? []), 'expo-asset'],
     // Hosted UUID routes are resolved after sign-in, never during static export.
-    web: { ...config.web, output: isInternalPreview() ? 'single' : config.web?.output },
+    web: { ...config.web, output: hostedPreview ? 'single' : config.web?.output },
     extra: {
       ...config.extra,
-      familyStoryDevPreview: isInternalPreview(),
+      familyStoryDevPreview: hostedPreview,
     },
   };
 };
