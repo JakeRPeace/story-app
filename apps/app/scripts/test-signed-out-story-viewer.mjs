@@ -127,6 +127,7 @@ try {
       if (request === '@/data') return {
         discardDraft() {}, assignRecoveredRecordingReader() {}, NeedsCheckError: class NeedsCheckError {},
         PENDING_TAKE_CHECK_MESSAGE: '', PENDING_TAKE_UNSAVED_MESSAGE: '', PROTECTION_CHECK_MESSAGE: '',
+        storiesForChild: (childName) => childName ? `Stories for ${childName}` : 'Stories for this child',
         useAppStories: () => ({ repository: {}, hydrated: true, getActiveDraft() {}, listRecoveredRecordings() { return []; },
           olderRecordingsBytes: 0, loadError: false, retryLoad: async () => { throw new Error('wrong retry path'); },
           recoveryNotice: null, dismissRecoveryNotice() {}, recoveryPending: false, needsCheck: false,

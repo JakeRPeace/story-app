@@ -19,3 +19,8 @@ export function displayStoryTitle(title?: string | null, fallback?: string | nul
 export function bookshelfName(childName?: string): string {
   return childName ? `${childName}’s Bookshelf` : 'Your Bookshelf';
 }
+
+/** Reader bookshelf section heading: stories organized by the child they were recorded for. */
+export function storiesForChild(childName?: string): string {
+  return childName?.trim() ? `Stories for ${childName.trim()}` : 'Stories for this child';
+}

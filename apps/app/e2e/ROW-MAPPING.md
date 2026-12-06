@@ -46,7 +46,9 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | LIB-07 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-07: Parent sees the Readers entry as a link; Reader does not | automated | Parent sees a Readers link button; Reader sees no Readers link, matching the decided behavior. |
 | LIB-08 | Playwright web (local) | e2e/library.spec.ts | LIB-08: Story cards show title, reader, date, and newest-first order | automated | Automated Playwright assertion. |
 | LIB-09 | Playwright web (local) | e2e/library.spec.ts | LIB-09: Parent and Reader see their Bookshelf-specific Story actions | automated | Automated Playwright assertion. |
-| LIB-10 | Playwright web (local) | e2e/library.spec.ts | LIB-10: Reader sees only Stories they created | automated | Automated Playwright assertion. |
+| LIB-10 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-10: Reader sees only Stories they created | automated | Reader Bookshelf heading is Stories for [child]; cards omit Read by. |
+| LIB-10a | Playwright web (hosted mock + local) | e2e/library.spec.ts | LIB-10a: Reader Library groups Stories by child without Read by<br>LIB-10a (local): demo Reader Library keeps a heading per child | automated | Hosted mock covers one-child grouping; local demo Reader asserts a Stories for [child] heading per accessible child and omits Read by. |
+| LIB-10b | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-10b: Parent Bookshelf still shows Read by on Story cards | automated | Parent view keeps Bookshelf name, tagline, and Read by attribution. |
 | LIB-11 | Playwright web (local) | e2e/library.spec.ts | LIB-11: Parent empty Bookshelf shows first-Story and invite actions | automated | Automated Playwright assertion. |
 | LIB-12 | Playwright web (local) | e2e/library.spec.ts | LIB-12: Reader empty Bookshelf offers its own Story action | automated | Automated Playwright assertion. |
 | LIB-13 | Playwright web (hosted mock) | e2e/library.spec.ts | LIB-13: hosted Parent restore timing and local restore error<br>LIB-13: owner Parent gets Delete for their own Story | fixme | test.fixme: Awaiting Jake: restore is offered only immediately after removal despite the 30-day copy, and restore errors in local mode.; owner Parent creator gets Delete per #79. |
@@ -148,7 +150,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 
 | Status | Rows |
 | --- | ---: |
-| automated | 95 |
+| automated | 97 |
 | clock | 9 |
 | web-limited | 11 |
 | not built | 6 |
@@ -156,7 +158,7 @@ This table maps behavior test rows to their exact Playwright test title and fina
 | fixme | 9 |
 | partial | 0 |
 | dropped | 1 |
-| **Total** | **131** |
+| **Total** | **133** |
 
 Playwright directives: `test.skip` = 14; `test.fixme` = 9; `test.fail` = 0; expected skipped outcomes (`test.skip` + `test.fixme`) = 23. The full suite reports the total skipped outcomes when run.
 

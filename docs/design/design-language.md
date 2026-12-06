@@ -24,7 +24,7 @@ The mockup sample names and content are not production fixtures. Use synthetic n
 | Internet is required for cloud upload and playback; offline playback is future scope. | PRD §13; decision register |
 | One Story can be available on more than one Bookshelf without duplicating its media. | PRD §10.5 |
 | Parent and Reader permissions are contextual to each Bookshelf. A Reader sees only their own Stories; a Parent sees all Stories on that Bookshelf. | PRD §10.1–10.3 |
-| The Reader remains attributed as “Read by …” where their name is available. | PRD §9.4 and §9.16; A-05 |
+| On Parent surfaces, the Reader remains attributed as “Read by …” where their name is available; Reader Story cards omit that attribution. | PRD §9.4 and §9.16; A-05 |
 
 ## Color tokens
 
@@ -90,7 +90,8 @@ Use these exact strings where those screens appear:
 
 | Surface | Required copy |
 |---|---|
-| Bookshelf header | “Bitsy’s Bookshelf” / “Stories from loved ones” |
+| Bookshelf header (Parent) | “Bitsy’s Bookshelf” / “Stories from loved ones” |
+| Bookshelf / Library section (Reader) | “Stories for Bitsy” (one heading per child; omit the Parent tagline “Stories from loved ones”) |
 | Parent empty Bookshelf | “Bitsy’s Bookshelf is waiting for its first Story. ❤️” / “Start with a Story of your own, or invite someone special to read to Bitsy.” / “Add Your First Story” / “Invite Someone to Read to Bitsy” |
 | Reader empty Bookshelf | “A Story from you would make this Bookshelf even more special. ❤️” / “Record a Story.” Assumption (logged); the PRD requires a welcoming, record-first state but does not specify its exact copy. |
 | Record screen (30-minute limit is a working value, deferred until phone measurement) | “Record a Story” / “Stories can be up to 30 minutes.” / “Tap to start” / “Use sample clip” / “Your Story is saved on this phone.” |
@@ -99,7 +100,8 @@ Use these exact strings where those screens appear:
 | Upload failure | “Your Story is safe. ❤️” / “We couldn’t finish adding it to Bitsy’s Bookshelf. We’ll need to try again.” / “Try Again” (target design, **deferred from MVP** (DRIFT-08); as built, the review screen shows “Your Story is still here. Please try again.” and the add action retries; PRD §9.15) |
 | Story Player | “Up Next” / “Play Next Story” / “Back to Bookshelf” / “The End ❤️” / “Watch Again” |
 | Playback failure | “We couldn’t play this Story right now.” / “Check your connection and try again.” / “Try Again”. When the Story has no clip yet: “We couldn’t play this Story right now.” / “This Story may still be getting ready. Try again in a moment.” / “Try Again” |
-| Story attribution | “Read by [Reader name]”; when the name is unavailable, use “Read by someone special.” |
+| Story attribution (Parent view) | “Read by [Reader name]”; when the name is unavailable, use “Read by someone special.” |
+| Story attribution (Reader view) | Omit “Read by …” and the Reader avatar on Story cards; keep title, date, and story-type badge. |
 
 The A-06 line “Keep the app open while we add your Story.” is the honest MVP upload instruction. No copy may claim that a recording will survive force-quit before it is durable or that background upload will finish after the app closes.
 

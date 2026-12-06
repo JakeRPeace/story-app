@@ -18,7 +18,7 @@ import { type StoryDetailsTarget, type StoryTitleTarget } from './story-title-pe
 export { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf } from './story-title-permissions';
 export type { StoryDetailsTarget, StoryTitleTarget } from './story-title-permissions';
 
-export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME } from './story-summary';
+export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME, storiesForChild } from './story-summary';
 
 /**
  * Where a Story plays from: a bundled sample asset (a require() module id) or

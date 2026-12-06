@@ -4,8 +4,15 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, SpacingScale } from '@/constants/theme';
 
-/** Bookshelf header with the approved copy from PRD §9.4. */
-export function BookshelfHeader({ name }: { name: string }) {
+/** Bookshelf header: Parent keeps PRD §9.4 tagline; Reader uses child-facing section copy. */
+export function BookshelfHeader({
+  name,
+  tagline = 'Stories from loved ones',
+}: {
+  name: string;
+  /** Pass `null` to omit the tagline (Reader child section headings). */
+  tagline?: string | null;
+}) {
   return (
     <View style={styles.container}>
       <View style={styles.artworkRow}>
@@ -14,9 +21,11 @@ export function BookshelfHeader({ name }: { name: string }) {
       <ThemedText type="subtitle" style={styles.title} accessibilityRole="header">
         {name}
       </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.tagline}>
-        Stories from loved ones
-      </ThemedText>
+      {tagline ? (
+        <ThemedText themeColor="textSecondary" style={styles.tagline}>
+          {tagline}
+        </ThemedText>
+      ) : null}
     </View>
   );
 }

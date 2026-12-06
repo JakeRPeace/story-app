@@ -5,11 +5,12 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { StoryCard } from '@/components/bookshelf/story-card';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
-import { useAppStories } from '@/data';
+import { storiesForChild, useAppStories } from '@/data';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
@@ -111,7 +112,9 @@ export function LibraryScreen() {
             {DevLoginPanel && provider === 'local' && <DevLoginPanel />}
             <View style={styles.heading}>
               <ThemedText type="title" accessibilityRole="header">Your Library</ThemedText>
-              <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
+              {(!viewer || viewer.role === 'parent') && (
+                <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
+              )}
             </View>
             <PreviewAccountAccess />
             {authLoadError ? (
@@ -155,6 +158,31 @@ export function LibraryScreen() {
                   <ThemedText>Your Bookshelves will appear here.</ThemedText>
                 </View>
               )
+            ) : viewer.role === 'reader' ? (
+              <View style={styles.list} testID="reader-library-by-child">
+                {bookshelves.map((bookshelf) => {
+                  const stories = repository.listStories(bookshelf.id, viewer);
+                  return (
+                    <View key={bookshelf.id} style={styles.childSection}>
+                      <ThemedText type="subtitle" accessibilityRole="header" style={styles.childHeading}>
+                        {storiesForChild(bookshelf.childName)}
+                      </ThemedText>
+                      {stories.length === 0 ? (
+                        <ThemedText themeColor="textSecondary">No Stories yet for this child.</ThemedText>
+                      ) : (
+                        stories.map((story) => (
+                          <StoryCard
+                            key={`${bookshelf.id}:${story.id}`}
+                            story={story}
+                            bookshelfId={bookshelf.id}
+                            showReaderAttribution={false}
+                          />
+                        ))
+                      )}
+                    </View>
+                  );
+                })}
+              </View>
             ) : (
               <View style={styles.list}>
                 {bookshelves.map((bookshelf) => (
@@ -273,6 +301,8 @@ const styles = StyleSheet.create({
   emptyState: { gap: SpacingScale.md },
   emptyArtwork: { width: 164, height: 92, alignSelf: 'center' },
   list: { gap: SpacingScale.md },
+  childSection: { gap: SpacingScale.md },
+  childHeading: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold, fontSize: 22, lineHeight: 28 },
   deletedCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md, padding: SpacingScale.md, borderWidth: 1, borderColor: Palette.cardBorder, borderRadius: Radii.lg },
   deletedCopy: { flex: 1, gap: SpacingScale.xs },
   deletedError: { gap: SpacingScale.sm },

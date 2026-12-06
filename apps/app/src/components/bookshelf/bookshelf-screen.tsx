@@ -25,6 +25,7 @@ import {
   PENDING_TAKE_CHECK_MESSAGE,
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
+  storiesForChild,
   useAppStories,
 } from '@/data';
 import {
@@ -317,7 +318,11 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </View>
             ) : bookshelf && viewer ? (
               <>
-                <BookshelfHeader name={bookshelf.name} />
+                {viewer.role === 'reader' ? (
+                  <BookshelfHeader name={storiesForChild(bookshelf.childName)} tagline={null} />
+                ) : (
+                  <BookshelfHeader name={bookshelf.name} />
+                )}
                 {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
                 {viewer.role === 'parent' && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) && (
                   <PlayerLinkButton
@@ -452,13 +457,13 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                   />
                 ) : (
                   <View style={styles.list}>
-                    {viewer.role === 'reader' && (
-                      <ThemedText type="subtitle" accessibilityRole="header">
-                        Your Stories
-                      </ThemedText>
-                    )}
                     {stories.map((story) => (
-                      <StoryCard key={story.id} story={story} bookshelfId={bookshelf.id} />
+                      <StoryCard
+                        key={story.id}
+                        story={story}
+                        bookshelfId={bookshelf.id}
+                        showReaderAttribution={viewer.role === 'parent'}
+                      />
                     ))}
                   </View>
                 )}

@@ -274,6 +274,7 @@ export const storyMediaPath = () => '';
       if (request === '@/auth/story-viewer') return { resolveStoryViewer: session => session?.identity ?? null };
       if (request === '@/data') return {
         STORY_NOTE_MAX_LENGTH: 280, STORY_TITLE_MAX_LENGTH: 60,
+        storiesForChild: (childName) => childName ? `Stories for ${childName}` : 'Stories for this child',
         useAppStories: () => ({ repository: activeRepository, hydrated: activeHydrated, loadError: activeLoadError,
           retryLoad: async () => {}, hosted: activeMode === 'hosted' }),
       };
