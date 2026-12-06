@@ -1,5 +1,5 @@
 const assert = require('node:assert');
-const { assertProductionBuildAllowed: g, isInternalPreview, isTestFlightPreview } = require('./production-build-gate.cjs');
+const { assertProductionBuildAllowed: g, isInternalPreview, isTestFlightPreview, isProductionHostedOpen } = require('./production-build-gate.cjs');
 const closed = {
   build: {
     development: { distribution: 'internal' },
@@ -73,4 +73,7 @@ assert.throws(() => g({ EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_STORY_REPOS
 assert.throws(() => g({ EAS_BUILD_PROFILE: 'production', FAMILY_STORY_HOSTED_GATE: 'open' }), /hosted gate/);
 assert.equal(isInternalPreview({ EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_APP_ENV: 'preview' }), false);
 assert.equal(isTestFlightPreview({ EAS_BUILD_PROFILE: 'production' }), false);
+assert.equal(isProductionHostedOpen(closed), false);
+assert.equal(isProductionHostedOpen(open), true);
+assert.equal(isProductionHostedOpen(), false);
 console.log('Production build gate passed');

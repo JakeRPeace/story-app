@@ -75,6 +75,7 @@
     "check:backup-exclusion": "node scripts/test-story-backup-exclusion.mjs",
     "test:recording-reliability": "STORY_STORAGE_ONLY=1 node scripts/test-local-manifest.mjs && node scripts/test-media-integrity.mjs && node scripts/test-story-backup-exclusion.mjs && node scripts/test-story-notes.mjs && node scripts/test-take-lifecycle.mjs && node scripts/test-storage-crash.mjs",
     "e2e:build": "node e2e/scripts/build-web.mjs",
+    "build:web:hosted": "node scripts/build-hosted-web.mjs",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
     "test:e2e:report": "playwright show-report playwright-report"
   },

@@ -47,7 +47,10 @@ function isTestFlightPreview(env = process.env, easConfig = readCommittedEasConf
     configured?.env?.EXPO_PUBLIC_MUX_UPLOAD === 'off'
   );
 }
-module.exports = { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview };
+function isProductionHostedOpen(easConfig = readCommittedEasConfig()) {
+  return easConfig.build?.production?.env?.FAMILY_STORY_HOSTED_GATE === 'open';
+}
+module.exports = { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview, isProductionHostedOpen };
 if (require.main === module) {
   try { assertProductionBuildAllowed(); } catch (e) { console.error(e.message); process.exit(1); }
 }

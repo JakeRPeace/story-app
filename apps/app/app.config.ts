@@ -1,7 +1,7 @@
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview } = require('./scripts/production-build-gate.cjs');
+const { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview, isProductionHostedOpen } = require('./scripts/production-build-gate.cjs');
 
 const appIdentifier = 'com.alipeace.familystory';
 
@@ -63,10 +63,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     android,
     plugins: [...(config.plugins ?? []), 'expo-asset'],
     // Hosted UUID routes are resolved after sign-in, never during static export.
-    web: { ...config.web, output: hostedPreview ? 'single' : config.web?.output },
+    // TestFlight stays a dev preview; the production hosted gate is a separate flag.
+    web: { ...config.web, output: (hostedPreview || isProductionHostedOpen()) ? 'single' : config.web?.output },
     extra: {
       ...config.extra,
       familyStoryDevPreview: hostedPreview,
+      familyStoryHostedEnabled: isInternalPreview() || isProductionHostedOpen(),
     },
   };
 };
