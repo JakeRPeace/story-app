@@ -11,7 +11,7 @@ import { SupabaseAuthProvider } from '@/auth/supabase-auth-provider';
 import { isHostedPreviewEnabled } from '@/data/hosted-preview';
 
 const supabaseAuthSelected =
-  isHostedPreviewEnabled() && process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'supabase';
+  isHostedPreviewEnabled() && process.env.EXPO_PUBLIC_AUTH_PROVIDER !== 'local';
 
 function LocalAuthProvider({ children }: PropsWithChildren) {
   const [session, setSession] = useState<Session | null>(null);
@@ -47,7 +47,7 @@ function LocalAuthProvider({ children }: PropsWithChildren) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
-/** Local test identities remain the default, including in Expo Go. */
+/** Supabase magic-link auth is the default; local test identities require EXPO_PUBLIC_AUTH_PROVIDER=local. */
 export function AuthProvider({ children }: PropsWithChildren) {
   return supabaseAuthSelected ? (
     <SupabaseAuthProvider>{children}</SupabaseAuthProvider>

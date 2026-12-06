@@ -6,9 +6,9 @@ function fixtureIdentity(id: string, role: Role): Identity {
   return { id: person.id, displayName: person.displayName, role };
 }
 
-// Inline gate: this module is only required when DevLogin is kept in the bundle.
+// Inline gate: this module is only populated when local demo auth is explicitly selected.
 export const devIdentities: readonly Identity[] =
-  (__DEV__ || process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local')
+  process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local'
     ? [
         fixtureIdentity('person-grandma', 'reader'),
         fixtureIdentity('person-parent', 'parent'),

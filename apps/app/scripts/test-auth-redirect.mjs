@@ -53,7 +53,22 @@ for (const allowed of [
   'com.alipeace.familystory:///auth/callback',
   'com.alipeace.familystory://auth/callback',
   'http://localhost:8081/auth/callback',
+  'http://127.0.0.1:8081/auth/callback',
+  'http://192.168.1.101:8081/auth/callback',
+  'http://10.0.0.5:8081/auth/callback',
+  'http://172.16.0.5:8081/auth/callback',
+  'http://172.31.255.254:8081/auth/callback',
 ]) assert.equal(isAllowedDevelopmentAuthRedirect(allowed), true, `${allowed} is allowed in development`);
+for (const rejectedInProd of [
+  'http://localhost:8081/auth/callback',
+  'http://127.0.0.1:8081/auth/callback',
+  'http://192.168.1.101:8081/auth/callback',
+]) {
+  assert.equal(isAllowedAuthRedirect(rejectedInProd, {
+    isDevelopment: false,
+    authLinkHost: 'links.example.test',
+  }), false, `release builds reject ${rejectedInProd}`);
+}
 assert.equal(isAllowedDevelopmentAuthRedirect('https://links.example.test/auth/callback', 'links.example.test'), true);
 assert.equal(isAllowedAuthRedirect('com.alipeace.familystory:///auth/callback', {
   isDevelopment: false,
@@ -83,6 +98,10 @@ for (const invalidHost of [
 for (const rejected of [
   'exp://192.168.0.2:8081/--/auth/callback',
   'http://localhost:8082/auth/callback',
+  'http://192.168.1.101:8082/auth/callback',
+  'http://172.15.0.1:8081/auth/callback',
+  'http://172.32.0.1:8081/auth/callback',
+  'http://8.8.8.8:8081/auth/callback',
   'http://example.com/auth/callback',
   'http://localhost:8081/other',
   'ftp://example.com/auth/callback',
