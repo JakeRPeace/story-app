@@ -12,7 +12,10 @@ type SupabaseChildRecord = {
   id?: string;
   name: string | null;
   avatar_key?: string | null;
+  photo_path?: string | null;
 };
+
+const CHILD_PHOTO_PATH = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/;
 
 export type SupabaseBookshelfRecord = {
   id: string;
@@ -47,6 +50,7 @@ export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSumma
   const nestedChild = Array.isArray(row.child) ? row.child[0] : row.child;
   const childName = nonBlank(nestedChild?.name) ?? nonBlank(row.child_name);
   const avatarKey = nestedChild?.avatar_key;
+  const photoPath = nestedChild?.photo_path ?? undefined;
   return {
     id: row.id,
     ...(row.owner_id ? { ownerId: row.owner_id } : {}),
@@ -54,6 +58,7 @@ export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSumma
     ...(avatarKey === 'flower' || avatarKey === 'leaf' || avatarKey === 'bird' || avatarKey === 'book'
       ? { childAvatarKey: avatarKey }
       : {}),
+    ...(photoPath && CHILD_PHOTO_PATH.test(photoPath) ? { childPhotoPath: photoPath } : {}),
     childName,
     name: bookshelfName(childName),
   };

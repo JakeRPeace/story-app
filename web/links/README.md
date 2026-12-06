@@ -15,9 +15,14 @@ Wrangler reads the account ID from the `CLOUDFLARE_ACCOUNT_ID` environment
 variable.
 
 `auth/callback/index.html` is a friendly browser fallback for a phone without
-the app installed. It does not exchange or display authentication values; the
-app's callback route handles sign-in when the link opens the app. The callback
-fallback redirect removes query parameters before opening the static page.
+the app installed. It reads an invitation token from the URL fragment, posts
+that token to `/api/invite-preview`, and never puts the token, child name, or
+photo in the query string. The page shows who invited the person, an App Store
+placeholder, and how to open the app or Expo Go. A child name or photo appears
+only when the preview says the link is valid. The callback fallback redirect
+removes query parameters before opening the static page. Set
+`READER_INVITATION_PREVIEW_URL` on the Pages project to the deployed
+`reader-invitation-preview` function; without it the page stays generic.
 
 Do not include or deploy `apple-app-site-association` until a real Apple Team ID
 exists. Then add `.well-known/apple-app-site-association` with an applinks

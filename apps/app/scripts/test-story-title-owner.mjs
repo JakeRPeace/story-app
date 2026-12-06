@@ -287,6 +287,7 @@ export const storyMediaPath = () => '';
       if (request === '@/components/garden/garden-artwork') return { GardenArtwork: 'GardenArtwork' };
       if (request === '@/components/parent-setup/profile-setup-card') return { ProfileSetupCard: 'ProfileSetupCard' };
       if (request === '@/components/parent-setup/family-avatar-choice') return { FamilyAvatarMark: 'FamilyAvatarMark' };
+      if (request === '@/components/avatar/child-avatar') return { ChildAvatar: 'ChildAvatar' };
       return originalLoadHandler.call(this, request, parentModule, isMain);
     };
     try {

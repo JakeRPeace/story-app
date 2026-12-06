@@ -45,6 +45,11 @@ verify_jwt = true
 [functions.reader-invitations]
 verify_jwt = true
 
+# The landing page posts the fragment token. The handler returns child details
+# only for a live link and never reads the token from a URL.
+[functions.reader-invitation-preview]
+verify_jwt = false
+
 # The handler validates user JWTs for deletes and the cron-secret header for
 # sweeps; the gateway must let both request types through.
 [functions.story-cleanup]

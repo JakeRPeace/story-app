@@ -1,0 +1,31 @@
+interface PreviewEnv {
+  READER_INVITATION_PREVIEW_URL?: string;
+}
+
+/** Forward a fragment token to the preview function. The token is never copied into a URL. */
+export async function onRequestPost({ request, env }: { request: Request; env: PreviewEnv }): Promise<Response> {
+  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  const unavailable = () => new Response(JSON.stringify({ valid: false }), { status: 200, headers });
+  if (!env.READER_INVITATION_PREVIEW_URL) return unavailable();
+  let token = '';
+  try {
+    const raw = await request.text();
+    if (raw.length > 2000) return unavailable();
+    const body = JSON.parse(raw) as { token?: unknown };
+    token = typeof body.token === 'string' ? body.token : '';
+  } catch {
+    return unavailable();
+  }
+  if (!/^[0-9a-f]{64}$/.test(token)) return unavailable();
+  try {
+    const response = await fetch(env.READER_INVITATION_PREVIEW_URL, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+    const payload = await response.json();
+    return new Response(JSON.stringify(payload && payload.valid === true ? payload : { valid: false }), { status: 200, headers });
+  } catch {
+    return unavailable();
+  }
+}

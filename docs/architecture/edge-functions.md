@@ -8,13 +8,14 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
 
 | Function | Caller and authorization | Request | Successful response |
 |---|---|---|---|
-| `reader-invitations` | Signed-in Parent; caller is verified with Auth, ownership is checked in RLS/RPCs, and service-role operations are server-only. Gateway JWT verification is on. | `{ "action": "list", "bookshelfId": "<UUID>" }`, `send` with email/display name/Bookshelf IDs, or `cancel`, `resend`, `remove`, `accept`, or `decline` with the relevant invitation/Reader IDs or invitation token. | `{ "readers": [...] }` for list; `{ "ok": true, ... }` for mutations. Invitation tokens and email-provider credentials stay server-side. |
+| `reader-invitations` | Signed-in Parent; caller is verified with Auth, ownership is checked in RLS/RPCs, and service-role operations are server-only. Gateway JWT verification is on. | `{ "action": "list", "bookshelfId": "<UUID>" }`, `send` with email/display name/Bookshelf IDs, `create_link` with one Bookshelf ID, or `cancel`, `resend`, `remove`, `accept`, or `decline` with the relevant invitation/Reader IDs or invitation token. | `{ "readers": [...] }` for list; `{ "ok": true, "inviteUrl": "https://…/auth/callback#token=…" }` for `create_link`; `{ "ok": true, ... }` for other mutations. Invitation tokens and email-provider credentials stay server-side. Email invitations still require the invited confirmed address. A link invitation can be accepted by any other confirmed account. |
+| `reader-invitation-preview` | Public landing page. Gateway JWT verification is off. The token is posted in JSON and is never read from the URL. | `{ "token": "<64 hex chars>" }` | `{ "valid": false }` or, for a live link only, `{ "valid": true, "inviterName": "…", "childName": "…", "childPhotoUrl": "…" }`. Email invitations do not reveal a child. |
 | `mux-upload` | Signed-in app session; server checks the active reservation and Bookshelf access. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>", "bookshelfId": "<UUID>", "bookshelfIds"?: ["<UUID>"], "storyTitle"?: "...", "storyType"?: "book-reading" \| "personal", "bookTitle"?: "..." \| null, "author"?: "..." \| null, "prompt"?: "..." \| null, "segmentCount"?: 1-20, "segmentIndex"?: 0..segmentCount-1 }` | `{ "uploadId": "...", "url": "..." }` (201) or, when Mux already has that upload's asset, `{ "uploadId": "...", "assetId": "..." }` |
 | `mux-upload-status` | Signed-in uploading Reader; status is scoped to the caller. Gateway JWT verification is on. | `{ "storyId": "<reservation UUID>" }` | `{ "status": "waiting" | "processing" | "errored" }`, or when ready `{ "status": "ready", "storyId": "...", "linkedBookshelfIds": ["..."] }` |
 | `mux-playback-token` | Signed-in user with Story visibility through RLS. Gateway JWT verification is on. | `{ "storyId": "<UUID>" }` | `{ "source": "<short-lived signed HLS URL>", "expiresAt": <epoch ms> }` for a single-asset Story, or `{ "sources": ["<signed HLS URL>", ...], "expiresAt": <epoch ms> }` (play order, one per segment) for a multi-segment Story |
 | `mux-webhook` | Mux webhook signature over the raw body. Gateway JWT verification is off so Mux can call it. | Mux `video.asset.ready` or `video.asset.errored` event | `{ "received": true }` after handling or safely ignoring a duplicate/irrelevant event |
 | `story-cleanup` delete | Signed-in app session; the function validates the user and delegates authorization to `request_story_deletion`. Gateway JWT verification is off because the same function also receives cron sweeps. | `{ "action": "delete", "storyId": "<UUID>" }` | `{ "status": "scheduled" | "in_progress", "purgeAfter": "<ISO timestamp>" }` |
-| `story-cleanup` sweep | Scheduler secret in `x-story-cleanup-cron-secret`, compared in constant time. No bearer service-role shortcut. | `{ "action": "sweep" }` | `{ "status": "swept", "deleted": 0, "pending": 0, "abandoned": 0, "purged": 0 }` (counts vary) |
+| `story-cleanup` sweep | Scheduler secret in `x-story-cleanup-cron-secret`, compared in constant time. No bearer service-role shortcut. | `{ "action": "sweep" }` | `{ "status": "swept", "deleted": 0, "pending": 0, "abandoned": 0, "purged": 0 }` (counts vary). The same sweep also deletes queued `child-photos` objects. |
 
 ## Operational notes
 
@@ -77,6 +78,9 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
 - The webhook verifies Mux's signature before processing. `mux-webhook` and
   `story-cleanup` deliberately set `verify_jwt = false`; their handlers enforce
   their own event-signature, user-token, or scheduler-secret checks.
+  `reader-invitation-preview` also sets `verify_jwt = false` because the web
+  landing page has no user session. It accepts only a POST body token, hashes
+  it, and returns child details only for a live link invitation.
 - The playback response contains a signed URL. Do not log, persist, or include
   it in bug reports. The Player requests a new token when needed.
 - The sweep is an operator-scheduled job. Migration 0008 does not enable

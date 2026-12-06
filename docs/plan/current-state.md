@@ -3,6 +3,12 @@
 **Snapshot:** 2026-11-16, `origin/master` at `3893c36` (PR #81 merge). Status lines
 cover implementation through #81; hosted deployment and A-08 gates remain open.
 
+Parent Settings (migration `0021_parent_settings.sql`, in draft) adds child
+editing, private `child-photos` storage, and child-scoped share links. Email
+invitations stay on the Resend path and remain gated by `EXPO_PUBLIC_READERS=on`.
+Expo Go with local demo auth can open the settings screens; uploading a photo,
+creating an invite link, and accepting one require the hosted Supabase preview.
+
 This describes checked-in implementation, not proof of hosted deployment. See the
 [local baseline](../testing/local-baseline-2026-10-17.md).
 

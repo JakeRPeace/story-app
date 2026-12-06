@@ -145,6 +145,26 @@ export default function RootLayout() {
           <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
           <Stack.Screen name="child/new" options={{ title: 'Add a Child', headerBackTitle: 'Your Library' }} />
           <Stack.Screen
+            name="settings/index"
+            options={{
+              title: 'Parent Settings',
+              headerBackTitle: 'Your Library',
+              headerLeft: ({ canGoBack }) => canGoBack
+                ? <HeaderBackButton label="Your Library" onPress={() => router.back()} />
+                : null,
+            }}
+          />
+          <Stack.Screen
+            name="settings/child/[id]"
+            options={{
+              title: 'Child Settings',
+              headerBackTitle: 'Parent Settings',
+              headerLeft: ({ canGoBack }) => canGoBack
+                ? <HeaderBackButton label="Parent Settings" onPress={() => router.back()} />
+                : null,
+            }}
+          />
+          <Stack.Screen
             name="bookshelf/[id]"
             options={{
               title: 'Bookshelf',
