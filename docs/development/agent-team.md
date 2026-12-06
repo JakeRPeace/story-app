@@ -1,10 +1,12 @@
 # Cid and the Family Story team
 
-Talk to Cid in the main chat. Cid coordinates specialist runs, integrates their work, and returns the result. The names describe AI roles, not separate humans or legal approvers. Jake is the human owner who reviews and merges code PRs.
+> **Gemini / Antigravity exception (Jake, 2026-12-06):** Draft PRs and the Beatrix/Eiko/Freya review gates in this document apply **only with Grok**. When working in **Gemini / Antigravity**, commit and push changes straight to `master` without opening draft PRs or running Grok-team reviewer checks (still respecting secret isolation, synthetic data, `FAMILY_STORY_HOSTED_GATE: "closed"`, Entire guard, and no force-pushes).
+
+Talk to Cid in the main chat (Grok team). Cid coordinates specialist runs, integrates their work, and returns the result. The names describe AI roles, not separate humans or legal approvers. Jake is the human owner who reviews and merges Grok-team code PRs.
 
 | Name | Responsibility |
 |---|---|
-| Jake | Human owner (Jacob Peace, GitHub JakeRPeace); reviews and merges code PRs |
+| Jake | Human owner (Jacob Peace, GitHub JakeRPeace); reviews and merges Grok-team code PRs |
 | Zidane | Portfolio lead above Cid; no power to mark PRs ready, merge, approve PRs or approve Sol runs (Cid marks PRs ready and approves Sol runs; only Jake merges) |
 | Cid | User conversation, Family Story lead, task coordination, integration, progress and marking fully cleared PRs ready |
 | Vivi | Expo client builder, implementation and fixes; authors draft code PRs |
@@ -14,7 +16,7 @@ Talk to Cid in the main chat. Cid coordinates specialist runs, integrates their 
 | Garnet | Product decisions and docs; aligns the PRD, decision register and docs, records decisions and flags conflicts; optional copy and terminology review on request |
 | Moguo | Read-only plan audit and status tracking |
 
-Only Jake merges code PRs. Agents never merge.
+For Grok-team PRs, only Jake merges code PRs; Grok agents never merge.
 
 ## Configuration and trust
 
