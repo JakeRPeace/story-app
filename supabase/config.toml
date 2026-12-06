@@ -57,4 +57,3 @@ verify_jwt = false
 
 [functions.story-prompts]
 verify_jwt = true
-

@@ -14,6 +14,8 @@ import {
   type StoryPromptTheme,
 } from '@/data/story-prompts';
 
+type SparkIdea = StoryPromptIdea & { id: string };
+
 /**
  * Optional Gemini-powered prompt helper for the Tell a Story step.
  * Intentionally does not accept childName or family metadata so only a mood
@@ -31,7 +33,7 @@ export function StoryPromptSpark({
   const [topic, setTopic] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
-  const [ideas, setIdeas] = useState<StoryPromptIdea[]>([]);
+  const [ideas, setIdeas] = useState<SparkIdea[]>([]);
   const [ideaSource, setIdeaSource] = useState<'gemini' | 'local-preview'>();
   const requestIdRef = useRef(0);
 
@@ -44,7 +46,10 @@ export function StoryPromptSpark({
     try {
       const result = await fetchStoryPromptIdeas({ theme, topic });
       if (requestIdRef.current !== requestId) return;
-      setIdeas(result.ideas);
+      setIdeas(result.ideas.map((idea, index) => ({
+        ...idea,
+        id: `idea-${requestId}-${index}`,
+      })));
       setIdeaSource(result.source);
     } catch (error) {
       if (requestIdRef.current !== requestId) return;
@@ -160,7 +165,7 @@ export function StoryPromptSpark({
                 const selected = selectedPrompt === idea.prompt;
                 return (
                   <Pressable
-                    key={idea.prompt}
+                    key={idea.id}
                     testID={`story-prompt-idea-${index}`}
                     accessibilityRole="radio"
                     accessibilityLabel={`${idea.prompt}. Talking points: ${idea.talkingPoints.join(', ')}`}
@@ -183,8 +188,8 @@ export function StoryPromptSpark({
                       </View>
                     </View>
                     <View style={styles.talkingPoints}>
-                      {idea.talkingPoints.map((point) => (
-                        <ThemedText key={point} type="small" themeColor="textSecondary">
+                      {idea.talkingPoints.map((point, pointIndex) => (
+                        <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" themeColor="textSecondary">
                           {`• ${point}`}
                         </ThemedText>
                       ))}
@@ -194,8 +199,8 @@ export function StoryPromptSpark({
               })}
               <ThemedText type="small" themeColor="textSecondary" testID="story-prompt-source-note">
                 {ideaSource === 'local-preview'
-                  ? 'Showing local preview ideas. Hosted mode generates fresh ideas with Gemini without storing your request.'
-                  : 'Generated with Gemini without saving your request or any child details.'}
+                  ? 'Showing local preview ideas on this device. Nothing from this preview is sent to Google.'
+                  : 'Your topic is sent to Google Gemini to suggest ideas. Google may keep it briefly for safety checks. Don’t include names.'}
               </ThemedText>
             </View>
           )}

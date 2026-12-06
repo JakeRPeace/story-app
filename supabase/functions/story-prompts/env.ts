@@ -1,5 +1,6 @@
 export type StoryPromptsEnv = Partial<Record<
   | 'GEMINI_API_KEY'
+  | 'GEMINI_PAID_TIER'
   | 'STORY_PROMPTS_ENABLED'
   | 'STORY_PROMPTS_ALLOWED_ORIGIN'
   | 'MUX_UPLOAD_ALLOWED_ORIGIN'
@@ -12,6 +13,7 @@ export type StoryPromptsEnv = Partial<Record<
 export function readStoryPromptsEnv(get: (name: string) => string | undefined): StoryPromptsEnv {
   return {
     GEMINI_API_KEY: get('GEMINI_API_KEY'),
+    GEMINI_PAID_TIER: get('GEMINI_PAID_TIER'),
     STORY_PROMPTS_ENABLED: get('STORY_PROMPTS_ENABLED'),
     STORY_PROMPTS_ALLOWED_ORIGIN: get('STORY_PROMPTS_ALLOWED_ORIGIN'),
     MUX_UPLOAD_ALLOWED_ORIGIN: get('MUX_UPLOAD_ALLOWED_ORIGIN'),

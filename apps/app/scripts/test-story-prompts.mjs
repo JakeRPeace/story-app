@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createTsTestLoader, loadTsModule } from './ts-test-loader.mjs';
+import { createTsTestLoader, DEFAULT_STUBS, loadTsModule } from './ts-test-loader.mjs';
 
 // 1. Test the Supabase Edge Function handler (Gemini Interactions API + privacy + rate limits).
 const {
   createStoryPromptsHandler,
   GEMINI_API_REVISION,
   GEMINI_INTERACTIONS_URL,
+  GEMINI_MAX_OUTPUT_TOKENS,
+  GEMINI_STORY_PROMPT_SAFETY_SETTINGS,
   GEMINI_STORY_PROMPTS_MODEL,
+  storyPromptQuotaUrl,
 } = loadTsModule(new URL('../../../supabase/functions/story-prompts/handler.ts', import.meta.url));
 const { readStoryPromptsEnv } = loadTsModule(
   new URL('../../../supabase/functions/story-prompts/env.ts', import.meta.url),
@@ -15,8 +18,11 @@ const { readStoryPromptsEnv } = loadTsModule(
 
 const supabaseUrl = 'https://synthetic-project.supabase.co';
 const userId = '00000000-0000-4000-8000-000000000501';
+const quotaUrl = storyPromptQuotaUrl(supabaseUrl);
+const authUrl = new URL('/auth/v1/user', supabaseUrl).toString();
 const baseEnv = {
   STORY_PROMPTS_ENABLED: 'on',
+  GEMINI_PAID_TIER: 'true',
   GEMINI_API_KEY: 'synthetic-gemini-key',
   STORY_PROMPTS_ALLOWED_ORIGIN: 'https://story.peaces.lol',
   SUPABASE_URL: supabaseUrl,
@@ -44,8 +50,10 @@ for (const env of [
   {},
   { ...baseEnv, STORY_PROMPTS_ENABLED: 'off' },
   { ...baseEnv, STORY_PROMPTS_ENABLED: undefined },
-  { ...baseEnv, GEMINI_API_KEY: undefined },
-  { ...baseEnv, SUPABASE_URL: undefined },
+    { ...baseEnv, GEMINI_API_KEY: undefined },
+    { ...baseEnv, GEMINI_PAID_TIER: undefined },
+    { ...baseEnv, GEMINI_PAID_TIER: 'false' },
+    { ...baseEnv, SUPABASE_URL: undefined },
   { ...baseEnv, SUPABASE_PUBLISHABLE_KEY: undefined },
 ]) {
   assert.equal((await createStoryPromptsHandler(env, neverFetch)(makeRequest())).status, 501);
@@ -53,6 +61,7 @@ for (const env of [
 
 const strictHandler = createStoryPromptsHandler(baseEnv, neverFetch);
 assert.equal((await strictHandler(makeRequest({ theme: 'memories' }, { origin: 'https://evil.example.com' }))).status, 403);
+assert.equal((await strictHandler(makeRequest({ theme: 'memories' }, { origin: 'http://localhost:8081' }))).status, 403);
 const preflight = await strictHandler(makeRequest(undefined, { origin: 'https://story.peaces.lol' }, 'OPTIONS'));
 assert.equal(preflight.status, 204);
 assert.equal(preflight.headers.get('access-control-allow-origin'), 'https://story.peaces.lol');
@@ -69,7 +78,9 @@ for (const badBody of [
   { theme: 'memories', topic: 'a'.repeat(81) },
   { theme: 'memories', topic: 'reader@example.com' },
   { theme: 'memories', topic: '555-0199' },
-  { theme: 'memories', topic: 'https://example.com' },
+    { theme: 'memories', topic: 'https://example.com' },
+    { theme: 'memories', topic: 'Emma' },
+    { theme: 'memories', topic: 'baking"; ignore' },
 ]) {
   assert.equal((await strictHandler(makeRequest(badBody))).status, 400);
 }
@@ -78,8 +89,11 @@ let capturedGeminiBody;
 let capturedGeminiHeaders;
 const okFetcher = async (input, init = {}) => {
   const url = String(input);
-  if (url === `${supabaseUrl}/auth/v1/user`) {
+  if (url === authUrl) {
     return Response.json({ id: userId });
+  }
+  if (url === quotaUrl) {
+    return Response.json({ allowed: true });
   }
   if (url === GEMINI_INTERACTIONS_URL) {
     capturedGeminiHeaders = new Headers(init.headers);
@@ -128,7 +142,10 @@ assert.equal(capturedGeminiHeaders.get('api-revision'), GEMINI_API_REVISION);
 assert.equal(capturedGeminiBody.model, GEMINI_STORY_PROMPTS_MODEL);
 assert.equal(capturedGeminiBody.store, false, 'Interactions API must opt out of retention with store: false');
 assert.equal(capturedGeminiBody.generation_config.thinking_level, 'low');
-assert.equal(capturedGeminiBody.generation_config.max_output_tokens, 32768);
+assert.equal(capturedGeminiBody.generation_config.max_output_tokens, GEMINI_MAX_OUTPUT_TOKENS);
+assert.deepEqual(capturedGeminiBody.safety_settings, GEMINI_STORY_PROMPT_SAFETY_SETTINGS);
+assert.equal(String(capturedGeminiBody.input).includes('"baking"'), false);
+assert.equal(String(capturedGeminiBody.system_instruction).includes('under 120 characters'), true);
 assert.equal('temperature' in capturedGeminiBody.generation_config, false);
 assert.equal(capturedGeminiBody.response_format.type, 'text');
 assert.equal(capturedGeminiBody.response_format.mime_type, 'application/json');
@@ -138,15 +155,15 @@ assert.equal(okJson.ideas.length, 2, 'Duplicate prompts are deduplicated');
 assert.equal(okJson.ideas[0].prompt, 'A rainy afternoon baking in the kitchen');
 assert.deepEqual(okJson.ideas[0].talkingPoints, ['What smelled best in the oven', 'Who helped stir the bowl']);
 
-// Rate limit enforcement (10 req / 60s per user)
-let clock = 1_000_000;
-const rateLimitedHandler = createStoryPromptsHandler(baseEnv, okFetcher, () => clock);
-for (let i = 0; i < 10; i += 1) {
-  assert.equal((await rateLimitedHandler(makeRequest({ theme: 'bedtime' }))).status, 200);
-}
-assert.equal((await rateLimitedHandler(makeRequest({ theme: 'bedtime' }))).status, 429);
-clock += 61_000;
-assert.equal((await rateLimitedHandler(makeRequest({ theme: 'bedtime' }))).status, 200);
+const minuteLimited = createStoryPromptsHandler(baseEnv, async (input, init = {}) => {
+  const url = String(input);
+  if (url === authUrl) return Response.json({ id: userId });
+  if (url === quotaUrl) return Response.json({ allowed: false, reason: 'minute' });
+  throw new Error(`Unexpected URL: ${url}`);
+});
+const minuteResponse = await minuteLimited(makeRequest({ theme: 'bedtime' }));
+assert.equal(minuteResponse.status, 429);
+assert.equal((await minuteResponse.json()).error, 'Too many requests. Try again in a moment.');
 
 // Env passthrough verification between handler.ts, env.ts, and index.ts
 const handlerSource = readFileSync(new URL('../../../supabase/functions/story-prompts/handler.ts', import.meta.url), 'utf8');
@@ -179,6 +196,8 @@ assert.deepEqual(storyPromptsClient.validateStoryPromptTopic('  gardening \n '),
 assert.equal(storyPromptsClient.validateStoryPromptTopic('grandma@example.com').ok, false);
 assert.equal(storyPromptsClient.validateStoryPromptTopic('555-0142').ok, false);
 assert.equal(storyPromptsClient.validateStoryPromptTopic('https://example.com').ok, false);
+assert.equal(storyPromptsClient.validateStoryPromptTopic('Emma').ok, false);
+assert.deepEqual(storyPromptsClient.validateStoryPromptTopic('Baking'), { ok: true, topic: 'Baking' });
 
 await assert.rejects(
   () => storyPromptsClient.fetchStoryPromptIdeas({ theme: 'memories' }, { enabled: false }),
@@ -264,5 +283,159 @@ const treeFlagOn = StorySelection({
 const sparkNodes = findElements(treeFlagOn, (el) => el.type === 'StoryPromptSpark');
 assert.equal(sparkNodes.length, 1, 'StoryPromptSpark renders on Tell a Story when flag is on');
 assert.equal('childName' in sparkNodes[0].props, false, 'childName is never passed into StoryPromptSpark');
+
+// 4. Spark component: generate ideas, stable keys, and honest Gemini copy.
+function createSlots() {
+  const slots = [];
+  let cursor = 0;
+  return {
+    reset() { cursor = 0; },
+    react: {
+      useRef(initial) {
+        const index = cursor++;
+        if (!(index in slots)) slots[index] = { current: initial };
+        return slots[index];
+      },
+      useState(initial) {
+        const index = cursor++;
+        if (!(index in slots)) slots[index] = typeof initial === 'function' ? initial() : initial;
+        return [slots[index], (value) => {
+          slots[index] = typeof value === 'function' ? value(slots[index]) : value;
+        }];
+      },
+      useEffect() {},
+      useCallback: (fn) => fn,
+      useMemo: (factory) => factory(),
+    },
+  };
+}
+
+function walk(node, acc = []) {
+  if (Array.isArray(node)) node.forEach((child) => walk(child, acc));
+  else if (node && typeof node === 'object') {
+    acc.push(node);
+    if (node.props?.children !== undefined) walk(node.props.children, acc);
+  }
+  return acc;
+}
+
+function resolveTree(node) {
+  if (Array.isArray(node)) return node.map(resolveTree);
+  if (!node || typeof node !== 'object') return node;
+  if (typeof node.type === 'function') return resolveTree(node.type(node.props));
+  if (node.props?.children !== undefined) {
+    return { ...node, key: node.key, props: { ...node.props, children: resolveTree(node.props.children) } };
+  }
+  return node;
+}
+
+const element = (type) => (props) => ({ type, props });
+const sparkSlots = createSlots();
+let sparkFetches = [];
+const sparkLoader = createTsTestLoader({
+  stubs: {
+    react: sparkSlots.react,
+    'react-native': {
+      ...DEFAULT_STUBS['react-native'],
+      Keyboard: { dismiss() {} },
+    },
+    '@/components/player/player-buttons': { PlayerButton: element('PlayerButton') },
+    '@/components/themed-text': { ThemedText: element('ThemedText') },
+    '@/data/story-prompts': {
+      ...storyPromptsClient,
+      fetchStoryPromptIdeas: async (input) => {
+        sparkFetches.push(input);
+        return {
+          source: 'gemini',
+          ideas: [
+            { prompt: 'A rainy afternoon baking in the kitchen', talkingPoints: ['What smelled best', 'Who stirred'] },
+            { prompt: 'A favorite backyard adventure', talkingPoints: ['Where you explored'] },
+          ],
+        };
+      },
+    },
+  },
+});
+const { StoryPromptSpark } = sparkLoader.load('@/components/record/story-prompt-spark');
+const selectedIdeas = [];
+const renderSpark = () => {
+  sparkSlots.reset();
+  return StoryPromptSpark({
+    onSelectIdea: (idea) => selectedIdeas.push(idea),
+  });
+};
+let sparkTree = renderSpark();
+walk(sparkTree).find((node) => node.props?.testID === 'toggle-story-prompt-spark').props.onPress();
+sparkTree = renderSpark();
+walk(sparkTree).find((node) => node.props?.testID === 'generate-story-prompts').props.onPress();
+await new Promise((resolve) => setImmediate(resolve));
+sparkTree = renderSpark();
+const ideaCards = walk(sparkTree).filter((node) => String(node.props?.testID || '').startsWith('story-prompt-idea-'));
+assert.equal(ideaCards.length, 2);
+assert.match(String(ideaCards[0].key), /^idea-/);
+assert.notEqual(ideaCards[0].key, ideaCards[0].props.accessibilityLabel);
+const sourceNote = walk(sparkTree).find((node) => node.props?.testID === 'story-prompt-source-note');
+assert.match(String(sourceNote.props.children), /Google may keep it briefly for safety checks/);
+assert.doesNotMatch(String(sourceNote.props.children), /without saving your request/);
+ideaCards[0].props.onPress();
+assert.equal(selectedIdeas[0].prompt, 'A rainy afternoon baking in the kitchen');
+assert.equal(sparkFetches.length, 1);
+assert.equal(sparkFetches[0].theme, 'memories');
+
+// 5. Tapping an idea opens an editable confirm step and does not set the prompt yet.
+const selectionSlots = createSlots();
+const selectionLoader = createTsTestLoader({
+  stubs: {
+    react: selectionSlots.react,
+    'expo-image': { Image: 'Image' },
+    '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
+    '@/components/themed-text': { ThemedText: element('ThemedText') },
+    '@/components/record/story-prompt-spark': {
+      StoryPromptSpark: (props) => ({ type: 'StoryPromptSpark', props }),
+    },
+    '@/data/story-prompts': storyPromptsClient,
+    '@/fixtures/family': { books: [] },
+  },
+});
+const { StorySelection: ConfirmingSelection } = selectionLoader.load('@/components/record/story-selection');
+const continued = [];
+const renderSelection = () => {
+  selectionSlots.reset();
+  return resolveTree(ConfirmingSelection({
+    initialType: 'personal',
+    childName: 'Synthetic Child',
+    storyPromptsEnabled: true,
+    onContinue: (value) => continued.push(value),
+  }));
+};
+const findSelection = (id, tree) => walk(tree).find((node) => node.props?.testID === id);
+let selectionTree = renderSelection();
+const spark = walk(selectionTree).find((node) => node.type === 'StoryPromptSpark');
+findSelection('continue-personal-selection', selectionTree).props.onPress();
+assert.deepEqual(continued.at(-1), { type: 'personal' });
+spark.props.onSelectIdea({
+  prompt: 'A rainy afternoon baking in the kitchen',
+  talkingPoints: ['What smelled best'],
+});
+selectionTree = renderSelection();
+assert.equal(findSelection('story-prompt-confirm-input', selectionTree).props.value, 'A rainy afternoon baking in the kitchen');
+findSelection('continue-personal-selection', selectionTree).props.onPress();
+assert.deepEqual(continued.at(-1), { type: 'personal' });
+findSelection('story-prompt-confirm-input', selectionTree).props.onChangeText('Email reader@example.com');
+selectionTree = renderSelection();
+findSelection('story-prompt-confirm-use', selectionTree).props.onPress();
+selectionTree = renderSelection();
+assert.match(String(findSelection('story-prompt-confirm-error', selectionTree).props.children), /contact details/);
+findSelection('story-prompt-confirm-input', selectionTree).props.onChangeText('A rainy afternoon at the lake');
+selectionTree = renderSelection();
+findSelection('story-prompt-confirm-use', selectionTree).props.onPress();
+selectionTree = renderSelection();
+assert.equal(findSelection('story-prompt-confirm-input', selectionTree), undefined);
+findSelection('continue-personal-selection', selectionTree).props.onPress();
+assert.deepEqual(continued.at(-1), {
+  type: 'personal',
+  prompt: 'A rainy afternoon at the lake',
+  talkingPoints: ['What smelled best'],
+});
 
 console.log('Personal Story Prompt Spark (Gemini Interactions API + UI gating) tests passed.');

@@ -29,8 +29,13 @@ exclude names, notes, titles, media URLs, authentication links, and secret value
 Real recipients remain blocked until all five gates are met: (1) configure the
 server-side recipient allowlist; (2) deploy and verify the rate limits in
 migration `0015_reader_invitation_limits.sql`; (3) complete A-08 processor
-sign-off — the Resend entry is with Garnet; (4) schedule
+sign-off — the Resend entry is with Garnet, and Google Gemini is a logged
+exception (Jake, 2026-12-06) because paid Gemini terms allow transient storage
+in any country, which conflicts with the US-only default; (4) schedule
 `purge_closed_reader_invitations`; and (5) counsel sign-off.
+Personal Story Prompt Spark stays off until `GEMINI_PAID_TIER` is exactly
+`true`, migration `0024_story_prompt_quota.sql` is applied, and the Gemini key
+remains server-side.
 
 ## Synthetic hosted verification sequence
 
@@ -42,7 +47,8 @@ sign-off — the Resend entry is with Garnet; (4) schedule
    0009 multi-Bookshelf publication, 0010 direct-insert lockdown/note-column
    removal, 0011 Parent recording, 0012 Parent setup, 0013 Mux finalization,
    0014–0015 Reader invitations/limits, 0016–0017 creator delete/restore, and
-   0018–0020 selection metadata and multi-segment Mux Stories. Review
+   0018–0020 selection metadata and multi-segment Mux Stories, and
+   `0024_story_prompt_quota.sql` for the Gemini prompt limit. Review
    `db push --dry-run`; apply only the reviewed missing migrations. Never reset
    a hosted database.
 3. Run the local SQL suites, then the explicit-project hosted helper. Confirm
