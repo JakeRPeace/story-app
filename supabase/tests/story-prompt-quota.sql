@@ -7,7 +7,8 @@ INSERT INTO auth.users (id, instance_id, aud, role, email, encrypted_password, e
 VALUES
   ('00000000-0000-4000-8000-000000000901', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'quota-parent-a@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now()),
   ('00000000-0000-4000-8000-000000000902', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'quota-parent-b@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now()),
-  ('00000000-0000-4000-8000-000000000903', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'quota-parent-c@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now());
+  ('00000000-0000-4000-8000-000000000903', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'quota-parent-c@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now()),
+  ('00000000-0000-4000-8000-000000000904', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'stranger@example.com', '', now(), '{"provider":"email","providers":["email"]}', '{}', now(), now());
 
 INSERT INTO public.story_prompt_requests (user_id, created_at)
 SELECT '00000000-0000-4000-8000-000000000902', clock_timestamp() - interval '2 minutes'
@@ -91,7 +92,45 @@ BEGIN
   IF NOT denied THEN
     RAISE EXCEPTION 'authenticated read the quota ledger';
   END IF;
+  denied := false;
+  BEGIN
+    INSERT INTO public.story_prompt_requests (user_id)
+    VALUES ('00000000-0000-4000-8000-000000000901');
+  EXCEPTION WHEN insufficient_privilege THEN
+    denied := true;
+  END;
+  IF NOT denied THEN
+    RAISE EXCEPTION 'authenticated inserted a story-prompt quota row';
+  END IF;
   RAISE NOTICE 'PASS story-prompt minute quota is enforced and the ledger is hidden';
+END $$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000904","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000904';
+
+DO $$
+DECLARE
+  denied boolean := false;
+BEGIN
+  BEGIN
+    PERFORM 1 FROM public.story_prompt_requests;
+  EXCEPTION WHEN insufficient_privilege THEN
+    denied := true;
+  END;
+  IF NOT denied THEN
+    RAISE EXCEPTION 'A stranger read the story-prompt quota ledger';
+  END IF;
+  denied := false;
+  BEGIN
+    INSERT INTO public.story_prompt_requests (user_id)
+    VALUES ('00000000-0000-4000-8000-000000000902');
+  EXCEPTION WHEN insufficient_privilege THEN
+    denied := true;
+  END;
+  IF NOT denied THEN
+    RAISE EXCEPTION 'A stranger inserted a story-prompt quota row';
+  END IF;
+  RAISE NOTICE 'PASS a stranger cannot read or write story-prompt quota rows';
 END $$;
 
 SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000903","role":"authenticated"}';

@@ -3,7 +3,7 @@ import {
   parseStoryPromptIdeas,
   storyPromptTopicIssue,
   type StoryPromptIdeaText,
-} from './sanitize.ts';
+} from '../../../apps/app/src/shared/story-prompt-sanitize.ts';
 
 export const GEMINI_INTERACTIONS_URL = 'https://generativelanguage.googleapis.com/v1/interactions';
 export const GEMINI_STORY_PROMPTS_MODEL = 'gemini-4-hydrogen';

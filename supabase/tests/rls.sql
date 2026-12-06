@@ -20,7 +20,8 @@ DECLARE
     'reader_invitation_bookshelves',
     'reader_invitation_send_events',
     'story_deletion_events',
-    'child_photo_deletions'
+    'child_photo_deletions',
+    'story_prompt_requests'
   ];
   table_count integer;
   public_table_count integer;
@@ -122,7 +123,8 @@ BEGIN
      OR has_table_privilege('anon', 'public.reader_invitation_bookshelves', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitation_send_events', 'SELECT')
      OR has_table_privilege('anon', 'public.story_deletion_events', 'SELECT')
-     OR has_table_privilege('anon', 'public.child_photo_deletions', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.child_photo_deletions', 'SELECT')
+     OR has_table_privilege('anon', 'public.story_prompt_requests', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
   END IF;
 
@@ -159,6 +161,16 @@ BEGIN
      OR NOT has_table_privilege('service_role', 'public.child_photo_deletions', 'SELECT')
      OR NOT has_table_privilege('service_role', 'public.child_photo_deletions', 'DELETE') THEN
     RAISE EXCEPTION 'Child photo cleanup must be service-role only';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.story_prompt_requests', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.story_prompt_requests', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.story_prompt_requests', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.story_prompt_requests', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.story_prompt_requests', 'DELETE')
+     OR NOT has_table_privilege('service_role', 'public.story_prompt_requests', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.story_prompt_requests', 'INSERT') THEN
+    RAISE EXCEPTION 'Story prompt quota must be service-role only';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')

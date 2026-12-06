@@ -8,7 +8,7 @@ import {
   stripStoryPromptControls,
   STORY_PROMPT_LINE_MAX_LENGTH,
   STORY_PROMPT_TOPIC_MAX_LENGTH,
-} from '../../../../supabase/functions/story-prompts/sanitize';
+} from '../shared/story-prompt-sanitize';
 
 export {
   containsDisallowedStoryPromptText,
