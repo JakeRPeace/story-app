@@ -292,7 +292,7 @@ function BookResult({ book, selected, onPress }: { book: Book; selected: boolean
   const author = book.author?.trim() || 'Author not listed';
   return (
     <Pressable
-      testID={`book-result-${book.id}`}
+      testID={`book-result-${book.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
       accessibilityRole="radio"
       accessibilityLabel={`${book.title}, ${author}`}
       accessibilityState={{ checked: selected }}

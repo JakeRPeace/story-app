@@ -1,12 +1,22 @@
 // https://docs.expo.dev/guides/using-eslint/
 const { defineConfig } = require('eslint/config');
 const expoConfig = require("eslint-config-expo/flat");
+const testidPlugin = require("./scripts/eslint-testid-plugin.cjs");
 
 const AUTH_CALLBACK_PATH_MESSAGE =
   'Use isAuthCallbackPath() from @/auth/auth-redirect instead of raw "/auth/callback" path comparisons so trailing slashes are normalized consistently.';
 
 module.exports = defineConfig([
   expoConfig,
+  {
+    files: ["src/**/*.{ts,tsx,js,jsx}"],
+    plugins: {
+      local: testidPlugin,
+    },
+    rules: {
+      "local/testid-conventions": "error",
+    },
+  },
   {
     ignores: ["dist/*", ".expo/*"],
   },

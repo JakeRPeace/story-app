@@ -230,7 +230,7 @@ export function InviteReaderScreen({
                     disabled={sending}
                     onPress={() => toggleBookshelf(bookshelf.id)}
                     style={({ pressed }) => [ui.checkbox, checked && ui.checkboxSelected, pressed && { opacity: 0.75 }]}
-                    testID={`reader-bookshelf-${bookshelf.id}`}>
+                    testID={`reader-bookshelf-${bookshelf.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}>
                     <View style={[ui.checkboxBox, checked && ui.checkboxBoxSelected]}>
                       {checked && <View style={ui.checkmark} />}
                     </View>
