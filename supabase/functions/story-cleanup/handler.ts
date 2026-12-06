@@ -269,25 +269,35 @@ export function createStoryCleanupHandler(
       }
     };
     const listChildPhotoPrefix = async (prefix: string): Promise<string[]> => {
-      let response: Response;
-      try {
-        response = await fetcher(new URL('/storage/v1/object/list/child-photos', baseUrl), {
-          method: 'POST',
-          headers: serviceHeaders,
-          body: JSON.stringify({ prefix, limit: 100, offset: 0, sortBy: { column: 'name', order: 'asc' } }),
-        });
-      } catch { throw new CleanupFailure('storage_network'); }
-      if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'storage_5xx' : 'storage_4xx');
-      let rows: unknown;
-      try { rows = await response.json(); }
-      catch { throw new CleanupFailure('storage_4xx'); }
-      if (!Array.isArray(rows)) throw new CleanupFailure('storage_4xx');
-      return rows.flatMap((row) => {
-        const name = (row as { name?: unknown } | null)?.name;
-        if (typeof name !== 'string') return [];
-        const path = name.startsWith(prefix) ? name : prefix + name;
-        return childPhotoPath.test(path) ? [path] : [];
-      });
+      const paths: string[] = [];
+      for (let offset = 0; ; offset += STORAGE_PAGE_SIZE) {
+        let response: Response;
+        try {
+          response = await fetcher(new URL('/storage/v1/object/list/child-photos', baseUrl), {
+            method: 'POST',
+            headers: serviceHeaders,
+            body: JSON.stringify({
+              prefix,
+              limit: STORAGE_PAGE_SIZE,
+              offset,
+              sortBy: { column: 'name', order: 'asc' },
+            }),
+          });
+        } catch { throw new CleanupFailure('storage_network'); }
+        if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'storage_5xx' : 'storage_4xx');
+        let rows: unknown;
+        try { rows = await response.json(); }
+        catch { throw new CleanupFailure('storage_4xx'); }
+        if (!Array.isArray(rows)) throw new CleanupFailure('storage_4xx');
+        for (const row of rows) {
+          const name = (row as { name?: unknown } | null)?.name;
+          if (typeof name !== 'string') continue;
+          const path = name.startsWith(prefix) ? name : prefix + name;
+          if (childPhotoPath.test(path)) paths.push(path);
+        }
+        if (rows.length < STORAGE_PAGE_SIZE) break;
+      }
+      return paths;
     };
     const sweepChildPhotos = async (): Promise<void> => {
       const claimed = await rpc('claim_child_photo_deletions', { batch: 25 });

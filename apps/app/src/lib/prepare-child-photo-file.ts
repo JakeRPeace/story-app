@@ -1,4 +1,4 @@
-import { stripJpegMetadata } from '@/lib/image-metadata';
+import { preparedChildPhotoBytes } from '@/lib/image-metadata';
 
 const MAX_EDGE = 512;
 
@@ -23,9 +23,5 @@ export async function prepareChildPhotoFile(file: Blob): Promise<Uint8Array> {
   bitmap.close();
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.82));
   if (!blob) throw new Error('This photo could not be prepared. Try another one.');
-  const stripped = stripJpegMetadata(new Uint8Array(await blob.arrayBuffer()));
-  if (stripped.length < 4 || stripped[0] !== 0xff || stripped[1] !== 0xd8) {
-    throw new Error('This photo could not be prepared. Try another one.');
-  }
-  return stripped;
+  return preparedChildPhotoBytes(new Uint8Array(await blob.arrayBuffer()));
 }

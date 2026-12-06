@@ -96,3 +96,16 @@ export function stripImageMetadata(bytes: Uint8Array): Uint8Array {
   if (bytes.length >= 8 && bytes[0] === 137 && bytes[1] === 80) return stripPngMetadata(bytes);
   return bytes;
 }
+
+/**
+ * JPEG bytes ready to leave the device. EXIF and GPS live in APP1 and are
+ * removed here, on the client, before upload. The server stores these bytes
+ * as-is and does not see the original file.
+ */
+export function preparedChildPhotoBytes(bytes: Uint8Array): Uint8Array {
+  const stripped = stripJpegMetadata(bytes);
+  if (stripped.length < 4 || stripped[0] !== 0xff || stripped[1] !== 0xd8 || jpegHasExif(stripped)) {
+    throw new Error('This photo could not be prepared. Try another one.');
+  }
+  return stripped;
+}

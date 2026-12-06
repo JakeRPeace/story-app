@@ -276,6 +276,58 @@ Deno.test('Sweep deletes a claimed child profile photo without changing the Stor
   assertEquals(deleted, [photoPath]);
 });
 
+Deno.test('Child deletion lists every photo page past the first hundred', async () => {
+  const bookshelfId = '20000000-0000-4000-8000-000000000010';
+  const childId = '20000000-0000-4000-8000-000000000011';
+  const prefix = bookshelfId + '/' + childId + '/';
+  const photos = Array.from({ length: 101 }, (_, index) => {
+    const tail = (index + 1).toString(16).padStart(12, '0');
+    return prefix + '30000000-0000-4000-8000-' + tail + '.jpg';
+  });
+  const deleted: string[] = [];
+  const listedOffsets: number[] = [];
+  const fetcher: typeof fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const body = typeof init.body === 'string' ? init.body : '';
+    if (url.pathname.endsWith('/claim_child_photo_deletions')) {
+      return jsonResponse([{
+        id: '20000000-0000-4000-8000-000000000099',
+        bookshelf_id: bookshelfId,
+        child_id: childId,
+        photo_path: photos[0],
+        reason: 'child_deleted',
+      }]);
+    }
+    if (url.pathname === '/storage/v1/object/list/child-photos') {
+      const page = JSON.parse(body) as { prefix?: string; limit?: number; offset?: number };
+      assertEquals(page.prefix, prefix);
+      assertEquals(page.limit, 100);
+      listedOffsets.push(page.offset ?? 0);
+      const slice = photos.slice(page.offset ?? 0, (page.offset ?? 0) + 100);
+      return jsonResponse(slice.map((name) => ({ name })));
+    }
+    if (url.pathname === '/storage/v1/object/child-photos' && (init.method ?? 'GET') === 'DELETE') {
+      deleted.push(...(JSON.parse(body).prefixes as string[]));
+      return new Response(null, { status: 200 });
+    }
+    if (url.pathname.endsWith('/claim_story_deletions') || url.pathname.endsWith('/abandon_exhausted_story_deletions')) {
+      return jsonResponse([]);
+    }
+    if (url.pathname.endsWith('/purge_story_deletions') || url.pathname.endsWith('/purge_child_photo_deletions')) {
+      return jsonResponse(0);
+    }
+    if (url.pathname.endsWith('/mark_child_photo_deletion_done')) return new Response(null, { status: 204 });
+    return new Response(null, { status: 204 });
+  };
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(response.status, 200);
+  assertEquals(listedOffsets, [0, 100]);
+  assertEquals(deleted.length, 101);
+  assertEquals(deleted.slice().sort(), photos.slice().sort());
+});
+
 Deno.test('Inline delete only schedules and hides; it does not claim or purge provider bytes', async () => {
   const { state, fetcher } = fixture();
   const response = await deletionHandler(fetcher)(request(

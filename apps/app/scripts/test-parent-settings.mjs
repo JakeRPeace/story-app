@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { loadTsModule } from './ts-test-loader.mjs';
 
 const image = loadTsModule('@/lib/image-metadata');
+const prepare = loadTsModule('@/lib/prepare-child-photo', {
+  stubs: {
+    'expo-image-manipulator': { SaveFormat: { JPEG: 'jpeg' } },
+    'expo-image-picker': {},
+  },
+});
+const share = loadTsModule('@/lib/present-invite-link');
 const links = loadTsModule('@/lib/invite-link');
 
 const token = 'ab'.repeat(32);
@@ -23,6 +30,12 @@ const original = Buffer.concat([
 assert.equal(image.jpegHasExif(original), true);
 const stripped = image.stripJpegMetadata(original);
 assert.equal(image.jpegHasExif(stripped), false);
+const prepared = prepare.preparedChildPhotoBytes(original);
+assert.equal(image.jpegHasExif(prepared), false);
+assert.equal(Buffer.from(prepared).includes(Buffer.from('Exif')), false);
+assert.equal(Buffer.from(prepared).includes(Buffer.from('GPS')), false);
+assert.equal(prepared[0], 0xff);
+assert.equal(prepared[1], 0xd8);
 assert.equal(stripped[0], 0xff);
 assert.equal(stripped[stripped.length - 1], 0xd9);
 
@@ -34,4 +47,37 @@ const png = Buffer.concat([
 const pngStripped = Buffer.from(image.stripPngMetadata(png));
 assert.equal(pngStripped.includes(Buffer.from('tEXt')), false);
 assert.equal(pngStripped.includes(Buffer.from('IEND')), true);
+
+const inviteUrl = `https://story.peaces.lol/auth/callback#token=${token}`;
+const inviteText = 'You’re invited to add Stories in Family Story.';
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'web',
+  webCopy: async (value) => { assert.equal(value, inviteUrl); },
+  sharedAction: 'sharedAction',
+}), 'copied');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'web',
+  webShare: async () => {},
+  webCopy: async () => { throw new Error('A completed share must not also copy'); },
+  sharedAction: 'sharedAction',
+}), 'shared');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'web',
+  webShare: async () => { throw Object.assign(new Error('dismissed'), { name: 'AbortError' }); },
+  webCopy: async () => { throw new Error('A dismissed share must not copy'); },
+  sharedAction: 'sharedAction',
+}), 'dismissed');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'ios',
+  nativeShare: async () => ({ action: 'dismissedAction' }),
+  sharedAction: 'sharedAction',
+}), 'dismissed');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'ios',
+  nativeShare: async (message) => {
+    assert.equal(message.includes(inviteUrl), true);
+    return { action: 'sharedAction' };
+  },
+  sharedAction: 'sharedAction',
+}), 'shared');
 console.log('parent settings image and invite link checks passed');

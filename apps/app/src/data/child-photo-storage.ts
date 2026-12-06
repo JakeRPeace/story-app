@@ -1,3 +1,5 @@
+import { randomUUID } from 'expo-crypto';
+
 import { getSupabaseClient } from '@/data/supabase-client';
 
 const BUCKET = 'child-photos';
@@ -24,7 +26,7 @@ export async function signedChildPhotoUrl(path: string | undefined): Promise<str
 }
 
 export async function uploadChildPhoto(bookshelfId: string, childId: string, bytes: Uint8Array): Promise<string> {
-  const photoId = globalThis.crypto.randomUUID();
+  const photoId = randomUUID();
   const path = `${bookshelfId}/${childId}/${photoId}.jpg`;
   if (!PHOTO_PATH.test(path)) throw new Error('This photo could not be saved. Try again.');
   const client = await getSupabaseClient();

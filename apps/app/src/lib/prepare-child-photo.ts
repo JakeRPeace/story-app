@@ -1,7 +1,9 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
-import { stripJpegMetadata } from '@/lib/image-metadata';
+import { preparedChildPhotoBytes } from '@/lib/image-metadata';
+
+export { preparedChildPhotoBytes };
 
 const MAX_EDGE = 512;
 
@@ -32,9 +34,5 @@ export async function preparePickedChildPhoto(): Promise<Uint8Array | null> {
     base64: true,
   });
   if (!saved.base64) throw new Error('This photo could not be prepared. Try another one.');
-  const stripped = stripJpegMetadata(decodeBase64(saved.base64));
-  if (stripped.length < 4 || stripped[0] !== 0xff || stripped[1] !== 0xd8) {
-    throw new Error('This photo could not be prepared. Try another one.');
-  }
-  return stripped;
+  return preparedChildPhotoBytes(decodeBase64(saved.base64));
 }
