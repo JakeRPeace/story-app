@@ -35,16 +35,17 @@ import {
   isDraftReminderDismissed,
   shouldShowDraftExpiryRow,
 } from '@/data/draft-expiry-notice';
-import { isLocalDevToolsEnabled } from '@/lib/local-dev-tools';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
 // Local-demo login for Expo Go / local auth exports; hosted preview uses Supabase magic-link.
-const DevLoginPanel = isLocalDevToolsEnabled()
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
-  : null;
+// Keep the gate inline so Metro can strip the require from hosted production exports.
+const DevLoginPanel =
+  (__DEV__ || process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'local')
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
+    : null;
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
 export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string; readerId?: string }) {

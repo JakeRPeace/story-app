@@ -7,10 +7,10 @@ prod_output_dir=''
 trap 'rm -rf "$local_output_dir" "${prod_output_dir:-}"' EXIT
 prod_output_dir=$(mktemp -d /tmp/dev-login-prod-export.XXXXXX)
 
+# SDK 58 production bundles no longer embed source-path substrings like
+# `components/dev/` or `dev-identities`. Grep stable runtime markers instead.
 patterns=(
   'familystory-dev-login-sentinel'
-  'components/dev/'
-  'dev-identities'
   'Sign in as demo'
 )
 
@@ -45,6 +45,8 @@ if [[ "$failed" -ne 0 ]]; then
 fi
 
 # Negative control: hosted-style production export must strip local demo login.
+# The gate at each require/render site must stay inline (`__DEV__ || AUTH_PROVIDER ===
+# 'local'`) so Metro can dead-code-eliminate the panel from this export.
 EXPO_NO_DOTENV=1 \
   EXPO_PUBLIC_AUTH_PROVIDER=supabase \
   EXPO_PUBLIC_STORY_REPOSITORY=supabase \

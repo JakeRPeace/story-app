@@ -283,7 +283,6 @@ export const storyMediaPath = () => '';
         fixtureStoryRepository: { listStoryIds: () => [] },
       };
       if (request === '@/lib/safe-area-content') return { addSafeAreaInset: value => value };
-      if (request === '@/lib/local-dev-tools') return { isLocalDevToolsEnabled: () => false };
       if (request === '@/components/auth/preview-account-access') return { PreviewAccountAccess: 'PreviewAccountAccess' };
       if (request === '@/components/garden/garden-artwork') return { GardenArtwork: 'GardenArtwork' };
       if (request === '@/components/parent-setup/profile-setup-card') return { ProfileSetupCard: 'ProfileSetupCard' };

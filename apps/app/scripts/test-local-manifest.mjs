@@ -2486,7 +2486,6 @@ export const toggleBookshelfSelection = (selected, id, shelves, reservedId) => {
   return [...result, id];
 };
 export const hapticLightImpact = () => {}, hapticSuccess = () => {};
-export const isLocalDevToolsEnabled = () => typeof globalThis.__DEV__ !== 'undefined' && !!globalThis.__DEV__;
 export const draftNotice = () => null;
 export const DRAFT_EXPIRY_COPY = {
   banner: days => days === 1

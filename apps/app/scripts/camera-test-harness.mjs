@@ -206,7 +206,6 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     },
     '@/data': data,
     '@/lib/haptics': { hapticSuccess() {}, hapticLightImpact() {} },
-    '@/lib/local-dev-tools': { isLocalDevToolsEnabled: () => false },
     '@/lib/safe-area-content': { addSafeAreaInset: (padding, inset) => padding + Math.max(0, inset) },
     '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {} },
     '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton' },
@@ -217,7 +216,13 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     '@/components/themed-text': { ThemedText: 'ThemedText' },
     './permission-gate': { PermissionGate: 'PermissionGate' },
   };
-  const context = createContext({ ...clock, __DEV__: false, console });
+  const context = createContext({
+    ...clock,
+    __DEV__: false,
+    console,
+    // record.tsx gates sample clip on process.env; keep auth non-local in this VM.
+    process: { env: { EXPO_PUBLIC_AUTH_PROVIDER: 'supabase' } },
+  });
   const load = path => {
     const exports = {};
     scripts.get(path).runInContext(context)(name => {
