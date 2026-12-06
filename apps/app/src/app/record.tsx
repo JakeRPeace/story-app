@@ -5,6 +5,7 @@ import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View 
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
+import { localDevToolsEnabled } from '@/lib/local-dev-tools';
 import { confirmDiscard, confirmLeaveRecording, confirmRecordAgain } from '@/components/confirm';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
@@ -330,7 +331,7 @@ export default function RecordScreen() {
       />
     </>
   ) : null;
-  const sampleClipButton = __DEV__ ? (
+  const sampleClipButton = localDevToolsEnabled ? (
     <PlayerButton
       label="Use sample clip"
       testID="use-sample-clip"

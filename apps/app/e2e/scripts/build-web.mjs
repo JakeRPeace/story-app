@@ -65,9 +65,18 @@ function textFilesUnder(directory) {
 for (const variant of variants) {
   const output = `e2e/.build/${variant.name}`;
   rmSync(output, { recursive: true, force: true });
-  const expoArgs = [path.join(appRoot, 'node_modules/expo/bin/cli'), 'export', '--platform', 'web'];
-  if (variant.name === 'local') expoArgs.push('--dev');
-  expoArgs.push('--clear', '--output-dir', output);
+  // Local tools (DevLogin, sample clip) stay in via EXPO_PUBLIC_AUTH_PROVIDER=local.
+  // Do not use `expo export --dev`: SDK 58 hashes async chunks with an empty digest in
+  // --dev, so same-basename routes (index, [id]) overwrite and crash with unknown modules.
+  const expoArgs = [
+    path.join(appRoot, 'node_modules/expo/bin/cli'),
+    'export',
+    '--platform',
+    'web',
+    '--clear',
+    '--output-dir',
+    output,
+  ];
   const result = spawnSync(
     process.execPath,
     expoArgs,
@@ -89,7 +98,7 @@ for (const variant of variants) {
       .join('\n');
     for (const marker of ['familystory-dev-login-sentinel', 'use-sample-clip']) {
       if (!bundles.includes(marker)) {
-        throw new Error(`The local dev export is missing the __DEV__ feature marker: ${marker}`);
+        throw new Error(`The local auth export is missing the local-dev-tools marker: ${marker}`);
       }
     }
   }

@@ -35,12 +35,13 @@ import {
   isDraftReminderDismissed,
   shouldShowDraftExpiryRow,
 } from '@/data/draft-expiry-notice';
+import { localDevToolsEnabled } from '@/lib/local-dev-tools';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
-// __DEV__-only demo login; production builds omit this module. Preview uses Supabase magic-link.
-const DevLoginPanel = __DEV__
+// Local-demo login for Expo Go / local auth exports; hosted preview uses Supabase magic-link.
+const DevLoginPanel = localDevToolsEnabled
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   ? (require('@/components/dev/dev-login-panel') as typeof import('@/components/dev/dev-login-panel')).DevLoginPanel
   : null;
