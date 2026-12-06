@@ -3,6 +3,11 @@
 -- Synthetic Parent settings fixtures. Rolled back at the end.
 BEGIN;
 
+-- Storage blocks every direct DELETE unless this flag is set, before RLS
+-- runs. These proofs check RLS, so let the statement through and assert that
+-- zero rows change.
+SET LOCAL storage.allow_delete_query = 'true';
+
 INSERT INTO auth.users (
   id, instance_id, aud, role, email, encrypted_password, email_confirmed_at,
   raw_app_meta_data, raw_user_meta_data, created_at, updated_at
