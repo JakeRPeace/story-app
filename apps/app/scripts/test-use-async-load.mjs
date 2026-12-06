@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
-import Module from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { ESLint } from 'eslint';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -93,29 +91,15 @@ function createHookHarness(hookFn) {
 
 // 1. Test useAsyncLoad lifecycle, INV-20 failure recovery, key-switch cancellation, and unmount safety.
 {
-  const hookSource = await readFile(new URL('../src/hooks/use-async-load.ts', import.meta.url), 'utf8');
-  const previousLoad = Module._load;
   let currentReact;
   const reactProxy = new Proxy({}, {
     get(_target, prop) {
       return (...args) => currentReact[prop](...args);
     },
   });
-  Module._load = function (request, parent, isMain) {
-    if (request === 'react') return reactProxy;
-    return previousLoad.call(this, request, parent, isMain);
-  };
-  let useAsyncLoad;
-  try {
-    const mod = new Module('use-async-load-unit');
-    mod._compile(
-      ts.transpileModule(hookSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-      'use-async-load-unit',
-    );
-    useAsyncLoad = mod.exports.useAsyncLoad;
-  } finally {
-    Module._load = previousLoad;
-  }
+  const { useAsyncLoad } = loadTsModule('@/hooks/use-async-load', {
+    stubs: { react: reactProxy },
+  });
 
   // Disabled state never calls load and is not stuck loading.
   {
@@ -255,52 +239,41 @@ function createHookHarness(hookFn) {
 // 2. Test optional-dev-login helper respects __DEV__/local-auth gate without loading
 // dev-login-panel in hosted production.
 {
-  const helperSource = await readFile(new URL('../src/components/dev/optional-dev-login.ts', import.meta.url), 'utf8');
-  const previousLoad = Module._load;
-  const previousDev = globalThis.__DEV__;
   const previousAuthProvider = process.env.EXPO_PUBLIC_AUTH_PROVIDER;
   let panelLoads = 0;
-  Module._load = function (request, parent, isMain) {
-    if (request === './dev-login-panel') {
+  const devLoginPanelStub = {
+    get DevLoginPanel() {
       panelLoads += 1;
-      return { DevLoginPanel: 'StubDevLoginPanel' };
-    }
-    return previousLoad.call(this, request, parent, isMain);
+      return 'StubDevLoginPanel';
+    },
   };
   try {
-    globalThis.__DEV__ = false;
     process.env.EXPO_PUBLIC_AUTH_PROVIDER = 'supabase';
-    const prodMod = new Module('optional-dev-login-prod');
-    prodMod._compile(
-      ts.transpileModule(helperSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-      'optional-dev-login-prod',
-    );
-    assert.equal(prodMod.exports.DevLoginPanel, null);
+    const prodMod = loadTsModule('@/components/dev/optional-dev-login', {
+      dev: false,
+      stubs: { '@/components/dev/dev-login-panel': devLoginPanelStub },
+    });
+    assert.equal(prodMod.DevLoginPanel, null);
     assert.equal(panelLoads, 0, 'hosted production must not require dev-login-panel');
 
     process.env.EXPO_PUBLIC_AUTH_PROVIDER = 'local';
-    const localMod = new Module('optional-dev-login-local');
-    localMod._compile(
-      ts.transpileModule(helperSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-      'optional-dev-login-local',
-    );
-    assert.equal(localMod.exports.DevLoginPanel, 'StubDevLoginPanel');
+    const localMod = loadTsModule('@/components/dev/optional-dev-login', {
+      dev: false,
+      stubs: { '@/components/dev/dev-login-panel': devLoginPanelStub },
+    });
+    assert.equal(localMod.DevLoginPanel, 'StubDevLoginPanel');
     assert.equal(panelLoads, 1, 'local auth export must require dev-login-panel');
 
-    globalThis.__DEV__ = true;
     process.env.EXPO_PUBLIC_AUTH_PROVIDER = 'supabase';
-    const devMod = new Module('optional-dev-login-dev');
-    devMod._compile(
-      ts.transpileModule(helperSource, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText,
-      'optional-dev-login-dev',
-    );
-    assert.equal(devMod.exports.DevLoginPanel, 'StubDevLoginPanel');
+    const devMod = loadTsModule('@/components/dev/optional-dev-login', {
+      dev: true,
+      stubs: { '@/components/dev/dev-login-panel': devLoginPanelStub },
+    });
+    assert.equal(devMod.DevLoginPanel, 'StubDevLoginPanel');
     assert.equal(panelLoads, 2);
   } finally {
-    globalThis.__DEV__ = previousDev;
     if (previousAuthProvider === undefined) delete process.env.EXPO_PUBLIC_AUTH_PROVIDER;
     else process.env.EXPO_PUBLIC_AUTH_PROVIDER = previousAuthProvider;
-    Module._load = previousLoad;
   }
 }
 

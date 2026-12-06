@@ -1,41 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { Script, createContext } from 'node:vm';
-import ts from 'typescript';
+import { loadTsModule } from './ts-test-loader.mjs';
 
-const summarySource = await readFile(new URL('../src/data/story-summary.ts', import.meta.url), 'utf8');
-const summaryExports = {};
-new Script(`(function(exports) { ${ts.transpileModule(summarySource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-}).outputText}\n})`).runInContext(createContext({}))(summaryExports);
-
-const { storiesForChild } = summaryExports;
+const { storiesForChild } = loadTsModule('@/data/story-summary');
 assert.equal(storiesForChild('Bitsy'), 'Stories for Bitsy');
 assert.equal(storiesForChild('  Jack  '), 'Stories for Jack');
 assert.equal(storiesForChild(''), 'Stories for this child');
 assert.equal(storiesForChild(undefined), 'Stories for this child');
 
-const jsx = (type, props) => ({ type, props });
-const uiHost = {
-  jsx,
-  jsxs: jsx,
-  StyleSheet: { create: (styles) => styles, absoluteFill: {} },
-  Palette: {},
-  SpacingScale: {},
-  FontFamily: {},
-  Radii: {},
-  Shadows: {},
-  View: 'View',
-  ThemedView: 'ThemedView',
-  ThemedText: 'ThemedText',
-  Link: 'Link',
-  Image: 'Image',
-  Pressable: 'Pressable',
-  GardenArtwork: 'GardenArtwork',
-  FamilyAvatarMark: 'FamilyAvatarMark',
-  StoryDate: ({ isoDate }) => ({ type: 'StoryDate', props: { isoDate } }),
-  useStoryDate: () => 'September 25, 2026',
-};
+const StoryDate = ({ isoDate }) => ({ type: 'StoryDate', props: { isoDate } });
+const useStoryDate = () => 'September 25, 2026';
 
 function nodes(tree, found = []) {
   if (!tree || typeof tree !== 'object') return found;
@@ -46,26 +20,15 @@ function nodes(tree, found = []) {
   return found;
 }
 
-const storyCardSource = await readFile(new URL('../src/components/bookshelf/story-card.tsx', import.meta.url), 'utf8');
-const storyCardExports = {};
-new Script(`(function(require, exports) { ${ts.transpileModule(storyCardSource, {
-  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-}).outputText}\n})`).runInContext(createContext({}))((request) => {
-  if (request === 'react' || request === 'react/jsx-runtime') return uiHost;
-  if (request === 'react-native') return uiHost;
-  if (request === 'expo-image') return uiHost;
-  if (request === 'expo-router') return uiHost;
-  if (request === '@/components/bookshelf/story-date') return { StoryDate: uiHost.StoryDate };
-  if (request === '@/components/garden/garden-artwork') return { GardenArtwork: uiHost.GardenArtwork };
-  if (request === '@/components/parent-setup/family-avatar-choice') return { FamilyAvatarMark: uiHost.FamilyAvatarMark };
-  if (request === '@/components/themed-text') return { ThemedText: uiHost.ThemedText };
-  if (request === '@/components/themed-view') return { ThemedView: uiHost.ThemedView };
-  if (request === '@/constants/theme') return uiHost;
-  if (request === '@/hooks/use-story-date') return { useStoryDate: uiHost.useStoryDate };
-  throw new Error(`Unexpected require: ${request}`);
-}, storyCardExports);
-
-const { StoryCard } = storyCardExports;
+const { StoryCard } = loadTsModule('@/components/bookshelf/story-card', {
+  stubs: {
+    'expo-image': { Image: 'Image' },
+    '@/components/bookshelf/story-date': { StoryDate },
+    '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
+    '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'FamilyAvatarMark' },
+    '@/hooks/use-story-date': { useStoryDate },
+  },
+});
 const story = {
   id: 'story-when-grandma-was-little',
   readerId: 'person-grandma',
@@ -97,7 +60,7 @@ assert.equal(readerText.includes('Read by Grandma'), false, 'Reader cards omit R
 assert.doesNotMatch(readerLabel, /read by/i);
 assert.ok(readerText.includes(story.title), 'Reader cards keep the title');
 assert.ok(
-  readerNodes.some((node) => node.type === uiHost.StoryDate || node.props?.isoDate === story.createdAt),
+  readerNodes.some((node) => node.type === StoryDate || node.props?.isoDate === story.createdAt),
   'Reader cards keep the date',
 );
 
