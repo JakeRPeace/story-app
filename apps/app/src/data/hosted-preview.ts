@@ -52,7 +52,7 @@ export function hostedStoryMediaSource(media: StoryMedia): StoryMediaSource {
   return source;
 }
 
-/** app.config.ts enables hosted access for internal preview and gate-open production builds. */
+/** app.config.ts enables hosted access for internal preview, TestFlight, and gate-open production builds. */
 export function isHostedPreviewEnabled(): boolean {
   return (
     __DEV__ ||

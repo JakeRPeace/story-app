@@ -4,7 +4,11 @@ interface PreviewEnv {
 
 /** Forward a fragment token to the preview function. The token is never copied into a URL. */
 export async function onRequestPost({ request, env }: { request: Request; env: PreviewEnv }): Promise<Response> {
-  const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
+  const headers = {
+    'content-type': 'application/json',
+    'cache-control': 'no-store',
+    'referrer-policy': 'no-referrer',
+  };
   const unavailable = () => new Response(JSON.stringify({ valid: false }), { status: 200, headers });
   if (!env.READER_INVITATION_PREVIEW_URL) return unavailable();
   let token = '';

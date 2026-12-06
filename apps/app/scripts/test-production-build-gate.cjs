@@ -76,4 +76,70 @@ assert.equal(isTestFlightPreview({ EAS_BUILD_PROFILE: 'production' }), false);
 assert.equal(isProductionHostedOpen(closed), false);
 assert.equal(isProductionHostedOpen(open), true);
 assert.equal(isProductionHostedOpen(), false);
+
+// development and preview may opt into local debug login. store, testflight,
+// and production fail when either provider resolves to local, including when
+// the hosted gate is open or the value comes from eas.json rather than the shell.
+for (const profile of ['development', 'preview']) {
+  g({ EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, closed);
+  g({ EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_STORY_REPOSITORY: 'local' }, closed);
+  g({
+    EAS_BUILD_PROFILE: profile,
+    EXPO_PUBLIC_AUTH_PROVIDER: 'local',
+    EXPO_PUBLIC_STORY_REPOSITORY: 'local',
+  }, open);
+}
+const localProvider = /auth provider or stories provider to local/;
+for (const profile of ['testflight', 'production']) {
+  assert.throws(() => g({ EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, open), localProvider);
+  assert.throws(() => g({ EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_STORY_REPOSITORY: 'local' }, open), localProvider);
+}
+assert.throws(
+  () => g({ EAS_BUILD_PROFILE: 'preview', EAS_BUILD_DISTRIBUTION: 'store', EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, open),
+  localProvider,
+);
+assert.throws(
+  () => g({ EAS_BUILD_PROFILE: 'development', EAS_BUILD_DISTRIBUTION: 'store', EXPO_PUBLIC_STORY_REPOSITORY: 'local' }, open),
+  localProvider,
+);
+assert.throws(
+  () => g({ EAS_BUILD_PROFILE: 'testflight', EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, closed),
+  localProvider,
+);
+assert.throws(() => g({ EAS_BUILD_PROFILE: 'production' }, {
+  build: {
+    production: {
+      distribution: 'store',
+      env: { FAMILY_STORY_HOSTED_GATE: 'open', EXPO_PUBLIC_AUTH_PROVIDER: 'local' },
+    },
+  },
+}), localProvider);
+assert.throws(() => g({ EAS_BUILD_PROFILE: 'testflight' }, {
+  build: {
+    testflight: {
+      distribution: 'store',
+      environment: 'preview',
+      env: { EXPO_PUBLIC_MUX_UPLOAD: 'off', EXPO_PUBLIC_STORY_REPOSITORY: 'local' },
+    },
+    production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'open' } },
+  },
+}), localProvider);
+assert.throws(() => g({ EAS_BUILD_PROFILE: 'preview', EAS_BUILD_DISTRIBUTION: 'store' }, {
+  build: {
+    preview: { distribution: 'internal', env: { EXPO_PUBLIC_AUTH_PROVIDER: 'local' } },
+    production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'open' } },
+  },
+}), localProvider);
+g({
+  EAS_BUILD_PROFILE: 'production',
+  EXPO_PUBLIC_AUTH_PROVIDER: 'supabase',
+  EXPO_PUBLIC_STORY_REPOSITORY: 'supabase',
+}, {
+  build: {
+    production: {
+      distribution: 'store',
+      env: { FAMILY_STORY_HOSTED_GATE: 'open', EXPO_PUBLIC_AUTH_PROVIDER: 'local', EXPO_PUBLIC_STORY_REPOSITORY: 'local' },
+    },
+  },
+});
 console.log('Production build gate passed');
