@@ -72,6 +72,7 @@ type FakeOptions = {
   invalidStagedCreatedAt?: boolean;
   handlerRepeatCount?: number;
   commitOnFinalizeFailure?: boolean;
+  invitationDeliveryMode?: string;
   acceptedShelves?: string[];
   memberShelves?: string[];
   memberRole?: string;
@@ -201,6 +202,9 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
             (rpcErrorCode === 'RL429' ? 'reader invitation rate limit: synthetic' : 'Synthetic RPC denial'),
         }, 400);
       }
+      if (name === 'create_reader_link_invitation') {
+        return jsonResponse([{ invitation_id: invitationId, expires_at: invitationExpiry }]);
+      }
       if (name === 'create_reader_invitation') {
         createdTokenHash = String(args.target_token_hash);
         return jsonResponse([{ invitation_id: invitationId, expires_at: invitationExpiry }]);
@@ -293,6 +297,7 @@ function makeFakeApi(options: FakeOptions, targetSupabaseUrl = supabaseUrl): Fak
         return jsonResponse({
           id: invitationId,
           email: options.invitationEmail ?? inviteeEmail,
+          delivery_mode: options.invitationDeliveryMode ?? 'email',
           status: options.initialInvitationState?.status ?? 'pending',
           expires_at: invitationExpiry,
           token_hash: tokenHash,
@@ -1572,6 +1577,37 @@ Deno.test('Reader invitation rejects a disallowed request origin before authenti
     });
   assertEquals(result.status, 403);
   assertEquals(result.calls, []);
+});
+
+Deno.test('Share link creation is blocked when the recipient allowlist is empty', async () => {
+  const unset = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link' }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: null });
+  assertEquals(unset.status, 403);
+  assertEquals(JSON.parse(unset.responseBody).code, 'RECIPIENT_NOT_ALLOWED');
+  assertEquals(unset.rpcCalls, []);
+
+  const empty = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link' }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: '' });
+  assertEquals(empty.status, 403);
+  assertEquals(JSON.parse(empty.responseBody).code, 'RECIPIENT_NOT_ALLOWED');
+  assertEquals(empty.rpcCalls, []);
+});
+
+Deno.test('Share link creation uses one recipient key per child and maps the recipient rate limit', async () => {
+  const result = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link' }, { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(result.status, 200);
+  const created = result.rpcCalls.find((call) => call.name === 'create_reader_link_invitation');
+  assert(created, 'Expected create_reader_link_invitation');
+  assertEquals(created.args.target_bookshelf_id, bookshelfId);
+  assertEquals(created.args.target_recipient_key_hmac, await computeRecipientKeyHmac(
+    `link.${bookshelfId}@invite.familystory.invalid`, recipientHmacKey));
+
+  const limited = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link', rpcErrorCodes: { create_reader_link_invitation: 'RL429' } },
+    { authorization: 'Bearer synthetic-user-jwt' });
+  assertEquals(limited.status, 429);
+  assertEquals(JSON.parse(limited.responseBody).code, 'RATE_LIMITED');
 });
 
 Deno.test('Reader invitation email configuration failure returns 501 before service work', async () => {

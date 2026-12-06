@@ -4,3 +4,11 @@
 /.well-known/apple-app-site-association
   Cache-Control: no-store, max-age=0
   X-Robots-Tag: noindex
+
+/auth/callback*
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store
+
+/api/invite-preview
+  Referrer-Policy: no-referrer
+  Cache-Control: no-store

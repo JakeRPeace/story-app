@@ -11,7 +11,35 @@ INSERT INTO auth.users (
   '00000000-0000-0000-0000-000000000000',
   'authenticated', 'authenticated', 'other-parent@example.com', '', now(),
   '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Other Parent"}', now(), now()
+), (
+  '00000000-0000-4000-8000-0000000000ab',
+  '00000000-0000-0000-0000-000000000000',
+  'authenticated', 'authenticated', 'other-reader@example.com', '', now(),
+  '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Other Reader"}', now(), now()
+), (
+  '00000000-0000-4000-8000-0000000000ac',
+  '00000000-0000-0000-0000-000000000000',
+  'authenticated', 'authenticated', 'stranger@example.com', '', now(),
+  '{"provider":"email","providers":["email"]}', '{"display_name":"Synthetic Stranger"}', now(), now()
 ) ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO public.bookshelves (id, owner_id, child_name)
+VALUES (
+  '00000000-0000-4000-8000-000000000015',
+  '00000000-0000-4000-8000-0000000000aa',
+  'Synthetic Other Child'
+);
+INSERT INTO public.children (id, owner_id, bookshelf_id, name)
+VALUES (
+  '00000000-0000-4000-8000-0000000000c5',
+  '00000000-0000-4000-8000-0000000000aa',
+  '00000000-0000-4000-8000-000000000015',
+  'Synthetic Other Child'
+);
+INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status)
+VALUES
+  ('00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-0000000000aa', 'parent', 'active'),
+  ('00000000-0000-4000-8000-000000000015', '00000000-0000-4000-8000-0000000000ab', 'reader', 'active');
 
 DO $$
 DECLARE
@@ -120,7 +148,7 @@ SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","r
 SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
 
 DO $$
-DECLARE child_id uuid; photo_path text; denied boolean;
+DECLARE child_id uuid; photo_path text; denied boolean; denied_rows integer;
 BEGIN
   SELECT c.id, c.photo_path INTO child_id, photo_path FROM public.children c
   WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010';
@@ -134,6 +162,13 @@ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN denied := true;
   END;
   IF NOT denied THEN RAISE EXCEPTION 'A Reader must not upload a child photo'; END IF;
+  UPDATE storage.objects SET metadata = '{"reader":true}'
+  WHERE bucket_id = 'child-photos' AND name = photo_path;
+  GET DIAGNOSTICS denied_rows = ROW_COUNT;
+  IF denied_rows <> 0 THEN RAISE EXCEPTION 'A Reader must not update a child photo'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'child-photos' AND name = photo_path;
+  GET DIAGNOSTICS denied_rows = ROW_COUNT;
+  IF denied_rows <> 0 THEN RAISE EXCEPTION 'A Reader must not delete a child photo'; END IF;
   BEGIN
     PERFORM public.update_child_bookshelf('00000000-0000-4000-8000-000000000010', 'Reader Edit', NULL);
     RAISE EXCEPTION 'A Reader must not edit the child';
@@ -141,14 +176,187 @@ BEGIN
   END;
 END $$;
 
+RESET ROLE;
+
+DO $$
+DECLARE child_id uuid; photo_path text;
+BEGIN
+  SELECT c.id, c.photo_path INTO child_id, photo_path FROM public.children c
+  WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010';
+  PERFORM set_config('story.current_child_photo', photo_path, true);
+  PERFORM set_config('story.family_child_id', child_id::text, true);
+END $$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000ac","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-0000000000ac';
+
+DO $$
+DECLARE photo_path text := current_setting('story.current_child_photo'); changed integer;
+BEGIN
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = photo_path) <> 0 THEN
+    RAISE EXCEPTION 'A stranger with no relation must not read a child photo';
+  END IF;
+  UPDATE storage.objects SET metadata = '{"stranger":true}'
+  WHERE bucket_id = 'child-photos' AND name = photo_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A stranger must not update a child photo'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'child-photos' AND name = photo_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A stranger must not delete a child photo'; END IF;
+END $$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000ab","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-0000000000ab';
+
+DO $$
+DECLARE photo_path text := current_setting('story.current_child_photo'); changed integer;
+BEGIN
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = photo_path) <> 0 THEN
+    RAISE EXCEPTION 'A Reader of another family must not read this child photo';
+  END IF;
+  UPDATE storage.objects SET metadata = '{"other-family":true}'
+  WHERE bucket_id = 'child-photos' AND name = photo_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A Reader of another family must not update this child photo'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'child-photos' AND name = photo_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A Reader of another family must not delete this child photo'; END IF;
+END $$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-0000000000aa","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-0000000000aa';
+
+DO $$
+DECLARE child_id text := current_setting('story.family_child_id'); denied boolean;
+BEGIN
+  denied := false;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name)
+    VALUES ('child-photos', '00000000-0000-4000-8000-000000000010/' || child_id::text || '/00000000-0000-4000-8000-0000000000e1.jpg');
+  EXCEPTION WHEN insufficient_privilege THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'A Parent must not write another family child photo path'; END IF;
+END $$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000001","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000001';
+
+DO $$
+DECLARE denied boolean; child_id uuid; old_path text; new_path text; changed integer;
+BEGIN
+  denied := false;
+  BEGIN
+    INSERT INTO storage.objects (bucket_id, name)
+    VALUES ('child-photos', '00000000-0000-4000-8000-000000000015/00000000-0000-4000-8000-0000000000c5/00000000-0000-4000-8000-0000000000e2.jpg');
+  EXCEPTION WHEN insufficient_privilege THEN denied := true;
+  END;
+  IF NOT denied THEN RAISE EXCEPTION 'A Parent must not write another family child photo path'; END IF;
+
+  SELECT c.id, c.photo_path INTO child_id, old_path FROM public.children c
+  WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010';
+  new_path := '00000000-0000-4000-8000-000000000010/' || child_id::text || '/00000000-0000-4000-8000-0000000000ef.jpg';
+  INSERT INTO storage.objects (bucket_id, name) VALUES ('child-photos', new_path);
+  PERFORM public.set_child_profile_photo('00000000-0000-4000-8000-000000000010', new_path);
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = old_path) <> 0 THEN
+    RAISE EXCEPTION 'A replaced child photo must be unreadable';
+  END IF;
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = new_path) <> 1 THEN
+    RAISE EXCEPTION 'The owning Parent must read the replacement photo';
+  END IF;
+  UPDATE storage.objects SET metadata = '{"old":true}' WHERE bucket_id = 'child-photos' AND name = old_path;
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A replaced child photo must not be updated'; END IF;
+END $$;
+
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+
+DO $$
+DECLARE old_path text; new_path text;
+BEGIN
+  SELECT '00000000-0000-4000-8000-000000000010/' || c.id::text || '/00000000-0000-4000-8000-0000000000bb.jpg',
+         c.photo_path
+    INTO old_path, new_path
+  FROM public.children c
+  WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010';
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = old_path) <> 0 THEN
+    RAISE EXCEPTION 'An active Reader must not read a replaced child photo';
+  END IF;
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = new_path) <> 1 THEN
+    RAISE EXCEPTION 'An active Reader must read the current child photo after replace';
+  END IF;
+END $$;
+
+RESET ROLE;
+
+DO $$
+DECLARE old_path text;
+BEGIN
+  SELECT '00000000-0000-4000-8000-000000000010/' || c.id::text || '/00000000-0000-4000-8000-0000000000bb.jpg'
+    INTO old_path
+  FROM public.children c
+  WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010';
+  IF (SELECT count(*) FROM public.child_photo_deletions AS deletion
+      WHERE deletion.photo_path = old_path AND deletion.reason = 'replaced' AND deletion.status = 'pending') <> 1 THEN
+    RAISE EXCEPTION 'Replacing a photo must queue the old path with reason replaced';
+  END IF;
+  PERFORM set_config('story.current_child_photo', (
+    SELECT c.photo_path FROM public.children c
+    WHERE c.bookshelf_id = '00000000-0000-4000-8000-000000000010'
+  ), true);
+END $$;
+
+SET LOCAL ROLE service_role;
+SET LOCAL request.jwt.claims = '{"role":"service_role"}';
+
+DO $$
+BEGIN
+  IF public.remove_bookshelf_reader(
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000010',
+    '00000000-0000-4000-8000-000000000002'
+  ) IS NOT TRUE THEN
+    RAISE EXCEPTION 'The owning Parent must be able to remove the Reader';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000002","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000002';
+
+DO $$
+DECLARE photo_path text := current_setting('story.current_child_photo'); changed integer;
+BEGIN
+  IF photo_path IS NULL OR photo_path = '' THEN
+    RAISE EXCEPTION 'The replacement photo path was not recorded';
+  END IF;
+  IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos' AND name = photo_path) <> 0 THEN
+    RAISE EXCEPTION 'A removed Reader must lose child photo read immediately';
+  END IF;
+  UPDATE storage.objects SET metadata = '{"removed":true}' WHERE bucket_id = 'child-photos';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A removed Reader must not update child photos'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'child-photos';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'A removed Reader must not delete child photos'; END IF;
+END $$;
+
 SET LOCAL ROLE anon;
 SET LOCAL request.jwt.claims = '{"role":"anon"}';
 
 DO $$
+DECLARE changed integer;
 BEGIN
   IF (SELECT count(*) FROM storage.objects WHERE bucket_id = 'child-photos') <> 0 THEN
     RAISE EXCEPTION 'Anon must not read child photos';
   END IF;
+  UPDATE storage.objects SET metadata = '{"anon":true}' WHERE bucket_id = 'child-photos';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Anon must not update child photos'; END IF;
+  DELETE FROM storage.objects WHERE bucket_id = 'child-photos';
+  GET DIAGNOSTICS changed = ROW_COUNT;
+  IF changed <> 0 THEN RAISE EXCEPTION 'Anon must not delete child photos'; END IF;
 END $$;
 
 RESET ROLE;
@@ -247,6 +455,91 @@ BEGIN
     SELECT 1 FROM public.preview_reader_invitation(encode(sha256(convert_to('not-a-live-token', 'UTF8')), 'hex'))
   ) THEN
     RAISE EXCEPTION 'An unknown token must preview nothing';
+  END IF;
+END $$;
+
+DO $$
+DECLARE
+  shared_hmac text := encode(sha256(convert_to('synthetic-link-recipient', 'UTF8')), 'hex');
+  other_hmac text := encode(sha256(convert_to('synthetic-link-recipient-other', 'UTF8')), 'hex');
+  created_id uuid;
+  denied boolean;
+  failure_message text;
+BEGIN
+  SELECT invitation_id INTO created_id
+  FROM public.create_reader_link_invitation(
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000011',
+    NULL,
+    encode(sha256(convert_to('synthetic-link-limit-1', 'UTF8')), 'hex'),
+    shared_hmac
+  );
+  SELECT invitation_id INTO created_id
+  FROM public.create_reader_link_invitation(
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000011',
+    NULL,
+    encode(sha256(convert_to('synthetic-link-limit-2', 'UTF8')), 'hex'),
+    shared_hmac
+  );
+  IF created_id IS NULL THEN RAISE EXCEPTION 'Two link invites for one recipient must succeed'; END IF;
+
+  SELECT invitation_id INTO created_id
+  FROM public.create_reader_link_invitation(
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000014',
+    NULL,
+    encode(sha256(convert_to('synthetic-link-limit-other', 'UTF8')), 'hex'),
+    other_hmac
+  );
+  IF created_id IS NULL THEN RAISE EXCEPTION 'A different link recipient must keep its own budget'; END IF;
+
+  denied := false;
+  BEGIN
+    PERFORM public.create_reader_link_invitation(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000011',
+      NULL,
+      encode(sha256(convert_to('synthetic-link-limit-3', 'UTF8')), 'hex'),
+      shared_hmac
+    );
+  EXCEPTION WHEN SQLSTATE 'RL429' THEN
+    denied := true;
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+  END;
+  IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_hourly' THEN
+    RAISE EXCEPTION 'A third link for the same recipient in an hour must be denied';
+  END IF;
+
+  UPDATE public.reader_invitation_send_events
+  SET created_at = clock_timestamp() - interval '2 hours'
+  WHERE recipient_key_hmac = shared_hmac;
+
+  SELECT invitation_id INTO created_id
+  FROM public.create_reader_link_invitation(
+    '00000000-0000-4000-8000-000000000001',
+    '00000000-0000-4000-8000-000000000011',
+    NULL,
+    encode(sha256(convert_to('synthetic-link-limit-4', 'UTF8')), 'hex'),
+    shared_hmac
+  );
+  IF created_id IS NULL THEN RAISE EXCEPTION 'A link invite outside the hourly window must succeed'; END IF;
+
+  denied := false;
+  BEGIN
+    PERFORM public.create_reader_link_invitation(
+      '00000000-0000-4000-8000-000000000001',
+      '00000000-0000-4000-8000-000000000011',
+      NULL,
+      encode(sha256(convert_to('synthetic-link-limit-5', 'UTF8')), 'hex'),
+      shared_hmac
+    );
+  EXCEPTION WHEN SQLSTATE 'RL429' THEN
+    denied := true;
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+  END;
+  IF NOT denied OR failure_message <> 'reader invitation rate limit: recipient_daily' THEN
+    RAISE EXCEPTION 'A fourth link for the same recipient in a day must be denied';
   END IF;
 END $$;
 

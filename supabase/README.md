@@ -163,12 +163,26 @@ No vendor keys are committed; keep both switches off by default. See the
 
 Migration `0021_parent_settings.sql` lets the owning Parent edit a child, store
 one current profile photo in the private `child-photos` bucket, and create a
-child-scoped invite link. Active Readers can read only the current photo.
+child-scoped invite link. Migrations `0022` and `0023` keep a replaced photo
+unreadable and apply the email invitation recipient caps to share links.
+Active Readers and the owning Parent can read only the current photo.
 Replacing, removing, or deleting a child queues `child_photo_deletions` for the
-`story-cleanup` sweep. Link invitations do not send email. Email invitations
-keep the Resend path below. `EXPO_PUBLIC_READERS=on` gates Reader management in
-the app. Expo Go local demo auth can open the screens; photo upload and link
+`story-cleanup` sweep, which pages through every object under that child.
+Link invitations do not send email. An empty
+`READER_INVITATION_RECIPIENT_ALLOWLIST` blocks share-link creation the same way
+it blocks email. A share link still has no recipient address, so a configured
+allowlist does not name who may accept it; any other confirmed account can
+accept a live link. Each child shares one recipient HMAC, so the same
+recipient hourly cap (2) and daily cap (3) apply. Email invitations keep the
+Resend path below. `EXPO_PUBLIC_READERS=on` gates Reader management in the
+app. Expo Go local demo auth can open the screens; photo upload and link
 acceptance need the hosted preview.
+
+Child photos are resized on the device, and EXIF/GPS is stripped there before
+upload (`preparedChildPhotoBytes`). That stays client-side on purpose: the
+private bucket stores the cleaned JPEG, and the API never receives the
+original file to strip it again. A unit test checks the prepared bytes have
+no EXIF APP1 segment and no GPS marker.
 
 ## Reader invitation preview
 
@@ -201,7 +215,7 @@ the send-event ledger stores this pseudonymous HMAC rather than an address.
 
 The recipient allowlist is checked before an invitation row is created and
 again on resend against the email stored on that invitation. An unset or empty
-allowlist blocks every recipient. A blocked recipient returns `403
+allowlist blocks every recipient, including share-link creation. A blocked recipient returns `403
 RECIPIENT_NOT_ALLOWED`; logs must not contain PII. For the hosted preview, use
 `*@resend.dev` plus named team test inboxes (configured privately); Resend
 rejects `example.com` addresses. For local accept-flow testing, use the local

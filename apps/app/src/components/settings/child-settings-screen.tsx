@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { FamilyAvatarChoice } from '@/components/parent-setup/family-avatar-choice';
+import { confirmRemoveReader } from '@/components/confirm';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { readerRowTestIdPart } from '@/components/readers/readers-screen';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
@@ -17,16 +18,8 @@ import { clearChildPhoto, uploadChildPhoto } from '@/data/child-photo-storage';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
+import { presentInviteLink } from '@/lib/present-invite-link';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
-
-function confirmRemove(name: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    Alert.alert(`Remove ${name}?`, 'They will no longer be able to add Stories to this Bookshelf.', [
-      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
-      { text: 'Remove', style: 'destructive', onPress: () => resolve(true) },
-    ], { cancelable: true, onDismiss: () => resolve(false) });
-  });
-}
 
 /** Edit one child, their photo, invite links, and Readers. */
 export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
@@ -127,22 +120,36 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     try {
       const created = await readerInvitationRepository.createLink(shelf.id);
       const text = 'You’re invited to add Stories in Family Story.';
+      const webShare = Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+        ? (payload: { title: string; text: string; url: string }) => navigator.share(payload).then(() => undefined)
+        : undefined;
+      const webCopy = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText
+        ? (value: string) => navigator.clipboard.writeText(value)
+        : undefined;
+      let outcome: 'shared' | 'copied' | 'dismissed' = 'dismissed';
       try {
-        if (Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-          await navigator.share({ title: 'Family Story', text, url: created.inviteUrl });
-        } else if (Platform.OS !== 'web') {
-          await Share.share({ message: `${text}\n${created.inviteUrl}` });
-        }
-      } catch (cause) {
-        if (!(cause instanceof Error) || cause.name !== 'AbortError') {
-          if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard) {
-            await navigator.clipboard.writeText(created.inviteUrl);
-          }
+        outcome = await presentInviteLink(created.inviteUrl, text, {
+          platform: Platform.OS,
+          ...(webShare ? { webShare } : {}),
+          ...(webCopy ? { webCopy } : {}),
+          nativeShare: (message) => Share.share({ message }),
+          sharedAction: Share.sharedAction,
+        });
+      } catch {
+        outcome = 'dismissed';
+      }
+      if (outcome === 'dismissed') {
+        try {
+          await readerInvitationRepository.cancel(created.invitationId);
+          setMessage('Invite link was not shared.');
+        } catch {
+          setError('The share was dismissed. Revoke the invite link if it is still listed.');
         }
       }
       const rows = await readerInvitationRepository.listForBookshelf(shelf.id);
       setReaders(rows);
-      setMessage('Invite link ready.');
+      if (outcome === 'copied') setMessage('Invite link copied.');
+      if (outcome === 'shared') setMessage('Invite link ready.');
     } catch (cause) {
       if (cause instanceof Error && cause.name === 'AbortError') return;
       setError(cause instanceof Error ? cause.message : 'The invite link could not be created. No access changed.');
@@ -169,7 +176,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   async function removeReader(reader: ReaderInvitation) {
     if (!shelf || !reader.readerId || busy) return;
     const label = reader.displayName || reader.email || 'this Reader';
-    if (!await confirmRemove(label)) return;
+    if (!await confirmRemoveReader(label)) return;
     setBusy(true);
     setError('');
     try {

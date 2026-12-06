@@ -23,7 +23,7 @@
       <p id="invite-copy">Open this link on the phone with Family Story installed.</p>
       <p id="invite-child" hidden></p>
       <img id="invite-photo" alt="" hidden>
-      <p><a id="store-link" href="https://apps.apple.com/app/family-story">Download Family Story</a></p>
+      <p id="store-row" hidden><a id="store-link">Download Family Story</a></p>
       <p><button id="open-app" type="button">Open in Family Story</button></p>
       <p class="secondary">If you are using Expo Go, install the preview build, sign in, then open this same link again. The invitation token stays in the link fragment and is not part of the address.</p>
     </main>
@@ -39,6 +39,18 @@
         window.location.href = 'com.alipeace.familystory://auth/callback#token=' + token;
       }
       openApp.addEventListener('click', openInstalledApp);
+      const storeRow = document.getElementById('store-row');
+      const storeLink = document.getElementById('store-link');
+      if (storeRow && storeLink) fetch('/api/app-store').then((response) => response.json()).then((body) => {
+        if (!body || typeof body.url !== 'string') return;
+        let parsed;
+        try { parsed = new URL(body.url); } catch { return; }
+        if (parsed.protocol !== 'https:' || parsed.hostname !== 'apps.apple.com') return;
+        if (parsed.pathname.replace(/\/$/, '') === '/app/family-story') return;
+        if (!/\/id\d{6,}/.test(parsed.pathname)) return;
+        storeLink.href = parsed.origin + parsed.pathname;
+        storeRow.hidden = false;
+      }).catch(() => {});
       if (!/^[0-9a-f]{64}$/.test(token)) {
         copy.textContent = 'This invitation link is incomplete. Ask the parent to send a new one.';
       } else {

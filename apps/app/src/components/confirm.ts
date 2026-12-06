@@ -63,6 +63,15 @@ export function confirmStartFresh(): Promise<boolean> {
   });
 }
 
+export function confirmRemoveReader(name: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    Alert.alert(`Remove ${name}?`, 'They will no longer be able to add Stories to this Bookshelf.', [
+      { text: 'Cancel', style: 'cancel', onPress: () => resolve(false) },
+      { text: 'Remove', style: 'destructive', onPress: () => resolve(true) },
+    ], { cancelable: true, onDismiss: () => resolve(false) });
+  });
+}
+
 export function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {
   const heading = isParent ? 'Remove “' + title + '” from this Bookshelf?' : 'Delete “' + title + '”?';
   const detail = isParent

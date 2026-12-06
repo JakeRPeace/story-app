@@ -17,6 +17,12 @@ test('Parent settings edits a child, saves a private photo, and shares an invite
   await expect(page.getByTestId('child-settings-message')).toHaveText('Photo saved.');
   expect(mock.childPhotoUploads.some((path) => path.endsWith('.jpg') && !path.includes('..'))).toBe(true);
 
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'share', {
+      configurable: true,
+      value: () => Promise.resolve(),
+    });
+  });
   await page.getByTestId('child-settings-share-link').click();
   await expect(page.getByTestId('child-settings-message')).toHaveText('Invite link ready.');
   await expect(page.getByRole('button', { name: 'Revoke' }).first()).toBeVisible();

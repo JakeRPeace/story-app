@@ -26,6 +26,10 @@ export async function confirmStartFresh(): Promise<boolean> {
   return window.confirm("Start fresh?\nYour older recordings stay saved in this browser, but we’ll stop trying to show them.");
 }
 
+export async function confirmRemoveReader(name: string): Promise<boolean> {
+  return window.confirm(`Remove ${name}?\nThey will no longer be able to add Stories to this Bookshelf.`);
+}
+
 export async function confirmStoryRemoval(title: string, isParent: boolean, canRestore = true): Promise<boolean> {
   return window.confirm(isParent
     ? 'Remove “' + title + '” from this Bookshelf?\n' + (canRestore

@@ -565,6 +565,12 @@ export function createReaderInvitationsHandler(
           }
           const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
           if (displayName.length > 80) return reply(400, { error: 'Invitation details are incomplete' });
+          if (parseRecipientAllowlist(env.READER_INVITATION_RECIPIENT_ALLOWLIST).length === 0) {
+            return reply(403, {
+              code: 'RECIPIENT_NOT_ALLOWED',
+              error: 'Invitations can’t be created until recipients are allowed. No invitation was created.',
+            });
+          }
           if (!env.READER_INVITATION_REDIRECT_URL) {
             return reply(501, { error: 'Reader invitation links are not configured yet. No invitation was created.' });
           }
@@ -579,7 +585,7 @@ export function createReaderInvitationsHandler(
           const tokenHash = await hashToken(token);
           let recipientKeyHmac: string;
           try {
-            recipientKeyHmac = await computeRecipientKeyHmac(`link+${token.slice(0, 12)}@invite.familystory.invalid`, recipientHmacKey!);
+            recipientKeyHmac = await computeRecipientKeyHmac(`link.${body.bookshelfId.toLowerCase()}@invite.familystory.invalid`, recipientHmacKey!);
           } catch {
             return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
           }
