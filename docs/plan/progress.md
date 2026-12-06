@@ -1,5 +1,11 @@
 # Progress tracker
 
+## Parent settings
+
+- **Status:** On master.
+- **Result:** Parents get a Bookshelf gear button and Parent Settings. They can add a child, edit a child’s name and preset avatar, and upload, replace, or remove a private child profile photo. Photos are resized on device, EXIF/GPS is stripped before upload, and only the owning Parent and active Readers can read the current photo through a short-lived signed URL. Shareable child invite links reuse Reader invitations without sending email; the web landing page shows the inviter, and the child name or photo only after the fragment token checks out. `EXPO_PUBLIC_READERS=on` still gates Reader management. Expo Go local demo mode can review children and explains that photo upload, invite links, and accepting a real link need hosted sign-in.
+- **Validation:** The same tree passed local lint, typecheck, `test:sweep`, and Playwright (`151 passed`, `23 skipped`). CI on `ba915ff` passed app checks including Deno, Playwright, and synthetic SQL. Synthetic data only.
+
 ## Expo SDK 58 upgrade (draft)
 
 - **Status:** Draft PR in progress (branch `cursor/expo-sdk-58-upgrade-220d`), based on master `71528e2`.

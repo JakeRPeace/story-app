@@ -32,6 +32,8 @@ export type BookshelfSummary = {
   ownerId?: string;
   childId?: string;
   childAvatarKey?: 'flower' | 'leaf' | 'bird' | 'book';
+  /** Private bucket path for the current child profile photo. Never a public URL. */
+  childPhotoPath?: string;
   /** Contextual role resolved from ownership or active membership. */
   viewerRole?: Role;
   /** False for non-owning Parent memberships, which cannot record. */

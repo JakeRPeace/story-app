@@ -74,6 +74,41 @@ export const supabaseFamilyRepository: FamilyRepository = {
     }
   },
 
+  async updateChildBookshelf(bookshelfId, input) {
+    const childName = normalizeFamilyName(input.childName);
+    if (!isValidFamilyName(childName, 60) || (input.avatarKey && !isFamilyAvatarKey(input.avatarKey))) {
+      throw new Error('Enter a Child name and try again');
+    }
+    try {
+      const client = await getSupabaseClient();
+      const { data, error } = await client.rpc('update_child_bookshelf', {
+        target_bookshelf_id: bookshelfId,
+        target_child_name: childName,
+        target_avatar_key: input.avatarKey ?? null,
+      });
+      const { data: authData, error: authError } = await client.auth.getUser();
+      const updated = Array.isArray(data) ? data[0] : undefined;
+      if (error || authError || typeof authData.user?.id !== 'string' ||
+        typeof updated?.bookshelf_id !== 'string' || typeof updated?.child_id !== 'string') {
+        throw new Error();
+      }
+      return {
+        id: updated.bookshelf_id,
+        childId: updated.child_id,
+        childName,
+        ...(input.avatarKey ? { childAvatarKey: input.avatarKey } : {}),
+        ...(typeof updated.photo_path === 'string' ? { childPhotoPath: updated.photo_path } : {}),
+        ownerId: authData.user.id,
+        viewerRole: 'parent',
+        name: `${childName}’s Bookshelf`,
+        storyCount: 0,
+        readerCount: 0,
+      };
+    } catch {
+      throw new Error('We couldn’t save this Child. Try again.');
+    }
+  },
+
   async listReusableStories(userId, sourceBookshelfId) {
     const shelves = await supabaseStoryRepository.listBookshelves({ id: userId, role: 'parent' });
     if (!shelves.some((shelf) => shelf.id === sourceBookshelfId && shelf.ownerId === userId)) {

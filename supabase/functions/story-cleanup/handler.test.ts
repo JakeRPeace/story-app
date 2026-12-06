@@ -241,6 +241,41 @@ function deletionHandler(
   return createStoryCleanupHandler(env, fetcher, logger);
 }
 
+Deno.test('Sweep deletes a claimed child profile photo without changing the Story sweep result', async () => {
+  const photoPath = '20000000-0000-4000-8000-000000000010/20000000-0000-4000-8000-000000000011/20000000-0000-4000-8000-000000000012.jpg';
+  const deleted: string[] = [];
+  const fetcher: typeof fetch = async (input, init = {}) => {
+    const url = new URL(String(input));
+    const body = typeof init.body === 'string' ? init.body : '';
+    if (url.pathname.endsWith('/claim_child_photo_deletions')) {
+      return jsonResponse([{
+        id: '20000000-0000-4000-8000-000000000099',
+        bookshelf_id: '20000000-0000-4000-8000-000000000010',
+        child_id: '20000000-0000-4000-8000-000000000011',
+        photo_path: photoPath,
+        reason: 'removed',
+      }]);
+    }
+    if (url.pathname === '/storage/v1/object/child-photos' && (init.method ?? 'GET') === 'DELETE') {
+      deleted.push(...(JSON.parse(body).prefixes as string[]));
+      return new Response(null, { status: 200 });
+    }
+    if (url.pathname.endsWith('/claim_story_deletions') || url.pathname.endsWith('/abandon_exhausted_story_deletions')) {
+      return jsonResponse([]);
+    }
+    if (url.pathname.endsWith('/purge_story_deletions') || url.pathname.endsWith('/purge_child_photo_deletions')) {
+      return jsonResponse(0);
+    }
+    return new Response(null, { status: 204 });
+  };
+  const response = await deletionHandler(fetcher)(request({ action: 'sweep' }, {
+    'x-story-cleanup-cron-secret': environment.STORY_CLEANUP_CRON_SECRET,
+  }));
+  assertEquals(response.status, 200);
+  assertEquals(await response.json(), { status: 'swept', deleted: 0, pending: 0, abandoned: 0, purged: 0 });
+  assertEquals(deleted, [photoPath]);
+});
+
 Deno.test('Inline delete only schedules and hides; it does not claim or purge provider bytes', async () => {
   const { state, fetcher } = fixture();
   const response = await deletionHandler(fetcher)(request(

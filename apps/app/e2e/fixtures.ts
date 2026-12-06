@@ -147,6 +147,7 @@ export class MockBackend {
   deletedListFailureCount = 0;
   storyDeleteDelayMs = 0;
   readers = makeReaders();
+  childPhotoUploads: string[] = [];
 }
 
 type Fixtures = {
@@ -264,6 +265,15 @@ export const test = base.extend<Fixtures>({
       }
 
       if (url.pathname.startsWith('/storage/v1/')) {
+        if (url.pathname.startsWith('/storage/v1/object/child-photos/') && request.method() === 'POST') {
+          mock.childPhotoUploads.push(decodeURIComponent(url.pathname.slice('/storage/v1/object/child-photos/'.length)));
+          await reply(200, { Key: url.pathname });
+          return;
+        }
+        if (url.pathname.startsWith('/storage/v1/object/sign/child-photos/') && request.method() === 'POST') {
+          await reply(200, { signedURL: `${mockBaseURL}/mock/child-photo.jpg` });
+          return;
+        }
         if (url.pathname === '/storage/v1/object/sign/story-media' && request.method() === 'POST') {
           const paths = parseRecord(body).paths;
           const requestedPaths = Array.isArray(paths) ? paths : [];
@@ -301,6 +311,44 @@ export const test = base.extend<Fixtures>({
       }
 
       if (url.pathname.startsWith('/rest/v1/')) {
+        if (url.pathname === '/rest/v1/rpc/update_child_bookshelf' && request.method() === 'POST') {
+          const input = parseRecord(body);
+          const shelf = mock.shelves.find((item) => item.id === input.target_bookshelf_id);
+          if (!shelf || mock.role !== 'parent') {
+            await reply(403, { message: 'Child unavailable' });
+            return;
+          }
+          const child: MockRow = shelf.child && typeof shelf.child === 'object' && !Array.isArray(shelf.child)
+            ? shelf.child as MockRow
+            : {};
+          shelf.child_name = 'Server Renamed Child';
+          child.name = 'Server Renamed Child';
+          child.avatar_key = input.target_avatar_key ?? null;
+          shelf.child = child;
+          await reply(200, [{
+            bookshelf_id: shelf.id,
+            child_id: child.id,
+            child_name: 'Server Renamed Child',
+            avatar_key: child.avatar_key,
+            photo_path: child.photo_path ?? null,
+          }]);
+          return;
+        }
+        if (url.pathname === '/rest/v1/rpc/set_child_profile_photo' && request.method() === 'POST') {
+          const input = parseRecord(body);
+          const shelf = mock.shelves.find((item) => item.id === input.target_bookshelf_id);
+          const child: MockRow | undefined = shelf?.child && typeof shelf.child === 'object' && !Array.isArray(shelf.child)
+            ? shelf.child as MockRow
+            : undefined;
+          if (!shelf || !child || mock.role !== 'parent') {
+            await reply(403, { message: 'Child unavailable' });
+            return;
+          }
+          const previous = child.photo_path ?? null;
+          child.photo_path = input.target_photo_path;
+          await reply(200, [{ photo_path: child.photo_path, previous_photo_path: previous }]);
+          return;
+        }
         if (url.pathname === '/rest/v1/rpc/create_child_bookshelf' && request.method() === 'POST') {
           // Keep the persisted mock name independent of the request so UI assertions cannot pass by echoing it.
           const childName = 'Server Created Child';
@@ -416,6 +464,25 @@ export const test = base.extend<Fixtures>({
         const action = call.action;
         const fail = async (status: number, error: string, code?: string) => reply(status, { error, ...(code ? { code } : {}) });
 
+        if (action === 'create_link') {
+          const bookshelfId = typeof call.bookshelfId === 'string' ? call.bookshelfId : '';
+          const token = `c${'a'.repeat(63)}`;
+          mock.readers.push({
+            id: `inv-link-${mock.calls.length}`,
+            email: '',
+            display_name: 'Invite link',
+            status: 'pending',
+            bookshelf_ids: [bookshelfId],
+            expires_at: expiry(7),
+          });
+          await reply(200, {
+            ok: true,
+            invitationId: `inv-link-${mock.calls.length}`,
+            inviteUrl: `${hostedOnBaseURL}/auth/callback#token=${token}`,
+            expiresAt: expiry(7),
+          });
+          return;
+        }
         if (action === 'list') {
           await (mock.scenario === 'listError'
             ? fail(403, 'Readers unavailable')

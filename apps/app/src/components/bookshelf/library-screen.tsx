@@ -14,7 +14,7 @@ import { storiesForChild, useAppStories } from '@/data';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
-import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
+import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { DevLoginPanel } from '@/components/dev/optional-dev-login';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import type { DeletedStorySummary } from '@/data/story-repository';
@@ -193,7 +193,7 @@ export function LibraryScreen() {
                       style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
                       <ThemedView type="backgroundElement" style={styles.card}>
                         <View style={styles.cardHeading}>
-                          <FamilyAvatarMark avatarKey={bookshelf.childAvatarKey} fallbackLabel={bookshelf.childName ?? ''} />
+                          <ChildAvatar photoPath={bookshelf.childPhotoPath} avatarKey={bookshelf.childAvatarKey} fallbackLabel={bookshelf.childName ?? ''} />
                           <View style={styles.cardText}>
                             <ThemedText type="subtitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
                             <ThemedText themeColor="textSecondary">

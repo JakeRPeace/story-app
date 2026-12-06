@@ -214,6 +214,7 @@ const story = { id: 'synthetic-story', readerId: 'owning-reader' };
         '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
         '@/components/parent-setup/profile-setup-card': { ProfileSetupCard: 'ProfileSetupCard' },
         '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'FamilyAvatarMark' },
+        '@/components/avatar/child-avatar': { ChildAvatar: 'ChildAvatar' },
       },
     });
     const storyModule = screenLoader.load('@/app/story/[id]');

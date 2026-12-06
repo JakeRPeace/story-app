@@ -4,19 +4,67 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f8f3e7">
+    <meta name="robots" content="noindex">
     <title>Open Family Story</title>
     <style>
       :root { color-scheme: light; font-family: Georgia, "Times New Roman", serif; color: #433e35; background: #f8f3e7; }
       body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
-      main { width: min(100%, 420px); padding: 32px 28px; box-sizing: border-box; text-align: center; background: #fffdf7; border: 1px solid #e2d3bf; border-radius: 20px; }
+      main { width: min(100%, 460px); padding: 32px 28px; box-sizing: border-box; text-align: center; background: #fffdf7; border: 1px solid #e2d3bf; border-radius: 20px; }
       h1 { margin: 0; color: #465642; font-size: 30px; font-weight: 600; }
       p { margin: 12px 0 0; font-size: 17px; line-height: 1.55; }
+      a, button { display: inline-block; margin-top: 16px; padding: 12px 18px; border-radius: 999px; background: #566b4a; color: #fffdf7; text-decoration: none; border: 0; font: inherit; min-height: 44px; }
+      img { width: 72px; height: 72px; border-radius: 36px; object-fit: cover; margin-top: 12px; }
+      .secondary { background: transparent; color: #465642; }
     </style>
   </head>
   <body>
     <main>
       <h1>Family Story</h1>
-      <p>Open this link on the phone with Family Story installed.</p>
+      <p id="invite-copy">Open this link on the phone with Family Story installed.</p>
+      <p id="invite-child" hidden></p>
+      <img id="invite-photo" alt="" hidden>
+      <p><a id="store-link" href="https://apps.apple.com/app/family-story">Download Family Story</a></p>
+      <p><button id="open-app" type="button">Open in Family Story</button></p>
+      <p class="secondary">If you are using Expo Go, install the preview build, sign in, then open this same link again. The invitation token stays in the link fragment and is not part of the address.</p>
     </main>
+    <script>
+      const copy = document.getElementById('invite-copy');
+      const child = document.getElementById('invite-child');
+      const photo = document.getElementById('invite-photo');
+      const openApp = document.getElementById('open-app');
+      const params = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+      const token = params.get('token') || '';
+      function openInstalledApp() {
+        if (!/^[0-9a-f]{64}$/.test(token)) return;
+        window.location.href = 'com.alipeace.familystory://auth/callback#token=' + token;
+      }
+      openApp.addEventListener('click', openInstalledApp);
+      if (!/^[0-9a-f]{64}$/.test(token)) {
+        copy.textContent = 'This invitation link is incomplete. Ask the parent to send a new one.';
+      } else {
+        fetch('/api/invite-preview', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ token }),
+        }).then((response) => response.json()).then((body) => {
+          if (!body || body.valid !== true) {
+            copy.textContent = 'This invitation is no longer available. Ask the parent for a new link.';
+            return;
+          }
+          const inviter = typeof body.inviterName === 'string' ? body.inviterName : 'A family member';
+          copy.textContent = inviter + ' invited you to add Stories in Family Story.';
+          if (typeof body.childName === 'string' && body.childName) {
+            child.hidden = false;
+            child.textContent = 'You are invited to ' + body.childName + '’s Bookshelf.';
+          }
+          if (typeof body.childPhotoUrl === 'string' && body.childPhotoUrl.indexOf(token) === -1) {
+            photo.hidden = false;
+            photo.src = body.childPhotoUrl;
+          }
+        }).catch(() => {
+          copy.textContent = 'Open this link on the phone with Family Story installed.';
+        });
+      }
+    </script>
   </body>
 </html>

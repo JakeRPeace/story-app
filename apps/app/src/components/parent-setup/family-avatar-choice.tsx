@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { FAMILY_AVATARS, type FamilyAvatarKey } from '@/domain/family-setup';
@@ -58,12 +59,23 @@ export function FamilyAvatarChoice({
   );
 }
 
-export function FamilyAvatarMark({ avatarKey, fallbackLabel, size = 42 }: {
+export function FamilyAvatarMark({ avatarKey, fallbackLabel, size = 42, imageUrl }: {
   avatarKey?: FamilyAvatarKey;
   fallbackLabel: string;
   size?: number;
+  imageUrl?: string;
 }) {
   const avatar = FAMILY_AVATARS.find((item) => item.key === avatarKey);
+  if (imageUrl) {
+    return (
+      <Image
+        accessible={false}
+        source={{ uri: imageUrl }}
+        style={{ width: size, height: size, borderRadius: size / 2 }}
+        contentFit="cover"
+      />
+    );
+  }
   return (
     <View
       accessible={false}

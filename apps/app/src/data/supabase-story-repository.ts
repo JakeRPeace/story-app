@@ -15,7 +15,7 @@ import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, S
 import { READER_FALLBACK_NAME } from './story-summary';
 
 const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
-const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key)';
+const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key, photo_path)';
 const STORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type SupabaseReaderProfile = { user_id: string; display_name: string; avatar_key: string | null };

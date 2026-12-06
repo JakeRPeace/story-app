@@ -251,6 +251,72 @@ export function createStoryCleanupHandler(
       }
     };
 
+    const childPhotoPath = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png)$/;
+    const deleteChildPhotoPaths = async (paths: string[]): Promise<void> => {
+      const unique = [...new Set(paths.filter((path) => childPhotoPath.test(path)))];
+      for (let index = 0; index < unique.length; index += STORAGE_DELETE_BATCH_SIZE) {
+        let response: Response;
+        try {
+          response = await fetcher(new URL('/storage/v1/object/child-photos', baseUrl), {
+            method: 'DELETE',
+            headers: serviceHeaders,
+            body: JSON.stringify({ prefixes: unique.slice(index, index + STORAGE_DELETE_BATCH_SIZE) }),
+          });
+        } catch { throw new CleanupFailure('storage_network'); }
+        if (!response.ok && response.status !== 404) {
+          throw new CleanupFailure(response.status >= 500 ? 'storage_5xx' : 'storage_4xx');
+        }
+      }
+    };
+    const listChildPhotoPrefix = async (prefix: string): Promise<string[]> => {
+      let response: Response;
+      try {
+        response = await fetcher(new URL('/storage/v1/object/list/child-photos', baseUrl), {
+          method: 'POST',
+          headers: serviceHeaders,
+          body: JSON.stringify({ prefix, limit: 100, offset: 0, sortBy: { column: 'name', order: 'asc' } }),
+        });
+      } catch { throw new CleanupFailure('storage_network'); }
+      if (!response.ok) throw new CleanupFailure(response.status >= 500 ? 'storage_5xx' : 'storage_4xx');
+      let rows: unknown;
+      try { rows = await response.json(); }
+      catch { throw new CleanupFailure('storage_4xx'); }
+      if (!Array.isArray(rows)) throw new CleanupFailure('storage_4xx');
+      return rows.flatMap((row) => {
+        const name = (row as { name?: unknown } | null)?.name;
+        if (typeof name !== 'string') return [];
+        const path = name.startsWith(prefix) ? name : prefix + name;
+        return childPhotoPath.test(path) ? [path] : [];
+      });
+    };
+    const sweepChildPhotos = async (): Promise<void> => {
+      const claimed = await rpc('claim_child_photo_deletions', { batch: 25 });
+      if (Array.isArray(claimed)) {
+        for (const row of claimed) {
+          const id = (row as { id?: unknown } | null)?.id;
+          if (typeof id !== 'string' || !uuid.test(id)) continue;
+          try {
+            const bookshelfId = (row as { bookshelf_id?: unknown }).bookshelf_id;
+            const childId = (row as { child_id?: unknown }).child_id;
+            const photoPath = (row as { photo_path?: unknown }).photo_path;
+            const reason = (row as { reason?: unknown }).reason;
+            const paths = typeof photoPath === 'string' && childPhotoPath.test(photoPath) ? [photoPath] : [];
+            if (reason === 'child_deleted' && typeof bookshelfId === 'string' && typeof childId === 'string' &&
+              uuid.test(bookshelfId) && uuid.test(childId)) {
+              paths.push(...await listChildPhotoPrefix(bookshelfId + '/' + childId + '/'));
+            }
+            await deleteChildPhotoPaths(paths);
+            await rpc('mark_child_photo_deletion_done', { target_deletion_id: id });
+          } catch (error) {
+            const code = error instanceof CleanupFailure ? error.code : 'storage_network';
+            await rpc('mark_child_photo_deletion_failed', { target_deletion_id: id, code });
+            logger('[story-cleanup] child_photo deletion=' + id + ' code=' + code);
+          }
+        }
+      }
+      await rpc('purge_child_photo_deletions', { older_than: '720 hours' });
+    };
+
     const processDeletion = async (deletion: Deletion): Promise<{ completed: boolean; abandoned: boolean }> => {
       if (deletion.status === 'done') return { completed: true, abandoned: false };
       if (deletion.status === 'abandoned') return { completed: false, abandoned: true };
@@ -566,6 +632,12 @@ export function createStoryCleanupHandler(
         }
         const purged = Number(purgedResult);
         if (!Number.isSafeInteger(purged) || purged < 0) throw new CleanupFailure('database_invalid');
+        try {
+          await sweepChildPhotos();
+        } catch (error) {
+          const code = error instanceof CleanupFailure ? error.code : 'database_network';
+          logger('[story-cleanup] child_photo code=' + code);
+        }
         return reply(200, { status: 'swept', deleted, pending, abandoned, purged });
       } catch (error) {
         const code = error instanceof CleanupFailure ? error.code : 'database_network';

@@ -55,6 +55,21 @@ try {
     childName: 'Test Child',
     name: "Test Child’s Bookshelf",
   }, 'unknown avatars and blank normalized names fail closed to the legacy name');
+  assert.deepEqual(mapBookshelfRecord({
+    id: 'shelf-photo',
+    child_name: 'Photo Child',
+    child: {
+      id: 'child-photo',
+      name: 'Photo Child',
+      avatar_key: 'leaf',
+      photo_path: '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.jpg',
+    },
+  }).childPhotoPath, '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.jpg');
+  assert.equal(mapBookshelfRecord({
+    id: 'shelf-bad-photo',
+    child_name: 'Photo Child',
+    child: { id: 'child-photo', name: 'Photo Child', photo_path: 'https://example.com/photo.jpg' },
+  }).childPhotoPath, undefined);
   assert.deepEqual(mapBookshelfRecord({ id: 'shelf-b', child_name: '  ' }), {
     id: 'shelf-b',
     childName: undefined,

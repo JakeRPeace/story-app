@@ -24,6 +24,7 @@ export interface ReaderInvitationRepository {
   readonly available: boolean;
   listForBookshelf(bookshelfId: string): Promise<ReaderInvitation[]>;
   send(input: SendReaderInvitationInput): Promise<void>;
+  createLink(bookshelfId: string): Promise<{ invitationId: string; inviteUrl: string; expiresAt?: string }>;
   cancel(invitationId: string): Promise<void>;
   resend(invitationId: string): Promise<void>;
   removeReader(bookshelfId: string, readerId: string): Promise<void>;
@@ -103,6 +104,20 @@ export const readerInvitationRepository: ReaderInvitationRepository = {
   },
   async send(input) {
     await invoke({ action: 'send', ...input });
+  },
+  async createLink(bookshelfId) {
+    const response = await invoke<{ invitationId?: unknown; inviteUrl?: unknown; expiresAt?: unknown }>({
+      action: 'create_link',
+      bookshelfId,
+    });
+    if (typeof response.invitationId !== 'string' || typeof response.inviteUrl !== 'string' || !response.inviteUrl.includes('#token=')) {
+      throw new ReaderInvitationsUnavailableError('The invite link could not be created. No access changed.');
+    }
+    return {
+      invitationId: response.invitationId,
+      inviteUrl: response.inviteUrl,
+      ...(typeof response.expiresAt === 'string' ? { expiresAt: response.expiresAt } : {}),
+    };
   },
   async cancel(invitationId) {
     await invoke({ action: 'cancel', invitationId });

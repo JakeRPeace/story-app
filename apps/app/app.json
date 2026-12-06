@@ -51,6 +51,14 @@
           "microphonePermission": "Family Story uses your microphone so your family can hear your voice in the Story.",
           "recordAudioAndroid": true
         }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Family Story uses your photo library so you can choose a profile photo for your child.",
+          "cameraPermission": "Family Story uses your camera so you can record a Story for your family.",
+          "microphonePermission": "Family Story uses your microphone so your family can hear your voice in the Story."
+        }
       ]
     ],
     "experiments": {

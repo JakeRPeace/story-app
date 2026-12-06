@@ -311,11 +311,14 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </View>
             ) : bookshelf && viewer ? (
               <>
-                {viewer.role === 'reader' ? (
-                  <BookshelfHeader name={storiesForChild(bookshelf.childName)} tagline={null} />
-                ) : (
-                  <BookshelfHeader name={bookshelf.name} />
-                )}
+                <BookshelfHeader
+                  name={viewer.role === 'reader' ? storiesForChild(bookshelf.childName) : bookshelf.name}
+                  tagline={viewer.role === 'reader' ? null : undefined}
+                  childName={bookshelf.childName}
+                  avatarKey={bookshelf.childAvatarKey}
+                  photoPath={bookshelf.childPhotoPath}
+                  onOpenSettings={viewer.role === 'parent' ? () => router.push('/settings') : undefined}
+                />
                 {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
                 {viewer.role === 'parent' && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) && (
                   <PlayerLinkButton

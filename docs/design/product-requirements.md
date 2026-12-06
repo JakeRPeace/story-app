@@ -322,6 +322,8 @@ Actions: **Accept Invitation** and **Decline Invitation** (the app asks “Are y
 
 **Privacy rule:** No child or Bookshelf name appears anywhere before the server records acceptance. This applies to the invitation email (subject, body, sender display name and sender address), the auth callback and confirm screens, link previews and page metadata, and logs, the invitation ledger and staging. Before acceptance, this screen shows neither the child's name nor the Bookshelf name. Validating an invitation token never reveals a child or Bookshelf name; only acceptance the server has recorded does. **Decided (Cid, 2026-10-28, under Jake's delegation "You make those calls" at 10:02 AM ET as relayed by Cid; pending Jake's merge of PR #78); privacy scope per Freya's #78 review, 2026-10-28.**
 
+Shareable child invite links are a later Parent Settings path. The link token stays in the URL fragment. If the app is not installed, the landing page may say who invited the person and, only after the server confirms that the token is a live link, may show that child’s name and photo. The URL itself never contains the child name, photo, or token query parameter. Email invitations still reveal neither the child nor the Bookshelf before acceptance. `EXPO_PUBLIC_READERS=on` gates Reader management and invite links. Expo Go local demo auth can review Parent Settings, and accepting a real link needs hosted sign-in.
+
 For a new person, accepting continues through account creation before adding the Bookshelf. On success:
 
 > **You're ready to read to {child}! ❤️**

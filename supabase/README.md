@@ -159,6 +159,17 @@ No vendor keys are committed; keep both switches off by default. See the
 [webhook guide](https://www.mux.com/docs/core/listen-for-webhooks), and
 [secure playback guide](https://www.mux.com/docs/guides/secure-video-playback).
 
+## Parent settings and child photos
+
+Migration `0021_parent_settings.sql` lets the owning Parent edit a child, store
+one current profile photo in the private `child-photos` bucket, and create a
+child-scoped invite link. Active Readers can read only the current photo.
+Replacing, removing, or deleting a child queues `child_photo_deletions` for the
+`story-cleanup` sweep. Link invitations do not send email. Email invitations
+keep the Resend path below. `EXPO_PUBLIC_READERS=on` gates Reader management in
+the app. Expo Go local demo auth can open the screens; photo upload and link
+acceptance need the hosted preview.
+
 ## Reader invitation preview
 
 Reader invitation persistence and the hardened `reader-invitations` Edge
@@ -303,7 +314,10 @@ voices, child names, or family content. Keep production's gate closed.
    `mux-upload` secret `MUX_TEST_MODE` must be `off`; test-mode assets are
    watermarked and capped at 10 s. Then deploy the Edge Functions from this repository. The Mux webhook verifies
    its own signature, and `story-cleanup` verifies user JWTs and sweep
-   credentials itself, so each uses `verify_jwt = false`; the other Mux
+   credentials itself, so each uses `verify_jwt = false`.
+   `reader-invitation-preview` also uses `verify_jwt = false` because the public
+   landing page posts the fragment token and has no user session; the handler
+   returns child details only for a live link. The other Mux
    functions keep JWT verification enabled:
 
    ```sh
@@ -313,6 +327,7 @@ voices, child names, or family content. Keep production's gate closed.
    supabase functions deploy mux-playback-token --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy story-cleanup --project-ref "$SUPABASE_PROJECT_REF"
    supabase functions deploy reader-invitations --project-ref "$SUPABASE_PROJECT_REF"
+   supabase functions deploy reader-invitation-preview --project-ref "$SUPABASE_PROJECT_REF"
    ```
 
 4. Mux, sweep, and Reader invitation secret setup is an operator step.

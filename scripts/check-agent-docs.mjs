@@ -985,7 +985,7 @@ function checkSupabaseFunctionJwt(root) {
     return [`supabase/config.toml: ${err.message}`];
   }
   const configured = cfg.functions ?? {};
-  const allowedNoJwt = new Set(['mux-webhook', 'story-cleanup']);
+  const allowedNoJwt = new Set(['mux-webhook', 'story-cleanup', 'reader-invitation-preview']);
 
   const dirs = fs.readdirSync(functionsDir, { withFileTypes: true })
     .filter((d) => d.isDirectory() && fs.existsSync(path.join(functionsDir, d.name, 'index.ts')))

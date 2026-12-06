@@ -559,6 +559,56 @@ export function createReaderInvitationsHandler(
             ? reply(404, { error: 'Reader unavailable' })
             : reply(200, { ok: true });
         }
+        case 'create_link': {
+          if (typeof body.bookshelfId !== 'string' || !uuidPattern.test(body.bookshelfId)) {
+            return reply(400, { error: 'Bookshelf unavailable' });
+          }
+          const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
+          if (displayName.length > 80) return reply(400, { error: 'Invitation details are incomplete' });
+          if (!env.READER_INVITATION_REDIRECT_URL) {
+            return reply(501, { error: 'Reader invitation links are not configured yet. No invitation was created.' });
+          }
+          const recipientHmacKey = env.READER_INVITATION_RECIPIENT_HMAC_KEY;
+          if (!isValidRecipientHmacKey(recipientHmacKey)) {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
+          }
+          if (!await ownsBookshelves(callerClient, user.id, [body.bookshelfId])) {
+            return reply(403, { error: 'You can invite Readers only to Bookshelves you own' });
+          }
+          const token = newInvitationToken();
+          const tokenHash = await hashToken(token);
+          let recipientKeyHmac: string;
+          try {
+            recipientKeyHmac = await computeRecipientKeyHmac(`link+${token.slice(0, 12)}@invite.familystory.invalid`, recipientHmacKey!);
+          } catch {
+            return reply(500, { error: 'Reader invitation recipient protection is not configured correctly.' });
+          }
+          const link = createInvitationLink(env, token);
+          const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
+          const { data: invitationRows, error } = await service.rpc('create_reader_link_invitation', {
+            caller_id: user.id,
+            target_bookshelf_id: body.bookshelfId,
+            target_display_name: displayName || null,
+            target_token_hash: tokenHash,
+            target_recipient_key_hmac: recipientKeyHmac,
+          });
+          const invitation = Array.isArray(invitationRows) ? invitationRows[0] : invitationRows;
+          if (error || !invitation?.invitation_id) {
+            if (error?.code === 'RL429') {
+              return reply(429, {
+                code: 'RATE_LIMITED',
+                error: 'Too many invitations sent recently. Try again later. No invitation was created.',
+              });
+            }
+            return reply(409, { error: 'This invite link could not be created. Try again.' });
+          }
+          return reply(200, {
+            ok: true,
+            invitationId: invitation.invitation_id,
+            inviteUrl: link,
+            expiresAt: invitation.expires_at,
+          });
+        }
         case 'accept': {
           const token = typeof body.token === 'string' ? body.token : '';
           if (!/^[0-9a-f]{64}$/.test(token)) return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
@@ -566,7 +616,7 @@ export function createReaderInvitationsHandler(
           const service = createClient(url, serviceKey, { global: { fetch: fetcher } });
           const tokenHash = await hashToken(token);
           const { data: invite, error: inviteError } = await service.from('reader_invitations')
-            .select('id,email,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
+            .select('id,email,delivery_mode,status,expires_at,token_hash,staged_token_hash,staged_expires_at,staged_previous_status,accepted_by')
             .or(`token_hash.eq.${tokenHash},staged_token_hash.eq.${tokenHash}`).maybeSingle();
           const currentTokenValid = invite?.token_hash === tokenHash && new Date(invite.expires_at).getTime() > Date.now() &&
             (!invite.staged_token_hash || invite.staged_previous_status === 'pending');
@@ -576,7 +626,7 @@ export function createReaderInvitationsHandler(
             !(invite.status === 'pending' || callerAlreadyAccepted)) {
             return reply(403, { code: 'INVITATION_UNAVAILABLE', error: 'This invitation expired or is no longer available.' });
           }
-          if (invite.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
+          if (invite.delivery_mode !== 'link' && invite.email.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
             return reply(403, { code: 'EMAIL_MISMATCH', error: 'Sign in with the invited email address.' });
           }
           const { data, error } = await service.rpc('accept_reader_invitation', {
