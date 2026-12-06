@@ -164,9 +164,15 @@ export function LibraryScreen() {
                   const stories = repository.listStories(bookshelf.id, viewer);
                   return (
                     <View key={bookshelf.id} style={styles.childSection}>
-                      <ThemedText type="subtitle" accessibilityRole="header" style={styles.childHeading}>
-                        {storiesForChild(bookshelf.childName)}
-                      </ThemedText>
+                      <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
+                        <Pressable
+                          accessibilityLabel={storiesForChild(bookshelf.childName)}
+                          style={({ pressed }) => [styles.childHeadingTarget, pressed && styles.pressed]}>
+                          <ThemedText type="subtitle" accessibilityRole="header" style={styles.childHeading}>
+                            {storiesForChild(bookshelf.childName)}
+                          </ThemedText>
+                        </Pressable>
+                      </Link>
                       {stories.length === 0 ? (
                         <ThemedText themeColor="textSecondary">No Stories yet for this child.</ThemedText>
                       ) : (
@@ -302,6 +308,7 @@ const styles = StyleSheet.create({
   emptyArtwork: { width: 164, height: 92, alignSelf: 'center' },
   list: { gap: SpacingScale.md },
   childSection: { gap: SpacingScale.md },
+  childHeadingTarget: { minHeight: SpacingScale.touchTarget, justifyContent: 'center' },
   childHeading: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold, fontSize: 22, lineHeight: 28 },
   deletedCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md, padding: SpacingScale.md, borderWidth: 1, borderColor: Palette.cardBorder, borderRadius: Radii.lg },
   deletedCopy: { flex: 1, gap: SpacingScale.xs },
