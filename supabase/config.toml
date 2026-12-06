@@ -54,3 +54,7 @@ verify_jwt = false
 # sweeps; the gateway must let both request types through.
 [functions.story-cleanup]
 verify_jwt = false
+
+[functions.story-prompts]
+verify_jwt = true
+

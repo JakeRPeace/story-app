@@ -4,8 +4,10 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
+import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { isStoryPromptsEnabled } from '@/data/story-prompts';
 import { books as curatedBooks } from '@/fixtures/family';
 import type { Book, StoryType } from '@/domain/types';
 
@@ -25,6 +27,8 @@ export type RecordingSelection = {
     bookId?: string;
   };
   prompt?: string;
+  /** Session-only cues from StoryPromptSpark; kept in memory and never persisted. */
+  talkingPoints?: string[];
 };
 
 type SelectionStep = 'type' | 'book' | 'manual-book' | 'personal';
@@ -32,10 +36,12 @@ type SelectionStep = 'type' | 'book' | 'manual-book' | 'personal';
 export function StorySelection({
   initialType,
   childName,
+  storyPromptsEnabled = isStoryPromptsEnabled(),
   onContinue,
 }: {
   initialType?: StoryType;
   childName?: string;
+  storyPromptsEnabled?: boolean;
   onContinue: (selection: RecordingSelection) => void;
 }) {
   const [step, setStep] = useState<SelectionStep>(initialType === 'book-reading'
@@ -47,6 +53,7 @@ export function StorySelection({
   const [manualAuthor, setManualAuthor] = useState('');
   const [manualPublicDomainConfirmed, setManualPublicDomainConfirmed] = useState(false);
   const [selectedPrompt, setSelectedPrompt] = useState<string>();
+  const [selectedTalkingPoints, setSelectedTalkingPoints] = useState<string[]>();
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const matchingBooks = curatedBooks.filter((book) => book.publicDomain === true
@@ -62,6 +69,7 @@ export function StorySelection({
       setStep('book');
     } else {
       setSelectedPrompt(undefined);
+      setSelectedTalkingPoints(undefined);
       setStep('personal');
     }
   }
@@ -251,17 +259,32 @@ export function StorySelection({
             <PromptChoice
               prompt="No prompt — I’ll tell my own story."
               selected={selectedPrompt === undefined}
-              onPress={() => setSelectedPrompt(undefined)}
+              onPress={() => {
+                setSelectedPrompt(undefined);
+                setSelectedTalkingPoints(undefined);
+              }}
             />
             {[childName ? `A favorite memory with ${childName}` : 'A favorite memory together', ...PERSONAL_STORY_PROMPTS].map((prompt) => (
               <PromptChoice
                 key={prompt}
                 prompt={prompt}
                 selected={selectedPrompt === prompt}
-                onPress={() => setSelectedPrompt(prompt)}
+                onPress={() => {
+                  setSelectedPrompt(prompt);
+                  setSelectedTalkingPoints(undefined);
+                }}
               />
             ))}
           </View>
+          {storyPromptsEnabled && (
+            <StoryPromptSpark
+              selectedPrompt={selectedPrompt}
+              onSelectIdea={(idea) => {
+                setSelectedPrompt(idea.prompt);
+                setSelectedTalkingPoints(idea.talkingPoints);
+              }}
+            />
+          )}
           <ThemedText type="small" themeColor="textSecondary">A Story title is optional and can be added after recording.</ThemedText>
           <View style={styles.actions}>
             <PlayerButton label="Back" variant="tertiary" onPress={() => setStep('type')} />
@@ -269,7 +292,11 @@ export function StorySelection({
               label="Continue"
               testID="continue-personal-selection"
               variant="onMediaPrimary"
-              onPress={() => onContinue({ type: 'personal', ...(selectedPrompt ? { prompt: selectedPrompt } : {}) })}
+              onPress={() => onContinue({
+                type: 'personal',
+                ...(selectedPrompt ? { prompt: selectedPrompt } : {}),
+                ...(selectedTalkingPoints?.length ? { talkingPoints: selectedTalkingPoints } : {}),
+              })}
             />
           </View>
           <SelectionDataNotice />

@@ -16,6 +16,7 @@ authorization boundary, and expected request shape. All endpoints accept `POST`
 | `mux-webhook` | Mux webhook signature over the raw body. Gateway JWT verification is off so Mux can call it. | Mux `video.asset.ready` or `video.asset.errored` event | `{ "received": true }` after handling or safely ignoring a duplicate/irrelevant event |
 | `story-cleanup` delete | Signed-in app session; the function validates the user and delegates authorization to `request_story_deletion`. Gateway JWT verification is off because the same function also receives cron sweeps. | `{ "action": "delete", "storyId": "<UUID>" }` | `{ "status": "scheduled" | "in_progress", "purgeAfter": "<ISO timestamp>" }` |
 | `story-cleanup` sweep | Scheduler secret in `x-story-cleanup-cron-secret`, compared in constant time. No bearer service-role shortcut. | `{ "action": "sweep" }` | `{ "status": "swept", "deleted": 0, "pending": 0, "abandoned": 0, "purged": 0 }` (counts vary). The same sweep also deletes queued `child-photos` objects. |
+| `story-prompts` | Signed-in app session; caller is verified with Auth and rate-limited per user (10 req / 60s). Gateway JWT verification is on. Requires `STORY_PROMPTS_ENABLED=on` and `GEMINI_API_KEY`. | `{ "theme": "memories" \| "bedtime" \| "playful" \| "traditions" \| "encouragement", "topic"?: "<up to 80 chars, no PII>" }` | `{ "ideas": [{ "prompt": "...", "talkingPoints": ["...", "..."] }] }` generated via the Gemini Interactions API (`gemini-4-hydrogen`, `store: false`, structured JSON output). |
 
 ## Operational notes
 

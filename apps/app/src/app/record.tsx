@@ -512,6 +512,10 @@ const styles = StyleSheet.create({
     borderRadius: SpacingScale.md,
     backgroundColor: Palette.card,
   },
+  talkingPoints: {
+    gap: SpacingScale.xs,
+    paddingTop: SpacingScale.xs,
+  },
 });
 
 function RecordingContext({
@@ -527,11 +531,23 @@ function RecordingContext({
   const value = selection.type === 'book-reading'
     ? `${selection.book?.title ?? 'Book'}${selection.book?.author ? ` — ${selection.book.author}` : ''}`
     : selection.prompt ?? 'No prompt selected';
+  const talkingPoints = selection.type === 'personal' && selection.talkingPoints?.length
+    ? selection.talkingPoints
+    : undefined;
 
   return (
     <View style={styles.recordingContext} testID="recording-selection-context">
       <ThemedText type="smallBold">{label}</ThemedText>
       <ThemedText>{value}</ThemedText>
+      {talkingPoints && (
+        <View style={styles.talkingPoints}>
+          {talkingPoints.map((point) => (
+            <ThemedText key={point} type="small" themeColor="textSecondary">
+              {`• ${point}`}
+            </ThemedText>
+          ))}
+        </View>
+      )}
       {onChange && (
         <PlayerButton
           label="Change"
@@ -543,3 +559,4 @@ function RecordingContext({
     </View>
   );
 }
+
