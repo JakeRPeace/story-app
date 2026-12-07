@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { loadTsModule } from './ts-test-loader.mjs';
+import { DEFAULT_STUBS, loadTsModule } from './ts-test-loader.mjs';
 
 const {
   getInitialSelectedBookshelfIds,
@@ -76,7 +76,14 @@ const {
   // interact with the rendered element tree without adding a renderer dependency.
   let slots = [];
   let cursor = 0;
-  const reactStub = { useState(initial) { const i = cursor++; if (!(i in slots)) slots[i] = initial; return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }]; } };
+  const reactStub = {
+    ...DEFAULT_STUBS.react,
+    useState(initial) {
+      const i = cursor++;
+      if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
+      return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+    },
+  };
   const text = ({ children, ...props }) => ({ type: 'Text', props: { ...props, children } });
   const ui = {
     ReaderAccessMessage: ({ children }) => children,
