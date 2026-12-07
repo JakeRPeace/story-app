@@ -72,6 +72,7 @@
     "check:test-harness": "node scripts/check-test-harness.mjs && node scripts/test-check-test-harness.mjs",
     "phone": "expo start --tunnel --go",
     "eas-build-pre-install": "node scripts/production-build-gate.cjs",
+    "ota:testflight": "node scripts/publish-testflight-ota.mjs",
     "test:recipients": "node scripts/test-recipient-flow.mjs",
     "test:integrity": "node scripts/test-media-integrity.mjs",
     "check:backup-exclusion": "node scripts/test-story-backup-exclusion.mjs",
