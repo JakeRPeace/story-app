@@ -165,8 +165,22 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
             shouldCreateUser: createAccount,
           },
         });
-        if (error) throw new Error('The sign-in link could not be sent');
-      } catch {
+        if (error) {
+          const code = typeof error === 'object' && 'code' in error ? String(error.code ?? '') : '';
+          const status = typeof error === 'object' && 'status' in error ? Number(error.status) : undefined;
+          const message = typeof error.message === 'string' ? error.message : '';
+          const classified = new Error('The sign-in link could not be sent') as Error & { authCode?: string };
+          if (!createAccount && (code === 'otp_disabled' || /signups?\s+not\s+allowed/i.test(message))) {
+            classified.authCode = 'no-account';
+          } else if (status === 429 || code === 'over_email_send_rate_limit' || /rate\s*limit/i.test(message)) {
+            classified.authCode = 'rate-limit';
+          } else if (code === 'email_address_invalid' || code === 'validation_failed') {
+            classified.authCode = 'invalid-email';
+          }
+          throw classified;
+        }
+      } catch (caught) {
+        if (caught instanceof Error && 'authCode' in caught) throw caught;
         throw new Error('The sign-in link could not be sent');
       }
     },

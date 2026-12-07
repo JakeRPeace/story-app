@@ -236,4 +236,74 @@ const {
     assert.ok(renderAccount().some((node) => node.props?.children === 'We couldn’t sign you out. Try again.'));
   }
 
+  // Exercise Create Account / Log In validation, classified auth errors, and resend state.
+  {
+    slots = []; cursor = 0;
+    let nextResult = 'ok';
+    const calls = [];
+    const { PreviewAccountAccess } = loadTsModule('@/components/auth/preview-account-access', {
+      stubs: {
+        react: reactStub,
+        '@/auth/auth-provider': {
+          useAuth: () => ({
+            provider: 'supabase',
+            status: 'signed-out',
+            session: null,
+            requestMagicLink: async (email, create) => {
+              calls.push({ email, create });
+              if (nextResult === 'no-account') {
+                const err = new Error('The sign-in link could not be sent');
+                err.authCode = 'no-account';
+                throw err;
+              }
+              if (nextResult === 'rate-limit') {
+                const err = new Error('The sign-in link could not be sent');
+                err.authCode = 'rate-limit';
+                throw err;
+              }
+            },
+            signOut: async () => {},
+          }),
+        },
+        '@/components/player/player-buttons': { PlayerButton: 'Button' },
+        '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'Avatar' },
+        '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
+      },
+    });
+    const walkAccount = (node, nodes = []) => { if (Array.isArray(node)) node.forEach((n) => walkAccount(n, nodes)); else if (node && typeof node === 'object') { nodes.push(node); walkAccount(node.props?.children, nodes); } return nodes; };
+    const renderAccount = () => { cursor = 0; return walkAccount(PreviewAccountAccess()); };
+
+    // Enter Log In mode and submit a malformed email: blocked client-side before OTP invoke.
+    renderAccount().find((node) => node.props?.label === 'Log In').props.onPress();
+    renderAccount().find((node) => node.props?.testID === 'preview-sign-in-email').props.onChangeText('not-an-email');
+    renderAccount().find((node) => node.props?.label === 'Send sign-in link').props.onPress();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(calls.length, 0);
+    assert.ok(renderAccount().some((node) => node.props?.children === 'Please enter a valid email address.'));
+
+    // Log In with unknown email surfaces helpful Create an Account guidance.
+    nextResult = 'no-account';
+    renderAccount().find((node) => node.props?.testID === 'preview-sign-in-email').props.onChangeText('new.parent@example.com');
+    renderAccount().find((node) => node.props?.label === 'Send sign-in link').props.onPress();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls[0], { email: 'new.parent@example.com', create: false });
+    assert.ok(renderAccount().some((node) => node.props?.children === 'We didn’t find an account for that email. Tap Create an Account below to get started.'));
+
+    // Rate-limited request shows calm wait guidance.
+    nextResult = 'rate-limit';
+    renderAccount().find((node) => node.props?.label === 'Create an Account instead').props.onPress();
+    renderAccount().find((node) => node.props?.label === 'Send sign-in link').props.onPress();
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(calls[1], { email: 'new.parent@example.com', create: true });
+    assert.ok(renderAccount().some((node) => node.props?.children === 'Please wait a moment before requesting another sign-in link.'));
+
+    // Successful send displays recipient email and switches CTA to Send another link.
+    nextResult = 'ok';
+    renderAccount().find((node) => node.props?.label === 'Send sign-in link').props.onPress();
+    await new Promise((resolve) => setImmediate(resolve));
+    const afterSend = renderAccount();
+    assert.ok(afterSend.some((node) => node.props?.children === 'Check new.parent@example.com for a sign-in link. Open it on this device to continue.'));
+    assert.ok(afterSend.some((node) => node.props?.label === 'Send another link'));
+  }
+
   console.log('Readers UI rendered assertions passed.');

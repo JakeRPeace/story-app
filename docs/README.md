@@ -29,6 +29,7 @@ Use this page to find the current project guidance. The repository contains both
 ## Operations and readiness
 
 - [Production readiness](operations/production-readiness.md) — hosted-project gates and deployment readiness checklist.
+- [Hosted Supabase, Mux & iOS TestFlight setup](operations/testflight-and-hosted-setup.md) — step-by-step operator runbook for migrations, Edge Functions, Mux PAYG long-video streaming, Cloudflare Pages deploy, Universal Links, and TestFlight.
 - [Release and incident procedures](operations/release-and-incident.md) — release, rollback, and incident handling.
 - [Backup and restore](operations/backup-restore.md) — backup scope and recovery steps.
 - [Privacy requests](operations/privacy-requests.md) — handling access and deletion requests.

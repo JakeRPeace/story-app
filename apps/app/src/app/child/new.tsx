@@ -143,8 +143,12 @@ export default function NewChildScreen() {
                   editable={!busy}
                   maxLength={60}
                   onChangeText={setChildName}
+                  onSubmitEditing={() => void createBookshelf()}
                   placeholder="Child’s name"
+                  placeholderTextColor={Palette.muted}
+                  selectionColor={Palette.moss}
                   returnKeyType="done"
+                  enterKeyHint="done"
                   value={childName}
                   style={styles.input}
                 />
@@ -156,6 +160,7 @@ export default function NewChildScreen() {
                 label={busy ? 'Creating…' : 'Create Bookshelf'}
                 testID="create-child-bookshelf"
                 variant="onMediaPrimary"
+                fullWidth
                 disabled={busy || !isValidFamilyName(cleanName, 60)}
                 onPress={() => void createBookshelf()}
               />
@@ -165,11 +170,13 @@ export default function NewChildScreen() {
               <ThemedText type="title" accessibilityRole="header" style={styles.title}>
                 {createdBookshelf.name} is ready. ❤️
               </ThemedText>
-              <ThemedText>Would you like to add Stories from another Bookshelf?</ThemedText>
               {loadingSources ? (
-                <ThemedText accessibilityLiveRegion="polite">Looking for Stories you can reuse…</ThemedText>
+                <ThemedText accessibilityLiveRegion="polite" themeColor="textSecondary">
+                  Looking for Stories you can reuse…
+                </ThemedText>
               ) : sources.length > 0 ? (
                 <View style={styles.sources}>
+                  <ThemedText>Would you like to add Stories from another Bookshelf?</ThemedText>
                   {sources.map((group) => (
                     <View key={group.bookshelf.id} style={styles.sourceGroup}>
                       <ThemedText type="subtitle" style={styles.sourceTitle}>{group.bookshelf.name}</ThemedText>
@@ -196,21 +203,41 @@ export default function NewChildScreen() {
                     </View>
                   ))}
                   <PlayerButton
-                    label={busy ? 'Adding…' : `Add ${selectedStoryIds.size || 'selected'} Stories`}
+                    label={busy
+                      ? 'Adding…'
+                      : selectedStoryIds.size === 1
+                        ? 'Add 1 Story'
+                        : `Add ${selectedStoryIds.size || 'selected'} Stories`}
                     testID="reuse-selected-stories"
                     variant="onMediaPrimary"
+                    fullWidth
                     disabled={busy || loadingSources || selectedStoryIds.size === 0}
                     onPress={() => void addSelectedStories()}
                   />
                 </View>
               ) : (
-                <ThemedText>No existing Stories to add yet. You can invite Readers whenever you’re ready.</ThemedText>
+                <>
+                  <ThemedText themeColor="textSecondary">
+                    {createdBookshelf.childName
+                      ? `Start with a Story of your own, or invite someone special to read to ${createdBookshelf.childName}.`
+                      : 'Start with a Story of your own, or invite someone special to read.'}
+                  </ThemedText>
+                  <PlayerButton
+                    label={`Open ${createdBookshelf.name}`}
+                    testID="open-new-bookshelf"
+                    variant="onMediaPrimary"
+                    fullWidth
+                    disabled={busy}
+                    onPress={() => router.replace({ pathname: '/bookshelf/[id]', params: { id: createdBookshelf.id } })}
+                  />
+                </>
               )}
               {error && <ThemedText accessibilityLiveRegion="polite" style={styles.error}>{error}</ThemedText>}
               {isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) ? (
                 <PlayerButton
                   label={createdBookshelf.childName ? `Invite Someone to Read to ${createdBookshelf.childName}` : 'Invite a Reader'}
                   testID="invite-readers-for-child"
+                  fullWidth
                   disabled={busy || loadingSources}
                   onPress={() => router.replace({ pathname: '/bookshelf/[id]/readers/invite', params: { id: createdBookshelf.id } })}
                 />

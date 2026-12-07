@@ -70,11 +70,12 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           editable={!busy}
           maxLength={STORY_TITLE_MAX_LENGTH}
           placeholder="Give your Story a name"
+          placeholderTextColor={Palette.muted}
           returnKeyType={Platform.OS === 'web' ? undefined : 'done'}
           enterKeyHint="done"
           onSubmitEditing={() => Keyboard.dismiss()}
           style={styles.singleLineInput}
-          selectionColor={Palette.sageButton}
+          selectionColor={Palette.moss}
         />
         <ThemedText
           testID="story-title-counter"
@@ -94,6 +95,8 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           testID="story-note-input"
           accessibilityLabel={label}
           accessibilityHint={hint}
+          placeholder="Add a note for this Story"
+          placeholderTextColor={Palette.muted}
           value={note}
           onChangeText={(value) => onChangeNote(Array.from(value).slice(0, STORY_NOTE_MAX_LENGTH).join(''))}
           editable={!busy}
@@ -109,7 +112,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
           }}
           textAlignVertical="top"
           style={styles.input}
-          selectionColor={Palette.sageButton}
+          selectionColor={Palette.moss}
         />
         <ThemedText
           testID="story-note-counter"

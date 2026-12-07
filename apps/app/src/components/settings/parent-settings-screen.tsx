@@ -1,31 +1,69 @@
 import { router } from 'expo-router';
-import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
-import { PlayerLinkButton } from '@/components/player/player-buttons';
+import { FamilyAvatarChoice, FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
+import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { readerRowTestIdPart } from '@/components/readers/readers-screen';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, Palette, SpacingScale, Tactile } from '@/constants/theme';
-import { useAppStories } from '@/data';
+import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
+import { familyRepository, useAppStories } from '@/data';
+import { isValidFamilyName, normalizeFamilyName, type FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
-/** Parent overview of the children whose Bookshelves they own. */
+/** Parent overview of the children whose Bookshelves they own, plus profile editing. */
 export function ParentSettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { session, provider } = useAuth();
+  const { session, provider, refresh } = useAuth();
   const { repository, hydrated } = useAppStories();
   const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const children = viewer?.role === 'parent'
     ? repository.listBookshelves(viewer).filter((shelf) => !shelf.ownerId || shelf.ownerId === viewer.id)
     : [];
+  const [editingProfile, setEditingProfile] = useState(false);
+  const [profileName, setProfileName] = useState(session?.identity.displayName ?? '');
+  const [profileAvatar, setProfileAvatar] = useState<FamilyAvatarKey | undefined>(session?.identity.avatarKey);
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMessage, setProfileMessage] = useState('');
+  const [profileError, setProfileError] = useState(false);
+
+  const cleanProfileName = normalizeFamilyName(profileName);
+
+  function openProfileEditor() {
+    setProfileName(session?.identity.displayName ?? '');
+    setProfileAvatar(session?.identity.avatarKey);
+    setProfileMessage('');
+    setProfileError(false);
+    setEditingProfile(true);
+  }
+
+  async function saveProfile() {
+    if (!session || savingProfile || !isValidFamilyName(cleanProfileName, 80)) return;
+    setSavingProfile(true);
+    setProfileMessage('');
+    setProfileError(false);
+    try {
+      await familyRepository.saveProfile(session.identity.id, {
+        displayName: cleanProfileName,
+        ...(profileAvatar ? { avatarKey: profileAvatar } : {}),
+      });
+      await refresh();
+      setEditingProfile(false);
+      setProfileMessage('Profile saved.');
+    } catch {
+      setProfileError(true);
+    } finally {
+      setSavingProfile(false);
+    }
+  }
 
   return (
     <View style={styles.screen}>
@@ -99,6 +137,86 @@ export function ParentSettingsScreen() {
                 fullWidth
               />
             ) : null}
+            {provider === 'supabase' && viewer?.role === 'parent' && session ? (
+              <BookplateCard tone="vellum" style={styles.profileCard}>
+                <View style={styles.profileHeader}>
+                  <FamilyAvatarMark
+                    avatarKey={session.identity.avatarKey}
+                    fallbackLabel={session.identity.displayName}
+                    size={44}
+                  />
+                  <View style={styles.rowCopy}>
+                    <ThemedText type="cardTitle">Your profile</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                      {session.identity.displayName}
+                    </ThemedText>
+                  </View>
+                  {!editingProfile ? (
+                    <PlayerButton
+                      label="Edit"
+                      testID="settings-edit-profile"
+                      variant="onMediaSecondary"
+                      onPress={openProfileEditor}
+                    />
+                  ) : null}
+                </View>
+                {profileMessage ? (
+                  <NoticeBanner tone="info" testID="settings-profile-message">
+                    <ThemedText type="small">{profileMessage}</ThemedText>
+                  </NoticeBanner>
+                ) : null}
+                {editingProfile ? (
+                  <View style={styles.profileForm}>
+                    <View style={styles.fieldGroup}>
+                      <ThemedText type="smallBold" style={styles.fieldLabel}>Your name</ThemedText>
+                      <TextInput
+                        testID="settings-profile-name"
+                        accessibilityLabel="Your name"
+                        value={profileName}
+                        onChangeText={setProfileName}
+                        onSubmitEditing={() => void saveProfile()}
+                        autoCapitalize="words"
+                        autoCorrect={false}
+                        maxLength={80}
+                        editable={!savingProfile}
+                        placeholder="Your name"
+                        placeholderTextColor={Palette.muted}
+                        selectionColor={Palette.moss}
+                        returnKeyType="done"
+                        style={styles.input}
+                      />
+                    </View>
+                    <FamilyAvatarChoice
+                      value={profileAvatar}
+                      onChange={setProfileAvatar}
+                      label="Profile avatar"
+                    />
+                    {profileError ? (
+                      <NoticeBanner tone="error">
+                        <ThemedText type="small" style={styles.errorText}>
+                          We couldn’t save your profile. Try again.
+                        </ThemedText>
+                      </NoticeBanner>
+                    ) : null}
+                    <View style={styles.profileActions}>
+                      <PlayerButton
+                        label="Cancel"
+                        variant="tertiary"
+                        disabled={savingProfile}
+                        onPress={() => { setEditingProfile(false); setProfileError(false); }}
+                      />
+                      <PlayerButton
+                        label={savingProfile ? 'Saving…' : 'Save profile'}
+                        testID="settings-save-profile"
+                        variant="onMediaPrimary"
+                        disabled={savingProfile || !isValidFamilyName(cleanProfileName, 80)}
+                        onPress={() => void saveProfile()}
+                      />
+                    </View>
+                  </View>
+                ) : null}
+              </BookplateCard>
+            ) : null}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -137,4 +255,23 @@ const styles = StyleSheet.create({
   },
   rowCopy: { flex: 1, gap: 2 },
   chevron: { width: 18, height: 18 },
+  profileCard: { gap: SpacingScale.md, padding: SpacingScale.lg },
+  profileHeader: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md },
+  profileForm: { gap: SpacingScale.md, paddingTop: SpacingScale.xs },
+  fieldGroup: { gap: SpacingScale.xs },
+  fieldLabel: { color: Palette.inkStrong },
+  input: {
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
+    fontFamily: FontFamily.body,
+    fontSize: 16,
+  },
+  profileActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
+  },
+  errorText: { color: Palette.errorInk },
 });

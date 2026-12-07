@@ -11,6 +11,17 @@ import { InsetField } from '@/components/ui/inset-field';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { Palette, SpacingScale } from '@/constants/theme';
 
+const SIMPLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type AuthFeedback = 'generic' | 'invalid-email' | 'no-account' | 'rate-limit';
+
+function authErrorMessage(kind: AuthFeedback): string {
+  if (kind === 'invalid-email') return 'Please enter a valid email address.';
+  if (kind === 'no-account') return 'We didn’t find an account for that email. Tap Create an Account below to get started.';
+  if (kind === 'rate-limit') return 'Please wait a moment before requesting another sign-in link.';
+  return 'We couldn’t send your sign-in link. Try again.';
+}
+
 /**
  * Pastoral Welcome book-cover & magic-link sign-in flow (docs/design/design-blueprint.md §6.1).
  */
@@ -18,18 +29,48 @@ export function PreviewAccountAccess() {
   const { provider, status, session, requestMagicLink, signOut } = useAuth();
   const [mode, setMode] = useState<'welcome' | 'create' | 'login'>('welcome');
   const [email, setEmail] = useState('');
+  const [sentEmail, setSentEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+  const [authError, setAuthError] = useState<AuthFeedback | null>(null);
   if (provider !== 'supabase' || status === 'loading') return null;
 
-  async function act(operation: () => Promise<void>) {
+  async function handleSignOut() {
     if (busy) return;
     setBusy(true);
-    setError(false);
-    try { await operation(); }
-    catch { setError(true); }
+    setSignOutError(false);
+    try { await signOut(); }
+    catch { setSignOutError(true); }
     finally { setBusy(false); }
+  }
+
+  async function handleSendLink() {
+    if (busy) return;
+    const trimmed = email.trim();
+    if (!trimmed) return;
+    if (!SIMPLE_EMAIL.test(trimmed)) {
+      setAuthError('invalid-email');
+      return;
+    }
+    setBusy(true);
+    setAuthError(null);
+    try {
+      await requestMagicLink(trimmed, mode === 'create');
+      setSentEmail(trimmed);
+      setSent(true);
+    } catch (caught) {
+      const code = caught && typeof caught === 'object' && 'authCode' in caught
+        ? String((caught as { authCode?: unknown }).authCode ?? '')
+        : '';
+      if (code === 'no-account' || code === 'rate-limit' || code === 'invalid-email') {
+        setAuthError(code);
+      } else {
+        setAuthError('generic');
+      }
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (status === 'signed-in') {
@@ -51,10 +92,10 @@ export function PreviewAccountAccess() {
             label="Sign out"
             variant="onMediaSecondary"
             disabled={busy}
-            onPress={() => void act(signOut)}
+            onPress={() => void handleSignOut()}
           />
         </View>
-        {error ? (
+        {signOutError ? (
           <NoticeBanner tone="error">
             <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
               We couldn’t sign you out. Try again.
@@ -105,42 +146,47 @@ export function PreviewAccountAccess() {
         {mode === 'create' ? 'Create an Account' : 'Log In'}
       </ThemedText>
       <ThemedText themeColor="textSecondary" style={styles.centered}>
-        We’ll email you a link to sign in.
+        {mode === 'create'
+          ? 'Enter your email and we’ll send a magic link to get started — no password needed.'
+          : 'We’ll email you a sign-in link — no password needed.'}
       </ThemedText>
       <InsetField
         accessibilityLabel="Email address"
         testID="preview-sign-in-email"
-        placeholder="Email address"
+        placeholder="name@example.com"
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="email"
         keyboardType="email-address"
         textContentType="emailAddress"
+        returnKeyType="send"
+        enterKeyHint="send"
         editable={!busy}
         value={email}
-        onChangeText={(value) => { setEmail(value); setSent(false); }}
+        onChangeText={(value) => { setEmail(value); setSent(false); setAuthError(null); }}
+        onSubmitEditing={() => void handleSendLink()}
       />
       <PlayerButton
-        label={busy ? 'Sending…' : 'Send sign-in link'}
+        label={busy ? 'Sending…' : sent ? 'Send another link' : 'Send sign-in link'}
         variant="onMediaPrimary"
         fullWidth
         disabled={busy || !email.trim()}
-        onPress={() => void act(async () => {
-          await requestMagicLink(email.trim(), mode === 'create');
-          setSent(true);
-        })}
+        onPress={() => void handleSendLink()}
       />
       {sent ? (
-        <NoticeBanner tone="info">
+        <NoticeBanner tone="info" testID="preview-sign-in-sent">
           <ThemedText accessibilityLiveRegion="polite" style={styles.infoText}>
-            Check your email for a sign-in link.
+            {`Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
+          </ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">
+            Didn’t see it? Check your spam folder, or tap Send another link.
           </ThemedText>
         </NoticeBanner>
       ) : null}
-      {error ? (
-        <NoticeBanner tone="error">
+      {authError ? (
+        <NoticeBanner tone="error" testID="preview-sign-in-error">
           <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
-            We couldn’t send your sign-in link. Try again.
+            {authErrorMessage(authError)}
           </ThemedText>
         </NoticeBanner>
       ) : null}
@@ -149,13 +195,13 @@ export function PreviewAccountAccess() {
           label={mode === 'create' ? 'Log In instead' : 'Create an Account instead'}
           variant="tertiary"
           disabled={busy}
-          onPress={() => { setMode(mode === 'create' ? 'login' : 'create'); setSent(false); setError(false); }}
+          onPress={() => { setMode(mode === 'create' ? 'login' : 'create'); setSent(false); setAuthError(null); }}
         />
         <PlayerButton
           label="Back"
           variant="tertiary"
           disabled={busy}
-          onPress={() => { setMode('welcome'); setSent(false); setError(false); }}
+          onPress={() => { setMode('welcome'); setSent(false); setAuthError(null); }}
         />
       </View>
     </BookplateCard>

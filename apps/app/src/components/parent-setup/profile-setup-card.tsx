@@ -5,6 +5,7 @@ import { useAuth } from '@/auth/auth-provider';
 import { ThemedText } from '@/components/themed-text';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { FamilyAvatarChoice } from '@/components/parent-setup/family-avatar-choice';
+import { NoticeBanner } from '@/components/ui/notice-banner';
 import { FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
@@ -19,7 +20,7 @@ export function ProfileSetupCard({ userId }: { userId: string }) {
   const cleanName = normalizeFamilyName(displayName);
 
   async function save() {
-    if (busy || !cleanName) return;
+    if (busy || !isValidFamilyName(cleanName, 80)) return;
     setBusy(true);
     setError(false);
     try {
@@ -49,19 +50,28 @@ export function ProfileSetupCard({ userId }: { userId: string }) {
           editable={!busy}
           maxLength={80}
           onChangeText={setDisplayName}
-          placeholder="Name"
+          onSubmitEditing={() => void save()}
+          placeholder="Your name"
+          placeholderTextColor={Palette.muted}
+          selectionColor={Palette.moss}
           returnKeyType="done"
+          enterKeyHint="done"
           value={displayName}
           style={styles.input}
         />
       </View>
       <FamilyAvatarChoice value={avatarKey} onChange={setAvatarKey} label="Optional profile avatar" />
       <ThemedText style={styles.helper}>You can skip this and use your initials.</ThemedText>
-      {error && <ThemedText accessibilityLiveRegion="polite" style={styles.error}>We couldn’t save your profile. Try again.</ThemedText>}
+      {error && (
+        <NoticeBanner tone="error">
+          <ThemedText style={styles.error}>We couldn’t save your profile. Try again.</ThemedText>
+        </NoticeBanner>
+      )}
       <PlayerButton
         label={busy ? 'Saving…' : 'Continue'}
         testID="save-parent-profile"
         variant="onMediaPrimary"
+        fullWidth
         disabled={busy || !isValidFamilyName(cleanName, 80)}
         onPress={() => void save()}
       />

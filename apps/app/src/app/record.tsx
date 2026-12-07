@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
@@ -23,6 +23,7 @@ import {
   toggleBookshelfSelection,
 } from '@/components/record/bookshelf-picker-state';
 import { ThemedText } from '@/components/themed-text';
+import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -128,6 +129,7 @@ export default function RecordScreen() {
   const note = draftNote && draftNote.draftId === draft?.id ? draftNote.value : draft?.note ?? '';
   const title = draftTitle && draftTitle.draftId === draft?.id ? draftTitle.value : draft?.title ?? '';
   const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [cameraBusy, setCameraBusy] = useState(false);
   const [error, setError] = useState(false);
   const [tooLong, setTooLong] = useState(false);
@@ -268,34 +270,51 @@ export default function RecordScreen() {
             ? 'Your sample Story is ready to finish.'
             : 'Your Story is saved on this phone.'}
       </ThemedText>
+      {submitting ? (
+        <NoticeBanner tone="info" testID="story-adding-status">
+          <View style={styles.submittingRow}>
+            <ActivityIndicator size="small" color={Palette.moss} />
+            <ThemedText type="small" style={styles.submittingText}>
+              Adding your Story… Keep Family Story open until it’s on the Bookshelf.
+            </ThemedText>
+          </View>
+        </NoticeBanner>
+      ) : null}
       <PlayerButton
-        label={selectedBookshelfIds.length > 1
-          ? `Add to ${selectedBookshelfIds.length} Bookshelves`
-          : bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])
-            ? `Add to ${bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])!.name}`
-            : 'Add Story'}
+        label={submitting
+          ? 'Adding Story…'
+          : selectedBookshelfIds.length > 1
+            ? `Add to ${selectedBookshelfIds.length} Bookshelves`
+            : bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])
+              ? `Add to ${bookshelfOptions.find((shelf) => shelf.id === selectedBookshelfIds[0])!.name}`
+              : 'Add Story'}
         testID="finish-story"
         variant="onMediaPrimary"
         disabled={busy || !canPublishSelectedBookshelves || !primarySelectedBookshelfId}
         onPress={() => act(async () => {
           Keyboard.dismiss();
-          const published = await submitDraft(draft.id, reader?.id, {
-            note: note.trim() || undefined,
-            title: title.trim() || undefined,
-            bookshelfIds: selectedBookshelfIds,
-            primaryBookshelfId: primarySelectedBookshelfId,
-          });
-          setDraftNote(undefined);
-          setDraftTitle(undefined);
-          hapticSuccess();
-          const destinationBookshelfId = primarySelectedBookshelfId &&
-            published.linkedBookshelfIds.includes(primarySelectedBookshelfId)
-            ? primarySelectedBookshelfId
-            : published.linkedBookshelfIds[0];
-          if (destinationBookshelfId) {
-            router.replace({ pathname: '/story/[id]', params: { id: published.storyId, bookshelfId: destinationBookshelfId } });
-          } else {
-            router.replace('/');
+          setSubmitting(true);
+          try {
+            const published = await submitDraft(draft.id, reader?.id, {
+              note: note.trim() || undefined,
+              title: title.trim() || undefined,
+              bookshelfIds: selectedBookshelfIds,
+              primaryBookshelfId: primarySelectedBookshelfId,
+            });
+            setDraftNote(undefined);
+            setDraftTitle(undefined);
+            hapticSuccess();
+            const destinationBookshelfId = primarySelectedBookshelfId &&
+              published.linkedBookshelfIds.includes(primarySelectedBookshelfId)
+              ? primarySelectedBookshelfId
+              : published.linkedBookshelfIds[0];
+            if (destinationBookshelfId) {
+              router.replace({ pathname: '/story/[id]', params: { id: published.storyId, bookshelfId: destinationBookshelfId } });
+            } else {
+              router.replace('/');
+            }
+          } finally {
+            if (mountedRef.current) setSubmitting(false);
           }
         })}
       />
@@ -488,7 +507,17 @@ export default function RecordScreen() {
               )}
             </>
           )}
-          {error && <ThemedText>{tooLong ? 'This Story is too long to add right now.' : draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
+          {error && (
+            <NoticeBanner tone="error">
+              <ThemedText style={styles.errorText}>
+                {tooLong
+                  ? 'This Story is too long to add right now.'
+                  : draft?.media
+                    ? 'Your Story is still here. Please try again.'
+                    : 'Something went wrong. Please try again.'}
+              </ThemedText>
+            </NoticeBanner>
+          )}
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
@@ -508,6 +537,18 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: BookshelfMaxWidth ?? 560,
     gap: SpacingScale.lg,
+  },
+  submittingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.sm + 2,
+  },
+  submittingText: {
+    flex: 1,
+    color: Palette.meadowInk,
+  },
+  errorText: {
+    color: Palette.errorInk,
   },
   messageCard: {
     gap: SpacingScale.md,
