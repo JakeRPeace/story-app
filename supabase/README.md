@@ -77,10 +77,10 @@ the configured host:
 
 - `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/.well-known/apple-app-site-association`
   - Serve JSON with `Content-Type: application/json`, no file extension.
-  - Set `appID` to `<APPLE_TEAM_ID>.com.alipeace.familystory`.
-  - Set `paths` to exactly `["/auth/callback"]`.
+  - Set `appIDs` to `["T2TFJL5T26.com.alipeace.familystory"]`.
+  - Match `/auth/callback` with a `components` entry (`"/": "/auth/callback"`).
   - Its `applinks.details` entry should have the shape:
-    `{"appID":"<APPLE_TEAM_ID>.com.alipeace.familystory","paths":["/auth/callback"]}`.
+    `{"appIDs":["T2TFJL5T26.com.alipeace.familystory"],"components":[{"/":"/auth/callback","comment":"Matches magic-link sign-in and Reader invitation callback URLs"}]}`.
 - `https://<EXPO_PUBLIC_AUTH_LINK_HOST>/.well-known/assetlinks.json`
   - Serve the Android Digital Asset Links JSON for package name
     `com.alipeace.familystory` (from app config).
@@ -156,8 +156,8 @@ synthetic Mux preview:
 
 ### TestFlight
 
-The `testflight` EAS profile keeps the client switch `EXPO_PUBLIC_MUX_UPLOAD`
-off and turns `EXPO_PUBLIC_CAMERA_UPLOAD` on. Camera upload still does nothing
+The `testflight` EAS profile sets the client switch `EXPO_PUBLIC_MUX_UPLOAD`
+to `"on"` and turns `EXPO_PUBLIC_CAMERA_UPLOAD` on. Camera upload still does nothing
 on Mux until the server secrets in the list above are set on the Supabase
 project as Edge Function secrets (dashboard or CLI). A TestFlight build needs:
 
