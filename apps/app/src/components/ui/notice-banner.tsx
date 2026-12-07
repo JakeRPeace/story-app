@@ -22,6 +22,8 @@ export function NoticeBanner({
   return (
     <View
       testID={testID}
+      accessibilityLiveRegion={tone === 'error' ? undefined : 'polite'}
+      accessibilityRole={tone === 'error' ? 'alert' : undefined}
       style={[
         styles.banner,
         tone === 'warm' && styles.warm,

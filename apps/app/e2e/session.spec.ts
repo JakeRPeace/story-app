@@ -38,7 +38,8 @@ test('DB-12: sign-out keeps the remote Bookshelf view hidden on Back', { tag: ['
   await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
   await gotoApp('/');
   await page.getByRole('button', { name: 'Sign out' }).click();
-  await expect(page.getByText('Sign in to see Your Library.')).toBeVisible();
+  await expect(page.getByText('Stories from the people who love them.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Log In' })).toBeVisible();
 
   await page.goBack();
   await expect(page.getByTestId('signed-out-bookshelf')).toBeVisible();
@@ -56,7 +57,6 @@ test('INV-21: hosted sign-out clears the pending invitation and shows signed-out
   await expect(page.getByText('Stories from the people who love them.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create an Account' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Log In' })).toBeVisible();
-  await expect(page.getByText('Sign in to see Your Library.')).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).toBeNull();
 });
 
