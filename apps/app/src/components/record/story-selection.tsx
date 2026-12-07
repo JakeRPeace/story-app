@@ -6,7 +6,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import {
   containsDisallowedStoryPromptText,
   isStoryPromptsEnabled,
@@ -151,8 +151,9 @@ export function StorySelection({
               accessibilityLabel="Read a Book. Record yourself reading a public-domain book."
               onPress={() => chooseType('book-reading')}
               style={({ pressed }) => [styles.typeChoice, pressed && styles.pressed]}>
-              <ThemedText type="subtitle" accessibilityRole="header">Read a Book</ThemedText>
-              <ThemedText>Record yourself reading a public-domain book.</ThemedText>
+              <GardenArtwork variant="choice-book" style={styles.choiceArt} />
+              <ThemedText type="subtitle" accessibilityRole="header" style={styles.choiceHeading}>Read a Book</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.choiceCopy}>Record yourself reading a public-domain book.</ThemedText>
             </Pressable>
             <Pressable
               testID="choose-personal-story"
@@ -160,8 +161,9 @@ export function StorySelection({
               accessibilityLabel="Tell a Story. Share a personal memory, family story, or message for the child."
               onPress={() => chooseType('personal')}
               style={({ pressed }) => [styles.typeChoice, pressed && styles.pressed]}>
-              <ThemedText type="subtitle" accessibilityRole="header">Tell a Story</ThemedText>
-              <ThemedText>Share a personal memory, family story, or message for the child.</ThemedText>
+              <GardenArtwork variant="choice-lantern" style={styles.choiceArt} />
+              <ThemedText type="subtitle" accessibilityRole="header" style={styles.choiceHeading}>Tell a Story</ThemedText>
+              <ThemedText themeColor="textSecondary" style={styles.choiceCopy}>Share a personal memory, family story, or message for the child.</ThemedText>
             </Pressable>
           </View>
         </>
@@ -473,87 +475,96 @@ const styles = StyleSheet.create({
     gap: SpacingScale.lg,
   },
   choices: {
-    gap: SpacingScale.md,
+    gap: SpacingScale.md + 2,
   },
   typeChoice: {
-    minHeight: 92,
+    ...Tactile?.bookplateCard,
+    minHeight: 152,
+    alignItems: 'center',
     justifyContent: 'center',
-    gap: SpacingScale.xs,
-    padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
-    ...Shadows.choice,
+    gap: SpacingScale.xs + 2,
+    paddingVertical: SpacingScale.lg + 4,
+    paddingHorizontal: SpacingScale.xl,
+  },
+  choiceArt: {
+    width: 108,
+    height: 82,
+    marginBottom: SpacingScale.xs,
+  },
+  choiceHeading: {
+    textAlign: 'center',
+  },
+  choiceCopy: {
+    textAlign: 'center',
   },
   bookList: {
-    gap: SpacingScale.sm,
+    gap: SpacingScale.sm + 2,
   },
   bookResult: {
+    ...Tactile?.bookplateCard,
     minHeight: 88,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SpacingScale.md,
-    padding: SpacingScale.sm,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
+    padding: SpacingScale.md,
   },
   selectedOption: {
-    borderColor: Palette.sageButton,
+    borderColor: Palette.moss,
+    borderBottomColor: Palette.moss,
     borderWidth: 2,
-    backgroundColor: Palette.green,
+    backgroundColor: Palette.meadowTint,
   },
   bookMetadata: {
     flex: 1,
     gap: SpacingScale.xs,
   },
   bookCover: {
-    width: 52,
-    height: 68,
-    borderRadius: Radii.sm,
+    width: 54,
+    height: 72,
+    borderTopLeftRadius: Radii.xs,
+    borderBottomLeftRadius: Radii.xs,
+    borderTopRightRadius: Radii.sm,
+    borderBottomRightRadius: Radii.sm,
     overflow: 'hidden',
     backgroundColor: Palette.thumbBook,
+    ...Shadows?.book,
   },
   bookCoverFallback: {
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderColor: 'rgba(47, 41, 34, 0.16)',
   },
   bookCoverArt: {
     ...StyleSheet.absoluteFill,
   },
   bookInitial: {
-    color: Palette.thumbBookInk,
+    color: Palette.vellum,
     fontFamily: FontFamily.displaySemiBold,
-    fontSize: 28,
+    fontSize: 26,
     lineHeight: 32,
   },
   bookBadge: {
     position: 'absolute',
-    right: 2,
-    bottom: 2,
-    paddingHorizontal: 3,
+    right: 3,
+    bottom: 3,
+    paddingHorizontal: 4,
     paddingVertical: 1,
-    borderRadius: Radii.sm,
-    backgroundColor: Palette.card,
+    borderRadius: Radii.xs,
+    backgroundColor: Palette.vellum,
   },
   bookBadgeText: {
-    color: Palette.thumbBookInk,
+    color: Palette.meadowInk,
     fontSize: 10,
     lineHeight: 12,
   },
   manualPrompt: {
+    ...Tactile?.bookplateCard,
+    backgroundColor: Palette.vellum,
     alignItems: 'flex-start',
     gap: SpacingScale.xs,
-    padding: SpacingScale.md,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    padding: SpacingScale.md + 2,
   },
   actions: {
     flexDirection: 'row',
@@ -563,7 +574,7 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
   },
   promptList: {
-    gap: SpacingScale.sm,
+    gap: SpacingScale.sm + 2,
   },
   talkingPoints: {
     gap: SpacingScale.xs,
@@ -572,17 +583,14 @@ const styles = StyleSheet.create({
     color: Palette.error,
   },
   promptChoice: {
-    minHeight: SpacingScale.touchTarget,
+    ...Tactile?.bookplateCard,
+    minHeight: 54,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SpacingScale.md,
-    paddingHorizontal: SpacingScale.md,
-    paddingVertical: SpacingScale.sm,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
+    paddingHorizontal: SpacingScale.lg,
+    paddingVertical: SpacingScale.md,
   },
   promptText: {
     flex: 1,
@@ -591,64 +599,59 @@ const styles = StyleSheet.create({
     width: 22,
     height: 22,
     borderRadius: Radii.pill,
-    borderWidth: 2,
-    borderColor: Palette.muted,
+    borderWidth: 1.5,
+    borderColor: Palette.bevelStrong,
+    backgroundColor: Palette.card,
     justifyContent: 'center',
     alignItems: 'center',
   },
   radioSelected: {
-    borderColor: Palette.sageButton,
+    borderColor: Palette.moss,
   },
   radioDot: {
-    width: 10,
-    height: 10,
+    width: 11,
+    height: 11,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.sageButton,
+    backgroundColor: Palette.moss,
   },
   input: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
-    color: Palette.ink,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
     lineHeight: 24,
   },
   confirmation: {
+    ...Tactile?.bookplateCard,
     minHeight: SpacingScale.touchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     gap: SpacingScale.md,
     padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
   },
   checkbox: {
     width: 24,
     height: 24,
-    borderWidth: 2,
-    borderColor: Palette.muted,
-    borderRadius: Radii.sm,
+    borderWidth: 1.5,
+    borderColor: Palette.bevelStrong,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkboxChecked: {
-    borderColor: Palette.sageButton,
-    backgroundColor: Palette.sageButton,
+    borderColor: Palette.moss,
+    backgroundColor: Palette.moss,
   },
   checkmark: {
-    color: Palette.white,
+    color: Palette.card,
     fontFamily: FontFamily.bodyBold,
   },
   confirmationText: {
     flex: 1,
   },
   pressed: {
-    opacity: 0.72,
+    transform: [{ translateY: 1 }],
+    opacity: 0.94,
   },
 });

@@ -77,7 +77,7 @@ function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, na
     };
   }, [navigation, onPress]);
 
-  return <HeaderBackButton label={playerBackLabel(resolveBackAction())} onPress={onPress} />;
+  return <HeaderBackButton label={playerBackLabel(resolveBackAction())} onPress={onPress} tone="dark" />;
 }
 
 export default function RootLayout() {
@@ -137,9 +137,15 @@ export default function RootLayout() {
       <AuthProvider>
         <Stack
           screenOptions={{
-            headerStyle: { backgroundColor: Palette.paper },
-            headerTintColor: Palette.sageButton,
-            headerTitleStyle: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
+            headerStyle: { backgroundColor: Palette.parchment },
+            headerShadowVisible: false,
+            headerTintColor: Palette.moss,
+            headerTitleStyle: {
+              color: Palette.leaf,
+              fontFamily: FontFamily.displaySemiBold,
+              fontSize: 22,
+            },
+            contentStyle: { backgroundColor: Palette.parchment },
           }}>
           <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false }} />
           <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
@@ -198,6 +204,14 @@ export default function RootLayout() {
               title: 'Story',
               headerBackTitle: 'Bookshelf',
               headerShown: true,
+              headerStyle: { backgroundColor: Palette.playerChrome },
+              headerTintColor: Palette.playerInk,
+              headerTitleStyle: {
+                color: Palette.playerInk,
+                fontFamily: FontFamily.displaySemiBold,
+                fontSize: 22,
+              },
+              contentStyle: { backgroundColor: Palette.playerChrome },
               // Always shown: the anchor Library sits under cold deep links, so the
               // button decides itself whether "back" is the origin Bookshelf.
               headerLeft: () => (

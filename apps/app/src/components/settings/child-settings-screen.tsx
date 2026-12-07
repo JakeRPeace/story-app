@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +13,10 @@ import { readerRowTestIdPart } from '@/components/readers/readers-screen';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { ChildPhotoPicker } from '@/components/settings/child-photo-picker';
 import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { BookplateCard } from '@/components/ui/bookplate-card';
+import { NoticeBanner } from '@/components/ui/notice-banner';
+import { PaperWash } from '@/components/ui/paper-wash';
+import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, useAppStories } from '@/data';
 import { clearChildPhoto, uploadChildPhoto } from '@/data/child-photo-storage';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
@@ -20,6 +24,9 @@ import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import { presentInviteLink } from '@/lib/present-invite-link';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
+
+type InviteShareModule = { share(message: string): Promise<'shared' | 'dismissed'> };
+const inviteShare = requireOptionalNativeModule<InviteShareModule>('InviteShare');
 
 /** Edit one child, their photo, invite links, and Readers. */
 export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
@@ -132,7 +139,15 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
           platform: Platform.OS,
           ...(webShare ? { webShare } : {}),
           ...(webCopy ? { webCopy } : {}),
-          nativeShare: (message) => Share.share({ message }),
+          nativeShare: async (message) => {
+            if (Platform.OS === 'android' && inviteShare) {
+              const shared = await inviteShare.share(message);
+              return shared === 'shared'
+                ? { action: Share.sharedAction, activityType: 'chosen' }
+                : { action: Share.dismissedAction };
+            }
+            return Share.share({ message });
+          },
           sharedAction: Share.sharedAction,
         });
       } catch {
@@ -194,110 +209,179 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   const people = readers.filter((reader) => reader.email !== '');
 
   return (
-    <SafeAreaView style={styles.screen} edges={['left', 'right', 'bottom']}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: addSafeAreaInset(SpacingScale.xl, insets.bottom) }]}>
-        {!hydrated ? <ThemedText>Opening this child…</ThemedText> : null}
-        {hydrated && (!shelf || viewer?.role !== 'parent') ? (
-          <ThemedText>Only the Parent for this child can open these settings.</ThemedText>
-        ) : null}
-        {shelf && viewer?.role === 'parent' ? (
-          <>
-            <View style={styles.heading}>
-              <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={shelf.childName ?? ''} size={72} />
-              <ThemedText type="subtitle" accessibilityRole="header">{shelf.childName ?? 'Your child'}</ThemedText>
-            </View>
-            {!hosted ? (
-              <ThemedText testID="child-settings-local-notice">
-                Editing, photos, and invite links need the hosted preview. Expo Go local demo mode can review this child, and accepting a real invite link needs hosted sign-in.
-              </ThemedText>
-            ) : (
+    <View style={styles.screen}>
+      <PaperWash />
+      <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
+        <ScrollView
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
+          ]}>
+          <View style={styles.content}>
+            {!hydrated ? <ThemedText themeColor="textSecondary">Opening this child…</ThemedText> : null}
+            {hydrated && (!shelf || viewer?.role !== 'parent') ? (
+              <BookplateCard tone="vellum">
+                <ThemedText>Only the Parent for this child can open these settings.</ThemedText>
+              </BookplateCard>
+            ) : null}
+            {shelf && viewer?.role === 'parent' ? (
               <>
-                <ThemedText style={styles.label}>Name</ThemedText>
-                <TextInput
-                  testID="child-settings-name"
-                  value={name}
-                  onChangeText={setName}
-                  maxLength={80}
-                  accessibilityLabel="Child name"
-                  style={styles.input}
-                />
-                <FamilyAvatarChoice value={avatarKey} onChange={setAvatarKey} label="Preset avatar" />
-                <PlayerButton label="Save child" testID="child-settings-save" variant="onMediaPrimary" disabled={busy} onPress={() => { void saveChild(); }} />
-                <ThemedText type="smallBold">Profile photo</ThemedText>
-                <ThemedText themeColor="textSecondary">Photos are resized on this device and private. Family members see a short-lived link, and the preset avatar stays if there is no photo.</ThemedText>
-                <ChildPhotoPicker disabled={busy || !shelf.childId} onPhoto={(bytes) => { void savePhoto(bytes); }} onError={setError} />
-                {photoPath ? (
-                  <PlayerButton label="Remove photo" testID="child-settings-remove-photo" variant="destructiveQuiet" disabled={busy} onPress={() => { void removePhoto(); }} />
-                ) : null}
-                <ThemedText type="smallBold">Readers</ThemedText>
-                {!readersEnabled ? (
-                  <ThemedText testID="child-settings-readers-off">Reader invite links stay off until Readers are enabled.</ThemedText>
+                <View style={styles.heading}>
+                  <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={shelf.childName ?? ''} size={88} />
+                  <ThemedText type="title" accessibilityRole="header" style={styles.centered}>
+                    {shelf.childName ?? 'Your child'}
+                  </ThemedText>
+                </View>
+                {!hosted ? (
+                  <NoticeBanner tone="warm">
+                    <ThemedText testID="child-settings-local-notice" type="small">
+                      Editing, photos, and invite links need the hosted preview. Expo Go local demo mode can review this child, and accepting a real invite link needs hosted sign-in.
+                    </ThemedText>
+                  </NoticeBanner>
                 ) : (
                   <>
-                    <PlayerButton label="Share invite link" testID="child-settings-share-link" disabled={busy} onPress={() => { void shareLink(); }} />
-                    {pendingLinks.map((link) => (
-                      <View key={link.id} style={styles.row}>
-                        <ThemedText>Invite link</ThemedText>
-                        <PlayerButton
-                          label="Revoke"
-                          testID={`settings-revoke-${readerRowTestIdPart(link.id)}`}
-                          variant="destructiveQuiet"
-                          disabled={busy}
-                          onPress={() => { void revoke(link.id); }}
+                    <BookplateCard style={styles.sectionCard}>
+                      <View style={styles.fieldGroup}>
+                        <ThemedText type="bodyMedium" style={styles.label}>Name</ThemedText>
+                        <TextInput
+                          testID="child-settings-name"
+                          value={name}
+                          onChangeText={setName}
+                          maxLength={80}
+                          accessibilityLabel="Child name"
+                          placeholderTextColor={Palette.muted}
+                          selectionColor={Palette.moss}
+                          style={styles.input}
                         />
                       </View>
-                    ))}
-                    {people.map((reader) => (
-                      <View key={reader.id} style={styles.row}>
-                        <View style={styles.readerCopy}>
-                          <ThemedText>{reader.displayName || reader.email}</ThemedText>
-                          <ThemedText themeColor="textSecondary">{reader.status}</ThemedText>
-                        </View>
-                        {reader.readerId && reader.status === 'active' ? (
+                      <FamilyAvatarChoice value={avatarKey} onChange={setAvatarKey} label="Preset avatar" />
+                      <PlayerButton
+                        label="Save child"
+                        testID="child-settings-save"
+                        variant="onMediaPrimary"
+                        fullWidth
+                        disabled={busy}
+                        onPress={() => { void saveChild(); }}
+                      />
+                    </BookplateCard>
+
+                    <BookplateCard style={styles.sectionCard}>
+                      <ThemedText type="cardTitle">Profile photo</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary">
+                        Photos are resized on this device and private. Family members see a short-lived link, and the preset avatar stays if there is no photo.
+                      </ThemedText>
+                      <ChildPhotoPicker disabled={busy || !shelf.childId} onPhoto={(bytes) => { void savePhoto(bytes); }} onError={setError} />
+                      {photoPath ? (
+                        <PlayerButton
+                          label="Remove photo"
+                          testID="child-settings-remove-photo"
+                          variant="destructiveQuiet"
+                          disabled={busy}
+                          onPress={() => { void removePhoto(); }}
+                        />
+                      ) : null}
+                    </BookplateCard>
+
+                    <BookplateCard style={styles.sectionCard}>
+                      <ThemedText type="cardTitle">Readers</ThemedText>
+                      {!readersEnabled ? (
+                        <ThemedText testID="child-settings-readers-off" type="small" themeColor="textSecondary">
+                          Reader invite links stay off until Readers are enabled.
+                        </ThemedText>
+                      ) : (
+                        <>
                           <PlayerButton
-                            label="Remove"
-                            testID={`settings-remove-${readerRowTestIdPart(reader.readerId)}`}
-                            variant="destructiveQuiet"
+                            label="Share invite link"
+                            testID="child-settings-share-link"
+                            variant="onMediaSecondary"
+                            fullWidth
                             disabled={busy}
-                            onPress={() => { void removeReader(reader); }}
+                            onPress={() => { void shareLink(); }}
                           />
-                        ) : null}
-                      </View>
-                    ))}
+                          {pendingLinks.map((link) => (
+                            <View key={link.id} style={styles.row}>
+                              <ThemedText type="bodyMedium">Invite link</ThemedText>
+                              <PlayerButton
+                                label="Revoke"
+                                testID={`settings-revoke-${readerRowTestIdPart(link.id)}`}
+                                variant="destructiveQuiet"
+                                disabled={busy}
+                                onPress={() => { void revoke(link.id); }}
+                              />
+                            </View>
+                          ))}
+                          {people.map((reader) => (
+                            <View key={reader.id} style={styles.row}>
+                              <View style={styles.readerCopy}>
+                                <ThemedText type="bodyMedium">{reader.displayName || reader.email}</ThemedText>
+                                <ThemedText type="small" themeColor="textSecondary">{reader.status}</ThemedText>
+                              </View>
+                              {reader.readerId && reader.status === 'active' ? (
+                                <PlayerButton
+                                  label="Remove"
+                                  testID={`settings-remove-${readerRowTestIdPart(reader.readerId)}`}
+                                  variant="destructiveQuiet"
+                                  disabled={busy}
+                                  onPress={() => { void removeReader(reader); }}
+                                />
+                              ) : null}
+                            </View>
+                          ))}
+                        </>
+                      )}
+                    </BookplateCard>
                   </>
                 )}
+                {message ? (
+                  <NoticeBanner tone="info">
+                    <ThemedText testID="child-settings-message" style={styles.infoText}>{message}</ThemedText>
+                  </NoticeBanner>
+                ) : null}
+                {error ? (
+                  <NoticeBanner tone="error">
+                    <ThemedText testID="child-settings-error" style={styles.errorText}>{error}</ThemedText>
+                  </NoticeBanner>
+                ) : null}
               </>
-            )}
-            {message ? <ThemedText testID="child-settings-message">{message}</ThemedText> : null}
-            {error ? <ThemedText testID="child-settings-error">{error}</ThemedText> : null}
-          </>
-        ) : null}
-      </ScrollView>
-    </SafeAreaView>
+            ) : null}
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Palette.paper },
-  content: { padding: SpacingScale.md, gap: SpacingScale.sm },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.sm },
-  label: { fontFamily: FontFamily.bodySemiBold },
+  screen: { flex: 1, backgroundColor: Palette.parchment },
+  safeArea: { flex: 1 },
+  scrollContent: {
+    alignItems: 'center',
+    paddingHorizontal: SpacingScale.gutter,
+    paddingTop: SpacingScale.xl,
+  },
+  content: { width: '100%', maxWidth: BookshelfMaxWidth, gap: SpacingScale.xl },
+  heading: { alignItems: 'center', gap: SpacingScale.md },
+  centered: { textAlign: 'center' },
+  sectionCard: { padding: SpacingScale.lg, gap: SpacingScale.md },
+  fieldGroup: { gap: SpacingScale.xs },
+  label: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
   input: {
-    minHeight: 44,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    paddingHorizontal: SpacingScale.sm,
+    ...Tactile?.insetField,
     fontFamily: FontFamily.body,
-    color: Palette.ink,
-    backgroundColor: Palette.white,
+    fontSize: 16,
+    color: Palette.inkStrong,
   },
   row: {
-    minHeight: 44,
+    minHeight: SpacingScale.touchTarget,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: SpacingScale.sm,
+    paddingTop: SpacingScale.sm,
+    borderTopWidth: 1,
+    borderTopColor: Palette.hairline,
   },
-  readerCopy: { flex: 1 },
+  readerCopy: { flex: 1, gap: 2 },
+  infoText: { color: Palette.meadowInk },
+  errorText: { color: Palette.errorInk },
 });

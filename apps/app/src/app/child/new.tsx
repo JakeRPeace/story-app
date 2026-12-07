@@ -8,7 +8,7 @@ import { FamilyAvatarChoice } from '@/components/parent-setup/family-avatar-choi
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
 import type { BookshelfSummary, StorySummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
@@ -240,36 +240,28 @@ function CenteredMessage({ title, onBack }: { title: string; onBack?: () => void
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Palette.page },
-  safeArea: { flex: 1, justifyContent: 'center', backgroundColor: Palette.page, padding: SpacingScale.gutter },
+  screen: { flex: 1, backgroundColor: Palette.parchment },
+  safeArea: { flex: 1, justifyContent: 'center', backgroundColor: Palette.parchment, padding: SpacingScale.gutter },
   content: { flexGrow: 1, alignItems: 'center', gap: SpacingScale.lg, paddingHorizontal: SpacingScale.gutter },
   card: {
+    ...Tactile?.bookplateCard,
     width: '100%',
-    maxWidth: 620,
+    maxWidth: BookshelfMaxWidth,
     alignSelf: 'center',
     gap: SpacingScale.lg,
-    padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
+    padding: SpacingScale.xl,
   },
   title: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
   field: { gap: SpacingScale.xs },
-  fieldLabel: { fontFamily: FontFamily.bodySemiBold },
+  fieldLabel: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
   input: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    color: Palette.ink,
-    backgroundColor: Palette.paper,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
   },
   helper: { color: Palette.muted },
-  error: { color: Palette.error },
+  error: { color: Palette.errorInk },
   sources: { gap: SpacingScale.lg },
   sourceGroup: { gap: SpacingScale.xs },
   sourceTitle: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
@@ -280,14 +272,14 @@ const styles = StyleSheet.create({
     gap: SpacingScale.md,
     padding: SpacingScale.md,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    backgroundColor: Palette.paper,
+    borderColor: Palette.bevelEdge,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.linenInset,
   },
-  storyChoiceSelected: { borderColor: Palette.leafLine, backgroundColor: Palette.green },
-  checkbox: { width: 24, height: 24, borderRadius: 7, borderWidth: 1, borderColor: Palette.muted, alignItems: 'center', justifyContent: 'center' },
-  checkboxChecked: { borderColor: Palette.sageButton, backgroundColor: Palette.sageButton },
-  checkmark: { color: Palette.white, fontFamily: FontFamily.bodyBold, fontSize: 15, lineHeight: 20 },
+  storyChoiceSelected: { borderColor: Palette.mossBorder, backgroundColor: Palette.meadowTint },
+  checkbox: { width: 24, height: 24, borderRadius: Radii.pill, borderWidth: 1.5, borderColor: Palette.bevelStrong, backgroundColor: Palette.card, alignItems: 'center', justifyContent: 'center' },
+  checkboxChecked: { borderColor: Palette.moss, backgroundColor: Palette.moss },
+  checkmark: { color: Palette.card, fontFamily: FontFamily.bodyBold, fontSize: 14, lineHeight: 18 },
   storyText: { flex: 1, gap: 2 },
-  storyTitle: { fontFamily: FontFamily.bodySemiBold },
+  storyTitle: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
 });

@@ -1,9 +1,20 @@
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { FontFamily, Palette } from '@/constants/theme';
 
-/** Shared 44×44 header back control used by stack screens that opt out of the native-stack default. */
-export function HeaderBackButton({ label, onPress }: { label: string; onPress: () => void }) {
+/** Shared 44×44 header back control with botanical chevron icon. */
+export function HeaderBackButton({
+  label,
+  onPress,
+  tone = 'light',
+}: {
+  label: string;
+  onPress: () => void;
+  tone?: 'light' | 'dark';
+}) {
+  const color = tone === 'dark' ? Palette.playerInk : Palette.moss;
+
   return (
     <Pressable
       accessibilityRole="button"
@@ -12,7 +23,10 @@ export function HeaderBackButton({ label, onPress }: { label: string; onPress: (
       hitSlop={4}
       onPress={onPress}
       style={({ pressed }) => [styles.headerBackTarget, pressed && styles.headerBackPressed]}>
-      <Text style={styles.headerBackLabel}>{`‹ ${label}`}</Text>
+      <View style={styles.iconBox}>
+        <GardenArtwork variant="icon-back" color={color} />
+      </View>
+      <Text style={[styles.headerBackLabel, { color }]}>{label}</Text>
     </Pressable>
   );
 }
@@ -21,13 +35,19 @@ const styles = StyleSheet.create({
   headerBackTarget: {
     minWidth: 44,
     minHeight: 44,
-    justifyContent: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
     paddingHorizontal: 4,
   },
-  headerBackLabel: {
-    color: Palette.sageButton,
-    fontFamily: FontFamily.bodySemiBold,
-    fontSize: 14,
+  iconBox: {
+    width: 18,
+    height: 18,
   },
-  headerBackPressed: { opacity: 0.7 },
+  headerBackLabel: {
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  headerBackPressed: { opacity: 0.68 },
 });

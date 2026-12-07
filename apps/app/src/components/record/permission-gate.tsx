@@ -4,7 +4,7 @@ import { Camera, useCameraPermissions, useMicrophonePermissions } from 'expo-cam
 
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 
 export function PermissionGate({
   children,
@@ -132,14 +132,10 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
-    ...Shadows.tab,
+    ...Tactile?.bookplateCard,
   },
   heading: {
     fontFamily: FontFamily.displaySemiBold,
-    color: Palette.leaf,
+    color: Palette.inkStrong,
   },
 });

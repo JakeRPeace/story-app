@@ -5,7 +5,7 @@ import { Keyboard, Platform, StyleSheet, TextInput, View, type TextInputInstance
 
 import { ThemedText } from '@/components/themed-text';
 import { SourceLoadingStatus } from '@/components/player/source-loading-status';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { normalizeStoryTitleInput, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from '@/data';
 import type { StorySummary } from '@/data/story-repository';
 import { usePlayableSources } from '@/components/player/use-playable-sources';
@@ -143,42 +143,32 @@ const styles = StyleSheet.create({
     aspectRatio: 16 / 9,
     borderRadius: Radii.xl,
     overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderWidth: 5,
+    borderColor: Palette.card,
     backgroundColor: Palette.playerChrome,
+    ...Shadows?.card,
   },
   video: {
     width: '100%',
     height: '100%',
   },
   note: {
+    ...Tactile?.bookplateCard,
     gap: SpacingScale.sm,
-    padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
+    padding: SpacingScale.lg,
   },
   input: {
+    ...Tactile?.insetField,
     minHeight: 112,
-    padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
-    color: Palette.ink,
+    paddingTop: SpacingScale.md,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
     lineHeight: 24,
   },
   singleLineInput: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
-    color: Palette.ink,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
     lineHeight: 24,

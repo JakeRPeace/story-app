@@ -9,7 +9,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { PermissionGate } from './permission-gate';
 import { canCheckRecordingStorage, recordingMinutes, recordingSegmentLimits, recordingWarning, RECORDING_VIDEO_BITRATE } from './recording-budget';
@@ -656,43 +656,66 @@ function formatTime(totalSeconds: number) {
 }
 
 const styles = StyleSheet.create({
-  content: { width: '100%', gap: SpacingScale.md },
+  content: { width: '100%', gap: SpacingScale.lg },
   setupCard: {
+    ...Tactile?.bookplateCard,
     gap: SpacingScale.md,
-    padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
+    padding: SpacingScale.lg + 4,
   },
   setupArtwork: {
     width: '100%',
-    maxWidth: 258,
-    height: 126,
+    maxWidth: 268,
+    height: 132,
     alignSelf: 'center',
     marginVertical: -SpacingScale.xs,
   },
-  tipsList: { gap: SpacingScale.sm, padding: SpacingScale.md, backgroundColor: Palette.green, borderRadius: Radii.lg },
-  tipNotice: { gap: SpacingScale.xs, padding: SpacingScale.md, backgroundColor: Palette.notice, borderRadius: Radii.md },
+  tipsList: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md + 2,
+    backgroundColor: Palette.meadowTint,
+    borderWidth: 1,
+    borderColor: Palette.sageWash,
+    borderRadius: Radii.lg,
+  },
+  tipNotice: {
+    gap: SpacingScale.xs,
+    padding: SpacingScale.md,
+    backgroundColor: Palette.vellum,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Palette.chestnut,
+    borderRadius: Radii.lg,
+  },
   preview: {
     width: '100%',
-    height: 400,
+    height: 412,
     overflow: 'hidden',
-    borderRadius: Radii.xl,
-    borderWidth: 2,
-    borderColor: Palette.cardBorder,
+    borderRadius: Radii.viewfinder,
+    borderWidth: 6,
+    borderColor: Palette.card,
     backgroundColor: Palette.playerChrome,
+    ...Shadows?.floating,
   },
   camera: { flex: 1 },
-  loading: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: Palette.page },
-  countdownOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(55,53,46,0.48)' },
-  countdownText: { color: Palette.white, fontSize: 72, lineHeight: 88 },
-  timer: { alignItems: 'center', gap: SpacingScale.xs, padding: SpacingScale.md, backgroundColor: Palette.green, borderRadius: Radii.lg },
-  indicator: { color: Palette.error, fontFamily: FontFamily.bodySemiBold, fontSize: 17 },
-  elapsed: { fontFamily: FontFamily.bodySemiBold, fontSize: 24, color: Palette.ink },
-  warning: { color: Palette.error, fontFamily: FontFamily.bodySemiBold },
+  loading: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: Palette.parchment },
+  countdownOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(43, 38, 32, 0.52)' },
+  countdownText: { color: Palette.card, fontSize: 72, lineHeight: 88 },
+  timer: {
+    alignItems: 'center',
+    gap: SpacingScale.xs,
+    padding: SpacingScale.md + 2,
+    backgroundColor: Palette.vellum,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+    borderRadius: Radii.xl,
+    ...Shadows?.card,
+  },
+  indicator: { color: Palette.recordBerry, fontFamily: FontFamily.bodySemiBold, fontSize: 16 },
+  elapsed: { fontFamily: FontFamily.bodySemiBold, fontSize: 26, color: Palette.inkStrong },
+  warning: { color: Palette.errorInk, fontFamily: FontFamily.bodySemiBold },
   controls: { flexDirection: 'row', flexWrap: 'wrap', gap: SpacingScale.sm, justifyContent: 'center' },
   recordCaption: { color: Palette.muted, fontFamily: FontFamily.body },
-  storageNote: { color: Palette.error },
-  error: { color: Palette.error },
+  storageNote: { color: Palette.errorInk },
+  error: { color: Palette.errorInk },
 });

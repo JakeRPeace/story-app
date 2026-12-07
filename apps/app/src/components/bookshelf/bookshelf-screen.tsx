@@ -13,7 +13,8 @@ import { StoryCard } from '@/components/bookshelf/story-card';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { PaperWash } from '@/components/ui/paper-wash';
+import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
@@ -209,6 +210,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
 
   return (
     <ThemedView style={styles.screen}>
+      <PaperWash />
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         <ScrollView
           style={styles.scroll}
@@ -335,6 +337,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                     label={viewer.role === 'parent' ? '+ Add a Story' : 'Record a Story'}
                     testID="record-story"
                     variant="onMediaPrimary"
+                    pill
                     disabled={!!pendingTake || pendingTakeWriteFailed}
                   />
                 )}
@@ -480,7 +483,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.page,
+    backgroundColor: Palette.parchment,
   },
   scroll: {
     flex: 1,
@@ -488,7 +491,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     alignItems: 'center',
     paddingHorizontal: SpacingScale.gutter,
-    paddingVertical: SpacingScale.xxl,
+    paddingVertical: SpacingScale.xl,
   },
   content: {
     width: '100%',
@@ -496,7 +499,7 @@ const styles = StyleSheet.create({
     gap: SpacingScale.xl,
   },
   list: {
-    gap: SpacingScale.md,
+    gap: SpacingScale.cardGap,
   },
   olderStories: {
     minHeight: SpacingScale.touchTarget,
@@ -507,33 +510,36 @@ const styles = StyleSheet.create({
   protectionCard: {
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
-    backgroundColor: Palette.notice,
+    backgroundColor: Palette.errorTint,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderColor: Palette.errorRule,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Palette.errorInk,
     borderRadius: Radii.lg,
   },
   draftCard: {
-    padding: SpacingScale.md,
-    backgroundColor: Palette.card,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
+    padding: SpacingScale.lg,
+    ...Tactile?.bookplateCard,
   },
   draftNotice: {
     gap: SpacingScale.sm,
     padding: SpacingScale.md,
-    backgroundColor: Palette.green,
+    backgroundColor: Palette.meadowTint,
+    borderWidth: 1,
+    borderColor: Palette.sageWash,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Palette.moss,
     borderRadius: Radii.lg,
   },
   draftNoticeTitle: {
-    color: Palette.greenText,
+    color: Palette.meadowInk,
     fontFamily: FontFamily.bodySemiBold,
     fontSize: 16,
     lineHeight: 24,
   },
   draftNoticeSubline: {
     color: Palette.muted,
-    fontSize: 13,
+    fontSize: 13.5,
     lineHeight: 20,
   },
 });

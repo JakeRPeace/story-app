@@ -653,8 +653,12 @@ and the EAS `eas-build-pre-install` hook run `scripts/production-build-gate.cjs`
 The gate reads the production profile's `FAMILY_STORY_HOSTED_GATE` from
 committed `apps/app/eas.json`; a dashboard environment value cannot open it.
 Production currently pins the value to `closed`, so opening the gate requires a
-reviewed config change. Local release paths such as `expo run`, `expo prebuild`,
-and Xcode / Android Studio store archives are not blocked by this gate.
+reviewed config change. The hosted gate does not block local `expo run`, local
+`expo prebuild`, or Xcode / Android Studio archives. The local-provider guard
+also runs for production bundles (`NODE_ENV=production`: `expo export`,
+`eas update`, and production prebuild) unless the EAS profile is `development`
+or `preview`, so a debug-login export cannot ship over the air. Unset providers
+stay the Supabase default.
 
 ### Signed-out Story visibility
 

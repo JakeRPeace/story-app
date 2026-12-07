@@ -5,19 +5,22 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
+import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { StoryCard } from '@/components/bookshelf/story-card';
+import { DevLoginPanel } from '@/components/dev/optional-dev-login';
+import { GardenArtwork } from '@/components/garden/garden-artwork';
+import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { BookplateCard, ShelfLedge } from '@/components/ui/bookplate-card';
+import { NoticeBanner } from '@/components/ui/notice-banner';
+import { PaperWash } from '@/components/ui/paper-wash';
+import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
 import { storiesForChild, useAppStories } from '@/data';
-import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
-import { GardenArtwork } from '@/components/garden/garden-artwork';
-import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
-import { ChildAvatar } from '@/components/avatar/child-avatar';
-import { DevLoginPanel } from '@/components/dev/optional-dev-login';
-import { addSafeAreaInset } from '@/lib/safe-area-content';
 import type { DeletedStorySummary } from '@/data/story-repository';
+import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 /** Your Library is the signed-in person's role-scoped Bookshelf collection. */
 export function LibraryScreen() {
@@ -27,6 +30,7 @@ export function LibraryScreen() {
   const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
   const needsProfile = provider === 'supabase' && !!session && session.identity.profileComplete === false;
+  const showWelcomeCover = provider === 'supabase' && !viewer && status !== 'loading' && status !== 'signed-in' && !authLoadError && !loadError;
   const [deletedStoriesState, setDeletedStoriesState] = useState<{ viewerId: string; rows: DeletedStorySummary[] }>({ viewerId: '', rows: [] });
   const [deletedErrorState, setDeletedErrorState] = useState<{ viewerId: string; message: string }>({ viewerId: '', message: '' });
   const [deletedLoading, setDeletedLoading] = useState(false);
@@ -92,7 +96,8 @@ export function LibraryScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+      <PaperWash />
+      <SafeAreaView style={styles.screenTransparent} edges={['left', 'right']}>
         <ScrollView
           style={styles.scroll}
           contentContainerStyle={[
@@ -104,53 +109,68 @@ export function LibraryScreen() {
           ]}>
           <View style={styles.content}>
             {DevLoginPanel && provider === 'local' && <DevLoginPanel />}
-            <View style={styles.heading}>
-              <ThemedText type="title" accessibilityRole="header">Your Library</ThemedText>
-              {(!viewer || viewer.role === 'parent') && (
-                <ThemedText themeColor="textSecondary">Stories from loved ones</ThemedText>
-              )}
-            </View>
+            {!showWelcomeCover ? (
+              <View style={styles.headerRow}>
+                <View style={styles.heading}>
+                  <ThemedText type="title" accessibilityRole="header">Your Library</ThemedText>
+                  {(!viewer || viewer.role === 'parent') && (
+                    <ThemedText type="tagline">Stories from loved ones</ThemedText>
+                  )}
+                </View>
+                <GardenArtwork variant="sprig" style={styles.headerSprig} />
+              </View>
+            ) : null}
             <PreviewAccountAccess />
             {authLoadError ? (
-              <View style={styles.emptyState}>
-                <ThemedText>We couldn’t load your account.</ThemedText>
+              <NoticeBanner tone="error">
+                <ThemedText style={styles.errorText}>We couldn’t load your account.</ThemedText>
                 <PlayerButton label="Try Again" testID="retry-account-access" onPress={() => { void refresh().catch(() => {}); }} />
-              </View>
+              </NoticeBanner>
             ) : loadError ? (
-              <View style={styles.list}>
-                <ThemedText>We couldn’t open Your Library.</ThemedText>
+              <NoticeBanner tone="error">
+                <ThemedText style={styles.errorText}>We couldn’t open Your Library.</ThemedText>
                 <PlayerButton label="Try Again" testID="retry-library" onPress={() => void retryLoad()} />
-              </View>
+              </NoticeBanner>
             ) : needsProfile ? (
               <ProfileSetupCard userId={session.identity.id} />
             ) : !viewer ? (
               status === 'loading' ? (
-                <ThemedText testID="library-auth-state">Checking your sign-in…</ThemedText>
+                <ThemedText testID="library-auth-state" themeColor="textSecondary">Checking your sign-in…</ThemedText>
               ) : provider === 'supabase' && status === 'signed-in' ? (
-                <View style={styles.emptyState}>
+                <BookplateCard framed style={styles.emptyState}>
                   <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
-                  <ThemedText type="subtitle" accessibilityRole="header">Your Library is ready for its first Bookshelf.</ThemedText>
-                  <ThemedText>Create a Bookshelf for your child and start gathering Stories.</ThemedText>
-                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" />
-                </View>
-              ) : (
-                <ThemedText testID="library-auth-state">Sign in to see Your Library.</ThemedText>
+                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
+                    Your Library is ready for its first Bookshelf.
+                  </ThemedText>
+                  <ThemedText themeColor="textSecondary" style={styles.centered}>
+                    Create a Bookshelf for your child and start gathering Stories.
+                  </ThemedText>
+                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
+                </BookplateCard>
+              ) : showWelcomeCover ? null : (
+                <ThemedText testID="library-auth-state" themeColor="textSecondary">Sign in to see Your Library.</ThemedText>
               )
             ) : !hydrated ? (
-              <ThemedText>Opening Your Library…</ThemedText>
+              <ThemedText themeColor="textSecondary">Opening Your Library…</ThemedText>
             ) : bookshelves.length === 0 ? (
               provider === 'supabase' ? (
-                <View style={styles.emptyState}>
+                <BookplateCard framed style={styles.emptyState}>
                   <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
-                  <ThemedText type="subtitle" accessibilityRole="header">Your Library is ready for its first Bookshelf.</ThemedText>
-                  <ThemedText>Create a Bookshelf for your child and start gathering Stories.</ThemedText>
-                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" />
-                </View>
+                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
+                    Your Library is ready for its first Bookshelf.
+                  </ThemedText>
+                  <ThemedText themeColor="textSecondary" style={styles.centered}>
+                    Create a Bookshelf for your child and start gathering Stories.
+                  </ThemedText>
+                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
+                </BookplateCard>
               ) : (
-                <View style={styles.emptyState}>
+                <BookplateCard framed style={styles.emptyState}>
                   <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
-                  <ThemedText>Your Bookshelves will appear here.</ThemedText>
-                </View>
+                  <ThemedText themeColor="textSecondary" style={styles.centered}>
+                    Your Bookshelves will appear here.
+                  </ThemedText>
+                </BookplateCard>
               )
             ) : viewer.role === 'reader' ? (
               <View style={styles.list} testID="reader-library-by-child">
@@ -165,10 +185,15 @@ export function LibraryScreen() {
                           <ThemedText type="subtitle" accessibilityRole="header" style={styles.childHeading}>
                             {storiesForChild(bookshelf.childName)}
                           </ThemedText>
+                          <View style={styles.chevronBox}>
+                            <GardenArtwork variant="icon-chevron" color={Palette.muted} />
+                          </View>
                         </Pressable>
                       </Link>
                       {stories.length === 0 ? (
-                        <ThemedText themeColor="textSecondary">No Stories yet for this child.</ThemedText>
+                        <BookplateCard tone="vellum" style={styles.emptySectionCard}>
+                          <ThemedText themeColor="textSecondary">No Stories yet for this child.</ThemedText>
+                        </BookplateCard>
                       ) : (
                         stories.map((story) => (
                           <StoryCard
@@ -184,48 +209,63 @@ export function LibraryScreen() {
                 })}
               </View>
             ) : (
-              <View style={styles.list}>
+              <View style={styles.shelfList}>
                 {bookshelves.map((bookshelf) => (
-                  <Link key={bookshelf.id} href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
-                    <Pressable
-                      accessibilityRole="link"
-                      accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${(bookshelf.viewerRole ?? viewer.role) === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
-                      style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
-                      <ThemedView type="backgroundElement" style={styles.card}>
-                        <View style={styles.cardHeading}>
-                          <ChildAvatar photoPath={bookshelf.childPhotoPath} avatarKey={bookshelf.childAvatarKey} fallbackLabel={bookshelf.childName ?? ''} />
-                          <View style={styles.cardText}>
-                            <ThemedText type="subtitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
-                            <ThemedText themeColor="textSecondary">
-                              {(bookshelf.viewerRole ?? viewer.role) === 'parent'
-                                ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
-                                : bookshelfCount(bookshelf.storyCount)}
-                            </ThemedText>
+                  <View key={bookshelf.id} style={styles.shelfUnit}>
+                    <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
+                      <Pressable
+                        accessibilityRole="link"
+                        accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${(bookshelf.viewerRole ?? viewer.role) === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
+                        style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
+                        <BookplateCard style={styles.shelfCard}>
+                          <View style={styles.cardHeading}>
+                            <ChildAvatar
+                              photoPath={bookshelf.childPhotoPath}
+                              avatarKey={bookshelf.childAvatarKey}
+                              fallbackLabel={bookshelf.childName ?? ''}
+                              size={52}
+                            />
+                            <View style={styles.cardText}>
+                              <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
+                              <ThemedText type="small" themeColor="textSecondary">
+                                {(bookshelf.viewerRole ?? viewer.role) === 'parent'
+                                  ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
+                                  : bookshelfCount(bookshelf.storyCount)}
+                              </ThemedText>
+                            </View>
+                            <View style={styles.chevronBox}>
+                              <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
+                            </View>
                           </View>
-                        </View>
-                      </ThemedView>
-                    </Pressable>
-                  </Link>
+                        </BookplateCard>
+                      </Pressable>
+                    </Link>
+                    <ShelfLedge style={styles.shelfLedge} />
+                  </View>
                 ))}
               </View>
             )}
             {viewer && bookshelves.length > 0 && (
-              <PlayerLinkButton
-                href="/record"
-                label="Record a Story"
-                testID="library-record-story"
-                variant="onMediaPrimary"
-              />
+              <View style={styles.primaryCtaWrap}>
+                <PlayerLinkButton
+                  href="/record"
+                  label="Record a Story"
+                  testID="library-record-story"
+                  variant="onMediaPrimary"
+                  pill
+                  fullWidth
+                />
+              </View>
             )}
             {viewer && (deletedLoading || !deletedLoaded || deletedStories.length > 0 || deletedError !== '') && (
-              <View style={styles.list}>
+              <View style={styles.deletedSection}>
                 <ThemedText type="subtitle" accessibilityRole="header">Recently Deleted</ThemedText>
                 {(deletedLoading || !deletedLoaded) && (
-                  <ThemedText testID="library-recently-deleted-loading">Loading…</ThemedText>
+                  <ThemedText testID="library-recently-deleted-loading" themeColor="textSecondary">Loading…</ThemedText>
                 )}
                 {deletedError ? (
-                  <View style={styles.deletedError}>
-                    <ThemedText>{deletedError}</ThemedText>
+                  <NoticeBanner tone="error">
+                    <ThemedText style={styles.errorText}>{deletedError}</ThemedText>
                     <PlayerButton
                       label="Try Again"
                       testID="library-recently-deleted-retry"
@@ -233,16 +273,16 @@ export function LibraryScreen() {
                       disabled={deletedLoading}
                       onPress={() => void refreshDeletedStories()}
                     />
-                  </View>
+                  </NoticeBanner>
                 ) : null}
                 {deletedStories.map((story) => {
                   const days = Math.max(1, Math.ceil((Date.parse(story.restoreUntil) - deletedNow) / 86400000));
                   const daysLabel = `${days} ${days === 1 ? 'day' : 'days'} left`;
                   return (
-                    <ThemedView key={story.id} type="backgroundElement" style={styles.deletedCard}>
+                    <BookplateCard key={story.id} tone="vellum" style={styles.deletedCard}>
                       <View style={styles.deletedCopy}>
-                        <ThemedText type="subtitle">{story.title}</ThemedText>
-                        <ThemedText themeColor="textSecondary">{daysLabel}</ThemedText>
+                        <ThemedText type="cardTitle">{story.title}</ThemedText>
+                        <ThemedText type="small" themeColor="textSecondary">{daysLabel}</ThemedText>
                       </View>
                       <PlayerButton
                         label={restoringId === story.id ? 'Restoring…' : 'Restore'}
@@ -251,7 +291,7 @@ export function LibraryScreen() {
                         disabled={!!restoringId || deletedLoading}
                         onPress={() => void restoreDeletedStory(story)}
                       />
-                    </ThemedView>
+                    </BookplateCard>
                   );
                 })}
               </View>
@@ -262,6 +302,7 @@ export function LibraryScreen() {
                 label="+ Add a Child"
                 testID="library-add-child"
                 variant="onMediaSecondary"
+                fullWidth
               />
             )}
           </View>
@@ -293,32 +334,67 @@ function readerCount(value = 0): string {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Palette.page },
+  screen: { flex: 1, backgroundColor: Palette.parchment },
+  screenTransparent: { flex: 1 },
   scroll: { flex: 1 },
-  scrollContent: { alignItems: 'center', paddingHorizontal: SpacingScale.gutter, paddingVertical: SpacingScale.xxl },
-  content: { width: '100%', maxWidth: 620, gap: SpacingScale.xl },
-  heading: { gap: SpacingScale.xs },
-  emptyState: { gap: SpacingScale.md },
-  emptyArtwork: { width: 164, height: 92, alignSelf: 'center' },
-  list: { gap: SpacingScale.md },
-  childSection: { gap: SpacingScale.md },
-  childHeadingTarget: { minHeight: SpacingScale.touchTarget, justifyContent: 'center' },
-  childHeading: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold, fontSize: 22, lineHeight: 28 },
-  deletedCard: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: SpacingScale.md, padding: SpacingScale.md, borderWidth: 1, borderColor: Palette.cardBorder, borderRadius: Radii.lg },
-  deletedCopy: { flex: 1, gap: SpacingScale.xs },
-  deletedError: { gap: SpacingScale.sm },
-  cardTarget: { minHeight: SpacingScale.touchTarget },
-  card: {
-    gap: SpacingScale.xs,
-    padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
-    ...Shadows.tab,
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    paddingHorizontal: SpacingScale.gutter,
+    paddingVertical: SpacingScale.xxl,
   },
-  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md },
-  cardText: { flex: 1, gap: SpacingScale.xs },
-  bookshelfName: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold, fontSize: 22, lineHeight: 28 },
-  pressed: { opacity: 0.72 },
+  content: { width: '100%', maxWidth: BookshelfMaxWidth, gap: SpacingScale.xl },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: SpacingScale.md,
+  },
+  heading: { flex: 1, gap: 2 },
+  headerSprig: { width: 86, height: 52 },
+  emptyState: { alignItems: 'center', padding: SpacingScale.xl, gap: SpacingScale.md },
+  emptyArtwork: { width: 176, height: 98 },
+  centered: { textAlign: 'center' },
+  list: { gap: SpacingScale.cardGap },
+  shelfList: { gap: SpacingScale.xl },
+  shelfUnit: { gap: 0 },
+  shelfCard: {
+    borderBottomLeftRadius: 12,
+    borderBottomRightRadius: 12,
+    paddingVertical: SpacingScale.lg,
+    paddingHorizontal: SpacingScale.lg,
+  },
+  shelfLedge: {
+    marginHorizontal: -4,
+    marginTop: -2,
+  },
+  childSection: { gap: SpacingScale.cardGap },
+  childHeadingTarget: {
+    minHeight: SpacingScale.touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: 1,
+    borderBottomColor: Palette.hairline,
+    paddingBottom: SpacingScale.xs,
+  },
+  childHeading: { color: Palette.leaf },
+  emptySectionCard: { padding: SpacingScale.md },
+  primaryCtaWrap: { paddingTop: SpacingScale.xs },
+  deletedSection: { gap: SpacingScale.md, paddingTop: SpacingScale.sm },
+  deletedCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: SpacingScale.md,
+    padding: SpacingScale.md + 2,
+  },
+  deletedCopy: { flex: 1, gap: 2 },
+  cardTarget: { minHeight: SpacingScale.touchTarget },
+  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md + 2 },
+  cardText: { flex: 1, gap: 2 },
+  bookshelfName: { color: Palette.leaf, fontSize: 22, lineHeight: 28 },
+  chevronBox: { width: 18, height: 18 },
+  errorText: { color: Palette.errorInk },
+  pressed: { transform: [{ translateY: 1 }], opacity: 0.94 },
 });

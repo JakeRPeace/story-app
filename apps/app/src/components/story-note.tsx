@@ -1,27 +1,43 @@
 import { StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import type { StorySummary } from '@/data/story-repository';
 
-/** Family content stays with its Story; nothing is rendered when the note is absent. */
+/** Handwritten bookmark-slip presentation for a Reader's Story note; hidden when absent. */
 export function StoryNote({ story }: { story: Pick<StorySummary, 'note' | 'readerName'> }) {
   if (!story.note) return null;
   return (
     <View style={styles.card} testID="story-note">
-      <ThemedText type="smallBold" accessibilityRole="header">{`A note from ${story.readerName}`}</ThemedText>
-      <ThemedText>{story.note}</ThemedText>
+      <ThemedText type="smallBold" accessibilityRole="header" style={styles.heading}>
+        {`A note from ${story.readerName}`}
+      </ThemedText>
+      <ThemedText style={styles.body}>{story.note}</ThemedText>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Palette.card,
+    backgroundColor: Palette.vellum,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    padding: SpacingScale.md,
-    gap: SpacingScale.sm,
+    borderColor: Palette.bevelEdge,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Palette.chestnut,
+    borderRadius: Radii.lg,
+    paddingVertical: SpacingScale.md,
+    paddingHorizontal: SpacingScale.lg,
+    gap: SpacingScale.xs,
+    ...Shadows?.card,
+  },
+  heading: {
+    color: Palette.chestnut,
+    fontFamily: FontFamily.bodySemiBold,
+  },
+  body: {
+    color: Palette.ink,
+    fontFamily: FontFamily.bodyItalic,
+    fontSize: 15,
+    lineHeight: 23,
   },
 });
