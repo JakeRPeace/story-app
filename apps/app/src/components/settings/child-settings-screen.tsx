@@ -18,6 +18,7 @@ import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, useAppStories } from '@/data';
+import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import { clearChildPhoto, uploadChildPhoto } from '@/data/child-photo-storage';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
@@ -33,11 +34,12 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
   const insets = useSafeAreaInsets();
   const { session, provider } = useAuth();
   const { repository, hydrated, retryLoad } = useAppStories();
-  const viewer = useMemo(() => resolveStoryViewer(session), [session]);
+  const viewer = useMemo(() => resolveStoryViewer(session, bookshelfId), [session, bookshelfId]);
   const shelf = viewer ? repository.getBookshelf(bookshelfId, viewer) : undefined;
   const hosted = provider === 'supabase';
   const readersEnabled = isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
-  const canEdit = hosted && viewer?.role === 'parent' && !!shelf && (!shelf.ownerId || shelf.ownerId === viewer.id);
+  const canManageShelf = resolveBookshelfCapabilities(shelf, viewer).canManage;
+  const canEdit = hosted && canManageShelf;
   const [name, setName] = useState(shelf?.childName ?? '');
   const [avatarKey, setAvatarKey] = useState<FamilyAvatarKey | undefined>(shelf?.childAvatarKey);
   const [photoPath, setPhotoPath] = useState(shelf?.childPhotoPath);
@@ -219,12 +221,12 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
           ]}>
           <View style={styles.content}>
             {!hydrated ? <ThemedText themeColor="textSecondary">Opening this child…</ThemedText> : null}
-            {hydrated && (!shelf || viewer?.role !== 'parent') ? (
+            {hydrated && (!shelf || !canManageShelf) ? (
               <BookplateCard tone="vellum">
                 <ThemedText>Only the Parent for this child can open these settings.</ThemedText>
               </BookplateCard>
             ) : null}
-            {shelf && viewer?.role === 'parent' ? (
+            {shelf && canManageShelf ? (
               <>
                 <View style={styles.heading}>
                   <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={shelf.childName ?? ''} size={88} />

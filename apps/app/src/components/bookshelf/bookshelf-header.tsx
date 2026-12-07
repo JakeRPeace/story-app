@@ -37,19 +37,17 @@ export function BookshelfHeader({
           {onOpenSettings ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Parent settings"
+              accessibilityLabel={childName ? `Settings for ${childName}` : 'Bookshelf settings'}
               testID="bookshelf-settings"
               onPress={onOpenSettings}
               onPressIn={settingsSpring.onPressIn}
               onPressOut={settingsSpring.onPressOut}
-              style={styles.settingsTarget}>
-              {({ pressed }) => (
-                <MotionView style={[styles.settingsButton, pressed && styles.settingsPressed, settingsSpring.animatedStyle]}>
-                  <View style={styles.settingsIcon}>
-                    <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
-                  </View>
-                </MotionView>
-              )}
+              style={({ pressed }) => [styles.settingsTarget, pressed && styles.settingsPressed]}>
+              <MotionView style={[styles.settingsButton, settingsSpring.animatedStyle]}>
+                <View style={styles.settingsIcon}>
+                  <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
+                </View>
+              </MotionView>
             </Pressable>
           ) : null}
         </View>

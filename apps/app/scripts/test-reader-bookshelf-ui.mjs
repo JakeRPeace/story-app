@@ -64,15 +64,42 @@ assert.ok(
   'Reader cards keep the date',
 );
 
+const { resolveBookshelfCapabilities } = loadTsModule('@/data/bookshelf-capabilities');
+assert.deepEqual(
+  resolveBookshelfCapabilities({ viewerRole: 'parent', ownerId: 'parent-1' }, { id: 'parent-1', role: 'parent' }),
+  { canManage: true, canManageReaders: true, canViewAllStories: true, canRecordStory: true },
+  'owning Parent gets full Bookshelf management and recording capabilities',
+);
+assert.deepEqual(
+  resolveBookshelfCapabilities({ viewerRole: 'reader', ownerId: 'parent-1' }, { id: 'reader-1', role: 'parent' }),
+  { canManage: false, canManageReaders: false, canViewAllStories: false, canRecordStory: true },
+  'mixed account on an invited Bookshelf gets contributor capabilities only',
+);
+assert.deepEqual(
+  resolveBookshelfCapabilities({ viewerRole: 'parent', ownerId: 'parent-1', recordable: false }, { id: 'other-parent', role: 'parent' }),
+  { canManage: false, canManageReaders: false, canViewAllStories: true, canRecordStory: false },
+  'non-owning Parent cannot manage or record',
+);
+assert.deepEqual(
+  resolveBookshelfCapabilities(undefined, null),
+  { canManage: false, canManageReaders: false, canViewAllStories: false, canRecordStory: false },
+  'signed-out viewer has no capabilities',
+);
+
 const librarySource = await readFile(new URL('../src/components/bookshelf/library-screen.tsx', import.meta.url), 'utf8');
-assert.match(librarySource, /reader-library-by-child/);
-assert.match(librarySource, /storiesForChild/);
-assert.match(librarySource, /showReaderAttribution=\{false\}/);
-assert.match(librarySource, /viewer\.role === 'reader'/);
+assert.match(librarySource, /resolveBookshelfCapabilities/);
+assert.match(librarySource, /library-bookshelves/);
+assert.match(librarySource, /library-owned-bookshelves/);
+assert.match(librarySource, /library-invited-bookshelves/);
+assert.match(librarySource, /library-account-button/);
+assert.doesNotMatch(librarySource, /viewer\.role === 'reader'/);
 
 const bookshelfSource = await readFile(new URL('../src/components/bookshelf/bookshelf-screen.tsx', import.meta.url), 'utf8');
-assert.match(bookshelfSource, /storiesForChild\(bookshelf\.childName\)/);
-assert.match(bookshelfSource, /showReaderAttribution=\{viewer\.role === 'parent'\}/);
+assert.match(bookshelfSource, /resolveBookshelfCapabilities/);
+assert.match(bookshelfSource, /showReaderAttribution=\{capabilities\.canViewAllStories\}/);
+assert.match(bookshelfSource, /Your Stories for \$\{bookshelf\.childName\}/);
+assert.match(bookshelfSource, /label="Record a Story"/);
+assert.doesNotMatch(bookshelfSource, /viewer\.role === 'reader'/);
 assert.doesNotMatch(bookshelfSource, />\s*Your Stories\s*</);
 
 console.log('Reader bookshelf UI tests passed.');

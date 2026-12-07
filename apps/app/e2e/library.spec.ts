@@ -102,9 +102,8 @@ test('LIB-09: Parent and Reader see their Bookshelf-specific Story actions', { t
   ];
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByRole('link', { name: '+ Add a Story' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Record a Story' })).toBeVisible();
   mock.stories = [];
-  mock.stories = mock.stories.map((story) => ({ ...story, created_by: 'bbbbbbbb-0000-4000-8000-000000000002' }));
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
   await expect(page.getByRole('button', { name: 'Record a Story' })).toBeVisible();
@@ -117,9 +116,9 @@ test('LIB-10: Reader sees only Stories they created', { tag: ['@LIB-10'] }, asyn
   ];
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByRole('heading', { name: 'Stories for Test Child A', exact: true })).toBeVisible();
-  await expect(page.getByText('Your Stories')).toHaveCount(0);
-  await expect(page.getByText('Stories from loved ones', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
+  await expect(page.getByText('Your Stories for Test Child A', { exact: true })).toBeVisible();
+  await expect(page.getByText('Stories from loved ones', { exact: true }).filter({ visible: true })).toHaveCount(0);
   await expect(page.getByText('Reader Synthetic Story', { exact: true })).toBeVisible();
   await expect(page.getByText('Parent Synthetic Story', { exact: true })).toHaveCount(0);
   await expect(page.getByText(/Read by /i)).toHaveCount(0);
@@ -131,22 +130,21 @@ test('LIB-10a: Reader Library groups Stories by child without Read by', { tag: [
   ];
   await loginAs('reader');
   await gotoApp('/');
-  await expect(page.getByTestId('reader-library-by-child')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Stories for Test Child A', exact: true })).toBeVisible();
-  await expect(page.getByText('Stories from loved ones', { exact: true })).toHaveCount(0);
-  await expect(page.getByText('Reader Library Synthetic Story', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('library-bookshelves')).toBeVisible();
+  await expect(page.getByTestId('library-account-button')).toBeVisible();
+  await expect(page.getByRole('link', { name: apos("Test Child A's Bookshelf, 1 Story by you", { exact: true }) })).toBeVisible();
   await expect(page.getByText(/Read by /i)).toHaveCount(0);
   await expect(page.getByTestId('library-record-story')).toBeVisible();
+  await expect(page.getByTestId('library-add-child')).toBeVisible();
 });
 
 test('LIB-10a (local): demo Reader Library keeps a heading per child', { tag: ['@LIB-10a', '@layout'] }, async ({ page, gotoApp }) => {
   await gotoApp('/', 'local');
   await page.getByTestId('dev-login-reader').click();
-  await expect(page.getByTestId('reader-library-by-child')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Stories for Bitsy', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Stories for Sample Child B', exact: true })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Stories for Wren', exact: true })).toBeVisible();
-  await expect(page.getByText('Stories from loved ones', { exact: true })).toHaveCount(0);
+  await expect(page.getByTestId('library-bookshelves')).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(apos("Bitsy's Bookshelf")) })).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(apos("Sample Child B's Bookshelf")) })).toBeVisible();
+  await expect(page.getByRole('link', { name: new RegExp(apos("Wren's Bookshelf")) })).toBeVisible();
   await expect(page.getByText(/Read by /i)).toHaveCount(0);
   await expect(page.getByTestId('library-record-story')).toBeVisible();
 });
@@ -168,7 +166,7 @@ test('LIB-11: Parent empty Bookshelf shows first-Story and invite actions', { ta
   await gotoApp(`/bookshelf/${SHELF_ID}`);
   await expect(page.getByText(apos("Test Child A's Bookshelf is waiting for its first Story. ❤️", { exact: true }))).toBeVisible();
   await expect(page.getByText('Start with a Story of your own, or invite someone special to read to Test Child A.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Add Your First Story' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Record a Story' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Invite Someone to Read to Test Child A' })).toBeVisible();
 });
 
@@ -176,7 +174,7 @@ test('LIB-12: Reader empty Bookshelf offers its own Story action', { tag: ['@LIB
   mock.stories = [];
   await loginAs('reader');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
-  await expect(page.getByText('A Story from you would make this Bookshelf even more special. ❤️')).toBeVisible();
+  await expect(page.getByText(apos("A Story from you would make Test Child A's Bookshelf even more special. ❤️"))).toBeVisible();
   await expect(page.getByRole('button', { name: 'Record a Story' }).first()).toBeVisible();
 });
 

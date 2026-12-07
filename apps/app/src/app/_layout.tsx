@@ -149,12 +149,20 @@ export default function RootLayout() {
           }}>
           <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false }} />
           <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
-          <Stack.Screen name="child/new" options={{ title: 'Add a Child', headerBackTitle: 'Your Library' }} />
+          <Stack.Screen
+            name="child/new"
+            options={{
+              title: 'Add a Child',
+              headerBackTitle: 'Your Library',
+              ...(Platform.OS !== 'web' ? { presentation: 'formSheet' as const, sheetGrabberVisible: true } : null),
+            }}
+          />
           <Stack.Screen
             name="settings/index"
             options={{
-              title: 'Parent Settings',
+              title: 'Account & Settings',
               headerBackTitle: 'Your Library',
+              ...(Platform.OS !== 'web' ? { presentation: 'formSheet' as const, sheetGrabberVisible: true } : null),
               headerLeft: ({ canGoBack }) => canGoBack
                 ? <HeaderBackButton label="Your Library" onPress={() => router.back()} />
                 : null,
@@ -164,9 +172,9 @@ export default function RootLayout() {
             name="settings/child/[id]"
             options={{
               title: 'Child Settings',
-              headerBackTitle: 'Parent Settings',
+              headerBackTitle: 'Back',
               headerLeft: ({ canGoBack }) => canGoBack
-                ? <HeaderBackButton label="Parent Settings" onPress={() => router.back()} />
+                ? <HeaderBackButton label="Back" onPress={() => router.back()} />
                 : null,
             }}
           />

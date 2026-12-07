@@ -27,9 +27,9 @@ import {
   PENDING_TAKE_CHECK_MESSAGE,
   PENDING_TAKE_UNSAVED_MESSAGE,
   PROTECTION_CHECK_MESSAGE,
-  storiesForChild,
   useAppStories,
 } from '@/data';
+import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import {
   dismissDraftReminder,
   DRAFT_EXPIRY_COPY,
@@ -59,8 +59,9 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
   const viewer = resolveStoryViewer(session, bookshelfId);
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
+  const capabilities = resolveBookshelfCapabilities(bookshelf, viewer);
   const allStories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
-  const stories = readerId && viewer?.role === 'parent' ? allStories.filter((story) => story.readerId === readerId) : allStories;
+  const stories = readerId && capabilities.canViewAllStories ? allStories.filter((story) => story.readerId === readerId) : allStories;
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn’t bring back your older Stories yet. They’re still saved ${savedLocation}.`;
 
@@ -99,10 +100,10 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
     ? draftNotice(draft, noticeNow, {
       dismissedReminderIds: reminderDismissed ? [draft.id] : [],
       viewerIsOwner: !!reader && draft.readerId === reader.id,
-      isParent: viewer?.role === 'parent',
+      isParent: capabilities.canManage,
     })
     : null;
-  const expiryDays = draft && reader && draft.readerId === reader.id && viewer?.role !== 'parent'
+  const expiryDays = draft && reader && draft.readerId === reader.id && !capabilities.canManage
     ? draftExpiryDays(draft, noticeNow)
     : undefined;
 
@@ -315,27 +316,37 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
             ) : bookshelf && viewer ? (
               <>
                 <BookshelfHeader
-                  name={viewer.role === 'reader' ? storiesForChild(bookshelf.childName) : bookshelf.name}
-                  tagline={viewer.role === 'reader' ? null : undefined}
+                  name={bookshelf.name}
+                  tagline={
+                    capabilities.canViewAllStories
+                      ? 'Stories from loved ones'
+                      : bookshelf.childName
+                        ? `Your Stories for ${bookshelf.childName}`
+                        : 'Your Stories on this Bookshelf'
+                  }
                   childName={bookshelf.childName}
                   avatarKey={bookshelf.childAvatarKey}
                   photoPath={bookshelf.childPhotoPath}
-                  onOpenSettings={viewer.role === 'parent' ? () => router.push('/settings') : undefined}
+                  onOpenSettings={
+                    capabilities.canManage
+                      ? () => router.push({ pathname: '/settings/child/[id]', params: { id: bookshelf.id } })
+                      : undefined
+                  }
                 />
-                {readerId && viewer.role === 'parent' && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
-                {viewer.role === 'parent' && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) && (
+                {readerId && capabilities.canViewAllStories && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
+                {capabilities.canManageReaders && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) && (
                   <PlayerLinkButton
                     href={{ pathname: '/bookshelf/[id]/readers', params: { id: bookshelf.id } }}
                     label="Readers"
-                    accessibilityHint="View and preview Reader invitation states for this Bookshelf"
+                    accessibilityHint="View and manage Readers for this Bookshelf"
                     testID="bookshelf-readers"
                     variant="onMediaSecondary"
                   />
                 )}
-                {reader && stories.length > 0 && (
+                {reader && capabilities.canRecordStory && stories.length > 0 && (
                   <PlayerLinkButton
                     href={{ pathname: '/record', params: { bookshelfId: bookshelf.id } }}
-                    label={viewer.role === 'parent' ? '+ Add a Story' : 'Record a Story'}
+                    label="Record a Story"
                     testID="record-story"
                     variant="onMediaPrimary"
                     pill
@@ -445,15 +456,12 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                   <EmptyBookshelf
                     bookshelfName={bookshelf.name}
                     childName={bookshelf.childName}
-                    isReader={viewer.role === 'reader'}
-                    onAddStory={reader && !pendingTake && !pendingTakeWriteFailed
-                      ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })
-                      : undefined}
-                    onInvite={viewer.role === 'parent' && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS)
+                    canInvite={capabilities.canManageReaders}
+                    onInvite={capabilities.canManageReaders && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS)
                       ? () => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelf.id } })
                       : undefined}
                     onRecordStory={
-                      reader && !pendingTake && !pendingTakeWriteFailed
+                      reader && capabilities.canRecordStory && !pendingTake && !pendingTakeWriteFailed
                         ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })
                         : undefined
                     }
@@ -465,7 +473,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                         <StoryCard
                           story={story}
                           bookshelfId={bookshelf.id}
-                          showReaderAttribution={viewer.role === 'parent'}
+                          showReaderAttribution={capabilities.canViewAllStories}
                         />
                       </StoryReveal>
                     ))}

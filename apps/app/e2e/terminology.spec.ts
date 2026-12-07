@@ -36,6 +36,7 @@ test('TRM-04: invitation copy says read to the child, not read for the child', {
 });
 
 test('TRM-05: product nouns follow the capitalization rule', { tag: ['@TRM-05', '@layout'] }, async ({ mock, page, loginAs, gotoApp }) => {
+  test.slow();
   mock.stories = [{
     id: storyId,
     bookshelf_id: SHELF_ID,

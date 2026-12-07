@@ -178,12 +178,12 @@ export default function StoryPlayerScreen() {
             {removedStory ? (
               <View style={styles.meta}>
                 <ThemedText type="subtitle" accessibilityRole="header">
-                  {viewer?.role === 'parent'
+                  {!(viewer && canDeleteStory(removedStory, viewer))
                     ? 'Removed from this Bookshelf'
                     : hostedDeletion ? 'Story scheduled for deletion' : 'Story deleted from this device'}
                 </ThemedText>
                 <ThemedText>
-                  {viewer?.role === 'parent'
+                  {!(viewer && canDeleteStory(removedStory, viewer))
                     ? hostedDeletion
                       ? 'Only you, the Parent, can restore this Story to this Bookshelf within 30 days.'
                       : 'This Story was removed from this Bookshelf.'

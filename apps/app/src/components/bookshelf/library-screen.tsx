@@ -1,4 +1,4 @@
-import { Link, useFocusEffect } from 'expo-router';
+import { Link, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -7,9 +7,9 @@ import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { PreviewAccountAccess } from '@/components/auth/preview-account-access';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
-import { StoryCard } from '@/components/bookshelf/story-card';
 import { DevLoginPanel } from '@/components/dev/optional-dev-login';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
+import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
@@ -18,18 +18,24 @@ import { BookplateCard, ShelfLedge } from '@/components/ui/bookplate-card';
 import { GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
-import { storiesForChild, useAppStories } from '@/data';
+import { BookshelfMaxWidth, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { useAppStories } from '@/data';
+import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import type { BookshelfSummary, DeletedStorySummary } from '@/data/story-repository';
+import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
-/** Your Library is the signed-in person's role-scoped Bookshelf collection. */
+/** Your Library is the unified home for every Bookshelf the signed-in person owns or reads to. */
 export function LibraryScreen() {
   const insets = useSafeAreaInsets();
   const { repository, loadError, retryLoad, hydrated } = useAppStories();
   const { session, provider, status, authLoadError, refresh } = useAuth();
   const viewer = useMemo(() => resolveStoryViewer(session), [session]);
   const bookshelves = viewer ? repository.listBookshelves(viewer) : [];
+  const ownedBookshelves = bookshelves.filter((shelf) => resolveBookshelfCapabilities(shelf, viewer).canManage);
+  const invitedBookshelves = bookshelves.filter((shelf) => !resolveBookshelfCapabilities(shelf, viewer).canManage);
+  const hasBothGroups = ownedBookshelves.length > 0 && invitedBookshelves.length > 0;
+  const canRecordAny = bookshelves.some((shelf) => resolveBookshelfCapabilities(shelf, viewer).canRecordStory);
   const needsProfile = provider === 'supabase' && !!session && session.identity.profileComplete === false;
   const showWelcomeCover = provider === 'supabase' && !viewer && status !== 'loading' && status !== 'signed-in' && !authLoadError && !loadError;
   const [deletedStoriesState, setDeletedStoriesState] = useState<{ viewerId: string; rows: DeletedStorySummary[] }>({ viewerId: '', rows: [] });
@@ -114,11 +120,18 @@ export function LibraryScreen() {
               <View style={styles.headerRow}>
                 <View style={styles.heading}>
                   <ThemedText type="title" accessibilityRole="header">Your Library</ThemedText>
-                  {(!viewer || viewer.role === 'parent') && (
-                    <ThemedText type="tagline">Stories from loved ones</ThemedText>
-                  )}
+                  <ThemedText type="tagline">Stories from loved ones</ThemedText>
                 </View>
-                <GardenArtwork variant="sprig" style={styles.headerSprig} />
+                <View style={styles.headerActions}>
+                  <GardenArtwork variant="sprig" style={styles.headerSprig} />
+                  {session ? (
+                    <LibraryAccountButton
+                      displayName={session.identity.displayName}
+                      avatarKey={session.identity.avatarKey}
+                      onPress={() => router.push('/settings')}
+                    />
+                  ) : null}
+                </View>
               </View>
             ) : null}
             <PreviewAccountAccess />
@@ -147,7 +160,7 @@ export function LibraryScreen() {
                       Your Library is ready for its first Bookshelf.
                     </ThemedText>
                     <ThemedText themeColor="textSecondary" style={styles.centered}>
-                      Create a Bookshelf for your child and start gathering Stories.
+                      Create a Bookshelf for your child, or open an invitation link from family to start reading.
                     </ThemedText>
                     <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
                   </BookplateCard>
@@ -168,7 +181,7 @@ export function LibraryScreen() {
                       Your Library is ready for its first Bookshelf.
                     </ThemedText>
                     <ThemedText themeColor="textSecondary" style={styles.centered}>
-                      Create a Bookshelf for your child and start gathering Stories.
+                      Create a Bookshelf for your child, or open an invitation link from family to start reading.
                     </ThemedText>
                     <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
                   </BookplateCard>
@@ -185,57 +198,46 @@ export function LibraryScreen() {
                   </BookplateCard>
                 </StoryReveal>
               )
-            ) : viewer.role === 'reader' ? (
-              <View style={styles.list} testID="reader-library-by-child">
-                {bookshelves.map((bookshelf, sectionIndex) => {
-                  const stories = repository.listStories(bookshelf.id, viewer);
+            ) : hasBothGroups ? (
+              <View style={styles.groupedSections} testID="library-bookshelves">
+                <View style={styles.sectionBlock} testID="library-owned-bookshelves">
+                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.sectionHeading}>
+                    Your Children
+                  </ThemedText>
+                  <View style={styles.shelfList}>
+                    {ownedBookshelves.map((bookshelf, index) => (
+                      <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
+                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage />
+                      </StoryReveal>
+                    ))}
+                  </View>
+                </View>
+                <View style={styles.sectionBlock} testID="library-invited-bookshelves">
+                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.sectionHeading}>
+                    Reading For
+                  </ThemedText>
+                  <View style={styles.shelfList}>
+                    {invitedBookshelves.map((bookshelf, index) => (
+                      <StoryReveal key={bookshelf.id} delay={Math.min((ownedBookshelves.length + index) * 55, 275)} distance={10} duration={320}>
+                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage={false} />
+                      </StoryReveal>
+                    ))}
+                  </View>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.shelfList} testID="library-bookshelves">
+                {bookshelves.map((bookshelf, index) => {
+                  const canManage = resolveBookshelfCapabilities(bookshelf, viewer).canManage;
                   return (
-                    <StoryReveal
-                      key={bookshelf.id}
-                      delay={Math.min(sectionIndex * 60, 240)}
-                      distance={8}
-                      duration={300}
-                      style={styles.childSection}>
-                      <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
-                        <Pressable
-                          accessibilityLabel={storiesForChild(bookshelf.childName)}
-                          style={({ pressed }) => [styles.childHeadingTarget, pressed && styles.pressed]}>
-                          <ThemedText type="subtitle" accessibilityRole="header" style={styles.childHeading}>
-                            {storiesForChild(bookshelf.childName)}
-                          </ThemedText>
-                          <View style={styles.chevronBox}>
-                            <GardenArtwork variant="icon-chevron" color={Palette.muted} />
-                          </View>
-                        </Pressable>
-                      </Link>
-                      {stories.length === 0 ? (
-                        <BookplateCard tone="vellum" style={styles.emptySectionCard}>
-                          <ThemedText themeColor="textSecondary">No Stories yet for this child.</ThemedText>
-                        </BookplateCard>
-                      ) : (
-                        stories.map((story) => (
-                          <StoryCard
-                            key={`${bookshelf.id}:${story.id}`}
-                            story={story}
-                            bookshelfId={bookshelf.id}
-                            showReaderAttribution={false}
-                          />
-                        ))
-                      )}
+                    <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
+                      <LibraryBookshelfUnit bookshelf={bookshelf} canManage={canManage} />
                     </StoryReveal>
                   );
                 })}
               </View>
-            ) : (
-              <View style={styles.shelfList}>
-                {bookshelves.map((bookshelf, index) => (
-                  <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
-                    <LibraryBookshelfUnit bookshelf={bookshelf} fallbackRole={viewer.role} />
-                  </StoryReveal>
-                ))}
-              </View>
             )}
-            {viewer && bookshelves.length > 0 && (
+            {viewer && canRecordAny && (
               <View style={styles.primaryCtaWrap}>
                 <PlayerLinkButton
                   href="/record"
@@ -302,50 +304,80 @@ export function LibraryScreen() {
   );
 }
 
+function LibraryAccountButton({
+  displayName,
+  avatarKey,
+  onPress,
+}: {
+  displayName: string;
+  avatarKey?: FamilyAvatarKey;
+  onPress: () => void;
+}) {
+  const spring = usePressSpring({ scaleTo: 0.94, translateY: 1 });
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Account and settings"
+      testID="library-account-button"
+      onPress={onPress}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}
+      style={({ pressed }) => [styles.accountTarget, pressed && styles.pressed]}>
+      <MotionView style={[styles.accountButton, spring.animatedStyle]}>
+        <FamilyAvatarMark avatarKey={avatarKey} fallbackLabel={displayName} size={40} />
+      </MotionView>
+    </Pressable>
+  );
+}
+
 function LibraryBookshelfUnit({
   bookshelf,
-  fallbackRole,
+  canManage,
 }: {
   bookshelf: BookshelfSummary;
-  fallbackRole: 'parent' | 'reader';
+  canManage: boolean;
 }) {
   const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
-  const effectiveRole = bookshelf.viewerRole ?? fallbackRole;
+  const count = bookshelf.storyCount ?? 0;
+  const metaText = canManage
+    ? `${bookshelfCount(count)} · ${readerCount(bookshelf.readerCount)}`
+    : count > 0
+      ? `${bookshelfCount(count)} by you`
+      : 'Ready for your first Story';
+  const a11ySummary = canManage
+    ? `${bookshelf.name}, ${bookshelfCount(count)}, ${readerCount(bookshelf.readerCount)}`
+    : `${bookshelf.name}, ${metaText}`;
 
   return (
     <View style={styles.shelfUnit}>
       <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
         <Pressable
           accessibilityRole="link"
-          accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${effectiveRole === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
+          accessibilityLabel={a11ySummary}
           onPressIn={spring.onPressIn}
           onPressOut={spring.onPressOut}
-          style={styles.cardTarget}>
-          {({ pressed }) => (
-            <MotionView style={[pressed && styles.pressed, spring.animatedStyle]}>
-              <BookplateCard style={styles.shelfCard}>
-                <View style={styles.cardHeading}>
-                  <ChildAvatar
-                    photoPath={bookshelf.childPhotoPath}
-                    avatarKey={bookshelf.childAvatarKey}
-                    fallbackLabel={bookshelf.childName ?? ''}
-                    size={52}
-                  />
-                  <View style={styles.cardText}>
-                    <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">
-                      {effectiveRole === 'parent'
-                        ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
-                        : bookshelfCount(bookshelf.storyCount)}
-                    </ThemedText>
-                  </View>
-                  <View style={styles.chevronBox}>
-                    <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
-                  </View>
+          style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
+          <MotionView style={spring.animatedStyle}>
+            <BookplateCard style={styles.shelfCard}>
+              <View style={styles.cardHeading}>
+                <ChildAvatar
+                  photoPath={bookshelf.childPhotoPath}
+                  avatarKey={bookshelf.childAvatarKey}
+                  fallbackLabel={bookshelf.childName ?? ''}
+                  size={52}
+                />
+                <View style={styles.cardText}>
+                  <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
+                  <ThemedText type="small" themeColor="textSecondary">
+                    {metaText}
+                  </ThemedText>
                 </View>
-              </BookplateCard>
-            </MotionView>
-          )}
+                <View style={styles.chevronBox}>
+                  <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
+                </View>
+              </View>
+            </BookplateCard>
+          </MotionView>
         </Pressable>
       </Link>
       <ShelfLedge style={styles.shelfLedge} />
@@ -392,11 +424,35 @@ const styles = StyleSheet.create({
     gap: SpacingScale.md,
   },
   heading: { flex: 1, gap: 2 },
-  headerSprig: { width: 86, height: 52 },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
+  },
+  headerSprig: { width: 72, height: 44 },
+  accountTarget: {
+    width: SpacingScale.touchTarget,
+    height: SpacingScale.touchTarget,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accountButton: {
+    width: SpacingScale.touchTarget,
+    height: SpacingScale.touchTarget,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.vellum,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    ...Shadows?.vellumButton,
+  },
   emptyState: { alignItems: 'center', padding: SpacingScale.xl, gap: SpacingScale.md },
   emptyArtwork: { width: 176, height: 98 },
   centered: { textAlign: 'center' },
-  list: { gap: SpacingScale.cardGap },
+  groupedSections: { gap: SpacingScale.xl + 4 },
+  sectionBlock: { gap: SpacingScale.md },
+  sectionHeading: { color: Palette.leaf },
   shelfList: { gap: SpacingScale.xl },
   shelfUnit: { gap: 0 },
   shelfCard: {
@@ -409,18 +465,6 @@ const styles = StyleSheet.create({
     marginHorizontal: -4,
     marginTop: -2,
   },
-  childSection: { gap: SpacingScale.cardGap },
-  childHeadingTarget: {
-    minHeight: SpacingScale.touchTarget,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderBottomWidth: 1,
-    borderBottomColor: Palette.hairline,
-    paddingBottom: SpacingScale.xs,
-  },
-  childHeading: { color: Palette.leaf },
-  emptySectionCard: { padding: SpacingScale.md },
   primaryCtaWrap: { paddingTop: SpacingScale.xs },
   deletedSection: { gap: SpacingScale.md, paddingTop: SpacingScale.sm },
   deletedCard: {

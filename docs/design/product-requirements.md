@@ -111,32 +111,25 @@ Avoid calling Stories “videos,” “files,” “uploads,” or “content”
 
 ## 7. Information Architecture
 
-### Parent experience
+**Unified capability-driven experience (decided by Jake, 2026-12-07):** There is no separate "Parent mode" or "Reader mode." Every signed-in person uses the same Bookshelf-first layout, and per-Bookshelf management controls (`Readers`, child settings, inviting) appear only on Bookshelves that person owns.
 
 ```text
 Your Library
-  ├─ Bitsy's Bookshelf
-  │   ├─ Stories (default)
-  │   │   └─ Story Player
-  │   ├─ Readers
-  │   │   ├─ Stories from this Reader (the Bookshelf, filtered)
-  │   │   └─ Invite a Reader
-  │   └─ Add a Story
-  ├─ Add a Child
-  └─ Account/Profile
-```
-
-### Reader experience
-
-```text
-Your Library
-  ├─ Stories for Bitsy (that child's Stories, newest first)
-  ├─ Stories for [each other child the Reader can record for]
+  ├─ Account & Settings (top-right profile medallion — Profile, Your Children, + Add a Child, Sign out)
+  ├─ Bookshelves (grouped under "Your Children" and "Reading For" when a person has both)
+  │   └─ Bitsy's Bookshelf
+  │       ├─ Stories (all Stories on shelves you own; your own Stories on shelves you were invited to)
+  │       │   └─ Story Player
+  │       ├─ Readers (owner only)
+  │       │   ├─ Stories from this Reader (filtered)
+  │       │   └─ Invite a Reader
+  │       ├─ Child Settings gear (owner only)
+  │       └─ Record a Story
   ├─ Record a Story
-  └─ Account/Profile
+  └─ + Add a Child (available to every signed-in account)
 ```
 
-Your Library is the cross-child starting point. For a Reader, it groups that Reader's own Stories by child under a **Stories for [child]** heading per child (even when only one child is available). A Bookshelf remains a child-specific destination when opened directly. When navigating within a Bookshelf, “Next Story” means the next Story available in that same Bookshelf—not the next Story in the entire Library.
+Your Library is the cross-child starting point. Every Bookshelf renders as the same Bookshelf card on a shelf ledge. When navigating within a Bookshelf, “Next Story” means the next Story available in that same Bookshelf—not the next Story in the entire Library.
 
 ## 8. Core User Journeys
 
@@ -146,7 +139,7 @@ Your Library is the cross-child starting point. For a Reader, it groups that Rea
 2. Parent is asked: **Who is this Bookshelf for?**
 3. Parent enters **Bitsy** and may add a photo/avatar.
 4. Parent creates **Bitsy's Bookshelf**.
-5. The Parent lands on the empty Bookshelf and can add their own first Story or invite a Reader.
+5. The Parent lands on the empty Bookshelf and can record their own first Story or invite a Reader.
 
 ### 8.2 Parent invites a loved one
 
@@ -155,7 +148,7 @@ Your Library is the cross-child starting point. For a Reader, it groups that Rea
 3. Parent selects Bitsy's Bookshelf and may select additional existing Bookshelves.
 4. Parent sends the invitation.
 5. The invitee opens the invitation, signs in or creates an account, and accepts.
-6. The accepted Bookshelf or Bookshelves appear in the Reader's Your Library.
+6. The accepted Bookshelf or Bookshelves appear in Your Library.
 
 ### 8.3 Reader records a Story
 
@@ -213,43 +206,27 @@ Primary action: **Create Bookshelf**.
 
 ### 9.3 Your Library
 
-**Purpose:** Show all Bookshelves the current person can access.
+**Purpose:** Show all Bookshelves the current person owns or can read to, in one unified Bookshelf-first layout (decided by Jake, 2026-12-07).
 
-Parent example:
-
-> **Your Library**  
-> **Bitsy's Bookshelf**  
-> 12 Stories · 5 Readers  
-> **Jack's Bookshelf**  
-> 6 Stories · 3 Readers  
-> **+ Add a Child**
-
-Reader example:
-
-> **Your Library**  
-> **Stories for Bitsy**  
-> [that Reader’s Stories for Bitsy, newest first]  
-> **Stories for Jack**  
-> [that Reader’s Stories for Jack, newest first]
-
-A Reader’s Library lists only their own Stories, grouped by child with a **Stories for [child]** heading for every child they can record for (including a single child). Reader Story cards omit “Read by …” attribution. A Parent sees Bookshelf rows with the Bookshelf’s full collection and Reader count, and keeps “Read by …” on Story cards.
+- Top-right **Account & Settings** profile medallion gives every signed-in person access to profile editing, sign out, and any children they manage.
+- Every Bookshelf renders as a Bookshelf card showing the child's medallion and name:
+  - Shelves you own show full Story and Reader counts (e.g., `12 Stories · 5 Readers`).
+  - Shelves you were invited to read to show your own Story count (e.g., `3 Stories by you` or `Ready for your first Story`).
+- When a person has both owned and invited Bookshelves, they group under **Your Children** and **Reading For**. When only one group exists, Bookshelves appear directly without extra section headers.
+- Primary action: **Record a Story**. Every signed-in person can also tap **+ Add a Child** to create a Bookshelf of their own.
 
 ### 9.4 Bookshelf — Stories
 
-**Purpose:** Be the central, personal home for one child's Stories.
+**Purpose:** Be the central, personal home for one child's Stories (unified layout, decided by Jake, 2026-12-07).
 
-Header (Parent):
+Header:
 
 > **Bitsy's Bookshelf**  
-> *Stories from loved ones*
+> *Stories from loved ones* (when you own this Bookshelf) or *Your Stories for Bitsy* (when you are an invited Reader)
 
-Header (Reader):
+There are no tabs: the Bookshelf screen shows its Stories. Management controls appear contextually only when you own the Bookshelf: a **Readers** link button (when the Readers feature flag is on; LIB-07) and a child-settings gear icon.
 
-> **Stories for Bitsy**
-
-There are no tabs: the Bookshelf screen shows its Stories. For a Parent, a **Readers** link button opens the Readers screen; it appears only when the Readers feature flag is on (LIB-07) (Cid, 2026-11-01; merged in #79).
-
-Book Reading Story cards must use the book cover as the main visual when available, not a video thumbnail. Personal Story cards use a warm fallback visual treatment with a story-type badge. Parent Story cards show:
+Book Reading Story cards must use the book cover as the main visual when available, not a video thumbnail. Personal Story cards use a warm fallback visual treatment with a story-type badge. Owned Bookshelf Story cards show:
 
 - Book cover from the book source, when available
 - Book title or Personal Story title
@@ -257,21 +234,27 @@ Book Reading Story cards must use the book cover as the main visual when availab
 - Reader name, e.g., **Read by Grandma**
 - Date as secondary information
 
-Reader Story cards show title, date, and story-type badge only — no “Read by …” line or Reader avatar, because the signed-in Reader is the Recorder.
+On a Bookshelf you were invited to read to, Story cards show only your own Stories (title, date, and story-type badge — no “Read by …” line, because you are the Recorder). Invited Readers must not browse Stories made by other Readers.
 
 Stories display newest first. No sorting or filtering is required for MVP.
 
-Parent primary action: **+ Add a Story**. It opens the same recording flow available to Readers.
-
-Reader view: show that Reader’s Stories for the child under **Stories for [child]** plus **Record a Story** (with existing child/Bookshelf selection when recording). Readers must not browse Stories made by other Readers.
+Primary action (unified for everyone): **Record a Story**. It opens the recording flow with this Bookshelf preselected.
 
 #### Empty Bookshelf — approved copy
+
+Owner view:
 
 > **Bitsy's Bookshelf is waiting for its first Story. ❤️**  
 > Start with a Story of your own, or invite someone special to read to Bitsy.
 
-Primary: **Add Your First Story**  
+Primary: **Record a Story**  
 Secondary: **Invite Someone to Read to Bitsy**
+
+Invited Reader view:
+
+> **A Story from you would make Bitsy's Bookshelf even more special. ❤️**
+
+Primary: **Record a Story**
 
 ### 9.5 Bookshelf — Readers
 

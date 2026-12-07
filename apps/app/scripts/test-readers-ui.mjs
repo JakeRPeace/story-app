@@ -223,21 +223,50 @@ const {
     }
   }
 
-  // Exercise the rendered account control after a rejected sign-out.
+  // Signed-in PreviewAccountAccess stays hidden; Account & Settings owns sign-out and shows errors cleanly.
   {
     slots = []; cursor = 0;
-    let attempts = 0;
     const { PreviewAccountAccess } = loadTsModule('@/components/auth/preview-account-access', {
       stubs: {
         react: reactStub,
-        '@/auth/auth-provider': { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: { identity: {} }, signOut: async () => { attempts++; throw new Error(); } }) },
+        '@/auth/auth-provider': { useAuth: () => ({ provider: 'supabase', status: 'signed-in', session: { identity: {} }, requestMagicLink: async () => {} }) },
         '@/components/player/player-buttons': { PlayerButton: 'Button' },
-        '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'Avatar' },
+      },
+    });
+    assert.equal(PreviewAccountAccess(), null, 'signed-in users manage sign-out from Account & Settings');
+
+    slots = []; cursor = 0;
+    let attempts = 0;
+    const { ParentSettingsScreen } = loadTsModule('@/components/settings/parent-settings-screen', {
+      stubs: {
+        react: reactStub,
+        'expo-router': { router: { push() {}, replace() {} } },
+        'react-native-safe-area-context': { SafeAreaView: 'SafeAreaView', useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
+        '@/auth/auth-provider': {
+          useAuth: () => ({
+            provider: 'supabase',
+            status: 'signed-in',
+            session: { identity: { id: 'reader-1', displayName: 'Grandma', role: 'reader' } },
+            refresh: async () => {},
+            signOut: async () => { attempts++; throw new Error(); },
+          }),
+        },
+        '@/data': {
+          familyRepository: { saveProfile: async () => {} },
+          resolveBookshelfCapabilities: () => ({ canManage: false, canManageReaders: false, canViewAllStories: false, canRecordStory: true }),
+          useAppStories: () => ({ repository: { listBookshelves: () => [] }, hydrated: true }),
+        },
+        '@/components/player/player-buttons': { PlayerButton: 'Button', PlayerLinkButton: 'LinkButton' },
+        '@/components/parent-setup/family-avatar-choice': { FamilyAvatarChoice: 'Choice', FamilyAvatarMark: 'Avatar' },
+        '@/components/avatar/child-avatar': { ChildAvatar: 'ChildAvatar' },
+        '@/components/garden/garden-artwork': { GardenArtwork: 'Art' },
+        '@/components/readers/readers-screen': { readerRowTestIdPart: (id) => id },
+        '@/components/ui/paper-wash': { PaperWash: 'PaperWash' },
       },
     });
     const walkAccount = (node, nodes = []) => { if (Array.isArray(node)) node.forEach((n) => walkAccount(n, nodes)); else if (node && typeof node === 'object') { nodes.push(node); walkAccount(node.props?.children, nodes); } return nodes; };
-    const renderAccount = () => { cursor = 0; return walkAccount(PreviewAccountAccess()); };
-    renderAccount().find((node) => node.props?.label === 'Sign out').props.onPress();
+    const renderAccount = () => { cursor = 0; return walkAccount(ParentSettingsScreen()); };
+    renderAccount().find((node) => node.props?.testID === 'account-sign-out').props.onPress();
     await new Promise((resolve) => setImmediate(resolve));
     assert.equal(attempts, 1);
     assert.ok(renderAccount().some((node) => node.props?.children === 'We couldn’t sign you out. Try again.'));

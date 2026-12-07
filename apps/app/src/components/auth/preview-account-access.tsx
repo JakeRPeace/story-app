@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
-import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
@@ -26,26 +25,17 @@ function authErrorMessage(kind: AuthFeedback): string {
 
 /**
  * Pastoral Welcome book-cover & magic-link sign-in flow (docs/design/design-blueprint.md §6.1).
+ * Once signed in, account management & sign-out live in the universal Account & Settings sheet.
  */
 export function PreviewAccountAccess() {
-  const { provider, status, session, requestMagicLink, signOut } = useAuth();
+  const { provider, status, requestMagicLink } = useAuth();
   const [mode, setMode] = useState<'welcome' | 'create' | 'login'>('welcome');
   const [email, setEmail] = useState('');
   const [sentEmail, setSentEmail] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const [signOutError, setSignOutError] = useState(false);
   const [authError, setAuthError] = useState<AuthFeedback | null>(null);
-  if (provider !== 'supabase' || status === 'loading') return null;
-
-  async function handleSignOut() {
-    if (busy) return;
-    setBusy(true);
-    setSignOutError(false);
-    try { await signOut(); }
-    catch { setSignOutError(true); }
-    finally { setBusy(false); }
-  }
+  if (provider !== 'supabase' || status === 'loading' || status === 'signed-in') return null;
 
   async function handleSendLink() {
     if (busy) return;
@@ -79,39 +69,6 @@ export function PreviewAccountAccess() {
     } finally {
       setBusy(false);
     }
-  }
-
-  if (status === 'signed-in') {
-    return (
-      <BookplateCard tone="vellum" style={styles.signedInCard}>
-        <View style={styles.signedInRow}>
-          <FamilyAvatarMark
-            avatarKey={session?.identity.avatarKey}
-            fallbackLabel={session?.identity.displayName ?? ''}
-            size={36}
-          />
-          <View style={styles.signedInCopy}>
-            <ThemedText type="small" themeColor="textSecondary">Signed in</ThemedText>
-            <ThemedText type="bodyMedium" numberOfLines={1}>
-              {session?.identity.displayName ?? 'your account'}
-            </ThemedText>
-          </View>
-          <PlayerButton
-            label="Sign out"
-            variant="onMediaSecondary"
-            disabled={busy}
-            onPress={() => void handleSignOut()}
-          />
-        </View>
-        {signOutError ? (
-          <NoticeBanner tone="error">
-            <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
-              We couldn’t sign you out. Try again.
-            </ThemedText>
-          </NoticeBanner>
-        ) : null}
-      </BookplateCard>
-    );
   }
 
   if (mode === 'welcome') {
@@ -267,20 +224,6 @@ const styles = StyleSheet.create({
   },
   centered: {
     textAlign: 'center',
-  },
-  signedInCard: {
-    paddingVertical: SpacingScale.md,
-    paddingHorizontal: SpacingScale.lg,
-    gap: SpacingScale.sm,
-  },
-  signedInRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SpacingScale.md,
-  },
-  signedInCopy: {
-    flex: 1,
-    gap: 1,
   },
   infoText: {
     color: Palette.meadowInk,

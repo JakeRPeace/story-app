@@ -17,6 +17,12 @@ import { type StoryDetailsTarget, type StoryTitleTarget } from './story-title-pe
 
 export { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf } from './story-title-permissions';
 export type { StoryDetailsTarget, StoryTitleTarget } from './story-title-permissions';
+export {
+  resolveBookshelfCapabilities,
+  type BookshelfCapabilities,
+  type BookshelfCapabilityTarget,
+  type BookshelfCapabilityViewer,
+} from './bookshelf-capabilities';
 
 export { bookshelfName, displayStoryTitle, PERSONAL_STORY_FALLBACK_TITLE, READER_FALLBACK_NAME, storiesForChild } from './story-summary';
 

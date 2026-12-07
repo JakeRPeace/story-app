@@ -12,48 +12,23 @@ type EmptyBookshelfProps = {
   bookshelfName: string;
   /** Undefined when the child's name is missing; copy then says "your child". */
   childName?: string;
-  isReader?: boolean;
+  /** True when the current viewer owns this Bookshelf and can invite Readers. */
+  canInvite?: boolean;
   onRecordStory?: () => void;
-  onAddStory?: () => void;
   onInvite?: () => void;
 };
 
 /**
- * Empty Bookshelf state with the approved copy from PRD §9.4 on a framed letterpress bookplate.
+ * Unified Empty Bookshelf state on a framed letterpress bookplate.
+ * Uses the same Record a Story primary action for everyone and shows Invite when permitted.
  */
 export function EmptyBookshelf({
   bookshelfName,
   childName,
-  isReader = false,
+  canInvite = false,
   onRecordStory,
-  onAddStory,
   onInvite,
 }: EmptyBookshelfProps) {
-  if (isReader) {
-    return (
-      <StoryReveal distance={10} duration={340}>
-        <BookplateCard framed style={styles.container}>
-          <GentleFloat amplitude={3}>
-            <GardenArtwork variant="storybook" style={styles.artwork} />
-          </GentleFloat>
-          <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>
-            A Story from you would make this Bookshelf even more special. ❤️
-          </ThemedText>
-          <View style={styles.actions}>
-            <LinenButton
-              label="Record a Story"
-              variant="primary"
-              pill
-              fullWidth
-              disabled={!onRecordStory}
-              onPress={onRecordStory}
-            />
-          </View>
-        </BookplateCard>
-      </StoryReveal>
-    );
-  }
-
   const name = childName?.trim() || undefined;
   const readTo = name ?? 'your child';
   const inviteLabel = name
@@ -67,26 +42,33 @@ export function EmptyBookshelf({
           <GardenArtwork variant="storybook" style={styles.artwork} />
         </GentleFloat>
         <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>
-          {`${bookshelfName} is waiting for its first Story. ❤️`}
+          {canInvite
+            ? `${bookshelfName} is waiting for its first Story. ❤️`
+            : `A Story from you would make ${bookshelfName} even more special. ❤️`}
         </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered} maxFontSizeMultiplier={1.5}>
-          {`Start with a Story of your own, or invite someone special to read to ${readTo}.`}
-        </ThemedText>
+        {canInvite ? (
+          <ThemedText themeColor="textSecondary" style={styles.centered} maxFontSizeMultiplier={1.5}>
+            {`Start with a Story of your own, or invite someone special to read to ${readTo}.`}
+          </ThemedText>
+        ) : null}
         <View style={styles.actions}>
           <LinenButton
-            label="Add Your First Story"
+            label="Record a Story"
             variant="primary"
+            pill
             fullWidth
-            disabled={!onAddStory}
-            onPress={onAddStory}
+            disabled={!onRecordStory}
+            onPress={onRecordStory}
           />
-          <LinenButton
-            label={inviteLabel}
-            variant="secondary"
-            fullWidth
-            disabled={!onInvite}
-            onPress={onInvite}
-          />
+          {canInvite ? (
+            <LinenButton
+              label={inviteLabel}
+              variant="secondary"
+              fullWidth
+              disabled={!onInvite}
+              onPress={onInvite}
+            />
+          ) : null}
         </View>
       </BookplateCard>
     </StoryReveal>

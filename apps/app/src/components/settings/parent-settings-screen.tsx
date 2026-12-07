@@ -17,18 +17,21 @@ import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, useAppStories } from '@/data';
+import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import type { BookshelfSummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName, type FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
-/** Parent overview of the children whose Bookshelves they own, plus profile editing. */
+/** Universal Account & Settings screen: profile editing, sign out, and any children you manage. */
 export function ParentSettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { session, provider, refresh } = useAuth();
+  const { session, provider, status, refresh, signOut } = useAuth();
   const { repository, hydrated } = useAppStories();
   const viewer = useMemo(() => resolveStoryViewer(session), [session]);
-  const children = viewer?.role === 'parent'
-    ? repository.listBookshelves(viewer).filter((shelf) => !shelf.ownerId || shelf.ownerId === viewer.id)
+  const children = viewer
+    ? repository
+        .listBookshelves(viewer)
+        .filter((shelf) => resolveBookshelfCapabilities(shelf, viewer).canManage)
     : [];
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileName, setProfileName] = useState(session?.identity.displayName ?? '');
@@ -36,6 +39,8 @@ export function ParentSettingsScreen() {
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMessage, setProfileMessage] = useState('');
   const [profileError, setProfileError] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
 
   const cleanProfileName = normalizeFamilyName(profileName);
 
@@ -67,6 +72,20 @@ export function ParentSettingsScreen() {
     }
   }
 
+  async function handleSignOut() {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutError(false);
+    try {
+      await signOut();
+      router.dismissTo('/');
+    } catch {
+      setSignOutError(true);
+    } finally {
+      setSigningOut(false);
+    }
+  }
+
   return (
     <View style={styles.screen}>
       <PaperWash />
@@ -79,8 +98,8 @@ export function ParentSettingsScreen() {
           <View style={styles.content}>
             <View style={styles.headerRow}>
               <View style={styles.heading}>
-                <ThemedText type="title" accessibilityRole="header">Parent Settings</ThemedText>
-                <ThemedText type="tagline">The children in Your Library.</ThemedText>
+                <ThemedText type="title" accessibilityRole="header">Account & Settings</ThemedText>
+                <ThemedText type="tagline">Your profile and Your Library.</ThemedText>
               </View>
               <GardenArtwork variant="sprig" style={styles.sprig} />
             </View>
@@ -91,116 +110,140 @@ export function ParentSettingsScreen() {
                 </ThemedText>
               </NoticeBanner>
             )}
-            {!hydrated ? <ThemedText themeColor="textSecondary">Opening your children…</ThemedText> : null}
-            {hydrated && viewer?.role !== 'parent' ? (
-              <BookplateCard tone="vellum">
-                <ThemedText>Only a Parent can open these settings.</ThemedText>
+            {status === 'loading' ? (
+              <ThemedText themeColor="textSecondary">Opening your account…</ThemedText>
+            ) : !session ? (
+              <BookplateCard tone="vellum" style={styles.emptyCard}>
+                <ThemedText style={styles.centered}>Sign in to manage your profile and Bookshelves.</ThemedText>
+                <PlayerLinkButton href="/" label="Back to Your Library" variant="onMediaPrimary" fullWidth />
               </BookplateCard>
-            ) : null}
-            {hydrated && viewer?.role === 'parent' && children.length === 0 ? (
-              <BookplateCard framed style={styles.emptyCard}>
-                <GardenArtwork variant="storybook" style={styles.emptyArt} />
-                <ThemedText themeColor="textSecondary" style={styles.centered}>
-                  Add a child to start a Bookshelf.
-                </ThemedText>
-              </BookplateCard>
-            ) : null}
-            <View style={styles.list}>
-              {children.map((child, index) => (
-                <StoryReveal key={child.id} delay={Math.min(index * 50, 200)} distance={8} duration={280}>
-                  <ChildSettingsRow child={child} />
-                </StoryReveal>
-              ))}
-            </View>
-            {provider === 'supabase' && viewer?.role === 'parent' ? (
-              <PlayerLinkButton
-                href="/child/new"
-                label="+ Add a Child"
-                testID="settings-add-child"
-                variant="onMediaPrimary"
-                fullWidth
-              />
-            ) : null}
-            {provider === 'supabase' && viewer?.role === 'parent' && session ? (
-              <BookplateCard tone="vellum" style={styles.profileCard}>
-                <View style={styles.profileHeader}>
-                  <FamilyAvatarMark
-                    avatarKey={session.identity.avatarKey}
-                    fallbackLabel={session.identity.displayName}
-                    size={44}
-                  />
-                  <View style={styles.rowCopy}>
-                    <ThemedText type="cardTitle">Your profile</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
-                      {session.identity.displayName}
-                    </ThemedText>
+            ) : (
+              <>
+                <BookplateCard tone="vellum" style={styles.profileCard}>
+                  <View style={styles.profileHeader}>
+                    <FamilyAvatarMark
+                      avatarKey={session.identity.avatarKey}
+                      fallbackLabel={session.identity.displayName}
+                      size={44}
+                    />
+                    <View style={styles.rowCopy}>
+                      <ThemedText type="cardTitle">Your profile</ThemedText>
+                      <ThemedText type="small" themeColor="textSecondary" numberOfLines={1}>
+                        {session.identity.displayName}
+                      </ThemedText>
+                    </View>
+                    {provider === 'supabase' && !editingProfile ? (
+                      <PlayerButton
+                        label="Edit"
+                        testID="settings-edit-profile"
+                        variant="onMediaSecondary"
+                        onPress={openProfileEditor}
+                      />
+                    ) : null}
                   </View>
-                  {!editingProfile ? (
-                    <PlayerButton
-                      label="Edit"
-                      testID="settings-edit-profile"
-                      variant="onMediaSecondary"
-                      onPress={openProfileEditor}
+                  {profileMessage ? (
+                    <NoticeBanner tone="info" testID="settings-profile-message">
+                      <ThemedText type="small">{profileMessage}</ThemedText>
+                    </NoticeBanner>
+                  ) : null}
+                  {provider === 'supabase' && editingProfile ? (
+                    <StoryReveal distance={6} duration={240} style={styles.profileForm}>
+                      <View style={styles.fieldGroup}>
+                        <ThemedText type="smallBold" style={styles.fieldLabel}>Your name</ThemedText>
+                        <TextInput
+                          testID="settings-profile-name"
+                          accessibilityLabel="Your name"
+                          value={profileName}
+                          onChangeText={setProfileName}
+                          onSubmitEditing={() => void saveProfile()}
+                          autoCapitalize="words"
+                          autoCorrect={false}
+                          maxLength={80}
+                          editable={!savingProfile}
+                          placeholder="Your name"
+                          placeholderTextColor={Palette.muted}
+                          selectionColor={Palette.moss}
+                          returnKeyType="done"
+                          style={styles.input}
+                        />
+                      </View>
+                      <FamilyAvatarChoice
+                        value={profileAvatar}
+                        onChange={setProfileAvatar}
+                        label="Profile avatar"
+                      />
+                      {profileError ? (
+                        <NoticeBanner tone="error">
+                          <ThemedText type="small" style={styles.errorText}>
+                            We couldn’t save your profile. Try again.
+                          </ThemedText>
+                        </NoticeBanner>
+                      ) : null}
+                      <View style={styles.profileActions}>
+                        <PlayerButton
+                          label="Cancel"
+                          variant="tertiary"
+                          disabled={savingProfile}
+                          onPress={() => { setEditingProfile(false); setProfileError(false); }}
+                        />
+                        <PlayerButton
+                          label={savingProfile ? 'Saving…' : 'Save profile'}
+                          testID="settings-save-profile"
+                          variant="onMediaPrimary"
+                          disabled={savingProfile || !isValidFamilyName(cleanProfileName, 80)}
+                          onPress={() => void saveProfile()}
+                        />
+                      </View>
+                    </StoryReveal>
+                  ) : null}
+                  {signOutError ? (
+                    <NoticeBanner tone="error">
+                      <ThemedText accessibilityLiveRegion="polite" type="small" style={styles.errorText}>
+                        We couldn’t sign you out. Try again.
+                      </ThemedText>
+                    </NoticeBanner>
+                  ) : null}
+                  <PlayerButton
+                    label={signingOut ? 'Signing out…' : 'Sign out'}
+                    testID="account-sign-out"
+                    variant="onMediaSecondary"
+                    fullWidth
+                    disabled={signingOut || savingProfile}
+                    onPress={() => void handleSignOut()}
+                  />
+                </BookplateCard>
+
+                <View style={styles.childrenSection}>
+                  <ThemedText type="subtitle" accessibilityRole="header">Your Children</ThemedText>
+                  {!hydrated ? <ThemedText themeColor="textSecondary">Opening your children…</ThemedText> : null}
+                  {hydrated && children.length === 0 ? (
+                    <BookplateCard tone="vellum" style={styles.emptyCard}>
+                      <ThemedText themeColor="textSecondary" style={styles.centered}>
+                        Start a Bookshelf whenever you want to collect Stories for a child.
+                      </ThemedText>
+                    </BookplateCard>
+                  ) : null}
+                  {children.length > 0 ? (
+                    <View style={styles.list}>
+                      {children.map((child, index) => (
+                        <StoryReveal key={child.id} delay={Math.min(index * 50, 200)} distance={8} duration={280}>
+                          <ChildSettingsRow child={child} />
+                        </StoryReveal>
+                      ))}
+                    </View>
+                  ) : null}
+                  {provider === 'supabase' ? (
+                    <PlayerLinkButton
+                      href="/child/new"
+                      label="+ Add a Child"
+                      testID="settings-add-child"
+                      variant="onMediaPrimary"
+                      fullWidth
                     />
                   ) : null}
                 </View>
-                {profileMessage ? (
-                  <NoticeBanner tone="info" testID="settings-profile-message">
-                    <ThemedText type="small">{profileMessage}</ThemedText>
-                  </NoticeBanner>
-                ) : null}
-                {editingProfile ? (
-                  <StoryReveal distance={6} duration={240} style={styles.profileForm}>
-                    <View style={styles.fieldGroup}>
-                      <ThemedText type="smallBold" style={styles.fieldLabel}>Your name</ThemedText>
-                      <TextInput
-                        testID="settings-profile-name"
-                        accessibilityLabel="Your name"
-                        value={profileName}
-                        onChangeText={setProfileName}
-                        onSubmitEditing={() => void saveProfile()}
-                        autoCapitalize="words"
-                        autoCorrect={false}
-                        maxLength={80}
-                        editable={!savingProfile}
-                        placeholder="Your name"
-                        placeholderTextColor={Palette.muted}
-                        selectionColor={Palette.moss}
-                        returnKeyType="done"
-                        style={styles.input}
-                      />
-                    </View>
-                    <FamilyAvatarChoice
-                      value={profileAvatar}
-                      onChange={setProfileAvatar}
-                      label="Profile avatar"
-                    />
-                    {profileError ? (
-                      <NoticeBanner tone="error">
-                        <ThemedText type="small" style={styles.errorText}>
-                          We couldn’t save your profile. Try again.
-                        </ThemedText>
-                      </NoticeBanner>
-                    ) : null}
-                    <View style={styles.profileActions}>
-                      <PlayerButton
-                        label="Cancel"
-                        variant="tertiary"
-                        disabled={savingProfile}
-                        onPress={() => { setEditingProfile(false); setProfileError(false); }}
-                      />
-                      <PlayerButton
-                        label={savingProfile ? 'Saving…' : 'Save profile'}
-                        testID="settings-save-profile"
-                        variant="onMediaPrimary"
-                        disabled={savingProfile || !isValidFamilyName(cleanProfileName, 80)}
-                        onPress={() => void saveProfile()}
-                      />
-                    </View>
-                  </StoryReveal>
-                ) : null}
-              </BookplateCard>
-            ) : null}
+              </>
+            )}
           </View>
         </ScrollView>
       </SafeAreaView>
@@ -217,24 +260,23 @@ function ChildSettingsRow({ child }: { child: BookshelfSummary }) {
       testID={`settings-child-${readerRowTestIdPart(child.id)}`}
       onPress={() => router.push({ pathname: '/settings/child/[id]', params: { id: child.id } })}
       onPressIn={spring.onPressIn}
-      onPressOut={spring.onPressOut}>
-      {({ pressed }) => (
-        <MotionView style={[styles.row, pressed && styles.rowPressed, spring.animatedStyle]}>
-          <ChildAvatar
-            photoPath={child.childPhotoPath}
-            avatarKey={child.childAvatarKey}
-            fallbackLabel={child.childName ?? ''}
-            size={48}
-          />
-          <View style={styles.rowCopy}>
-            <ThemedText type="cardTitle">{child.childName ?? 'Your child'}</ThemedText>
-            <ThemedText type="small" themeColor="textSecondary">Photo, name, and invite link</ThemedText>
-          </View>
-          <View style={styles.chevron}>
-            <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
-          </View>
-        </MotionView>
-      )}
+      onPressOut={spring.onPressOut}
+      style={({ pressed }) => [pressed && styles.rowPressed]}>
+      <MotionView style={[styles.row, spring.animatedStyle]}>
+        <ChildAvatar
+          photoPath={child.childPhotoPath}
+          avatarKey={child.childAvatarKey}
+          fallbackLabel={child.childName ?? ''}
+          size={48}
+        />
+        <View style={styles.rowCopy}>
+          <ThemedText type="cardTitle">{child.childName ?? 'Your child'}</ThemedText>
+          <ThemedText type="small" themeColor="textSecondary">Photo, name, and invite link</ThemedText>
+        </View>
+        <View style={styles.chevron}>
+          <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
+        </View>
+      </MotionView>
     </Pressable>
   );
 }
@@ -251,9 +293,9 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: SpacingScale.md },
   heading: { flex: 1, gap: 2 },
   sprig: { width: 82, height: 48 },
-  emptyCard: { alignItems: 'center', padding: SpacingScale.xl },
-  emptyArt: { width: 156, height: 88 },
+  emptyCard: { alignItems: 'center', padding: SpacingScale.xl, gap: SpacingScale.md },
   centered: { textAlign: 'center' },
+  childrenSection: { gap: SpacingScale.md },
   list: { gap: SpacingScale.cardGap },
   row: {
     ...Tactile?.bookplateCard,

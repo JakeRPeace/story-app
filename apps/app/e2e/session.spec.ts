@@ -10,7 +10,7 @@ test('DB-11: Supabase SIGNED_OUT clears a pending invitation started elsewhere',
 
   const otherTab = await page.context().newPage();
   await otherTab.goto(`${hostedOnBaseURL}/`);
-  await expect(otherTab.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(otherTab.getByTestId('library-account-button')).toBeVisible();
   await otherTab.evaluate(() => {
     const authEvents = new BroadcastChannel('sb-127-auth-token');
     authEvents.postMessage({ event: 'SIGNED_OUT', session: null });
@@ -36,8 +36,8 @@ test('DB-12: sign-out keeps the remote Bookshelf view hidden on Back', { tag: ['
   await loginAs('parent');
   await gotoApp(`/bookshelf/${SHELF_ID}`);
   await expect(page.getByRole('heading', { name: apos("Test Child A's Bookshelf", { exact: true }) })).toBeVisible();
-  await gotoApp('/');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await gotoApp('/settings');
+  await page.getByTestId('account-sign-out').click();
   await expect(page.getByText('Stories from the people who love them.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Log In' })).toBeVisible();
 
@@ -52,7 +52,8 @@ test('INV-21: hosted sign-out clears the pending invitation and shows signed-out
   await loginAs('parent');
   await prepareInvitation(VALID_TOKEN);
   await gotoApp('/');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await page.getByTestId('library-account-button').click();
+  await page.getByTestId('account-sign-out').click();
 
   await expect(page.getByText('Stories from the people who love them.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Create an Account' })).toBeVisible();
@@ -65,8 +66,8 @@ test('INV-21 (spec flagged item F5#6): failed sign-out shows its own copy and cl
   mock.scenario = 'signOutFail';
   await loginAs('parent');
   await prepareInvitation(VALID_TOKEN);
-  await gotoApp('/');
-  await page.getByRole('button', { name: 'Sign out' }).click();
+  await gotoApp('/settings');
+  await page.getByTestId('account-sign-out').click();
   await expect(page.getByText(apos('We couldn’t sign you out. Try again.'))).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem('family-story.pending-invitation'))).toBeNull();
 });
