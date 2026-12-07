@@ -119,6 +119,7 @@ BEGIN
      OR has_table_privilege('anon', 'public.story_deletions', 'SELECT')
      OR has_table_privilege('anon', 'public.profiles', 'SELECT')
      OR has_table_privilege('anon', 'public.children', 'SELECT')
+     OR has_table_privilege('anon', 'public.mux_webhook_events', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitations', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitation_bookshelves', 'SELECT')
      OR has_table_privilege('anon', 'public.reader_invitation_send_events', 'SELECT')

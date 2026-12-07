@@ -65,6 +65,8 @@
     "check:dev-login": "bash scripts/check-dev-login-stripped.sh",
     "check:definer-privileges": "node ../../scripts/check-definer-privileges.mjs",
     "test:definer-privileges": "node ../../scripts/test-check-definer-privileges.mjs",
+    "check:rls-inventory": "node ../../scripts/check-rls-inventory.mjs",
+    "test:rls-inventory": "node ../../scripts/test-check-rls-inventory.mjs",
     "check:row-mapping": "node e2e/scripts/check-row-mapping.mjs",
     "check:agent-docs": "node ../../scripts/check-agent-docs.mjs",
     "check:test-harness": "node scripts/check-test-harness.mjs && node scripts/test-check-test-harness.mjs",

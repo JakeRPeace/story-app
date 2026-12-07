@@ -192,3 +192,9 @@ jobs:
 
       - name: SECURITY DEFINER privilege audit fixtures
         run: node scripts/test-check-definer-privileges.mjs
+
+      - name: RLS inventory check
+        run: node scripts/check-rls-inventory.mjs
+
+      - name: RLS inventory check fixtures
+        run: node scripts/test-check-rls-inventory.mjs
