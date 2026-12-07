@@ -17,6 +17,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { HeaderBackButton } from '@/components/navigation/header-back-button';
+import { primeReducedMotion } from '@/components/ui/motion';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
 import { releasePlayerBackPrevention } from '@/components/player/player-back-prevention';
 import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
@@ -31,6 +32,9 @@ import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from
 
 const FONT_LOAD_TIMEOUT_MS = 2500;
 
+// Start the Reduce Motion read while the native splash is up, so the first
+// StoryReveal paints at rest when motion is reduced.
+primeReducedMotion();
 void Promise.resolve(SplashScreen.preventAutoHideAsync()).catch(() => {});
 
 export const unstable_settings = {

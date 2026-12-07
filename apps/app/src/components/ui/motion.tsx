@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import * as ReactNative from 'react-native';
 import type { StyleProp, ViewStyle } from 'react-native';
 
@@ -19,26 +19,70 @@ const CAN_ANIMATE = Boolean(
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 export const MotionView = (CAN_ANIMATE ? AnimatedApi.View : View) as typeof ReactNative.Animated.View;
 
-function getInitialReducedMotion(): boolean {
+/** `null` until a native read lands. Web can answer synchronously. */
+let cachedReducedMotion: boolean | null = null;
+let primingReducedMotion = false;
+
+function readWebReducedMotion(): boolean | null {
   if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
-  return false;
+  return null;
+}
+
+function getInitialReducedMotion(): boolean | null {
+  const web = readWebReducedMotion();
+  if (web !== null) return web;
+  return cachedReducedMotion;
+}
+
+function rememberReducedMotion(enabled: boolean) {
+  cachedReducedMotion = enabled;
 }
 
 /**
+ * Reads Reduce Motion as early as possible (app startup, under the splash) so the
+ * first painted entrance can begin at its resting pose when the setting is on.
+ */
+export function primeReducedMotion(): void {
+  if (primingReducedMotion || cachedReducedMotion !== null) return;
+  if (!CAN_ANIMATE || Platform.OS === 'web' || typeof AccessibilityApi?.isReduceMotionEnabled !== 'function') return;
+  primingReducedMotion = true;
+  try {
+    void AccessibilityApi.isReduceMotionEnabled()
+      .then((enabled) => {
+        rememberReducedMotion(Boolean(enabled));
+      })
+      .catch(() => {
+        primingReducedMotion = false;
+      });
+  } catch {
+    primingReducedMotion = false;
+  }
+}
+
+primeReducedMotion();
+
+/**
  * Respects OS-level Reduce Motion on iOS, Android, and Web (`prefers-reduced-motion`).
+ * Until the preference is known, motion stays off so the first frame is the resting pose.
  * Safely defaults to static rendering under minimal Node test stubs.
  */
 export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState<boolean>(getInitialReducedMotion);
+  const [preference, setPreference] = useState<boolean | null>(getInitialReducedMotion);
 
   useEffect(() => {
     if (!CAN_ANIMATE) return;
 
+    const publish = (enabled: boolean) => {
+      rememberReducedMotion(enabled);
+      setPreference(enabled);
+    };
+
     if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
       const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-      const onChange = (event: MediaQueryListEvent) => setReduced(event.matches);
+      publish(media.matches);
+      const onChange = (event: MediaQueryListEvent) => publish(event.matches);
       media.addEventListener?.('change', onChange);
       return () => media.removeEventListener?.('change', onChange);
     }
@@ -47,11 +91,13 @@ export function useReducedMotion(): boolean {
     let mounted = true;
     void AccessibilityApi.isReduceMotionEnabled()
       .then((enabled) => {
-        if (mounted) setReduced(Boolean(enabled));
+        if (mounted) publish(Boolean(enabled));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (mounted) publish(false);
+      });
     const subscription = AccessibilityApi.addEventListener?.('reduceMotionChanged', (enabled) => {
-      if (mounted) setReduced(Boolean(enabled));
+      if (mounted) publish(Boolean(enabled));
     });
     return () => {
       mounted = false;
@@ -59,7 +105,8 @@ export function useReducedMotion(): boolean {
     };
   }, []);
 
-  return reduced;
+  // Unknown stays reduced so a from-frame (opacity 0 / offset) never flashes first.
+  return preference !== false;
 }
 
 /**
@@ -83,11 +130,16 @@ export function StoryReveal({
 }) {
   const reduced = useReducedMotion();
   const [settled, setSettled] = useState(false);
-  const active = CAN_ANIMATE && !reduced && !settled;
-  const [progress] = useState(() => (CAN_ANIMATE && !reduced ? new AnimatedApi.Value(0) : null));
+  // Resting value when motion is off so the first frame is fully visible, not opacity 0.
+  const [progress] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(reduced ? 1 : 0) : null));
+  const active = CAN_ANIMATE && !reduced && !settled && progress != null;
 
   useEffect(() => {
-    if (!active || !progress) return;
+    if (!progress) return;
+    if (!active) {
+      progress.setValue(1);
+      return;
+    }
     let done = false;
     const finish = () => {
       if (done) return;
@@ -112,39 +164,30 @@ export function StoryReveal({
     };
   }, [active, progress, delay, duration]);
 
-  if (!active || !progress) {
-    return <View style={style}>{children}</View>;
-  }
+  const motionStyle = active && progress
+    ? {
+        opacity: progress,
+        transform: [
+          {
+            translateY: progress.interpolate({
+              inputRange: [0, 1],
+              outputRange: [distance, 0],
+            }),
+          },
+          ...(scaleFrom === undefined
+            ? []
+            : [{
+                scale: progress.interpolate({
+                  inputRange: [0, 1],
+                  outputRange: [scaleFrom, 1],
+                }),
+              }]),
+        ],
+      }
+    : null;
 
-  const transforms: ({ translateY: ReactNative.Animated.AnimatedInterpolation<number> } | { scale: ReactNative.Animated.AnimatedInterpolation<number> })[] = [
-    {
-      translateY: progress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [distance, 0],
-      }),
-    },
-  ];
-  if (scaleFrom !== undefined) {
-    transforms.push({
-      scale: progress.interpolate({
-        inputRange: [0, 1],
-        outputRange: [scaleFrom, 1],
-      }),
-    });
-  }
-
-  return (
-    <MotionView
-      style={[
-        style,
-        {
-          opacity: progress,
-          transform: transforms,
-        },
-      ]}>
-      {children}
-    </MotionView>
-  );
+  // Always MotionView so settling does not remount focused inputs.
+  return <MotionView style={motionStyle ? [style, motionStyle] : style}>{children}</MotionView>;
 }
 
 /**
@@ -163,8 +206,8 @@ export function GentleFloat({
   style?: StyleProp<ViewStyle>;
 }) {
   const reduced = useReducedMotion();
-  const active = CAN_ANIMATE && !reduced;
-  const [drift] = useState(() => (active ? new AnimatedApi.Value(0) : null));
+  const [drift] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(0) : null));
+  const active = CAN_ANIMATE && !reduced && drift != null;
 
   useEffect(() => {
     if (!active || !drift || !AnimatedApi?.loop || !AnimatedApi?.sequence) return;
@@ -190,28 +233,20 @@ export function GentleFloat({
     return () => loop.stop();
   }, [active, drift, duration]);
 
-  if (!active || !drift) {
-    return <View style={style}>{children}</View>;
-  }
+  const floatStyle = active && drift
+    ? {
+        transform: [
+          {
+            translateY: drift.interpolate({
+              inputRange: [0, 1],
+              outputRange: [0, -amplitude],
+            }),
+          },
+        ],
+      }
+    : null;
 
-  return (
-    <MotionView
-      style={[
-        style,
-        {
-          transform: [
-            {
-              translateY: drift.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, -amplitude],
-              }),
-            },
-          ],
-        },
-      ]}>
-      {children}
-    </MotionView>
-  );
+  return <MotionView style={floatStyle ? [style, floatStyle] : style}>{children}</MotionView>;
 }
 
 /**
@@ -230,27 +265,39 @@ export function usePressSpring({
 } = {}) {
   const reduced = useReducedMotion();
   const active = CAN_ANIMATE && !reduced;
-  const [press] = useState(() => (active ? new AnimatedApi.Value(0) : null));
+  // 0 is already the resting pose (scale 1, no offset).
+  const [press] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(0) : null));
+  const running = useRef<{ stop: () => void } | null>(null);
+
+  useEffect(() => {
+    if (!active) running.current?.stop();
+    return () => {
+      running.current?.stop();
+      running.current = null;
+    };
+  }, [active]);
+
+  const play = useCallback((toValue: number, tension: number, friction: number) => {
+    if (!active || !press || typeof AnimatedApi?.spring !== 'function') return;
+    running.current?.stop();
+    const animation = AnimatedApi.spring(press, {
+      toValue,
+      tension,
+      friction,
+      useNativeDriver: USE_NATIVE_DRIVER,
+    });
+    running.current = animation;
+    animation.start();
+  }, [active, press]);
 
   const onPressIn = useCallback(() => {
-    if (!active || !press || disabled) return;
-    AnimatedApi.spring(press, {
-      toValue: 1,
-      tension: 340,
-      friction: 22,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  }, [active, press, disabled]);
+    if (disabled) return;
+    play(1, 340, 22);
+  }, [disabled, play]);
 
   const onPressOut = useCallback(() => {
-    if (!active || !press) return;
-    AnimatedApi.spring(press, {
-      toValue: 0,
-      tension: 260,
-      friction: 18,
-      useNativeDriver: USE_NATIVE_DRIVER,
-    }).start();
-  }, [active, press]);
+    play(0, 260, 18);
+  }, [play]);
 
   const animatedStyle = active && press
     ? {
@@ -290,11 +337,15 @@ export function CountdownPop({
   style?: StyleProp<ViewStyle>;
 }) {
   const reduced = useReducedMotion();
-  const active = CAN_ANIMATE && !reduced;
-  const [pop] = useState(() => (active ? new AnimatedApi.Value(0) : null));
+  const [pop] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(reduced ? 1 : 0) : null));
+  const active = CAN_ANIMATE && !reduced && pop != null;
 
   useEffect(() => {
-    if (!active || !pop) return;
+    if (!pop) return;
+    if (!active) {
+      pop.setValue(1);
+      return;
+    }
     const animation = AnimatedApi.spring(pop, {
       toValue: 1,
       tension: 210,
@@ -305,26 +356,18 @@ export function CountdownPop({
     return () => animation.stop();
   }, [active, pop]);
 
-  if (!active || !pop) {
-    return <View style={style}>{children}</View>;
-  }
+  const popStyle = active && pop
+    ? {
+        opacity: pop.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
+        transform: [
+          {
+            scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.68, 1] }),
+          },
+        ],
+      }
+    : null;
 
-  return (
-    <MotionView
-      style={[
-        style,
-        {
-          opacity: pop.interpolate({ inputRange: [0, 1], outputRange: [0.2, 1] }),
-          transform: [
-            {
-              scale: pop.interpolate({ inputRange: [0, 1], outputRange: [0.68, 1] }),
-            },
-          ],
-        },
-      ]}>
-      {children}
-    </MotionView>
-  );
+  return <MotionView style={popStyle ? [style, popStyle] : style}>{children}</MotionView>;
 }
 
 /**
