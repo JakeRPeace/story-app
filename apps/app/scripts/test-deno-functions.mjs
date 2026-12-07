@@ -28,6 +28,23 @@ if (!deno) {
 // Read access stays on the functions tree plus the shared sanitizer. The
 // reader-invitations index test scans handler.ts/index.ts so a setting without
 // env passthrough fails.
+const storyPromptsEntry = join(functionsDirectory, 'story-prompts/index.ts');
+const graph = spawnSync(deno, ['info', '--json', storyPromptsEntry], { encoding: 'utf8' });
+if (graph.error) {
+  console.error(`Could not inspect the story-prompts module graph: ${graph.error.message}`);
+  process.exit(1);
+}
+if (graph.status !== 0) {
+  console.error(graph.stderr || graph.stdout);
+  process.exit(graph.status ?? 1);
+}
+const sanitizerInGraph = graph.stdout.includes(`${join('apps', 'app', 'src', 'shared', 'story-prompt-sanitize.ts')}`)
+  || graph.stdout.includes('apps/app/src/shared/story-prompt-sanitize.ts');
+if (!sanitizerInGraph) {
+  console.error('story-prompts module graph is missing apps/app/src/shared/story-prompt-sanitize.ts');
+  process.exit(1);
+}
+
 const result = spawnSync(
   deno,
   ['test', `--allow-read=${functionsDirectory}`, `--allow-read=${sharedSanitizerDirectory}`, functionsDirectory],

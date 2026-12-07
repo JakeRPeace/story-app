@@ -2,6 +2,7 @@ import { supabaseStoriesSelected } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 import {
   containsDisallowedStoryPromptText,
+  foldStoryPromptCase,
   parseStoryPromptIdeas,
   sanitizeStoryPromptLine,
   storyPromptTopicIssue,
@@ -12,12 +13,23 @@ import {
 
 export {
   containsDisallowedStoryPromptText,
+  foldStoryPromptCase,
   parseStoryPromptIdeas,
   sanitizeStoryPromptLine,
   storyPromptTopicIssue,
   STORY_PROMPT_LINE_MAX_LENGTH,
   STORY_PROMPT_TOPIC_MAX_LENGTH,
 };
+
+export const STORY_PROMPT_GEMINI_DISCLOSURE =
+  'Your topic is sent to Google Gemini to suggest ideas. Google may keep it briefly for safety checks. Don’t include names.';
+export const STORY_PROMPT_LOCAL_DISCLOSURE =
+  'Showing local preview ideas on this device. Nothing from this preview is sent to Google.';
+
+/** Disclosure for the path the next request will use, before that request is sent. */
+export function storyPromptDisclosure(hosted: boolean = supabaseStoriesSelected): string {
+  return hosted ? STORY_PROMPT_GEMINI_DISCLOSURE : STORY_PROMPT_LOCAL_DISCLOSURE;
+}
 
 export const STORY_PROMPT_THEMES = [
   { value: 'memories', label: 'Childhood memories' },

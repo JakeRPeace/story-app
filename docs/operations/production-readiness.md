@@ -34,7 +34,7 @@ exception (Jake, 2026-12-06) because paid Gemini terms allow transient storage
 in any country, which conflicts with the US-only default; (4) schedule
 `purge_closed_reader_invitations`; and (5) counsel sign-off.
 Personal Story Prompt Spark stays off until `GEMINI_PAID_TIER` is exactly
-`true`, migration `0024_story_prompt_quota.sql` is applied, and the Gemini key
+`true`, migrations `0024_story_prompt_quota.sql` and `0025_story_prompt_quota_inactive.sql` are applied, and the Gemini key
 remains server-side.
 
 ## Synthetic hosted verification sequence
@@ -48,7 +48,7 @@ remains server-side.
    removal, 0011 Parent recording, 0012 Parent setup, 0013 Mux finalization,
    0014–0015 Reader invitations/limits, 0016–0017 creator delete/restore, and
    0018–0020 selection metadata and multi-segment Mux Stories, and
-   `0024_story_prompt_quota.sql` for the Gemini prompt limit. Review
+   `0024_story_prompt_quota.sql` and `0025_story_prompt_quota_inactive.sql` for the Gemini prompt limit. Review
    `db push --dry-run`; apply only the reviewed missing migrations. Never reset
    a hosted database.
 3. Run the local SQL suites, then the explicit-project hosted helper. Confirm

@@ -7,6 +7,9 @@ import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import {
   fetchStoryPromptIdeas,
   normalizeStoryPromptTopicInput,
+  storyPromptDisclosure,
+  STORY_PROMPT_GEMINI_DISCLOSURE,
+  STORY_PROMPT_LOCAL_DISCLOSURE,
   STORY_PROMPT_THEMES,
   STORY_PROMPT_TOPIC_MAX_LENGTH,
   StoryPromptsUnavailableError,
@@ -84,6 +87,13 @@ export function StoryPromptSpark({
 
       {expanded && (
         <View style={styles.body}>
+          <ThemedText type="small" themeColor="textSecondary" testID="story-prompt-source-note">
+            {ideaSource === 'local-preview'
+              ? STORY_PROMPT_LOCAL_DISCLOSURE
+              : ideaSource === 'gemini'
+                ? STORY_PROMPT_GEMINI_DISCLOSURE
+                : storyPromptDisclosure()}
+          </ThemedText>
           <View style={styles.section}>
             <ThemedText type="smallBold">Choose a mood</ThemedText>
             <View
@@ -197,11 +207,6 @@ export function StoryPromptSpark({
                   </Pressable>
                 );
               })}
-              <ThemedText type="small" themeColor="textSecondary" testID="story-prompt-source-note">
-                {ideaSource === 'local-preview'
-                  ? 'Showing local preview ideas on this device. Nothing from this preview is sent to Google.'
-                  : 'Your topic is sent to Google Gemini to suggest ideas. Google may keep it briefly for safety checks. Don’t include names.'}
-              </ThemedText>
             </View>
           )}
         </View>

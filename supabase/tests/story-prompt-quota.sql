@@ -218,4 +218,88 @@ BEGIN
   RAISE NOTICE 'PASS story-prompt quota fails closed without a user id';
 END $$;
 
+RESET ROLE;
+UPDATE auth.users
+SET deleted_at = clock_timestamp()
+WHERE id = '00000000-0000-4000-8000-000000000902';
+UPDATE auth.users
+SET banned_until = clock_timestamp() + interval '1 day'
+WHERE id = '00000000-0000-4000-8000-000000000903';
+INSERT INTO public.story_prompt_requests (user_id, created_at)
+SELECT '00000000-0000-4000-8000-000000000903', clock_timestamp()
+FROM generate_series(1, 5);
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000902","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000902';
+
+DO $$
+DECLARE
+  result jsonb;
+BEGIN
+  result := public.consume_story_prompt_quota();
+  IF result ->> 'allowed' <> 'false' OR result ->> 'reason' <> 'inactive' THEN
+    RAISE EXCEPTION 'A deleted user must not consume story-prompt quota, got %', result;
+  END IF;
+  RAISE NOTICE 'PASS a deleted user is not counted toward story-prompt quota';
+END $$;
+
+RESET ROLE;
+DO $$
+DECLARE
+  deleted_rows bigint;
+  banned_rows bigint;
+BEGIN
+  SELECT count(*) INTO deleted_rows FROM public.story_prompt_requests
+  WHERE user_id = '00000000-0000-4000-8000-000000000902';
+  SELECT count(*) INTO banned_rows FROM public.story_prompt_requests
+  WHERE user_id = '00000000-0000-4000-8000-000000000903';
+  IF deleted_rows <> 0 OR banned_rows <> 0 THEN
+    RAISE EXCEPTION 'Quota rows for deleted or banned users must be removed';
+  END IF;
+  RAISE NOTICE 'PASS deleted and banned story-prompt quota rows are removed';
+END $$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000903","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000903';
+
+DO $$
+DECLARE
+  result jsonb;
+BEGIN
+  result := public.consume_story_prompt_quota();
+  IF result ->> 'allowed' <> 'false' OR result ->> 'reason' <> 'inactive' THEN
+    RAISE EXCEPTION 'A banned user must not consume story-prompt quota, got %', result;
+  END IF;
+  RAISE NOTICE 'PASS a banned user is not counted toward story-prompt quota';
+END $$;
+
+RESET ROLE;
+DO $$
+DECLARE
+  banned_rows bigint;
+BEGIN
+  SELECT count(*) INTO banned_rows FROM public.story_prompt_requests
+  WHERE user_id = '00000000-0000-4000-8000-000000000903';
+  IF banned_rows <> 0 THEN
+    RAISE EXCEPTION 'A banned user must not gain a new story-prompt quota row';
+  END IF;
+END $$;
+
+SET LOCAL ROLE authenticated;
+SET LOCAL request.jwt.claims = '{"sub":"00000000-0000-4000-8000-000000000901","role":"authenticated"}';
+SET LOCAL request.jwt.claim.sub = '00000000-0000-4000-8000-000000000901';
+
+DO $$
+DECLARE
+  result jsonb;
+BEGIN
+  result := public.consume_story_prompt_quota();
+  IF result ->> 'allowed' <> 'true' THEN
+    RAISE EXCEPTION 'An active caller must still be allowed after inactive rows are removed, got %', result;
+  END IF;
+  RAISE NOTICE 'PASS active callers are not limited by deleted or banned quota rows';
+END $$;
+
 ROLLBACK;

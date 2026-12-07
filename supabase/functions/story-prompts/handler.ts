@@ -1,5 +1,6 @@
 import type { StoryPromptsEnv } from './env.ts';
 import {
+  foldStoryPromptCase,
   parseStoryPromptIdeas,
   storyPromptTopicIssue,
   type StoryPromptIdeaText,
@@ -164,6 +165,13 @@ function extractInteractionOutputText(interaction: unknown): string | undefined 
   return combined || undefined;
 }
 
+function storyPromptAccountIsInactive(user: { deleted_at?: unknown; banned_until?: unknown }): boolean {
+  if (typeof user.deleted_at === 'string' && user.deleted_at.trim()) return true;
+  if (typeof user.banned_until !== 'string' || !user.banned_until.trim()) return false;
+  const bannedUntil = Date.parse(user.banned_until);
+  return Number.isNaN(bannedUntil) || bannedUntil > Date.now();
+}
+
 function isTimeoutError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false;
   const name = (error as { name?: unknown }).name;
@@ -258,7 +266,7 @@ export function createStoryPromptsHandler(
       if (typeof payload.topic !== 'string') {
         return reply(400, { error: 'Invalid topic' });
       }
-      const topicResult = storyPromptTopicIssue(payload.topic);
+      const topicResult = storyPromptTopicIssue(foldStoryPromptCase(payload.topic));
       if (topicResult.error) return reply(400, { error: topicResult.error });
       topic = topicResult.topic;
     }
@@ -280,6 +288,7 @@ export function createStoryPromptsHandler(
       const user = await userResponse.json();
       const userId = typeof user?.id === 'string' ? user.id : '';
       if (!UUID_RE.test(userId)) return reply(401, { error: 'Sign-in required' });
+      const inactiveAccount = storyPromptAccountIsInactive(user ?? {});
 
       let quotaResponse: Response;
       try {
@@ -296,6 +305,7 @@ export function createStoryPromptsHandler(
         if (isTimeoutError(error)) return reply(504, timedOut);
         throw error;
       }
+      if (inactiveAccount) return reply(401, { error: 'Sign-in required' });
       if (!quotaResponse.ok) return reply(503, unavailable);
       let quota: unknown;
       try {
@@ -304,6 +314,9 @@ export function createStoryPromptsHandler(
         return reply(503, unavailable);
       }
       if (!quota || typeof quota !== 'object' || Array.isArray(quota)) return reply(503, unavailable);
+      if ((quota as { reason?: unknown }).reason === 'inactive') {
+        return reply(401, { error: 'Sign-in required' });
+      }
       if ((quota as { allowed?: unknown }).allowed !== true) {
         const reason = (quota as { reason?: unknown }).reason;
         if (reason === 'daily') {

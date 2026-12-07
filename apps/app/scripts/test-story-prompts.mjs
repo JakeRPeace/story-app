@@ -173,6 +173,14 @@ assert.ok(envKeys.length > 0);
 assert.deepEqual(envKeys.filter((key) => wiredEnv[key] !== `synthetic-${key}`), []);
 const indexSource = readFileSync(new URL('../../../supabase/functions/story-prompts/index.ts', import.meta.url), 'utf8');
 assert.match(indexSource, /Deno\.serve\(createStoryPromptsHandler\(readStoryPromptsEnv\(\(n\)\s*=>\s*Deno\.env\.get\(n\)\)\)\)\s*;/);
+assert.match(handlerSource, /foldStoryPromptCase\(payload\.topic\)/);
+assert.match(
+  handlerSource,
+  /from '\.\.\/\.\.\/\.\.\/apps\/app\/src\/shared\/story-prompt-sanitize\.ts'/,
+);
+const handlerUrl = new URL('../../../supabase/functions/story-prompts/handler.ts', import.meta.url);
+const sanitizerFromHandler = new URL('../../../apps/app/src/shared/story-prompt-sanitize.ts', handlerUrl);
+assert.equal(readFileSync(sanitizerFromHandler, 'utf8').includes('export function foldStoryPromptCase'), true);
 
 // 2. Test the Expo client service (flag off/on, topic validation, local preview, hosted invoke).
 const clientLoader = createTsTestLoader({
@@ -197,7 +205,13 @@ assert.equal(storyPromptsClient.validateStoryPromptTopic('grandma@example.com').
 assert.equal(storyPromptsClient.validateStoryPromptTopic('555-0142').ok, false);
 assert.equal(storyPromptsClient.validateStoryPromptTopic('https://example.com').ok, false);
 assert.equal(storyPromptsClient.validateStoryPromptTopic('Emma').ok, false);
+assert.equal(storyPromptsClient.validateStoryPromptTopic('emma').ok, false);
+assert.equal(storyPromptsClient.validateStoryPromptTopic('EMMA').ok, false);
+assert.equal(storyPromptsClient.validateStoryPromptTopic('mary jane').ok, false);
 assert.deepEqual(storyPromptsClient.validateStoryPromptTopic('Baking'), { ok: true, topic: 'Baking' });
+assert.deepEqual(storyPromptsClient.validateStoryPromptTopic('FISHING'), { ok: true, topic: 'FISHING' });
+assert.match(storyPromptsClient.storyPromptDisclosure(true), /Google Gemini/);
+assert.match(storyPromptsClient.storyPromptDisclosure(false), /Nothing from this preview is sent to Google/);
 
 await assert.rejects(
   () => storyPromptsClient.fetchStoryPromptIdeas({ theme: 'memories' }, { enabled: false }),
@@ -343,6 +357,7 @@ const sparkLoader = createTsTestLoader({
     '@/components/themed-text': { ThemedText: element('ThemedText') },
     '@/data/story-prompts': {
       ...storyPromptsClient,
+      storyPromptDisclosure: () => storyPromptsClient.STORY_PROMPT_GEMINI_DISCLOSURE,
       fetchStoryPromptIdeas: async (input) => {
         sparkFetches.push(input);
         return {
@@ -367,6 +382,9 @@ const renderSpark = () => {
 let sparkTree = renderSpark();
 walk(sparkTree).find((node) => node.props?.testID === 'toggle-story-prompt-spark').props.onPress();
 sparkTree = renderSpark();
+const disclosureBeforeRequest = walk(sparkTree).find((node) => node.props?.testID === 'story-prompt-source-note');
+assert.match(String(disclosureBeforeRequest.props.children), /Google may keep it briefly for safety checks/);
+assert.equal(sparkFetches.length, 0, 'The Gemini disclosure is visible before the first request');
 walk(sparkTree).find((node) => node.props?.testID === 'generate-story-prompts').props.onPress();
 await new Promise((resolve) => setImmediate(resolve));
 sparkTree = renderSpark();

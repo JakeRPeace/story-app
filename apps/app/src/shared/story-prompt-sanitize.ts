@@ -9,7 +9,7 @@ const INAPPROPRIATE_TEXT_RE = /\b(?:sex|sexual|sexually|sexy|porn|nude|naked|ero
 const TOPIC_CHAR_RE = /^[A-Za-z0-9 .,'’\-]+$/;
 const TOPIC_EDGE_RE = /^[ .,'’\-]+|[ .,'’\-]+$/g;
 
-/** Theme words a parent may capitalize. Any other capitalized word is treated as a name. */
+/** Theme words. Any other word is treated as a name, compared without regard to case. */
 const THEME_WORD_ALLOWLIST = new Set([
   'adventure',
   'autumn',
@@ -39,10 +39,12 @@ const THEME_WORD_ALLOWLIST = new Set([
   'flowers',
   'food',
   'garden',
+  'gardening',
   'holiday',
   'holidays',
   'home',
   'kitchen',
+  'kites',
   'lunch',
   'memories',
   'memory',
@@ -103,14 +105,20 @@ export function containsDisallowedStoryPromptText(value: string): boolean {
   return DISALLOWED_CONTACT_RE.test(value) || INAPPROPRIATE_TEXT_RE.test(value);
 }
 
+/** Locale-invariant case fold so name matching does not depend on the server locale. */
+export function foldStoryPromptCase(value: string): string {
+  return value.toLowerCase();
+}
+
 function topicWordLooksLikeName(word: string): boolean {
-  if (word.length < 2 || !/[A-Z]/.test(word)) return false;
-  return !THEME_WORD_ALLOWLIST.has(word.toLocaleLowerCase());
+  const folded = foldStoryPromptCase(word);
+  if (folded.length < 2) return false;
+  return !THEME_WORD_ALLOWLIST.has(folded);
 }
 
 /**
  * Restricts a free-text topic to letters, numbers, and basic punctuation.
- * Capitalized words outside the theme allowlist are rejected as names.
+ * Words are lowercased before the name check, so "Emma" and "emma" match the same way.
  * An empty result means "no topic", which is allowed.
  */
 export function storyPromptTopicIssue(value: string | undefined): { error?: string; topic?: string } {
@@ -147,7 +155,7 @@ export function parseStoryPromptIdeas(raw: unknown): StoryPromptIdeaText[] {
     const candidate = item as { prompt?: unknown; talkingPoints?: unknown };
     const prompt = sanitizeStoryPromptLine(candidate.prompt, STORY_PROMPT_LINE_MAX_LENGTH);
     if (!prompt || containsDisallowedStoryPromptText(prompt)) continue;
-    const promptKey = prompt.toLocaleLowerCase();
+    const promptKey = foldStoryPromptCase(prompt);
     if (seenPrompts.has(promptKey)) continue;
     if (!Array.isArray(candidate.talkingPoints)) continue;
 
@@ -157,7 +165,7 @@ export function parseStoryPromptIdeas(raw: unknown): StoryPromptIdeaText[] {
       if (talkingPoints.length >= MAX_STORY_PROMPT_TALKING_POINTS) break;
       const point = sanitizeStoryPromptLine(rawPoint, STORY_PROMPT_LINE_MAX_LENGTH);
       if (!point || containsDisallowedStoryPromptText(point)) continue;
-      const pointKey = point.toLocaleLowerCase();
+      const pointKey = foldStoryPromptCase(point);
       if (seenPoints.has(pointKey)) continue;
       seenPoints.add(pointKey);
       talkingPoints.push(point);

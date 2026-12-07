@@ -50,12 +50,11 @@ The authoring agent (never Freya, Beatrix, or Eiko) commits eligible docs-only c
 
 Run read-only Codex (`-s read-only`, launched per [AGENTS.md](../../AGENTS.md)) to check the diff for accuracy against the PRD (`docs/design/product-requirements.md`), decision register, and repository, and for secrets or real family data. Fix any blocking findings and rerun; if unfixable, open a draft PR. Record the docs-check commit SHA in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repo).
 
-> **Docs-only scope (Jake confirmed, 2026-10-23)**
+> **Docs-only scope (Jake confirmed, 2026-10-23; Cursor Project, 2026-12-06)**
 >
-> - **Straight to master (docs-only):** documentation neither on the always-PR list nor touching privacy, retention, processors/vendors, recipients, or secrets.
-> - **Always a draft PR:** every `AGENTS.md` (root and `apps/app/AGENTS.md`), `docs/development/agent-team.md`, `docs/development/status-tracker.md`, `.codex/**`, `supabase/README.md`, `docs/README.md`, `docs/plan/README.md`, `docs/plan/architecture.md`, `docs/plan/roadmap.md`, `docs/design/product-requirements.md`, `docs/operations/privacy-requests.md`, `docs/operations/backup-restore.md`, `docs/operations/release-and-incident.md`, `docs/operations/production-readiness.md`, `docs/testing/recording-recovery-spike.md`, `docs/decisions/A-*`, `docs/architecture/decision-register.md`, and `docs/plan/decisions.md`. Any documentation touching privacy, retention, processors/vendors, recipients, or secrets also requires a draft PR even if unlisted. Always-PR docs are reviewed by Beatrix and Eiko, plus Freya on always-PR privacy docs or privacy-sensitive content; all required reviewers clear the same head SHA before Cid marks ready and Jake merges.
+> - **Straight to master:** documentation goes direct to master, including agent-permission and privacy docs. Cid reviews after it lands.
 > - **Never docs-only (security-relevant config):** `.github/**`, `.entire/**`, `apps/app/app.json`, `apps/app/eas.json`, `package.json` files and lockfiles, every `.env*` file (such as `apps/app/.env.example`), and every `.gitignore`. Code, migrations, scripts, and `dist/` are never docs-only.
-> - **`docs/plan/progress.md`:** not on the path-based always-PR list; rides in the code PR it describes, or goes docs-only to master when it does not trigger the privacy catch-all (including post-merge updates).
+> - **`docs/plan/progress.md`:** rides in the code change it describes, or goes direct to master on its own (including post-merge updates). Cid reviews after it lands.
 
 ### Eiko's lean checks
 
