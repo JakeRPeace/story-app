@@ -192,6 +192,7 @@ export default function RootLayout() {
                 title: 'Record a Story',
                 headerBackTitle: backLabel,
                 headerShown: true,
+                animation: 'fade_from_bottom',
                 headerLeft: ({ canGoBack }: { canGoBack?: boolean }) => canGoBack
                   ? <HeaderBackButton label={backLabel} onPress={() => router.back()} />
                   : null,
@@ -204,6 +205,7 @@ export default function RootLayout() {
               title: 'Story',
               headerBackTitle: 'Bookshelf',
               headerShown: true,
+              animation: 'fade',
               headerStyle: { backgroundColor: Palette.playerChrome },
               headerTintColor: Palette.playerInk,
               headerTitleStyle: {

@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
+import { MotionView, usePressSpring } from '@/components/ui/motion';
 import { Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 
@@ -23,6 +24,8 @@ export function BookshelfHeader({
   photoPath?: string;
   onOpenSettings?: () => void;
 }) {
+  const settingsSpring = usePressSpring({ scaleTo: 0.94, translateY: 1 });
+
   return (
     <View style={styles.container}>
       <View style={styles.artworkRow}>
@@ -37,10 +40,16 @@ export function BookshelfHeader({
               accessibilityLabel="Parent settings"
               testID="bookshelf-settings"
               onPress={onOpenSettings}
-              style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]}>
-              <View style={styles.settingsIcon}>
-                <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
-              </View>
+              onPressIn={settingsSpring.onPressIn}
+              onPressOut={settingsSpring.onPressOut}
+              style={styles.settingsTarget}>
+              {({ pressed }) => (
+                <MotionView style={[styles.settingsButton, pressed && styles.settingsPressed, settingsSpring.animatedStyle]}>
+                  <View style={styles.settingsIcon}>
+                    <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
+                  </View>
+                </MotionView>
+              )}
             </Pressable>
           ) : null}
         </View>
@@ -78,6 +87,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SpacingScale.sm,
   },
+  settingsTarget: {
+    width: SpacingScale.touchTarget,
+    height: SpacingScale.touchTarget,
+  },
   settingsButton: {
     width: SpacingScale.touchTarget,
     height: SpacingScale.touchTarget,
@@ -93,7 +106,6 @@ const styles = StyleSheet.create({
   },
   settingsPressed: {
     backgroundColor: Palette.vellumButton,
-    transform: [{ translateY: 1 }],
   },
   settingsIcon: {
     width: 20,

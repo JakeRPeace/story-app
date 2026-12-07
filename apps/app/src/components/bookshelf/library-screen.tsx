@@ -15,11 +15,12 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BookplateCard, ShelfLedge } from '@/components/ui/bookplate-card';
+import { GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, Palette, SpacingScale } from '@/constants/theme';
 import { storiesForChild, useAppStories } from '@/data';
-import type { DeletedStorySummary } from '@/data/story-repository';
+import type { BookshelfSummary, DeletedStorySummary } from '@/data/story-repository';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
 /** Your Library is the signed-in person's role-scoped Bookshelf collection. */
@@ -137,16 +138,20 @@ export function LibraryScreen() {
               status === 'loading' ? (
                 <ThemedText testID="library-auth-state" themeColor="textSecondary">Checking your sign-in…</ThemedText>
               ) : provider === 'supabase' && status === 'signed-in' ? (
-                <BookplateCard framed style={styles.emptyState}>
-                  <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
-                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
-                    Your Library is ready for its first Bookshelf.
-                  </ThemedText>
-                  <ThemedText themeColor="textSecondary" style={styles.centered}>
-                    Create a Bookshelf for your child and start gathering Stories.
-                  </ThemedText>
-                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
-                </BookplateCard>
+                <StoryReveal distance={10} duration={340}>
+                  <BookplateCard framed style={styles.emptyState}>
+                    <GentleFloat amplitude={3}>
+                      <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
+                    </GentleFloat>
+                    <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
+                      Your Library is ready for its first Bookshelf.
+                    </ThemedText>
+                    <ThemedText themeColor="textSecondary" style={styles.centered}>
+                      Create a Bookshelf for your child and start gathering Stories.
+                    </ThemedText>
+                    <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
+                  </BookplateCard>
+                </StoryReveal>
               ) : showWelcomeCover ? null : (
                 <ThemedText testID="library-auth-state" themeColor="textSecondary">Sign in to see Your Library.</ThemedText>
               )
@@ -154,30 +159,43 @@ export function LibraryScreen() {
               <ThemedText themeColor="textSecondary">Opening Your Library…</ThemedText>
             ) : bookshelves.length === 0 ? (
               provider === 'supabase' ? (
-                <BookplateCard framed style={styles.emptyState}>
-                  <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
-                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
-                    Your Library is ready for its first Bookshelf.
-                  </ThemedText>
-                  <ThemedText themeColor="textSecondary" style={styles.centered}>
-                    Create a Bookshelf for your child and start gathering Stories.
-                  </ThemedText>
-                  <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
-                </BookplateCard>
+                <StoryReveal distance={10} duration={340}>
+                  <BookplateCard framed style={styles.emptyState}>
+                    <GentleFloat amplitude={3}>
+                      <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
+                    </GentleFloat>
+                    <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
+                      Your Library is ready for its first Bookshelf.
+                    </ThemedText>
+                    <ThemedText themeColor="textSecondary" style={styles.centered}>
+                      Create a Bookshelf for your child and start gathering Stories.
+                    </ThemedText>
+                    <PlayerLinkButton href="/child/new" label="Add a Child" testID="library-add-first-child" variant="onMediaPrimary" fullWidth />
+                  </BookplateCard>
+                </StoryReveal>
               ) : (
-                <BookplateCard framed style={styles.emptyState}>
-                  <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
-                  <ThemedText themeColor="textSecondary" style={styles.centered}>
-                    Your Bookshelves will appear here.
-                  </ThemedText>
-                </BookplateCard>
+                <StoryReveal distance={10} duration={340}>
+                  <BookplateCard framed style={styles.emptyState}>
+                    <GentleFloat amplitude={3}>
+                      <GardenArtwork variant="storybook" style={styles.emptyArtwork} />
+                    </GentleFloat>
+                    <ThemedText themeColor="textSecondary" style={styles.centered}>
+                      Your Bookshelves will appear here.
+                    </ThemedText>
+                  </BookplateCard>
+                </StoryReveal>
               )
             ) : viewer.role === 'reader' ? (
               <View style={styles.list} testID="reader-library-by-child">
-                {bookshelves.map((bookshelf) => {
+                {bookshelves.map((bookshelf, sectionIndex) => {
                   const stories = repository.listStories(bookshelf.id, viewer);
                   return (
-                    <View key={bookshelf.id} style={styles.childSection}>
+                    <StoryReveal
+                      key={bookshelf.id}
+                      delay={Math.min(sectionIndex * 60, 240)}
+                      distance={8}
+                      duration={300}
+                      style={styles.childSection}>
                       <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
                         <Pressable
                           accessibilityLabel={storiesForChild(bookshelf.childName)}
@@ -204,44 +222,16 @@ export function LibraryScreen() {
                           />
                         ))
                       )}
-                    </View>
+                    </StoryReveal>
                   );
                 })}
               </View>
             ) : (
               <View style={styles.shelfList}>
-                {bookshelves.map((bookshelf) => (
-                  <View key={bookshelf.id} style={styles.shelfUnit}>
-                    <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
-                      <Pressable
-                        accessibilityRole="link"
-                        accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${(bookshelf.viewerRole ?? viewer.role) === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
-                        style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
-                        <BookplateCard style={styles.shelfCard}>
-                          <View style={styles.cardHeading}>
-                            <ChildAvatar
-                              photoPath={bookshelf.childPhotoPath}
-                              avatarKey={bookshelf.childAvatarKey}
-                              fallbackLabel={bookshelf.childName ?? ''}
-                              size={52}
-                            />
-                            <View style={styles.cardText}>
-                              <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
-                              <ThemedText type="small" themeColor="textSecondary">
-                                {(bookshelf.viewerRole ?? viewer.role) === 'parent'
-                                  ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
-                                  : bookshelfCount(bookshelf.storyCount)}
-                              </ThemedText>
-                            </View>
-                            <View style={styles.chevronBox}>
-                              <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
-                            </View>
-                          </View>
-                        </BookplateCard>
-                      </Pressable>
-                    </Link>
-                    <ShelfLedge style={styles.shelfLedge} />
-                  </View>
+                {bookshelves.map((bookshelf, index) => (
+                  <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
+                    <LibraryBookshelfUnit bookshelf={bookshelf} fallbackRole={viewer.role} />
+                  </StoryReveal>
                 ))}
               </View>
             )}
@@ -309,6 +299,57 @@ export function LibraryScreen() {
         </ScrollView>
       </SafeAreaView>
     </ThemedView>
+  );
+}
+
+function LibraryBookshelfUnit({
+  bookshelf,
+  fallbackRole,
+}: {
+  bookshelf: BookshelfSummary;
+  fallbackRole: 'parent' | 'reader';
+}) {
+  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  const effectiveRole = bookshelf.viewerRole ?? fallbackRole;
+
+  return (
+    <View style={styles.shelfUnit}>
+      <Link href={{ pathname: '/bookshelf/[id]', params: { id: bookshelf.id } }} asChild>
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel={`${bookshelf.name}, ${bookshelfCount(bookshelf.storyCount)}${effectiveRole === 'parent' ? `, ${readerCount(bookshelf.readerCount)}` : ''}`}
+          onPressIn={spring.onPressIn}
+          onPressOut={spring.onPressOut}
+          style={styles.cardTarget}>
+          {({ pressed }) => (
+            <MotionView style={[pressed && styles.pressed, spring.animatedStyle]}>
+              <BookplateCard style={styles.shelfCard}>
+                <View style={styles.cardHeading}>
+                  <ChildAvatar
+                    photoPath={bookshelf.childPhotoPath}
+                    avatarKey={bookshelf.childAvatarKey}
+                    fallbackLabel={bookshelf.childName ?? ''}
+                    size={52}
+                  />
+                  <View style={styles.cardText}>
+                    <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
+                    <ThemedText type="small" themeColor="textSecondary">
+                      {effectiveRole === 'parent'
+                        ? `${bookshelfCount(bookshelf.storyCount)} · ${readerCount(bookshelf.readerCount)}`
+                        : bookshelfCount(bookshelf.storyCount)}
+                    </ThemedText>
+                  </View>
+                  <View style={styles.chevronBox}>
+                    <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
+                  </View>
+                </View>
+              </BookplateCard>
+            </MotionView>
+          )}
+        </Pressable>
+      </Link>
+      <ShelfLedge style={styles.shelfLedge} />
+    </View>
   );
 }
 
@@ -396,5 +437,5 @@ const styles = StyleSheet.create({
   bookshelfName: { color: Palette.leaf, fontSize: 22, lineHeight: 28 },
   chevronBox: { width: 18, height: 18 },
   errorText: { color: Palette.errorInk },
-  pressed: { transform: [{ translateY: 1 }], opacity: 0.94 },
+  pressed: { opacity: 0.96 },
 });

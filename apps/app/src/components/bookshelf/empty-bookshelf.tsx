@@ -4,6 +4,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { LinenButton } from '@/components/ui/linen-button';
+import { GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { SpacingScale } from '@/constants/theme';
 
 type EmptyBookshelfProps = {
@@ -30,22 +31,26 @@ export function EmptyBookshelf({
 }: EmptyBookshelfProps) {
   if (isReader) {
     return (
-      <BookplateCard framed style={styles.container}>
-        <GardenArtwork variant="storybook" style={styles.artwork} />
-        <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>
-          A Story from you would make this Bookshelf even more special. ❤️
-        </ThemedText>
-        <View style={styles.actions}>
-          <LinenButton
-            label="Record a Story"
-            variant="primary"
-            pill
-            fullWidth
-            disabled={!onRecordStory}
-            onPress={onRecordStory}
-          />
-        </View>
-      </BookplateCard>
+      <StoryReveal distance={10} duration={340}>
+        <BookplateCard framed style={styles.container}>
+          <GentleFloat amplitude={3}>
+            <GardenArtwork variant="storybook" style={styles.artwork} />
+          </GentleFloat>
+          <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>
+            A Story from you would make this Bookshelf even more special. ❤️
+          </ThemedText>
+          <View style={styles.actions}>
+            <LinenButton
+              label="Record a Story"
+              variant="primary"
+              pill
+              fullWidth
+              disabled={!onRecordStory}
+              onPress={onRecordStory}
+            />
+          </View>
+        </BookplateCard>
+      </StoryReveal>
     );
   }
 
@@ -56,31 +61,35 @@ export function EmptyBookshelf({
     : 'Invite Someone to Read to Your Child';
 
   return (
-    <BookplateCard framed style={styles.container}>
-      <GardenArtwork variant="storybook" style={styles.artwork} />
-      <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>
-        {`${bookshelfName} is waiting for its first Story. ❤️`}
-      </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.centered} maxFontSizeMultiplier={1.5}>
-        {`Start with a Story of your own, or invite someone special to read to ${readTo}.`}
-      </ThemedText>
-      <View style={styles.actions}>
-        <LinenButton
-          label="Add Your First Story"
-          variant="primary"
-          fullWidth
-          disabled={!onAddStory}
-          onPress={onAddStory}
-        />
-        <LinenButton
-          label={inviteLabel}
-          variant="secondary"
-          fullWidth
-          disabled={!onInvite}
-          onPress={onInvite}
-        />
-      </View>
-    </BookplateCard>
+    <StoryReveal distance={10} duration={340}>
+      <BookplateCard framed style={styles.container}>
+        <GentleFloat amplitude={3}>
+          <GardenArtwork variant="storybook" style={styles.artwork} />
+        </GentleFloat>
+        <ThemedText type="subtitle" accessibilityRole="header" style={styles.heading}>
+          {`${bookshelfName} is waiting for its first Story. ❤️`}
+        </ThemedText>
+        <ThemedText themeColor="textSecondary" style={styles.centered} maxFontSizeMultiplier={1.5}>
+          {`Start with a Story of your own, or invite someone special to read to ${readTo}.`}
+        </ThemedText>
+        <View style={styles.actions}>
+          <LinenButton
+            label="Add Your First Story"
+            variant="primary"
+            fullWidth
+            disabled={!onAddStory}
+            onPress={onAddStory}
+          />
+          <LinenButton
+            label={inviteLabel}
+            variant="secondary"
+            fullWidth
+            disabled={!onInvite}
+            onPress={onInvite}
+          />
+        </View>
+      </BookplateCard>
+    </StoryReveal>
   );
 }
 

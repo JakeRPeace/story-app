@@ -12,10 +12,12 @@ import { PlayerButton, PlayerLinkButton } from '@/components/player/player-butto
 import { readerRowTestIdPart } from '@/components/readers/readers-screen';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
+import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, useAppStories } from '@/data';
+import type { BookshelfSummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName, type FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 
@@ -104,28 +106,10 @@ export function ParentSettingsScreen() {
               </BookplateCard>
             ) : null}
             <View style={styles.list}>
-              {children.map((child) => (
-                <Pressable
-                  key={child.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={child.childName ? `Settings for ${child.childName}` : 'Child settings'}
-                  testID={`settings-child-${readerRowTestIdPart(child.id)}`}
-                  onPress={() => router.push({ pathname: '/settings/child/[id]', params: { id: child.id } })}
-                  style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
-                  <ChildAvatar
-                    photoPath={child.childPhotoPath}
-                    avatarKey={child.childAvatarKey}
-                    fallbackLabel={child.childName ?? ''}
-                    size={48}
-                  />
-                  <View style={styles.rowCopy}>
-                    <ThemedText type="cardTitle">{child.childName ?? 'Your child'}</ThemedText>
-                    <ThemedText type="small" themeColor="textSecondary">Photo, name, and invite link</ThemedText>
-                  </View>
-                  <View style={styles.chevron}>
-                    <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
-                  </View>
-                </Pressable>
+              {children.map((child, index) => (
+                <StoryReveal key={child.id} delay={Math.min(index * 50, 200)} distance={8} duration={280}>
+                  <ChildSettingsRow child={child} />
+                </StoryReveal>
               ))}
             </View>
             {provider === 'supabase' && viewer?.role === 'parent' ? (
@@ -166,7 +150,7 @@ export function ParentSettingsScreen() {
                   </NoticeBanner>
                 ) : null}
                 {editingProfile ? (
-                  <View style={styles.profileForm}>
+                  <StoryReveal distance={6} duration={240} style={styles.profileForm}>
                     <View style={styles.fieldGroup}>
                       <ThemedText type="smallBold" style={styles.fieldLabel}>Your name</ThemedText>
                       <TextInput
@@ -213,7 +197,7 @@ export function ParentSettingsScreen() {
                         onPress={() => void saveProfile()}
                       />
                     </View>
-                  </View>
+                  </StoryReveal>
                 ) : null}
               </BookplateCard>
             ) : null}
@@ -221,6 +205,37 @@ export function ParentSettingsScreen() {
         </ScrollView>
       </SafeAreaView>
     </View>
+  );
+}
+
+function ChildSettingsRow({ child }: { child: BookshelfSummary }) {
+  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={child.childName ? `Settings for ${child.childName}` : 'Child settings'}
+      testID={`settings-child-${readerRowTestIdPart(child.id)}`}
+      onPress={() => router.push({ pathname: '/settings/child/[id]', params: { id: child.id } })}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      {({ pressed }) => (
+        <MotionView style={[styles.row, pressed && styles.rowPressed, spring.animatedStyle]}>
+          <ChildAvatar
+            photoPath={child.childPhotoPath}
+            avatarKey={child.childAvatarKey}
+            fallbackLabel={child.childName ?? ''}
+            size={48}
+          />
+          <View style={styles.rowCopy}>
+            <ThemedText type="cardTitle">{child.childName ?? 'Your child'}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">Photo, name, and invite link</ThemedText>
+          </View>
+          <View style={styles.chevron}>
+            <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
+          </View>
+        </MotionView>
+      )}
+    </Pressable>
   );
 }
 
@@ -250,8 +265,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingScale.lg,
   },
   rowPressed: {
-    transform: [{ translateY: 1 }],
-    opacity: 0.94,
+    opacity: 0.96,
   },
   rowCopy: { flex: 1, gap: 2 },
   chevron: { width: 18, height: 18 },

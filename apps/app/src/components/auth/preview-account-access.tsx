@@ -8,6 +8,7 @@ import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { InsetField } from '@/components/ui/inset-field';
+import { GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { Palette, SpacingScale } from '@/constants/theme';
 
@@ -116,19 +117,25 @@ export function PreviewAccountAccess() {
   if (mode === 'welcome') {
     return (
       <View style={styles.welcomeStage}>
-        <GardenArtwork variant="storybook" style={styles.welcomeArtwork} />
-        <View style={styles.welcomeHeader}>
+        <StoryReveal distance={8} duration={380}>
+          <GentleFloat amplitude={3}>
+            <GardenArtwork variant="storybook" style={styles.welcomeArtwork} />
+          </GentleFloat>
+        </StoryReveal>
+        <StoryReveal delay={70} distance={8} duration={340} style={styles.welcomeHeader}>
           <ThemedText type="hero" accessibilityRole="header" style={styles.centered}>
             Family Story
           </ThemedText>
           <ThemedText type="tagline" style={styles.centered}>
             Stories from the people who love them.
           </ThemedText>
-        </View>
-        <ThemedText style={styles.welcomeBody}>
-          Fill a Bookshelf with Stories from family and friends, wherever they are.
-        </ThemedText>
-        <View style={styles.welcomeActions}>
+        </StoryReveal>
+        <StoryReveal delay={130} distance={8} duration={320}>
+          <ThemedText style={styles.welcomeBody}>
+            Fill a Bookshelf with Stories from family and friends, wherever they are.
+          </ThemedText>
+        </StoryReveal>
+        <StoryReveal delay={190} distance={8} duration={320} style={styles.welcomeActions}>
           <PlayerButton
             label="Create an Account"
             variant="onMediaPrimary"
@@ -141,79 +148,87 @@ export function PreviewAccountAccess() {
             fullWidth
             onPress={() => setMode('login')}
           />
-        </View>
+        </StoryReveal>
       </View>
     );
   }
 
   return (
-    <BookplateCard framed style={styles.authCard}>
-      <GardenArtwork variant="storybook" style={styles.authArtwork} />
-      <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
-        {mode === 'create' ? 'Create an Account' : 'Log In'}
-      </ThemedText>
-      <ThemedText themeColor="textSecondary" style={styles.centered}>
-        {mode === 'create'
-          ? 'Enter your email and we’ll send a magic link to get started — no password needed.'
-          : 'We’ll email you a sign-in link — no password needed.'}
-      </ThemedText>
-      <InsetField
-        accessibilityLabel="Email address"
-        testID="preview-sign-in-email"
-        placeholder="name@example.com"
-        autoCapitalize="none"
-        autoCorrect={false}
-        autoComplete="email"
-        keyboardType="email-address"
-        textContentType="emailAddress"
-        returnKeyType="send"
-        enterKeyHint="send"
-        editable={!busy}
-        value={email}
-        onChangeText={(value) => { setEmail(value); setSent(false); setAuthError(null); }}
-        onSubmitEditing={() => void handleSendLink()}
-      />
-      <PlayerButton
-        label={busy ? 'Sending…' : sent ? 'Send another link' : 'Send sign-in link'}
-        variant="onMediaPrimary"
-        fullWidth
-        disabled={busy || !email.trim()}
-        onPress={() => void handleSendLink()}
-      />
-      {sent ? (
-        <NoticeBanner tone="info" testID="preview-sign-in-sent">
-          <ThemedText accessibilityLiveRegion="polite" style={styles.infoText}>
-            {mode === 'login'
-              ? LOGIN_SENT_MESSAGE
-              : `Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
-          </ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Didn’t see it? Check your spam folder, or tap Send another link.
-          </ThemedText>
-        </NoticeBanner>
-      ) : null}
-      {authError ? (
-        <NoticeBanner tone="error" testID="preview-sign-in-error">
-          <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
-            {authErrorMessage(authError)}
-          </ThemedText>
-        </NoticeBanner>
-      ) : null}
-      <View style={styles.quietRow}>
-        <PlayerButton
-          label={mode === 'create' ? 'Log In instead' : 'Create an Account instead'}
-          variant="tertiary"
-          disabled={busy}
-          onPress={() => { setMode(mode === 'create' ? 'login' : 'create'); setSent(false); setAuthError(null); }}
+    <StoryReveal key={mode} distance={8} duration={260}>
+      <BookplateCard framed style={styles.authCard}>
+        <GentleFloat amplitude={2.5}>
+          <GardenArtwork variant="storybook" style={styles.authArtwork} />
+        </GentleFloat>
+        <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
+          {mode === 'create' ? 'Create an Account' : 'Log In'}
+        </ThemedText>
+        <ThemedText themeColor="textSecondary" style={styles.centered}>
+          {mode === 'create'
+            ? 'Enter your email and we’ll send a magic link to get started — no password needed.'
+            : 'We’ll email you a sign-in link — no password needed.'}
+        </ThemedText>
+        <InsetField
+          accessibilityLabel="Email address"
+          testID="preview-sign-in-email"
+          placeholder="name@example.com"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="email"
+          keyboardType="email-address"
+          textContentType="emailAddress"
+          returnKeyType="send"
+          enterKeyHint="send"
+          editable={!busy}
+          value={email}
+          onChangeText={(value) => { setEmail(value); setSent(false); setAuthError(null); }}
+          onSubmitEditing={() => void handleSendLink()}
         />
         <PlayerButton
-          label="Back"
-          variant="tertiary"
-          disabled={busy}
-          onPress={() => { setMode('welcome'); setSent(false); setAuthError(null); }}
+          label={busy ? 'Sending…' : sent ? 'Send another link' : 'Send sign-in link'}
+          variant="onMediaPrimary"
+          fullWidth
+          disabled={busy || !email.trim()}
+          onPress={() => void handleSendLink()}
         />
-      </View>
-    </BookplateCard>
+        {sent ? (
+          <StoryReveal distance={6} duration={220}>
+            <NoticeBanner tone="info" testID="preview-sign-in-sent">
+              <ThemedText accessibilityLiveRegion="polite" style={styles.infoText}>
+                {mode === 'login'
+                  ? LOGIN_SENT_MESSAGE
+                  : `Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Didn’t see it? Check your spam folder, or tap Send another link.
+              </ThemedText>
+            </NoticeBanner>
+          </StoryReveal>
+        ) : null}
+        {authError ? (
+          <StoryReveal distance={6} duration={220}>
+            <NoticeBanner tone="error" testID="preview-sign-in-error">
+              <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
+                {authErrorMessage(authError)}
+              </ThemedText>
+            </NoticeBanner>
+          </StoryReveal>
+        ) : null}
+        <View style={styles.quietRow}>
+          <PlayerButton
+            label={mode === 'create' ? 'Log In instead' : 'Create an Account instead'}
+            variant="tertiary"
+            disabled={busy}
+            onPress={() => { setMode(mode === 'create' ? 'login' : 'create'); setSent(false); setAuthError(null); }}
+          />
+          <PlayerButton
+            label="Back"
+            variant="tertiary"
+            disabled={busy}
+            onPress={() => { setMode('welcome'); setSent(false); setAuthError(null); }}
+          />
+        </View>
+      </BookplateCard>
+    </StoryReveal>
   );
 }
 

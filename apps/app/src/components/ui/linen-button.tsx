@@ -2,6 +2,7 @@ import { Link, type Href } from 'expo-router';
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
 
+import { MotionView, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 
 export type LinenButtonVariant =
@@ -22,8 +23,8 @@ export type LinenButtonProps = Omit<PressableProps, 'children' | 'style'> & {
 
 /**
  * Tactile stitched-linen / pressed-vellum button primitive (docs/design/design-blueprint.md).
- * Minimum 48pt for primary/secondary surfaces and 44pt for compact/quiet actions; uses subtle
- * physical press-in (translateY: 1 + tightened shadow) instead of generic opacity fade.
+ * Minimum 48pt for primary/secondary surfaces and 44pt for compact/quiet actions; uses spring-driven
+ * physical press-in on the inner visual face while keeping the outer Pressable hit area stable.
  */
 export function LinenButton({
   label,
@@ -33,10 +34,17 @@ export function LinenButton({
   accessibilityLabel,
   disabled,
   style,
+  onPressIn,
+  onPressOut,
   ...pressableProps
 }: LinenButtonProps) {
   const isQuiet = variant === 'quiet' || variant === 'destructiveQuiet';
   const isPrimary = variant === 'primary';
+  const spring = usePressSpring({
+    scaleTo: isQuiet ? 0.985 : 0.978,
+    translateY: isQuiet ? 0.75 : 1.5,
+    disabled: Boolean(disabled),
+  });
   const face = isPrimary
     ? styles.primary
     : variant === 'secondary'
@@ -74,30 +82,49 @@ export function LinenButton({
       accessibilityState={disabled ? { disabled: true } : undefined}
       disabled={disabled}
       {...pressableProps}
-      style={({ pressed }) => [
-        styles.button,
+      onPressIn={(event) => {
+        spring.onPressIn();
+        onPressIn?.(event);
+      }}
+      onPressOut={(event) => {
+        spring.onPressOut();
+        onPressOut?.(event);
+      }}
+      style={[
+        styles.target,
         !isQuiet && styles.solidHeight,
-        face,
-        pill && styles.pill,
+        variant === 'destructiveQuiet' && styles.destructiveQuietTarget,
         fullWidth && styles.fullWidth,
-        pressed && !disabled && pressedFace,
-        disabled && styles.disabled,
         style,
       ]}>
-      {isPrimary ? (
-        <View
-          pointerEvents="none"
-          style={[styles.stitchRing, pill && styles.stitchRingPill]}
-        />
-      ) : null}
-      <Text
-        style={[
-          styles.label,
-          isQuiet && styles.quietLabel,
-          { color: textColor },
-        ]}>
-        {label}
-      </Text>
+      {({ pressed }) => (
+        <MotionView
+          style={[
+            styles.button,
+            !isQuiet && styles.solidHeight,
+            face,
+            pill && styles.pill,
+            fullWidth && styles.fullWidth,
+            pressed && !disabled && pressedFace,
+            disabled && styles.disabled,
+            spring.animatedStyle,
+          ]}>
+          {isPrimary ? (
+            <View
+              pointerEvents="none"
+              style={[styles.stitchRing, pill && styles.stitchRingPill]}
+            />
+          ) : null}
+          <Text
+            style={[
+              styles.label,
+              isQuiet && styles.quietLabel,
+              { color: textColor },
+            ]}>
+            {label}
+          </Text>
+        </MotionView>
+      )}
     </Pressable>
   );
 }
@@ -128,9 +155,14 @@ export function LinenButtonRow({ children, center }: { children: ReactNode; cent
 }
 
 const styles = StyleSheet.create({
+  target: {
+    minHeight: SpacingScale.touchTarget,
+    minWidth: SpacingScale.touchTarget,
+  },
   button: {
     minHeight: SpacingScale.touchTarget,
     minWidth: SpacingScale.touchTarget,
+    alignSelf: 'stretch',
     justifyContent: 'center',
     alignItems: 'center',
     paddingVertical: SpacingScale.md,
@@ -153,7 +185,6 @@ const styles = StyleSheet.create({
   },
   primaryPressed: {
     backgroundColor: Palette.mossPressed,
-    transform: [{ translateY: 1 }],
     ...Shadows?.buttonPressed,
   },
   stitchRing: {
@@ -175,7 +206,6 @@ const styles = StyleSheet.create({
   },
   secondaryPressed: {
     backgroundColor: Palette.vellumButtonPressed,
-    transform: [{ translateY: 1 }],
     ...Shadows?.buttonPressed,
   },
   meadow: {
@@ -188,7 +218,6 @@ const styles = StyleSheet.create({
   },
   meadowPressed: {
     backgroundColor: '#D6E2CB',
-    transform: [{ translateY: 1 }],
     ...Shadows?.buttonPressed,
   },
   destructive: {
@@ -201,16 +230,17 @@ const styles = StyleSheet.create({
   },
   destructivePressed: {
     backgroundColor: '#EAD2CA',
-    transform: [{ translateY: 1 }],
     ...Shadows?.buttonPressed,
   },
   quiet: {
     paddingHorizontal: SpacingScale.sm,
   },
-  destructiveQuiet: {
+  destructiveQuietTarget: {
     alignSelf: 'flex-start',
-    paddingHorizontal: 0,
     marginTop: SpacingScale.sm,
+  },
+  destructiveQuiet: {
+    paddingHorizontal: 0,
   },
   quietPressed: {
     opacity: 0.68,

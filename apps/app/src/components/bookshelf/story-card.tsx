@@ -6,6 +6,7 @@ import { StoryDate } from '@/components/bookshelf/story-date';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { ThemedText } from '@/components/themed-text';
+import { MotionView, usePressSpring } from '@/components/ui/motion';
 import { StatusSeal } from '@/components/ui/status-seal';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
@@ -136,6 +137,7 @@ export function StoryCard({
 }) {
   const date = useStoryDate(story.createdAt);
   const recoveryNotice = story.recoveryIncomplete ? 'Part of this Story couldn’t be recovered.' : undefined;
+  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
 
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>
@@ -149,8 +151,10 @@ export function StoryCard({
         ]
           .filter(Boolean)
           .join(', ')}
+        onPressIn={spring.onPressIn}
+        onPressOut={spring.onPressOut}
         style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
-        <View style={styles.container}>
+        <MotionView style={[styles.container, spring.animatedStyle]}>
           <StoryCover story={story} />
           <View style={styles.details}>
             <ThemedText type="cardTitle" style={styles.title}>
@@ -184,7 +188,7 @@ export function StoryCard({
               </ThemedText>
             ) : null}
           </View>
-        </View>
+        </MotionView>
       </Pressable>
     </Link>
   );
@@ -203,8 +207,7 @@ const styles = StyleSheet.create({
     padding: SpacingScale.md + 2,
   },
   pressed: {
-    transform: [{ translateY: 1 }],
-    opacity: 0.94,
+    opacity: 0.96,
   },
   bookShadowWrap: {
     width: 72,

@@ -6,6 +6,7 @@ import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
+import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import {
   containsDisallowedStoryPromptText,
@@ -139,38 +140,32 @@ export function StorySelection({
   return (
     <View style={styles.container} testID="record-story-selection">
       {step === 'type' && (
-        <>
+        <StoryReveal key="step-type" distance={8} duration={260} style={styles.container}>
           <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
             What would you like to share?
           </ThemedText>
           <ThemedText>Choose the kind of Story you would like to make.</ThemedText>
           <View style={styles.choices}>
-            <Pressable
+            <StoryTypeChoice
               testID="choose-book-reading"
-              accessibilityRole="button"
-              accessibilityLabel="Read a Book. Record yourself reading a public-domain book."
+              artwork="choice-book"
+              heading="Read a Book"
+              description="Record yourself reading a public-domain book."
               onPress={() => chooseType('book-reading')}
-              style={({ pressed }) => [styles.typeChoice, pressed && styles.pressed]}>
-              <GardenArtwork variant="choice-book" style={styles.choiceArt} />
-              <ThemedText type="subtitle" accessibilityRole="header" style={styles.choiceHeading}>Read a Book</ThemedText>
-              <ThemedText themeColor="textSecondary" style={styles.choiceCopy}>Record yourself reading a public-domain book.</ThemedText>
-            </Pressable>
-            <Pressable
+            />
+            <StoryTypeChoice
               testID="choose-personal-story"
-              accessibilityRole="button"
-              accessibilityLabel="Tell a Story. Share a personal memory, family story, or message for the child."
+              artwork="choice-lantern"
+              heading="Tell a Story"
+              description="Share a personal memory, family story, or message for the child."
               onPress={() => chooseType('personal')}
-              style={({ pressed }) => [styles.typeChoice, pressed && styles.pressed]}>
-              <GardenArtwork variant="choice-lantern" style={styles.choiceArt} />
-              <ThemedText type="subtitle" accessibilityRole="header" style={styles.choiceHeading}>Tell a Story</ThemedText>
-              <ThemedText themeColor="textSecondary" style={styles.choiceCopy}>Share a personal memory, family story, or message for the child.</ThemedText>
-            </Pressable>
+            />
           </View>
-        </>
+        </StoryReveal>
       )}
 
       {step === 'book' && (
-        <>
+        <StoryReveal key="step-book" distance={8} duration={260} style={styles.container}>
           <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
             Find your book
           </ThemedText>
@@ -226,11 +221,11 @@ export function StorySelection({
             />
           </View>
           <SelectionDataNotice />
-        </>
+        </StoryReveal>
       )}
 
       {step === 'manual-book' && (
-        <>
+        <StoryReveal key="step-manual-book" distance={8} duration={260} style={styles.container}>
           <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
             What book are you reading?
           </ThemedText>
@@ -284,11 +279,11 @@ export function StorySelection({
             />
           </View>
           <SelectionDataNotice />
-        </>
+        </StoryReveal>
       )}
 
       {step === 'personal' && (
-        <>
+        <StoryReveal key="step-personal" distance={8} duration={260} style={styles.container}>
           <ThemedText type="title" accessibilityRole="header" {...({ 'aria-level': 1 } as const)}>
             What story would you like to tell?
           </ThemedText>
@@ -323,52 +318,54 @@ export function StorySelection({
             />
           )}
           {pendingIdea && (
-            <View style={styles.confirmIdeaCard}>
-              <ThemedText type="subtitle" accessibilityRole="header">Edit this idea</ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Change the wording if you want. It becomes your story prompt only after you use it.
-              </ThemedText>
-              <TextInput
-                testID="story-prompt-confirm-input"
-                accessibilityLabel="Edit the story idea before using it"
-                value={confirmDraft}
-                onChangeText={(value) => {
-                  setConfirmDraft(Array.from(value).slice(0, STORY_PROMPT_LINE_MAX_LENGTH).join(''));
-                  setConfirmError(undefined);
-                }}
-                multiline
-                maxLength={STORY_PROMPT_LINE_MAX_LENGTH}
-                textAlignVertical="top"
-                selectionColor={Palette.moss}
-                style={styles.confirmIdeaInput}
-              />
-              <View style={styles.talkingPoints}>
-                {pendingIdea.talkingPoints.map((point, pointIndex) => (
-                  <ThemedText key={`confirm-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
-                    {`• ${point}`}
-                  </ThemedText>
-                ))}
-              </View>
-              {confirmError && (
-                <ThemedText type="small" style={styles.errorText} testID="story-prompt-confirm-error">
-                  {confirmError}
+            <StoryReveal distance={8} duration={240}>
+              <View style={styles.confirmIdeaCard}>
+                <ThemedText type="subtitle" accessibilityRole="header">Edit this idea</ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Change the wording if you want. It becomes your story prompt only after you use it.
                 </ThemedText>
-              )}
-              <View style={styles.confirmActions}>
-                <PlayerButton
-                  label="Cancel"
-                  testID="story-prompt-confirm-cancel"
-                  variant="tertiary"
-                  onPress={clearPendingIdea}
+                <TextInput
+                  testID="story-prompt-confirm-input"
+                  accessibilityLabel="Edit the story idea before using it"
+                  value={confirmDraft}
+                  onChangeText={(value) => {
+                    setConfirmDraft(Array.from(value).slice(0, STORY_PROMPT_LINE_MAX_LENGTH).join(''));
+                    setConfirmError(undefined);
+                  }}
+                  multiline
+                  maxLength={STORY_PROMPT_LINE_MAX_LENGTH}
+                  textAlignVertical="top"
+                  selectionColor={Palette.moss}
+                  style={styles.confirmIdeaInput}
                 />
-                <PlayerButton
-                  label="Use this idea"
-                  testID="story-prompt-confirm-use"
-                  variant="onMediaPrimary"
-                  onPress={commitConfirm}
-                />
+                <View style={styles.talkingPoints}>
+                  {pendingIdea.talkingPoints.map((point, pointIndex) => (
+                    <ThemedText key={`confirm-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
+                      {`• ${point}`}
+                    </ThemedText>
+                  ))}
+                </View>
+                {confirmError && (
+                  <ThemedText type="small" style={styles.errorText} testID="story-prompt-confirm-error">
+                    {confirmError}
+                  </ThemedText>
+                )}
+                <View style={styles.confirmActions}>
+                  <PlayerButton
+                    label="Cancel"
+                    testID="story-prompt-confirm-cancel"
+                    variant="tertiary"
+                    onPress={clearPendingIdea}
+                  />
+                  <PlayerButton
+                    label="Use this idea"
+                    testID="story-prompt-confirm-use"
+                    variant="onMediaPrimary"
+                    onPress={commitConfirm}
+                  />
+                </View>
               </View>
-            </View>
+            </StoryReveal>
           )}
           <ThemedText type="small" themeColor="textSecondary">A Story title is optional and can be added after recording.</ThemedText>
           <View style={styles.actions}>
@@ -385,10 +382,43 @@ export function StorySelection({
             />
           </View>
           <SelectionDataNotice />
-        </>
+        </StoryReveal>
       )}
 
     </View>
+  );
+}
+
+function StoryTypeChoice({
+  testID,
+  artwork,
+  heading,
+  description,
+  onPress,
+}: {
+  testID: string;
+  artwork: 'choice-book' | 'choice-lantern';
+  heading: string;
+  description: string;
+  onPress: () => void;
+}) {
+  const spring = usePressSpring({ scaleTo: 0.982, translateY: 1.5 });
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${heading}. ${description}`}
+      onPress={onPress}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      {({ pressed }) => (
+        <MotionView style={[styles.typeChoice, pressed && styles.pressed, spring.animatedStyle]}>
+          <GardenArtwork variant={artwork} style={styles.choiceArt} />
+          <ThemedText type="subtitle" accessibilityRole="header" style={styles.choiceHeading}>{heading}</ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.choiceCopy}>{description}</ThemedText>
+        </MotionView>
+      )}
+    </Pressable>
   );
 }
 
@@ -402,6 +432,7 @@ function SelectionDataNotice() {
 
 function BookResult({ book, selected, onPress }: { book: Book; selected: boolean; onPress: () => void }) {
   const author = book.author?.trim() || 'Author not listed';
+  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
   return (
     <Pressable
       testID={`book-result-${book.id.replace(/[^A-Za-z0-9_-]/g, '-')}`}
@@ -409,31 +440,42 @@ function BookResult({ book, selected, onPress }: { book: Book; selected: boolean
       accessibilityLabel={`${book.title}, ${author}`}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
-      style={({ pressed }) => [styles.bookResult, selected && styles.selectedOption, pressed && styles.pressed]}>
-      <BookCover title={book.title} coverUrl={book.coverUrl} />
-      <View style={styles.bookMetadata}>
-        <ThemedText type="subtitle">{book.title}</ThemedText>
-        <ThemedText type="small" themeColor="textSecondary">{author}</ThemedText>
-      </View>
-      <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {selected && <View style={styles.radioDot} />}
-      </View>
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      {({ pressed }) => (
+        <MotionView style={[styles.bookResult, selected && styles.selectedOption, pressed && styles.pressed, spring.animatedStyle]}>
+          <BookCover title={book.title} coverUrl={book.coverUrl} />
+          <View style={styles.bookMetadata}>
+            <ThemedText type="subtitle">{book.title}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary">{author}</ThemedText>
+          </View>
+          <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {selected && <View style={styles.radioDot} />}
+          </View>
+        </MotionView>
+      )}
     </Pressable>
   );
 }
 
 function PromptChoice({ prompt, selected, onPress }: { prompt: string; selected: boolean; onPress: () => void }) {
+  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.25 });
   return (
     <Pressable
       accessibilityRole="radio"
       accessibilityLabel={prompt}
       accessibilityState={{ checked: selected }}
       onPress={onPress}
-      style={({ pressed }) => [styles.promptChoice, selected && styles.selectedOption, pressed && styles.pressed]}>
-      <ThemedText style={styles.promptText}>{prompt}</ThemedText>
-      <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        {selected && <View style={styles.radioDot} />}
-      </View>
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      {({ pressed }) => (
+        <MotionView style={[styles.promptChoice, selected && styles.selectedOption, pressed && styles.pressed, spring.animatedStyle]}>
+          <ThemedText style={styles.promptText}>{prompt}</ThemedText>
+          <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            {selected && <View style={styles.radioDot} />}
+          </View>
+        </MotionView>
+      )}
     </Pressable>
   );
 }
@@ -685,7 +727,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   pressed: {
-    transform: [{ translateY: 1 }],
-    opacity: 0.94,
+    opacity: 0.96,
   },
 });

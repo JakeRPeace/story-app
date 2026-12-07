@@ -26,6 +26,7 @@ import {
   subscribeToMediaElement,
 } from '@/components/player/media-element';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
+import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 import { hapticLightImpact } from '@/lib/haptics';
@@ -57,6 +58,7 @@ export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, is
 
 function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; isReloading?: boolean; onRetryLoad?: () => void }) {
   const [phase, setPhase] = useState<Phase>('ready');
+  const playSpring = usePressSpring({ scaleTo: 0.96, translateY: 1 });
   const { playbackSource: initialSource, playbackExpiresAt, refreshPlayback } = story;
   const signingSession = useMemo(() => createSignedPlaybackSession({ playbackSource: initialSource, playbackExpiresAt, refreshPlayback }), [initialSource, playbackExpiresAt, refreshPlayback]);
   const [signed, setSigned] = useState<{ session: typeof signingSession; source: StorySummary['playbackSource'] }>();
@@ -310,19 +312,21 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
         <Pressable
           style={({ pressed }) => [styles.playScrim, pressed && styles.pressed]}
           onPress={play}
+          onPressIn={playSpring.onPressIn}
+          onPressOut={playSpring.onPressOut}
           accessibilityRole="button"
           accessibilityLabel={`Play ${story.title}, read by ${story.readerName}`}>
-          <View style={styles.playPill}>
+          <MotionView style={[styles.playPill, playSpring.animatedStyle]}>
             <View style={styles.playCircle}>
               <View style={styles.playTriangle} />
             </View>
             <Text style={styles.playLabel} maxFontSizeMultiplier={1.4}>Play Story</Text>
-          </View>
+          </MotionView>
         </Pressable>
       ) : phase === 'ended' ? (
         <Overlay>
           {nextStory ? (
-            <View style={styles.endBookplate}>
+            <StoryReveal key="up-next" distance={12} scaleFrom={0.96} duration={360} style={styles.endBookplate}>
               <Text style={styles.eyebrow} accessibilityRole="header">
                 Up Next
               </Text>
@@ -344,9 +348,9 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
                 />
                 <BackToBookshelf bookshelfId={bookshelfId} />
               </PlayerButtonRow>
-            </View>
+            </StoryReveal>
           ) : (
-            <View style={styles.endBookplate}>
+            <StoryReveal key="the-end" distance={12} scaleFrom={0.96} duration={360} style={styles.endBookplate}>
               <Text style={styles.theEnd} accessibilityRole="header" accessibilityLabel="The End">
                 The End ❤️
               </Text>
@@ -355,7 +359,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
                 <PlayerButton label="Watch Again" variant="onMediaPrimary" onPress={watchAgain} />
                 <BackToBookshelf bookshelfId={bookshelfId} />
               </PlayerButtonRow>
-            </View>
+            </StoryReveal>
           )}
         </Overlay>
       ) : null}

@@ -13,6 +13,7 @@ import { StoryCard } from '@/components/bookshelf/story-card';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
@@ -459,13 +460,14 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                   />
                 ) : (
                   <View style={styles.list}>
-                    {stories.map((story) => (
-                      <StoryCard
-                        key={story.id}
-                        story={story}
-                        bookshelfId={bookshelf.id}
-                        showReaderAttribution={viewer.role === 'parent'}
-                      />
+                    {stories.map((story, index) => (
+                      <StoryReveal key={story.id} delay={Math.min(index * 45, 225)} distance={8} duration={300}>
+                        <StoryCard
+                          story={story}
+                          bookshelfId={bookshelf.id}
+                          showReaderAttribution={viewer.role === 'parent'}
+                        />
+                      </StoryReveal>
                     ))}
                   </View>
                 )}

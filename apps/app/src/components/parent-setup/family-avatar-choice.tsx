@@ -1,8 +1,10 @@
+import type { ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { GardenArtwork, type GardenArtworkVariant } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
+import { MotionView, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { FAMILY_AVATARS, type FamilyAvatarKey } from '@/domain/family-setup';
 
@@ -30,41 +32,64 @@ export function FamilyAvatarChoice({
         {FAMILY_AVATARS.map((avatar) => {
           const selected = value === avatar.key;
           return (
-            <Pressable
+            <AvatarChoiceTile
               key={avatar.key}
-              accessibilityRole="radio"
               accessibilityLabel={`${avatar.label} avatar`}
-              accessibilityState={{ checked: selected }}
-              onPress={() => onChange(selected ? undefined : avatar.key)}
-              style={({ pressed }) => [
-                styles.choice,
-                selected && styles.selected,
-                pressed && styles.pressed,
-              ]}>
+              selected={selected}
+              onPress={() => onChange(selected ? undefined : avatar.key)}>
               <FamilyAvatarMark avatarKey={avatar.key} fallbackLabel={avatar.label} size={42} />
               <ThemedText type="small" style={styles.choiceLabel}>{avatar.label}</ThemedText>
-            </Pressable>
+            </AvatarChoiceTile>
           );
         })}
-        <Pressable
-          accessibilityRole="radio"
+        <AvatarChoiceTile
           accessibilityLabel="Use initials"
-          accessibilityState={{ checked: value === undefined }}
-          onPress={() => onChange(undefined)}
-          style={({ pressed }) => [
-            styles.choice,
-            value === undefined && styles.selected,
-            pressed && styles.pressed,
-          ]}>
+          selected={value === undefined}
+          onPress={() => onChange(undefined)}>
           <View style={styles.initialsRing}>
             <View style={styles.initialsSurface}>
               <ThemedText style={styles.initials}>Aa</ThemedText>
             </View>
           </View>
           <ThemedText type="small" style={styles.choiceLabel}>Initials</ThemedText>
-        </Pressable>
+        </AvatarChoiceTile>
       </View>
     </View>
+  );
+}
+
+function AvatarChoiceTile({
+  accessibilityLabel,
+  selected,
+  onPress,
+  children,
+}: {
+  accessibilityLabel: string;
+  selected: boolean;
+  onPress: () => void;
+  children: ReactNode;
+}) {
+  const spring = usePressSpring({ scaleTo: 0.95, translateY: 1.25 });
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ checked: selected }}
+      onPress={onPress}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}>
+      {({ pressed }) => (
+        <MotionView
+          style={[
+            styles.choice,
+            selected && styles.selected,
+            pressed && styles.pressed,
+            spring.animatedStyle,
+          ]}>
+          {children}
+        </MotionView>
+      )}
+    </Pressable>
   );
 }
 
@@ -162,7 +187,7 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.meadowTint,
   },
   pressed: {
-    transform: [{ translateY: 1 }],
+    opacity: 0.94,
   },
   medallionFrame: {
     borderWidth: 1.5,

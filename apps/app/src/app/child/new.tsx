@@ -9,6 +9,7 @@ import { PlayerButton } from '@/components/player/player-buttons';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
@@ -166,7 +167,7 @@ export default function NewChildScreen() {
               />
             </View>
           ) : (
-            <View style={styles.card}>
+            <StoryReveal key="created" distance={10} scaleFrom={0.98} duration={320} style={styles.card}>
               <ThemedText type="title" accessibilityRole="header" style={styles.title}>
                 {createdBookshelf.name} is ready. ❤️
               </ThemedText>
@@ -252,7 +253,7 @@ export default function NewChildScreen() {
               {error && !sources.length && !loadingSources && (
                 <PlayerButton label="Try Again" testID="retry-reuse-options" disabled={busy} onPress={() => void loadReuseOptions(createdBookshelf)} />
               )}
-            </View>
+            </StoryReveal>
           )}
         </ScrollView>
       </SafeAreaView>

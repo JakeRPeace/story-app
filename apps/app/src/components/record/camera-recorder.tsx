@@ -8,6 +8,7 @@ import { confirmDiscard, confirmFinishStory } from '@/components/confirm';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
+import { BreathingHalo, CountdownPop, GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
@@ -542,7 +543,9 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         {showSetup && (
           <View style={styles.setupCard}>
             <ThemedText type="subtitle" accessibilityRole="header">Ready for story time?</ThemedText>
-            <GardenArtwork variant="reading-nook" style={styles.setupArtwork} />
+            <GentleFloat amplitude={2.5}>
+              <GardenArtwork variant="reading-nook" style={styles.setupArtwork} />
+            </GentleFloat>
             <ThemedText>{instructions}</ThemedText>
             <PlayerButton
               label="Switch camera"
@@ -562,7 +565,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
               onPress={() => setShowTips((show) => !show)}
             />
             {showTips && (
-              <View style={styles.tipsList}>
+              <StoryReveal distance={6} duration={240} style={styles.tipsList}>
                 {bookReading ? (
                   <>
                     <ThemedText type="smallBold">Turn your phone sideways — Landscape makes it easier to see you and the book.</ThemedText>
@@ -583,7 +586,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
                   variant="onMediaSecondary"
                   onPress={() => setShowTips(false)}
                 />
-              </View>
+              </StoryReveal>
             )}
             <PlayerButton
               label="Start Recording"
@@ -616,15 +619,24 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           )}
           {countdown !== null && (
             <View style={styles.countdownOverlay} accessibilityLiveRegion="assertive">
-              <ThemedText type="title" testID="recording-countdown" style={styles.countdownText}>{countdown}</ThemedText>
+              <CountdownPop key={countdown}>
+                <ThemedText type="title" testID="recording-countdown" style={styles.countdownText}>{countdown}</ThemedText>
+              </CountdownPop>
             </View>
           )}
         </View>
         {captureActive && (
           <View style={styles.timer}>
-            <ThemedText testID="recording-indicator" accessibilityLiveRegion="polite" style={styles.indicator}>
-              {paused ? '● Paused' : '● Recording'}
-            </ThemedText>
+            <View style={styles.indicatorRow}>
+              <BreathingHalo
+                active={!paused}
+                color={paused ? Palette.chestnut : Palette.recordBerry}
+                size={14}
+              />
+              <ThemedText testID="recording-indicator" accessibilityLiveRegion="polite" style={styles.indicator}>
+                {paused ? '● Paused' : '● Recording'}
+              </ThemedText>
+            </View>
             <ThemedText testID="record-elapsed" style={styles.elapsed}>{formatTime(elapsedSeconds)}</ThemedText>
             <ThemedText>{formatTime(remainingSeconds)} remaining</ThemedText>
             {!!timeWarning && <ThemedText style={styles.warning}>{timeWarning}</ThemedText>}
@@ -710,6 +722,11 @@ const styles = StyleSheet.create({
     borderColor: Palette.bevelEdge,
     borderRadius: Radii.xl,
     ...Shadows?.card,
+  },
+  indicatorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
   },
   indicator: { color: Palette.recordBerry, fontFamily: FontFamily.bodySemiBold, fontSize: 16 },
   elapsed: { fontFamily: FontFamily.bodySemiBold, fontSize: 26, color: Palette.inkStrong },

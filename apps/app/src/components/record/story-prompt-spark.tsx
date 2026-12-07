@@ -4,6 +4,7 @@ import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'reac
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
+import { StoryReveal } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import {
   fetchStoryPromptIdeas,
@@ -88,7 +89,7 @@ export function StoryPromptSpark({
       </View>
 
       {expanded && (
-        <View style={styles.body}>
+        <StoryReveal distance={6} duration={240} style={styles.body}>
           <ThemedText type="small" themeColor="textSecondary" style={styles.sourceNote} testID="story-prompt-source-note">
             {ideaSource === 'local-preview'
               ? STORY_PROMPT_LOCAL_DISCLOSURE
@@ -183,35 +184,37 @@ export function StoryPromptSpark({
                     accessibilityLabel={`${idea.prompt}. Talking points: ${idea.talkingPoints.join(', ')}`}
                     accessibilityState={{ checked: selected }}
                     onPress={() => onSelectIdea(idea)}
-                    style={({ pressed }) => [
-                      styles.ideaCard,
-                      selected && styles.ideaCardSelected,
-                      pressed && styles.pressed,
-                    ]}>
-                    <View style={styles.ideaTopRow}>
-                      <ThemedText style={styles.ideaPrompt}>
-                        {idea.prompt}
-                      </ThemedText>
-                      <View
-                        style={[styles.radio, selected && styles.radioSelected]}
-                        accessibilityElementsHidden
-                        importantForAccessibility="no-hide-descendants">
-                        {selected && <View style={styles.radioDot} />}
-                      </View>
-                    </View>
-                    <View style={styles.talkingPoints}>
-                      {idea.talkingPoints.map((point, pointIndex) => (
-                        <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
-                          {`• ${point}`}
+                    style={({ pressed }) => [pressed && styles.pressed]}>
+                    <StoryReveal
+                      delay={Math.min(index * 45, 180)}
+                      distance={8}
+                      duration={260}
+                      style={[styles.ideaCard, selected && styles.ideaCardSelected]}>
+                      <View style={styles.ideaTopRow}>
+                        <ThemedText style={styles.ideaPrompt}>
+                          {idea.prompt}
                         </ThemedText>
-                      ))}
-                    </View>
+                        <View
+                          style={[styles.radio, selected && styles.radioSelected]}
+                          accessibilityElementsHidden
+                          importantForAccessibility="no-hide-descendants">
+                          {selected && <View style={styles.radioDot} />}
+                        </View>
+                      </View>
+                      <View style={styles.talkingPoints}>
+                        {idea.talkingPoints.map((point, pointIndex) => (
+                          <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
+                            {`• ${point}`}
+                          </ThemedText>
+                        ))}
+                      </View>
+                    </StoryReveal>
                   </Pressable>
                 );
               })}
             </View>
           )}
-        </View>
+        </StoryReveal>
       )}
     </View>
   );
