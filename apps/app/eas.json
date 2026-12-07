@@ -49,7 +49,8 @@
   "submit": {
     "testflight": {
       "ios": {
-        "appleTeamId": "T2TFJL5T26"
+        "appleTeamId": "T2TFJL5T26",
+        "ascAppId": "6844109229"
       }
     }
   }

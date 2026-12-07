@@ -86,17 +86,16 @@ Smoke-test on `https://family-story-app.pages.dev`:
 
 ## 3. Finish iOS Universal Links & TestFlight
 
-1. **Apple Team ID (`T2TFJL5T26`) and AASA are committed:**
+1. **Apple Team ID (`T2TFJL5T26`), App Store Connect App ID (`6844109229`), and AASA are committed:**
    - `web/links/.well-known/apple-app-site-association` is configured for `T2TFJL5T26.com.alipeace.familystory` (`/auth/callback` only) and `web/links/_headers` serves it as `application/json`.
-   - `apps/app/eas.json` has `submit.testflight.ios.appleTeamId: "T2TFJL5T26"`.
+   - `apps/app/eas.json` has `submit.testflight.ios.appleTeamId: "T2TFJL5T26"` and `ascAppId: "6844109229"`.
 2. **Deploy `web/links/` to Cloudflare Pages (`story.peaces.lol`):**
    ```bash
    cd web/links
    wrangler pages deploy . --project-name family-story-links --branch main
    ```
    - If Cloudflare previously cached a stale response for `/.well-known/apple-app-site-association`, purge that URL in the `peaces.lol` zone cache and verify `https://story.peaces.lol/.well-known/apple-app-site-association` returns `200 OK` with `application/json`.
-3. **Create App Store Connect app record & wire `ascAppId`:**
-   - In App Store Connect, create the iOS app for bundle ID `com.alipeace.familystory` (with **Associated Domains** enabled on the App ID) and add its numeric Apple ID as `submit.testflight.ios.ascAppId` in `apps/app/eas.json` (or pass it interactively during `eas submit`).
+3. **Ensure EAS `preview` env vars & Supabase Mux secrets are set:**
    - Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in EAS `preview` environment (`pnpm dlx eas-cli env:create --environment preview ...`).
    - `EXPO_PUBLIC_MUX_UPLOAD` is set to `"on"` in `build.testflight` (while `build.production.env.FAMILY_STORY_HOSTED_GATE` stays `"closed"`). Make sure your Mux Pay-As-You-Go secrets and `MUX_TEST_MODE=off` are deployed on Supabase (`rpnvfmdaceodbcvysdra`) before recording multi-minute TestFlight Stories.
 4. **Build and submit to TestFlight:**
