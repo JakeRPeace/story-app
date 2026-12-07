@@ -58,10 +58,16 @@ assert.throws(
   }),
   /hosted gate/,
 );
+g({ EAS_BUILD_PROFILE: 'testflight' }, {
+  build: {
+    testflight: { distribution: 'store', environment: 'preview', env: { EXPO_PUBLIC_MUX_UPLOAD: 'on' } },
+    production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'closed' } },
+  },
+});
 assert.throws(
   () => g({ EAS_BUILD_PROFILE: 'testflight' }, {
     build: {
-      testflight: { distribution: 'store', environment: 'preview', env: { EXPO_PUBLIC_MUX_UPLOAD: 'on' } },
+      testflight: { distribution: 'store', environment: 'preview', env: { EXPO_PUBLIC_MUX_UPLOAD: 'maybe' } },
       production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'closed' } },
     },
   }),

@@ -98,7 +98,7 @@ Smoke-test on `https://family-story-app.pages.dev`:
 3. **Create App Store Connect app record & wire `ascAppId`:**
    - In App Store Connect, create the iOS app for bundle ID `com.alipeace.familystory` (with **Associated Domains** enabled on the App ID) and add its numeric Apple ID as `submit.testflight.ios.ascAppId` in `apps/app/eas.json` (or pass it interactively during `eas submit`).
    - Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in EAS `preview` environment (`pnpm dlx eas-cli env:create --environment preview ...`).
-   - Once Mux secrets and `MUX_TEST_MODE=off` are live on Supabase, flip `EXPO_PUBLIC_MUX_UPLOAD` to `"on"` in `testflight` (and update `isTestFlightPreview` in `apps/app/scripts/production-build-gate.cjs` accordingly) to test 30-minute multi-segment Mux uploads on iPhone.
+   - `EXPO_PUBLIC_MUX_UPLOAD` is set to `"on"` in `build.testflight` (while `build.production.env.FAMILY_STORY_HOSTED_GATE` stays `"closed"`). Make sure your Mux Pay-As-You-Go secrets and `MUX_TEST_MODE=off` are deployed on Supabase (`rpnvfmdaceodbcvysdra`) before recording multi-minute TestFlight Stories.
 4. **Build and submit to TestFlight:**
    ```bash
    cd apps/app

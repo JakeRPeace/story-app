@@ -83,13 +83,14 @@ function isInternalPreview(env = process.env, easConfig = readCommittedEasConfig
 function isTestFlightPreview(env = process.env, easConfig = readCommittedEasConfig()) {
   const configured = easConfig.build?.testflight;
   const distribution = env.EAS_BUILD_DISTRIBUTION || configured?.distribution;
+  const muxFlag = configured?.env?.EXPO_PUBLIC_MUX_UPLOAD;
   return (
     env.EAS_BUILD_PROFILE === 'testflight' &&
     typeof distribution === 'string' &&
     distribution.toLowerCase() === 'store' &&
     configured?.distribution === 'store' &&
     configured?.environment === 'preview' &&
-    configured?.env?.EXPO_PUBLIC_MUX_UPLOAD === 'off'
+    (muxFlag === 'off' || muxFlag === 'on')
   );
 }
 function isProductionHostedOpen(easConfig = readCommittedEasConfig()) {

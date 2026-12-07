@@ -27,7 +27,7 @@ target; there is no cookie-based session migration planned.
 
 ## EAS build gate
 
-`eas.json` manages build numbers remotely (`appVersionSource: "remote"`) and auto-increments preview, internal TestFlight (`testflight`), and production builds. The `testflight` profile is for synthetic internal TestFlight testing only (it uses the `preview` EAS environment with `EXPO_PUBLIC_MUX_UPLOAD=off` and EAS Update channel `testflight`). Do not run a `production` build or App Store release until every item in the hosted-project gate checklist in [the Supabase guide](../../supabase/README.md) is MET.
+`eas.json` manages build numbers remotely (`appVersionSource: "remote"`) and auto-increments preview, internal TestFlight (`testflight`), and production builds. The `testflight` profile is for TestFlight testing only (it uses the `preview` EAS environment with `EXPO_PUBLIC_MUX_UPLOAD=on` and EAS Update channel `testflight`, and never submits to App Store review). Do not run a `production` build or App Store release until every item in the hosted-project gate checklist in [the Supabase guide](../../supabase/README.md) is MET.
 
 ## Web UI tests (Playwright)
 
