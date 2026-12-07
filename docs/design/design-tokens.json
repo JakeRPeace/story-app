@@ -1,16 +1,109 @@
 {
   "name": "Family Story",
-  "status": "Source-labelled design values. Watercolor Garden is selected and implemented in the app theme (PR #42); the browser prototype still uses earlier values.",
+  "status": "Source-labelled design values. Pastoral Storybook Blueprint (design-blueprint.md, 2026-12-06) is the active visual redesign target, evolving the Watercolor Garden direction.",
   "sources": {
+    "pastoralBlueprint": "design-blueprint.md",
     "selectedDirection": "design-language.md",
     "currentAppTheme": "../../apps/app/src/constants/theme.ts",
     "legacyBrowserPrototype": "../../dist/style.css",
     "productRequirements": "product-requirements.md"
   },
+  "pastoralBlueprint": {
+    "name": "Pastoral Storybook & Tactile Linen (Watercolor Garden v2)",
+    "date": "2026-12-06",
+    "status": "Active visual blueprint for full UI redesign; all foreground/background pairs verified against WCAG 2.2 AA.",
+    "colors": {
+      "surfaces": {
+        "parchment": "#F4EFE4",
+        "vellum": "#F9F5EC",
+        "card": "#FFFDF8",
+        "linenInset": "#ECE5D5",
+        "vellumButton": "#EFE8D9",
+        "hairline": "#E2D7C3",
+        "bevelEdge": "#D5C7AE",
+        "bevelStrong": "#BBA789",
+        "shelfWoodLight": "#AD9170",
+        "shelfWood": "#8A6D4F",
+        "shelfWoodDark": "#695038"
+      },
+      "browns": {
+        "inkStrong": "#2F2922",
+        "ink": "#433A30",
+        "muted": "#675C4E",
+        "chestnut": "#78553F",
+        "biscuitTint": "#EDE2CE",
+        "brass": "#A4844F"
+      },
+      "greens": {
+        "leaf": "#334532",
+        "mossTop": "#587150",
+        "moss": "#4E6647",
+        "mossBottom": "#43593D",
+        "mossPressed": "#3D5237",
+        "mossBorder": "#384C33",
+        "sage": "#6E8465",
+        "meadowTint": "#E3EBDA",
+        "meadowInk": "#314630",
+        "leafLine": "#637859"
+      },
+      "washes": {
+        "sageWash": "#C5D4B8",
+        "biscuitWash": "#E6D8C0",
+        "ochreWash": "#E8D6A8",
+        "clayWash": "#EBD7CE"
+      },
+      "semantic": {
+        "recordBerryTop": "#C1655B",
+        "recordBerry": "#B3574E",
+        "recordBerryRim": "#8C4038",
+        "errorTint": "#F3E2DC",
+        "errorRule": "#B67A72",
+        "errorInk": "#7D3637",
+        "playerChrome": "#2B2620",
+        "playerPanel": "rgba(43, 38, 32, 0.84)",
+        "scrim": "rgba(47, 41, 34, 0.56)"
+      }
+    },
+    "typography": {
+      "heroDisplay": { "family": "CormorantGaramond_600SemiBold", "size": 38, "lineHeight": 44 },
+      "screenTitle": { "family": "CormorantGaramond_600SemiBold", "size": 32, "lineHeight": 38 },
+      "sectionTitle": { "family": "CormorantGaramond_600SemiBold", "size": 24, "lineHeight": 30 },
+      "cardTitle": { "family": "CormorantGaramond_600SemiBold", "size": 20, "lineHeight": 26 },
+      "tagline": { "family": "Lora_500Medium_Italic", "size": 15, "lineHeight": 24 },
+      "body": { "family": "Lora_400Regular", "size": 16, "lineHeight": 25 },
+      "bodyMedium": { "family": "Lora_500Medium", "size": 15, "lineHeight": 22 },
+      "buttonLabel": { "family": "Lora_600SemiBold", "size": 15, "lineHeight": 20 },
+      "meta": { "family": "Lora_400Regular", "size": 13.5, "lineHeight": 19 },
+      "pill": { "family": "Lora_600SemiBold", "size": 13, "lineHeight": 16 }
+    },
+    "radii": {
+      "bookSpine": 4,
+      "bookEdge": 10,
+      "field": 14,
+      "button": 16,
+      "card": 20,
+      "viewfinder": 28,
+      "pill": 999
+    },
+    "layout": {
+      "baseSpacing": 4,
+      "phoneGutter": 24,
+      "maxContentWidth": 560,
+      "cardGap": 14,
+      "sectionGap": 24,
+      "touchTarget": { "ios": 44, "web": 44, "android": 48 }
+    },
+    "elevation": {
+      "card": "0 3px 10px rgba(47, 41, 34, 0.08)",
+      "button": "0 4px 10px rgba(47, 41, 34, 0.14)",
+      "floating": "0 12px 28px rgba(47, 41, 34, 0.18)",
+      "inset": "inset 0 2px 4px rgba(47, 41, 34, 0.08), 0 1px 0 rgba(255, 253, 248, 0.8)"
+    }
+  },
   "selectedDirection": {
     "name": "Watercolor Garden",
     "decisionDate": "2026-10-15",
-    "status": "Selected direction; color values are starting points in design-language.md and require contrast validation.",
+    "status": "Initial selected direction (v1); evolved into pastoralBlueprint (2026-12-06).",
     "colors": {
       "page": "#f8f3e7",
       "paper": "#faf6eb",
