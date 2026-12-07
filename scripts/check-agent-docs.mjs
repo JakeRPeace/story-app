@@ -955,6 +955,9 @@ function checkClientSecretsAndDefaults(root) {
       if (eas.build?.preview?.env?.EXPO_PUBLIC_MUX_UPLOAD !== 'off') {
         errors.push('apps/app/eas.json: build.preview.env.EXPO_PUBLIC_MUX_UPLOAD must default to "off". Set it to "off".');
       }
+      if (eas.build?.testflight?.env?.EXPO_PUBLIC_MUX_UPLOAD !== 'on') {
+        errors.push('apps/app/eas.json: build.testflight.env.EXPO_PUBLIC_MUX_UPLOAD must be "on". Set it to "on".');
+      }
       if (eas.build?.production?.env?.FAMILY_STORY_HOSTED_GATE !== 'closed') {
         errors.push('apps/app/eas.json: build.production.env.FAMILY_STORY_HOSTED_GATE must remain "closed" until all hosted readiness gates are cleared.');
       }

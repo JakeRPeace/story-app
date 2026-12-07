@@ -26,6 +26,14 @@ try {
   const neverFetch = () => { throw new Error('Unexpected network request'); };
   assert.equal((await createMuxUploadHandler({}, neverFetch)(request())).status, 501);
   assert.equal((await createMuxUploadHandler({ ...environment, MUX_UPLOAD_ENABLED: undefined }, neverFetch)(request())).status, 501);
+  for (const origin of ['*', 'https://story.peaces.lol']) {
+    const wildcardOrigin = await createMuxUploadHandler(
+      { ...environment, MUX_UPLOAD_ALLOWED_ORIGIN: '*' }, neverFetch,
+    )(request(input, { origin }));
+    assert.equal(wildcardOrigin.status, 501, origin);
+    assert.deepEqual(await wildcardOrigin.json(), { error: 'Mux upload origin is not configured' });
+    assert.equal(wildcardOrigin.headers.get('access-control-allow-origin'), null, origin);
+  }
   for (const name of ['MUX_TOKEN_ID', 'MUX_TOKEN_SECRET', 'SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY', 'SUPABASE_SERVICE_ROLE_KEY']) {
     assert.equal((await createMuxUploadHandler({ ...environment, [name]: undefined }, neverFetch)(request())).status, 501);
   }

@@ -169,8 +169,7 @@ project as Edge Function secrets (dashboard or CLI). A TestFlight build needs:
 - `MUX_UPLOAD_ALLOWED_ORIGIN` when the upload page origin is not the default
   `https://story.peaces.lol`.
 - `MUX_UPLOAD_ALLOWED_PROJECT_REFS` when the project ref is not the default.
-- `MUX_TEST_MODE` left unset, or any value other than `off`, so assets stay
-  watermarked test assets.
+- Jake accepted real Mux mode for TestFlight on 2026-12-07 (`MUX_TEST_MODE=off`) while A-05/A-08 are open, so production stays gated.
 
 Put those only in the Supabase function environment. Do not put secret values
 in the client, `app.config.ts`, `app.json`, `eas.json`, or a committed env

@@ -105,7 +105,7 @@ Each item: **default**, alternatives, tradeoffs (R = reliability, P = privacy, B
 - **Default:** Server deletes incomplete upload sessions and their chunks **7 days** after the last chunk received (storage lifecycle rule plus a daily sweep). The device keeps its copy until its own 14-day expiry, so a later retry starts a fresh session with the same submission ID. Incomplete chunks are never transcoded, thumbnailed, or put on a CDN. Purges are logged by ID only. Backups follow A-08.
 - **Alt:** 24-hour server purge (stricter privacy, more re-uploads); 30 days (matches A-05 window, more storage).
 - **Tradeoffs:** 7 days covers a weekend away without holding orphan media long.
-- **Why device (14 days) and server (7 days) differ:** the server copy is partial chunks nobody can watch, so it should go quickly. The device copy is the Reader's whole recording and the only way to retry. Both are fixed schedules. Matches Garnet's A-08 7-day proposal. With Mux direct uploads, set the upload URL timeout to 7 days (Mux's maximum, as far as we know; confirm with the vendor) so the vendor also drops unfinished uploads.
+- **Why device (14 days) and server (7 days) differ:** the server copy is partial chunks nobody can watch, so it should go quickly. The device copy is the Reader's whole recording and the only way to retry. Both are fixed schedules. Matches Garnet's A-08 7-day proposal. With Mux direct uploads, the upload URL timeout is 1 hour so the vendor drops unfinished uploads.
 
 ## Approve all defaults?
 

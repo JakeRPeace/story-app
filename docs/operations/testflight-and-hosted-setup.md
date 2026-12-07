@@ -43,6 +43,7 @@ Set secrets privately in the Supabase dashboard or via `supabase secrets set` (n
 - **Mux (long videos, \$0 Basic encoding):**
   - Switch your Mux account to **Pay-As-You-Go** (adds \$20/mo free credit + 100k free delivery min/mo, removes the 10-asset Free cap and watermark).
   - Set `MUX_UPLOAD_ENABLED=on`, `MUX_TEST_MODE=off` (required for recordings longer than 10 seconds), `MUX_TOKEN_ID`, `MUX_TOKEN_SECRET`, `MUX_WEBHOOK_SIGNING_SECRET`, `MUX_SIGNING_KEY_ID`, `MUX_SIGNING_PRIVATE_KEY`, `MUX_UPLOAD_ALLOWED_PROJECT_REFS=rpnvfmdaceodbcvysdra`, and `MUX_UPLOAD_ALLOWED_ORIGIN=https://family-story-app.pages.dev`.
+  - Jake accepted real Mux mode for TestFlight on 2026-12-07 (`MUX_TEST_MODE=off`) while A-05/A-08 are open, so production stays gated.
   - Register the Mux webhook pointing to `https://rpnvfmdaceodbcvysdra.supabase.co/functions/v1/mux-webhook` for `video.asset.ready`, `video.asset.errored`, and `video.upload.errored`.
 - **Reader Invitations:** `READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback`, `READER_INVITATION_ALLOWED_ORIGIN=https://family-story-app.pages.dev`, `READER_INVITATION_RESEND_API_KEY`, `READER_INVITATION_EMAIL_FROM`, `READER_INVITATION_TOKEN_ENCRYPTION_KEY`, `READER_INVITATION_RECIPIENT_HMAC_KEY` (`openssl rand -hex 32`), `READER_INVITATION_RECIPIENT_ALLOWLIST`, `READER_INVITATION_ALLOWED_PROJECT_REFS=rpnvfmdaceodbcvysdra`.
 - **Cleanup Cron:** `STORY_CLEANUP_CRON_SECRET` + 15-minute `pg_cron` schedule calling `story-cleanup`, plus `purge_closed_reader_invitations` (see migration `0015`).
@@ -98,6 +99,7 @@ Smoke-test on `https://family-story-app.pages.dev`:
 3. **Ensure EAS `preview` env vars & Supabase Mux secrets are set:**
    - Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in EAS `preview` environment (`pnpm dlx eas-cli env:create --environment preview ...`).
    - `EXPO_PUBLIC_MUX_UPLOAD` is set to `"on"` in `build.testflight` (while `build.production.env.FAMILY_STORY_HOSTED_GATE` stays `"closed"`). Make sure your Mux Pay-As-You-Go secrets and `MUX_TEST_MODE=off` are deployed on Supabase (`rpnvfmdaceodbcvysdra`) before recording multi-minute TestFlight Stories.
+   - Jake accepted real Mux mode for TestFlight on 2026-12-07 (`MUX_TEST_MODE=off`) while A-05/A-08 are open, so production stays gated.
 4. **Build and submit to TestFlight:**
    ```bash
    cd apps/app

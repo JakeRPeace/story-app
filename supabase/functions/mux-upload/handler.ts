@@ -48,11 +48,13 @@ export function createMuxUploadHandler(
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
       'Vary': 'Origin',
-      ...(origin === allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
+      ...(allowedOrigin !== '*' && origin === allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
       'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
     };
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
+    // A wildcard would be sent to Mux as cors_origin and is not a configured origin.
+    if (allowedOrigin === '*') return reply(501, { error: 'Mux upload origin is not configured' });
     if (origin && origin !== allowedOrigin) return reply(403, { error: 'Origin unavailable' });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply(405, { error: 'Method unavailable' });
