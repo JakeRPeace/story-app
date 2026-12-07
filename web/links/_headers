@@ -2,7 +2,8 @@
   Content-Type: application/json
 
 /.well-known/apple-app-site-association
-  Cache-Control: no-store, max-age=0
+  Content-Type: application/json
+  Cache-Control: public, max-age=3600
   X-Robots-Tag: noindex
 
 /auth/callback*

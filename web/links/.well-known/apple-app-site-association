@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "T2TFJL5T26.com.alipeace.familystory"
+        ],
+        "components": [
+          {
+            "/": "/auth/callback",
+            "comment": "Matches magic-link sign-in and Reader invitation callback URLs"
+          }
+        ]
+      }
+    ]
+  }
+}

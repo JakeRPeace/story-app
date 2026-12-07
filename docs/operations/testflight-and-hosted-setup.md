@@ -84,29 +84,19 @@ Smoke-test on `https://family-story-app.pages.dev`:
 
 ---
 
-## 3. Finish iOS Universal Links & TestFlight (Once Apple Developer Activates)
+## 3. Finish iOS Universal Links & TestFlight
 
-1. **Grab your Apple IDs:**
-   - 10-character **Apple Team ID** from Apple Developer → Membership Details.
-   - Create an App Store Connect app record for bundle ID `com.alipeace.familystory` and copy its numeric **Apple ID (`ascAppId`)**.
-2. **Add Apple App Site Association to `web/links/` and deploy (`story.peaces.lol`):**
-   - Create `web/links/.well-known/apple-app-site-association`:
-     ```json
-     {
-       "applinks": {
-         "details": [
-           {
-             "appID": "<APPLE_TEAM_ID>.com.alipeace.familystory",
-             "paths": ["/auth/callback"]
-           }
-         ]
-       }
-     }
-     ```
-   - Ensure `web/links/_headers` serves `/.well-known/apple-app-site-association` with `Content-Type: application/json`.
-   - Deploy `web/links` to Cloudflare Pages (`family-story-links`) and verify `https://story.peaces.lol/.well-known/apple-app-site-association` returns `200 OK` with `application/json`.
-3. **Wire `apps/app/eas.json` and EAS preview env vars:**
-   - Fill `submit.testflight.ios` (`appleTeamId` and `ascAppId`) in `apps/app/eas.json`.
+1. **Apple Team ID (`T2TFJL5T26`) and AASA are committed:**
+   - `web/links/.well-known/apple-app-site-association` is configured for `T2TFJL5T26.com.alipeace.familystory` (`/auth/callback` only) and `web/links/_headers` serves it as `application/json`.
+   - `apps/app/eas.json` has `submit.testflight.ios.appleTeamId: "T2TFJL5T26"`.
+2. **Deploy `web/links/` to Cloudflare Pages (`story.peaces.lol`):**
+   ```bash
+   cd web/links
+   wrangler pages deploy . --project-name family-story-links --branch main
+   ```
+   - If Cloudflare previously cached a stale response for `/.well-known/apple-app-site-association`, purge that URL in the `peaces.lol` zone cache and verify `https://story.peaces.lol/.well-known/apple-app-site-association` returns `200 OK` with `application/json`.
+3. **Create App Store Connect app record & wire `ascAppId`:**
+   - In App Store Connect, create the iOS app for bundle ID `com.alipeace.familystory` (with **Associated Domains** enabled on the App ID) and add its numeric Apple ID as `submit.testflight.ios.ascAppId` in `apps/app/eas.json` (or pass it interactively during `eas submit`).
    - Set `EXPO_PUBLIC_SUPABASE_URL` and `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in EAS `preview` environment (`pnpm dlx eas-cli env:create --environment preview ...`).
    - Once Mux secrets and `MUX_TEST_MODE=off` are live on Supabase, flip `EXPO_PUBLIC_MUX_UPLOAD` to `"on"` in `testflight` (and update `isTestFlightPreview` in `apps/app/scripts/production-build-gate.cjs` accordingly) to test 30-minute multi-segment Mux uploads on iPhone.
 4. **Build and submit to TestFlight:**

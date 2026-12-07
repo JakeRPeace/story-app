@@ -48,7 +48,9 @@
   },
   "submit": {
     "testflight": {
-      "ios": {}
+      "ios": {
+        "appleTeamId": "T2TFJL5T26"
+      }
     }
   }
 }

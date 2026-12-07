@@ -28,9 +28,8 @@ parameters before opening the static page. Set `READER_INVITATION_PREVIEW_URL`
 on the Pages project to the deployed `reader-invitation-preview` function;
 without it the page stays generic.
 
-Do not include or deploy `apple-app-site-association` until a real Apple Team ID
-exists. Then add `.well-known/apple-app-site-association` with an applinks
-component for `/auth/callback` only, and add its `Content-Type` entry to
-`_headers`.
+`.well-known/apple-app-site-association` configures iOS Universal Links for
+Team ID `T2TFJL5T26` (`T2TFJL5T26.com.alipeace.familystory`) on `/auth/callback`
+only, and `_headers` serves it as `application/json`.
 
-`404.html` makes unknown paths (including the deferred AASA path) return a real 404 instead of Pages' SPA fallback to index.html.
+`404.html` makes unknown paths return a real 404 instead of Pages' SPA fallback to index.html.
