@@ -521,7 +521,16 @@ const styles = StyleSheet.create({
   },
   talkingPoints: {
     gap: SpacingScale.xs,
-    paddingTop: SpacingScale.xs,
+    marginTop: SpacingScale.xs,
+    paddingVertical: SpacingScale.sm,
+    paddingHorizontal: SpacingScale.md,
+    borderRadius: 12,
+    borderLeftWidth: 3,
+    borderLeftColor: Palette.chestnut,
+    backgroundColor: Palette.vellum,
+  },
+  talkingPointText: {
+    color: Palette.ink,
   },
 });
 
@@ -549,7 +558,7 @@ function RecordingContext({
       {talkingPoints && (
         <View style={styles.talkingPoints}>
           {talkingPoints.map((point) => (
-            <ThemedText key={point} type="small" themeColor="textSecondary">
+            <ThemedText key={point} type="small" style={styles.talkingPointText}>
               {`• ${point}`}
             </ThemedText>
           ))}

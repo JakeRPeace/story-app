@@ -323,7 +323,7 @@ export function StorySelection({
             />
           )}
           {pendingIdea && (
-            <View style={styles.manualPrompt}>
+            <View style={styles.confirmIdeaCard}>
               <ThemedText type="subtitle" accessibilityRole="header">Edit this idea</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 Change the wording if you want. It becomes your story prompt only after you use it.
@@ -338,11 +338,13 @@ export function StorySelection({
                 }}
                 multiline
                 maxLength={STORY_PROMPT_LINE_MAX_LENGTH}
-                style={styles.input}
+                textAlignVertical="top"
+                selectionColor={Palette.moss}
+                style={styles.confirmIdeaInput}
               />
               <View style={styles.talkingPoints}>
                 {pendingIdea.talkingPoints.map((point, pointIndex) => (
-                  <ThemedText key={`confirm-point-${pointIndex}`} type="small" themeColor="textSecondary">
+                  <ThemedText key={`confirm-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
                     {`• ${point}`}
                   </ThemedText>
                 ))}
@@ -352,7 +354,7 @@ export function StorySelection({
                   {confirmError}
                 </ThemedText>
               )}
-              <View style={styles.actions}>
+              <View style={styles.confirmActions}>
                 <PlayerButton
                   label="Cancel"
                   testID="story-prompt-confirm-cancel"
@@ -566,6 +568,30 @@ const styles = StyleSheet.create({
     gap: SpacingScale.xs,
     padding: SpacingScale.md + 2,
   },
+  confirmIdeaCard: {
+    ...Tactile?.bookplateCard,
+    backgroundColor: Palette.card,
+    borderColor: Palette.mossBorder,
+    gap: SpacingScale.md,
+    padding: SpacingScale.lg,
+  },
+  confirmIdeaInput: {
+    ...Tactile?.insetField,
+    width: '100%',
+    minHeight: 84,
+    paddingTop: SpacingScale.md,
+    color: Palette.inkStrong,
+    fontFamily: FontFamily.body,
+    fontSize: 16,
+    lineHeight: 24,
+  },
+  confirmActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
+  },
   actions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
@@ -578,9 +604,17 @@ const styles = StyleSheet.create({
   },
   talkingPoints: {
     gap: SpacingScale.xs,
+    paddingLeft: SpacingScale.md,
+    borderLeftWidth: 2.5,
+    borderLeftColor: Palette.chestnut,
+  },
+  talkingPointText: {
+    color: Palette.muted,
+    fontFamily: FontFamily.bodyItalic,
   },
   errorText: {
-    color: Palette.error,
+    color: Palette.errorInk,
+    fontFamily: FontFamily.bodyMedium,
   },
   promptChoice: {
     ...Tactile?.bookplateCard,

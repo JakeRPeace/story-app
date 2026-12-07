@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react';
 import { Keyboard, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 
+import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import {
   fetchStoryPromptIdeas,
   normalizeStoryPromptTopicInput,
@@ -71,6 +72,7 @@ export function StoryPromptSpark({
   return (
     <View style={styles.card}>
       <View style={styles.headerRow}>
+        <GardenArtwork variant="choice-lantern" style={styles.headerArt} />
         <View style={styles.headerCopy}>
           <ThemedText type="subtitle" accessibilityRole="header">Need a story idea?</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
@@ -80,14 +82,14 @@ export function StoryPromptSpark({
         <PlayerButton
           label={expanded ? 'Hide ideas' : 'Spark ideas'}
           testID="toggle-story-prompt-spark"
-          variant="tertiary"
+          variant={expanded ? 'tertiary' : 'onMediaSecondary'}
           onPress={() => setExpanded((current) => !current)}
         />
       </View>
 
       {expanded && (
         <View style={styles.body}>
-          <ThemedText type="small" themeColor="textSecondary" testID="story-prompt-source-note">
+          <ThemedText type="small" themeColor="textSecondary" style={styles.sourceNote} testID="story-prompt-source-note">
             {ideaSource === 'local-preview'
               ? STORY_PROMPT_LOCAL_DISCLOSURE
               : ideaSource === 'gemini'
@@ -95,7 +97,7 @@ export function StoryPromptSpark({
                 : storyPromptDisclosure()}
           </ThemedText>
           <View style={styles.section}>
-            <ThemedText type="smallBold">Choose a mood</ThemedText>
+            <ThemedText type="smallBold" style={styles.sectionLabel}>Choose a mood</ThemedText>
             <View
               style={styles.themeList}
               accessibilityRole="radiogroup"
@@ -127,7 +129,7 @@ export function StoryPromptSpark({
           </View>
 
           <View style={styles.section}>
-            <ThemedText type="smallBold">Topic keyword (optional)</ThemedText>
+            <ThemedText type="smallBold" style={styles.sectionLabel}>Topic keyword (optional)</ThemedText>
             <TextInput
               testID="story-prompt-topic-input"
               accessibilityLabel="Optional topic keyword for story ideas"
@@ -141,7 +143,7 @@ export function StoryPromptSpark({
               enterKeyHint="done"
               onSubmitEditing={() => void handleGenerate()}
               style={styles.input}
-              selectionColor={Palette.sageButton}
+              selectionColor={Palette.moss}
             />
             <ThemedText type="small" themeColor="textSecondary">
               Keep it to a general word — no names or personal details needed.
@@ -159,7 +161,7 @@ export function StoryPromptSpark({
           </View>
 
           {errorMessage && (
-            <View style={styles.errorBanner} accessibilityLiveRegion="polite">
+            <View style={styles.errorBanner} accessibilityRole="alert">
               <ThemedText type="small" style={styles.errorText} testID="story-prompt-error">
                 {errorMessage}
               </ThemedText>
@@ -199,7 +201,7 @@ export function StoryPromptSpark({
                     </View>
                     <View style={styles.talkingPoints}>
                       {idea.talkingPoints.map((point, pointIndex) => (
-                        <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" themeColor="textSecondary">
+                        <ThemedText key={`${idea.id}-point-${pointIndex}`} type="small" style={styles.talkingPointText}>
                           {`• ${point}`}
                         </ThemedText>
                       ))}
@@ -217,69 +219,73 @@ export function StoryPromptSpark({
 
 const styles = StyleSheet.create({
   card: {
+    ...Tactile?.bookplateCard,
+    backgroundColor: Palette.vellum,
     gap: SpacingScale.md,
-    padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
+    padding: SpacingScale.lg,
   },
   headerRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: SpacingScale.sm,
+    gap: SpacingScale.md,
+  },
+  headerArt: {
+    width: 52,
+    height: 44,
   },
   headerCopy: {
     flex: 1,
-    minWidth: 180,
-    gap: SpacingScale.xs,
+    minWidth: 168,
+    gap: 2,
   },
   body: {
-    gap: SpacingScale.md,
-    paddingTop: SpacingScale.xs,
+    gap: SpacingScale.md + 2,
+    paddingTop: SpacingScale.md,
     borderTopWidth: 1,
-    borderTopColor: Palette.cardBorder,
+    borderTopColor: Palette.hairline,
   },
   section: {
-    gap: SpacingScale.xs,
+    gap: SpacingScale.xs + 2,
+  },
+  sectionLabel: {
+    color: Palette.inkStrong,
   },
   themeList: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: SpacingScale.sm,
-    paddingTop: SpacingScale.xs,
+    paddingTop: 2,
   },
   themeChip: {
     minHeight: SpacingScale.touchTarget,
     justifyContent: 'center',
-    paddingHorizontal: SpacingScale.md,
-    paddingVertical: SpacingScale.xs,
+    paddingHorizontal: SpacingScale.md + 2,
+    paddingVertical: SpacingScale.xs + 2,
     borderRadius: Radii.pill,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    backgroundColor: Palette.paper,
+    borderColor: Palette.hairline,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Palette.bevelEdge,
+    backgroundColor: Palette.card,
+    ...Shadows?.vellumButton,
   },
   themeChipSelected: {
-    borderColor: Palette.sageButton,
-    borderWidth: 2,
-    backgroundColor: Palette.green,
+    borderColor: Palette.moss,
+    borderBottomColor: Palette.mossBorder,
+    borderWidth: 1.5,
+    backgroundColor: Palette.meadowTint,
   },
   themeChipText: {
     color: Palette.ink,
   },
   themeChipTextSelected: {
-    color: Palette.greenText,
+    color: Palette.meadowInk,
   },
   input: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.paper,
-    color: Palette.ink,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
     lineHeight: 24,
@@ -288,30 +294,33 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
   },
   errorBanner: {
-    padding: SpacingScale.sm,
-    borderRadius: Radii.md,
+    paddingVertical: SpacingScale.sm + 2,
+    paddingHorizontal: SpacingScale.md,
+    borderRadius: Radii.lg,
     borderWidth: 1,
-    borderColor: Palette.rose,
-    backgroundColor: Palette.notice,
+    borderColor: Palette.errorRule,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Palette.errorInk,
+    backgroundColor: Palette.errorTint,
   },
   errorText: {
-    color: Palette.error,
+    color: Palette.errorInk,
+    fontFamily: FontFamily.bodyMedium,
   },
   ideasList: {
-    gap: SpacingScale.sm,
+    gap: SpacingScale.sm + 2,
   },
   ideaCard: {
+    ...Tactile?.bookplateCard,
     gap: SpacingScale.sm,
-    padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.paper,
+    padding: SpacingScale.md + 2,
+    backgroundColor: Palette.card,
   },
   ideaCardSelected: {
-    borderColor: Palette.sageButton,
+    borderColor: Palette.moss,
+    borderBottomColor: Palette.moss,
     borderWidth: 2,
-    backgroundColor: Palette.green,
+    backgroundColor: Palette.meadowTint,
   },
   ideaTopRow: {
     flexDirection: 'row',
@@ -321,30 +330,44 @@ const styles = StyleSheet.create({
   },
   ideaPrompt: {
     flex: 1,
+    color: Palette.leaf,
     fontFamily: FontFamily.bodySemiBold,
   },
   talkingPoints: {
     gap: SpacingScale.xs,
+    paddingLeft: SpacingScale.md,
+    borderLeftWidth: 2.5,
+    borderLeftColor: Palette.chestnut,
+  },
+  talkingPointText: {
+    color: Palette.muted,
+    fontFamily: FontFamily.bodyItalic,
+  },
+  sourceNote: {
+    paddingTop: SpacingScale.xs,
+    fontFamily: FontFamily.bodyItalic,
   },
   radio: {
     width: 22,
     height: 22,
     borderRadius: Radii.pill,
-    borderWidth: 2,
-    borderColor: Palette.muted,
+    borderWidth: 1.5,
+    borderColor: Palette.bevelStrong,
+    backgroundColor: Palette.card,
     justifyContent: 'center',
     alignItems: 'center',
   },
   radioSelected: {
-    borderColor: Palette.sageButton,
+    borderColor: Palette.moss,
   },
   radioDot: {
-    width: 10,
-    height: 10,
+    width: 11,
+    height: 11,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.sageButton,
+    backgroundColor: Palette.moss,
   },
   pressed: {
-    opacity: 0.72,
+    transform: [{ translateY: 1 }],
+    opacity: 0.9,
   },
 });
