@@ -11,12 +11,11 @@ import {
   Lora_700Bold,
 } from '@expo-google-fonts/lora';
 import { useFonts } from 'expo-font';
-import { DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
+import { DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useCallback, useEffect, useSyncExternalStore } from 'react';
-import { BackHandler, Platform } from 'react-native';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
 import { releasePlayerBackPrevention } from '@/components/player/player-back-prevention';
@@ -26,15 +25,44 @@ import { useAuth, AuthProvider } from '@/auth/auth-provider';
 import { isAuthCallbackPath } from '@/auth/auth-redirect';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
-import { FontFamily, Palette } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
 import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 
-SplashScreen.preventAutoHideAsync();
+const FONT_LOAD_TIMEOUT_MS = 2500;
+
+void Promise.resolve(SplashScreen.preventAutoHideAsync()).catch(() => {});
 
 export const unstable_settings = {
   anchor: 'index',
 };
+
+export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+  useEffect(() => {
+    void Promise.resolve(SplashScreen.hideAsync()).catch(() => {});
+  }, []);
+
+  return (
+    <View style={errorStyles.screen}>
+      <View style={errorStyles.card}>
+        <Text style={errorStyles.title} accessibilityRole="header">
+          Something went wrong
+        </Text>
+        <Text style={errorStyles.body}>
+          Family Story ran into a snag opening this screen. Try again to continue.
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Try Again"
+          testID="root-error-retry"
+          onPress={retry}
+          style={errorStyles.button}>
+          <Text style={errorStyles.buttonLabel}>Try Again</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
 
 function PlayerHeaderBack({ storyIdParam, bookshelfIdParam, getPreviousRoute, navigation }: {
   storyIdParam: unknown;
@@ -122,18 +150,26 @@ export default function RootLayout() {
     CormorantGaramond_600SemiBold,
     CormorantGaramond_500Medium_Italic,
   });
+  const [fontTimedOut, setFontTimedOut] = useState(false);
 
   useEffect(() => {
-    if (loaded || error) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded, error]);
+    if (loaded || error || fontTimedOut) return;
+    const timer = setTimeout(() => setFontTimedOut(true), FONT_LOAD_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [loaded, error, fontTimedOut]);
 
-  if (!loaded && !error) return null;
+  const fontsReady = loaded || Boolean(error) || fontTimedOut;
+
+  useEffect(() => {
+    if (fontsReady) {
+      void Promise.resolve(SplashScreen.hideAsync()).catch(() => {});
+    }
+  }, [fontsReady]);
+
+  if (!fontsReady) return null;
 
   return (
     <ThemeProvider value={DefaultTheme}>
-      <AnimatedSplashOverlay />
       <AuthProvider>
         <Stack
           screenOptions={{
@@ -243,3 +279,53 @@ export default function RootLayout() {
     </ThemeProvider>
   );
 }
+
+const errorStyles = StyleSheet.create({
+  screen: {
+    flex: 1,
+    backgroundColor: Palette.parchment,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: SpacingScale.xl,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: Palette.card,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    padding: SpacingScale.xl,
+    gap: SpacingScale.md,
+    alignItems: 'center',
+  },
+  title: {
+    color: Palette.leaf,
+    fontSize: 24,
+    lineHeight: 30,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  body: {
+    color: Palette.ink,
+    fontSize: 16,
+    lineHeight: 24,
+    textAlign: 'center',
+  },
+  button: {
+    marginTop: SpacingScale.xs,
+    minHeight: SpacingScale.touchTarget,
+    paddingHorizontal: SpacingScale.xl,
+    paddingVertical: SpacingScale.md,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.moss,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonLabel: {
+    color: Palette.card,
+    fontSize: 16,
+    fontWeight: '600',
+  },
+});
+

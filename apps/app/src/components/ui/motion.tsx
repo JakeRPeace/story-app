@@ -82,11 +82,19 @@ export function StoryReveal({
   style?: StyleProp<ViewStyle>;
 }) {
   const reduced = useReducedMotion();
-  const active = CAN_ANIMATE && !reduced;
-  const [progress] = useState(() => (active ? new AnimatedApi.Value(0) : null));
+  const [settled, setSettled] = useState(false);
+  const active = CAN_ANIMATE && !reduced && !settled;
+  const [progress] = useState(() => (CAN_ANIMATE && !reduced ? new AnimatedApi.Value(0) : null));
 
   useEffect(() => {
     if (!active || !progress) return;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      progress.setValue(1);
+      setSettled(true);
+    };
     const easing = EasingApi?.out ? EasingApi.out(EasingApi.cubic) : undefined;
     const animation = AnimatedApi.timing(progress, {
       toValue: 1,
@@ -95,8 +103,13 @@ export function StoryReveal({
       ...(easing ? { easing } : {}),
       useNativeDriver: USE_NATIVE_DRIVER,
     });
-    animation.start();
-    return () => animation.stop();
+    const fallbackTimer = setTimeout(finish, delay + duration + 250);
+    animation.start(finish);
+    return () => {
+      done = true;
+      clearTimeout(fallbackTimer);
+      animation.stop();
+    };
   }, [active, progress, delay, duration]);
 
   if (!active || !progress) {

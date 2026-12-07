@@ -1,82 +1,8 @@
-import { Image } from 'expo-image';
-import * as SplashScreen from 'expo-splash-screen';
-import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
-import Animated, { Easing, Keyframe } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
-
-import { Palette } from '@/constants/theme';
-
-const DURATION = 600;
-
+/**
+ * Native uses the static LaunchScreen storyboard from expo-splash-screen until
+ * RootLayout calls SplashScreen.hideAsync(). Avoid a JS Reanimated/expo-image
+ * overlay that can stall on iOS and cover the app with a blank tan screen.
+ */
 export function AnimatedSplashOverlay() {
-  const [animate, setAnimate] = useState(false);
-  const [visible, setVisible] = useState(true);
-
-  if (!visible) return null;
-
-  const splashKeyframe = new Keyframe({
-    0: {
-      transform: [{ scale: 1 }],
-      opacity: 1,
-    },
-    20: {
-      opacity: 1,
-    },
-    70: {
-      opacity: 0,
-      easing: Easing.elastic(0.7),
-    },
-    100: {
-      opacity: 0,
-      transform: [{ scale: 1 }],
-      easing: Easing.elastic(0.7),
-    },
-  });
-
-  const image = (
-    <Image
-      style={styles.splashImage}
-      source={require('@/assets/images/splash-icon.png')}
-      accessibilityRole="image"
-      accessibilityLabel="Family Story logo"
-    />
-  );
-
-  return animate ? (
-    <Animated.View
-      entering={splashKeyframe.duration(DURATION).withCallback((finished) => {
-        'worklet';
-        if (finished) {
-          scheduleOnRN(setVisible, false);
-        }
-      })}
-      style={styles.splashOverlay}>
-      {image}
-    </Animated.View>
-  ) : (
-    <View
-      onLayout={() => {
-        SplashScreen.hideAsync().finally(() => {
-          setAnimate(true);
-        });
-      }}
-      style={styles.splashOverlay}>
-      {image}
-    </View>
-  );
+  return null;
 }
-
-const styles = StyleSheet.create({
-  splashImage: {
-    width: 200,
-    height: 200,
-  },
-  splashOverlay: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: Palette.paper,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1000,
-  },
-});
