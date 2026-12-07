@@ -156,6 +156,11 @@ export function StoryCard({
             <ThemedText type="cardTitle" style={styles.title}>
               {story.title}
             </ThemedText>
+            {story.type === 'book-reading' && story.bookTitle && story.customTitle && story.customTitle !== story.bookTitle ? (
+              <ThemedText type="small" themeColor="textSecondary" style={styles.bookSubtitle}>
+                {story.bookTitle}
+              </ThemedText>
+            ) : null}
             {story.type === 'personal' ? (
               <StatusSeal label="Personal Story" tone="personal" style={styles.typeSeal} />
             ) : null}
@@ -284,6 +289,11 @@ const styles = StyleSheet.create({
   },
   title: {
     color: Palette.leaf,
+    flexShrink: 1,
+  },
+  bookSubtitle: {
+    fontFamily: FontFamily.bodyItalic,
+    color: Palette.muted,
     flexShrink: 1,
   },
   readerRow: {

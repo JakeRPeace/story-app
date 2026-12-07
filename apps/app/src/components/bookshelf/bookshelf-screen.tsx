@@ -448,6 +448,9 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                     onAddStory={reader && !pendingTake && !pendingTakeWriteFailed
                       ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })
                       : undefined}
+                    onInvite={viewer.role === 'parent' && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS)
+                      ? () => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelf.id } })
+                      : undefined}
                     onRecordStory={
                       reader && !pendingTake && !pendingTakeWriteFailed
                         ? () => router.push({ pathname: '/record', params: { bookshelfId: bookshelf.id } })

@@ -943,6 +943,7 @@ function localSummary(record: LocalStoryRecord): StorySummary {
     noteEditable: true,
     type: book ? 'book-reading' : 'personal',
     title: displayStoryTitle(record.title, fallbackTitle),
+    ...(book?.title?.trim() ? { bookTitle: book.title.trim() } : {}),
     ...(book?.author ? { author: book.author } : {}),
     readerName: name || READER_FALLBACK_NAME,
     readerNameMissing: !name,

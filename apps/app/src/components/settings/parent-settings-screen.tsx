@@ -40,14 +40,14 @@ export function ParentSettingsScreen() {
             <View style={styles.headerRow}>
               <View style={styles.heading}>
                 <ThemedText type="title" accessibilityRole="header">Parent Settings</ThemedText>
-                <ThemedText type="tagline">The children in your Library.</ThemedText>
+                <ThemedText type="tagline">The children in Your Library.</ThemedText>
               </View>
               <GardenArtwork variant="sprig" style={styles.sprig} />
             </View>
             {provider !== 'supabase' && (
               <NoticeBanner tone="warm">
                 <ThemedText testID="settings-hosted-notice" type="small">
-                  Photo uploads and invite links need the hosted preview. In local or Expo Go demo mode you can still review each child.
+                  Adding photos and invite links need the hosted preview. In local or Expo Go demo mode you can still review each child.
                 </ThemedText>
               </NoticeBanner>
             )}

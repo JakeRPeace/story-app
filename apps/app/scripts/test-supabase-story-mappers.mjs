@@ -93,6 +93,7 @@ try {
     titleEditable: true,
     type: 'book-reading',
     title: 'The Reader Title',
+    bookTitle: 'The Test Book',
     author: 'Test Author',
     readerName: 'someone special',
     readerNameMissing: true,

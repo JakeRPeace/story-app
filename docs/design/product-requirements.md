@@ -328,9 +328,9 @@ For a new person, accepting continues through account creation before adding the
 
 > **You're ready to read to {child}! ❤️**
 
-`{child}` is the child's name, shown only after the server records acceptance (for example, “You're ready to read to Bitsy! ❤️”). Primary action: **Record a Story**.
+`{child}` is the child's name, shown only after the server records acceptance (for example, “You're ready to read to Bitsy! ❤️”). Primary action: **Record a Story**, with secondary **Open Bookshelf** (or **Go to Your Library** when multiple Bookshelves were accepted).
 
-**Decided, not yet in the app.** The current callback screen (`apps/app/src/app/auth/callback.tsx:455-469`) still shows “Finishing sign-in” and “Please confirm that you want to accept this Reader invitation…”, then routes on with “Invitation accepted. Opening your Bookshelf…” and no **Record a Story** action. Its pre-accept copy already names neither the child nor the Bookshelf. The new copy is Vivi's work.
+**As built (`apps/app/src/app/auth/callback.tsx`):** Pre-acceptance shows “You’ve been invited to be a Reader! ❤️” with **Accept Invitation** and **Decline Invitation** (confirming before declining, revealing neither child nor Bookshelf). On acceptance, it shows “You’re ready to read to {child}! ❤️” (or “You’re ready to read! ❤️” when multiple Bookshelves apply) with primary **Record a Story** and secondary **Open Bookshelf** / **Go to Your Library**.
 
 ### 9.8 Choose Story Type
 

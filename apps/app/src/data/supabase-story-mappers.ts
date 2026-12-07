@@ -78,6 +78,7 @@ export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
     titleEditable: !!row.created_by,
     type: row.story_type,
     title,
+    ...(row.story_type === 'book-reading' && bookTitle ? { bookTitle } : {}),
     author: nonBlank(row.author),
     readerName: READER_FALLBACK_NAME,
     readerNameMissing: true,

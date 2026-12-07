@@ -26,22 +26,24 @@ export function BookshelfHeader({
   return (
     <View style={styles.container}>
       <View style={styles.artworkRow}>
-        {onOpenSettings ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Parent settings"
-            testID="bookshelf-settings"
-            onPress={onOpenSettings}
-            style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]}>
-            <View style={styles.settingsIcon}>
-              <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
-            </View>
-          </Pressable>
-        ) : <View style={styles.settingsSpacer} />}
         {(photoPath || avatarKey || childName) ? (
-          <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={childName ?? ''} size={48} />
-        ) : null}
-        <GardenArtwork variant="sprig" style={styles.artwork} />
+          <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={childName ?? ''} size={52} />
+        ) : <View style={styles.avatarSpacer} />}
+        <View style={styles.rightCluster}>
+          <GardenArtwork variant="sprig" style={styles.artwork} />
+          {onOpenSettings ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Parent settings"
+              testID="bookshelf-settings"
+              onPress={onOpenSettings}
+              style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]}>
+              <View style={styles.settingsIcon}>
+                <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
+              </View>
+            </Pressable>
+          ) : null}
+        </View>
       </View>
       <ThemedText type="title" style={styles.title} accessibilityRole="header">
         {name}
@@ -60,17 +62,25 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   artworkRow: {
-    minHeight: 50,
+    minHeight: 52,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-end',
+    justifyContent: 'space-between',
     gap: SpacingScale.sm,
     marginBottom: SpacingScale.xs,
+  },
+  avatarSpacer: {
+    width: 1,
+    height: 1,
+  },
+  rightCluster: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: SpacingScale.sm,
   },
   settingsButton: {
     width: SpacingScale.touchTarget,
     height: SpacingScale.touchTarget,
-    marginRight: 'auto',
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radii.pill,
@@ -89,14 +99,9 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
   },
-  settingsSpacer: {
-    width: SpacingScale.touchTarget,
-    height: SpacingScale.touchTarget,
-    marginRight: 'auto',
-  },
   artwork: {
-    width: 84,
-    height: 50,
+    width: 82,
+    height: 48,
   },
   title: {
     color: Palette.leaf,

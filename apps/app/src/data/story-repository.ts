@@ -62,6 +62,8 @@ export type StorySummary = {
   type: StoryType;
   /** Book title, Personal Story title, prompt, or a fallback. */
   title: string;
+  /** Underlying Book title for Book Readings, shown as secondary text when customTitle differs. */
+  bookTitle?: string;
   author?: string;
   coverUrl?: string;
   /** The Reader's display name, or READER_FALLBACK_NAME when it is missing or blank. */
@@ -219,6 +221,7 @@ function toSummary(story: Story): StorySummary {
     ...(story.title?.trim() ? { customTitle: story.title.trim() } : {}),
     type: story.type,
     title,
+    ...(book?.title ? { bookTitle: book.title } : {}),
     author: book?.author,
     coverUrl: book?.coverUrl,
     readerName: readerDisplayName || READER_FALLBACK_NAME,

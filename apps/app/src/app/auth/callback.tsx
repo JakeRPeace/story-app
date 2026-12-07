@@ -463,8 +463,8 @@ export default function AuthCallbackScreen() {
             <Pressable testID="callback-record-story" accessibilityRole="button" onPress={() => void openReadyDestination('record')} style={styles.button}>
               <ThemedText style={styles.buttonText}>Record a Story</ThemedText>
             </Pressable>
-            <Pressable testID={acceptedBookshelfId ? 'callback-open-bookshelf' : 'callback-ready-library'} accessibilityRole="button" onPress={() => void openReadyDestination('library')} style={styles.button}>
-              <ThemedText style={styles.buttonText}>{acceptedBookshelfId ? 'Open Bookshelf' : 'Go to Your Library'}</ThemedText>
+            <Pressable testID={acceptedBookshelfId ? 'callback-open-bookshelf' : 'callback-ready-library'} accessibilityRole="button" onPress={() => void openReadyDestination('library')} style={[styles.button, styles.secondaryButton]}>
+              <ThemedText style={[styles.buttonText, styles.secondaryButtonText]}>{acceptedBookshelfId ? 'Open Bookshelf' : 'Go to Your Library'}</ThemedText>
             </Pressable>
           </View>
         ) : null}

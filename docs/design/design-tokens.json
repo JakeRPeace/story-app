@@ -1,6 +1,6 @@
 {
   "name": "Family Story",
-  "status": "Source-labelled design values. Pastoral Storybook Blueprint (design-blueprint.md, 2026-12-06) is the active visual redesign target, evolving the Watercolor Garden direction.",
+  "status": "Source-labelled design values. Pastoral Storybook Blueprint (design-blueprint.md, 2026-12-06) is implemented in apps/app/src/constants/theme.ts and apps/app/src/global.css.",
   "sources": {
     "pastoralBlueprint": "design-blueprint.md",
     "selectedDirection": "design-language.md",
@@ -11,7 +11,7 @@
   "pastoralBlueprint": {
     "name": "Pastoral Storybook & Tactile Linen (Watercolor Garden v2)",
     "date": "2026-12-06",
-    "status": "Active visual blueprint for full UI redesign; all foreground/background pairs verified against WCAG 2.2 AA.",
+    "status": "Implemented in apps/app (2026-12-06); all foreground/background pairs verified against WCAG 2.2 AA.",
     "colors": {
       "surfaces": {
         "parchment": "#F4EFE4",

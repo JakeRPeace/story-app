@@ -26,7 +26,7 @@ When references disagree, follow the PRD for product behavior and copy, the deci
 | [Detailed FigJam flow](https://www.figma.com/board/XV7WNzwQ8QsPz2MHEtXHG8/Family-Story-%E2%80%94-Detailed-flow-with-screen-wireframes?node-id=0-1&p=f&t=yBeRTkbjmRfhuupL-0) and [repository snapshot](../../assets/design/figjam/family-story-detailed-flow.png) | Earlier end-to-end screen flow and decision branches. Use current PRD and decision records for updated behavior and copy. |
 | [Chair fabric reference](../../assets/design/references/chair-fabric-reference.jpeg) | Earlier user-provided visual inspiration, preserved as design history. |
 | [Family Story logo](../../assets/brand/story-app-logo.png) | Existing brand asset. |
-| [Current Expo theme](../../apps/app/src/constants/theme.ts) and [web font setup](../../apps/app/src/global.css) | Values currently applied in the app (to be upgraded to `pastoralBlueprint` during the full UI redesign). |
+| [Current Expo theme](../../apps/app/src/constants/theme.ts) and [web font setup](../../apps/app/src/global.css) | Pastoral Storybook (`pastoralBlueprint`) tokens, walnut shadows, tactile presets, and subtle rag-paper web canvas currently applied in `apps/app`. |
 | [Original garden illustrations](../../apps/app/src/components/garden/garden-artwork.tsx) | Reusable vector artwork for the Bookshelf, recording setup, Story covers, and empty states (Roadmap 18). |
 | [Live browser prototype](https://family-story-bitsy-prototype.aliciarpeace.chatgpt.site/) | Published preview of the earlier interactive prototype. |
 

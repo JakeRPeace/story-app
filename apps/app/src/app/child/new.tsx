@@ -6,8 +6,10 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useAuth } from '@/auth/auth-provider';
 import { FamilyAvatarChoice } from '@/components/parent-setup/family-avatar-choice';
 import { PlayerButton } from '@/components/player/player-buttons';
+import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
+import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
 import type { BookshelfSummary, StorySummary } from '@/data/story-repository';
@@ -117,6 +119,7 @@ export default function NewChildScreen() {
 
   return (
     <ThemedView style={styles.screen}>
+      <PaperWash />
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         <ScrollView
           contentContainerStyle={[
@@ -204,12 +207,14 @@ export default function NewChildScreen() {
                 <ThemedText>No existing Stories to add yet. You can invite Readers whenever you’re ready.</ThemedText>
               )}
               {error && <ThemedText accessibilityLiveRegion="polite" style={styles.error}>{error}</ThemedText>}
-              <PlayerButton
-                label="Invite Readers later"
-                testID="invite-readers-later"
-                disabled={busy || loadingSources}
-                onPress={() => router.replace('/')}
-              />
+              {isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) ? (
+                <PlayerButton
+                  label={createdBookshelf.childName ? `Invite Someone to Read to ${createdBookshelf.childName}` : 'Invite a Reader'}
+                  testID="invite-readers-for-child"
+                  disabled={busy || loadingSources}
+                  onPress={() => router.replace({ pathname: '/bookshelf/[id]/readers/invite', params: { id: createdBookshelf.id } })}
+                />
+              ) : null}
               <PlayerButton
                 label="Do this later"
                 variant="tertiary"

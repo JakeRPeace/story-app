@@ -222,11 +222,17 @@ export default function StoryPlayerScreen() {
                   <ThemedText type="subtitle" accessibilityRole="header">
                     {story.title}
                   </ThemedText>
+                  {story.type === 'book-reading' && story.bookTitle && story.customTitle && story.customTitle !== story.bookTitle ? (
+                    <ThemedText type="small" themeColor="textSecondary" style={styles.bookSubtitle}>
+                      {story.bookTitle}
+                    </ThemedText>
+                  ) : null}
                   <View style={styles.readerRow}>
                     <ReaderAvatar
                       name={story.readerName}
                       nameMissing={story.readerNameMissing}
                       imageUrl={story.readerImageUrl}
+                      avatarKey={story.readerAvatarKey}
                     />
                     <ThemedText style={styles.readBy}>{`Read by ${story.readerName}`}</ThemedText>
                   </View>
@@ -242,14 +248,20 @@ export default function StoryPlayerScreen() {
                     />
                   )}
                   {/* Hosted Stories have no device note cache; only manifest-backed local summaries expose this editor. */}
-                  {viewer && story.noteEditable && canEditStoryDetails(story, viewer) && (
-                    <StoryNoteEditor
-                      key={story.id}
-                      currentNote={story.note ?? ''}
-                      onSave={async (note) => {
-                        await repository.updateStoryNote(story, note, viewer);
-                      }}
-                    />
+                  {viewer && story.noteEditable && (
+                    canEditStoryDetails(story, viewer) ? (
+                      <StoryNoteEditor
+                        key={story.id}
+                        currentNote={story.note ?? ''}
+                        onSave={async (note) => {
+                          await repository.updateStoryNote(story, note, viewer);
+                        }}
+                      />
+                    ) : (
+                      <ThemedText testID="story-note-readonly-notice" type="small" themeColor="textSecondary">
+                        Only the Reader who recorded this Story can change its note.
+                      </ThemedText>
+                    )
                   )}
                   {viewer && bookshelf && (
                     (canDeleteStory(story, viewer) || canUnlinkStoryFromBookshelf(story, viewer, hostedDeletion))
@@ -475,6 +487,10 @@ const styles = StyleSheet.create({
   },
   readBy: {
     fontFamily: FontFamily.body,
+    color: Palette.muted,
+  },
+  bookSubtitle: {
+    fontFamily: FontFamily.bodyItalic,
     color: Palette.muted,
   },
   titleEditor: {
