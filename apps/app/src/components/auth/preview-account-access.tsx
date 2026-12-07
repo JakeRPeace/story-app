@@ -13,11 +13,12 @@ import { Palette, SpacingScale } from '@/constants/theme';
 
 const SIMPLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-type AuthFeedback = 'generic' | 'invalid-email' | 'no-account' | 'rate-limit';
+type AuthFeedback = 'generic' | 'invalid-email' | 'rate-limit';
+
+const LOGIN_SENT_MESSAGE = 'If we have an account for that email, we sent a sign-in link.';
 
 function authErrorMessage(kind: AuthFeedback): string {
   if (kind === 'invalid-email') return 'Please enter a valid email address.';
-  if (kind === 'no-account') return 'We didn’t find an account for that email. Tap Create an Account below to get started.';
   if (kind === 'rate-limit') return 'Please wait a moment before requesting another sign-in link.';
   return 'We couldn’t send your sign-in link. Try again.';
 }
@@ -63,7 +64,13 @@ export function PreviewAccountAccess() {
       const code = caught && typeof caught === 'object' && 'authCode' in caught
         ? String((caught as { authCode?: unknown }).authCode ?? '')
         : '';
-      if (code === 'no-account' || code === 'rate-limit' || code === 'invalid-email') {
+      // Same confirmation as a sent link, so Log In does not reveal which emails are registered.
+      if (mode === 'login' && code === 'no-account') {
+        setSentEmail(trimmed);
+        setSent(true);
+        return;
+      }
+      if (code === 'rate-limit' || code === 'invalid-email') {
         setAuthError(code);
       } else {
         setAuthError('generic');
@@ -176,7 +183,9 @@ export function PreviewAccountAccess() {
       {sent ? (
         <NoticeBanner tone="info" testID="preview-sign-in-sent">
           <ThemedText accessibilityLiveRegion="polite" style={styles.infoText}>
-            {`Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
+            {mode === 'login'
+              ? LOGIN_SENT_MESSAGE
+              : `Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
           </ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
             Didn’t see it? Check your spam folder, or tap Send another link.

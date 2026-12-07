@@ -281,13 +281,14 @@ const {
     assert.equal(calls.length, 0);
     assert.ok(renderAccount().some((node) => node.props?.children === 'Please enter a valid email address.'));
 
-    // Log In with unknown email surfaces helpful Create an Account guidance.
+    // Log In with an unknown email shows the same confirmation as a sent link.
     nextResult = 'no-account';
     renderAccount().find((node) => node.props?.testID === 'preview-sign-in-email').props.onChangeText('new.parent@example.com');
     renderAccount().find((node) => node.props?.label === 'Send sign-in link').props.onPress();
     await new Promise((resolve) => setImmediate(resolve));
     assert.deepEqual(calls[0], { email: 'new.parent@example.com', create: false });
-    assert.ok(renderAccount().some((node) => node.props?.children === 'We didn’t find an account for that email. Tap Create an Account below to get started.'));
+    assert.ok(renderAccount().some((node) => node.props?.children === 'If we have an account for that email, we sent a sign-in link.'));
+    assert.equal(renderAccount().some((node) => node.props?.children === 'We didn’t find an account for that email. Tap Create an Account below to get started.'), false);
 
     // Rate-limited request shows calm wait guidance.
     nextResult = 'rate-limit';
@@ -304,6 +305,112 @@ const {
     const afterSend = renderAccount();
     assert.ok(afterSend.some((node) => node.props?.children === 'Check new.parent@example.com for a sign-in link. Open it on this device to continue.'));
     assert.ok(afterSend.some((node) => node.props?.label === 'Send another link'));
+    assert.equal(afterSend.some((node) => typeof node.props?.children === 'string' && /already registered/i.test(node.props.children)), false);
+
+    const accountCopy = (nodes) => nodes.flatMap((node) => [
+      node.props?.children,
+      node.props?.label,
+    ].filter((value) => typeof value === 'string'));
+
+    async function loginCopy(result, address) {
+      slots = [];
+      cursor = 0;
+      nextResult = result;
+      renderAccount().find((node) => node.props?.label === 'Log In').props.onPress();
+      renderAccount().find((node) => node.props?.testID === 'preview-sign-in-email').props.onChangeText(address);
+      renderAccount().find((node) => node.props?.label === 'Send sign-in link').props.onPress();
+      await new Promise((resolve) => setImmediate(resolve));
+      return accountCopy(renderAccount());
+    }
+
+    const registeredCopy = await loginCopy('ok', 'reader@example.com');
+    const unregisteredCopy = await loginCopy('no-account', 'new.parent@example.com');
+    assert.deepEqual(unregisteredCopy, registeredCopy, 'registered and unregistered Log In paths render identical copy');
+    assert.ok(registeredCopy.includes('If we have an account for that email, we sent a sign-in link.'));
+    assert.equal(registeredCopy.includes('We didn’t find an account for that email. Tap Create an Account below to get started.'), false);
+  }
+
+  // Missing-account Log In resolves like a sent link. Invalid email and rate limits still fail.
+  // Create an Account does not gain an "already registered" code.
+  {
+    slots = [];
+    cursor = 0;
+    const hadDev = Object.hasOwn(globalThis, '__DEV__');
+    const previousDev = globalThis.__DEV__;
+    globalThis.__DEV__ = false;
+    const otpCalls = [];
+    let otpError = null;
+    let authValue;
+    const { SupabaseAuthProvider } = loadTsModule('@/auth/supabase-auth-provider', {
+      stubs: {
+        react: {
+          useEffect() {},
+          useRef: (value) => ({ current: value }),
+          useState(initial) {
+            const i = cursor++;
+            if (!(i in slots)) slots[i] = typeof initial === 'function' ? initial() : initial;
+            return [slots[i], (value) => { slots[i] = typeof value === 'function' ? value(slots[i]) : value; }];
+          },
+        },
+        'expo-linking': {
+          createURL: (path) => `com.alipeace.familystory://${path}`,
+        },
+        '@/auth/auth-context': { AuthContext: { Provider: 'Provider' } },
+        '@/data/invite-prefill': { clearInvitePrefills() {} },
+        '@/auth/pending-invitation': { clearPendingInvitationOnSignOut: async () => {} },
+        '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => ({}) },
+        '@/auth/auth-redirect': {
+          resolveAuthRedirectUrl: (_configured, createUrl, isDevelopment) => {
+            assert.equal(typeof createUrl, 'function');
+            assert.equal(typeof isDevelopment, 'boolean');
+            return 'https://links.example.test/auth/callback';
+          },
+        },
+        '@/data/supabase-client': {
+          getSupabaseClient: async () => ({
+            auth: {
+              async signInWithOtp(args) {
+                otpCalls.push(args);
+                return { error: otpError };
+              },
+            },
+          }),
+        },
+      },
+    });
+    authValue = SupabaseAuthProvider({ children: null }).props.value;
+
+    await authValue.requestMagicLink('reader@example.com', false);
+    assert.equal(otpCalls[0].email, 'reader@example.com');
+    assert.equal(otpCalls[0].options.shouldCreateUser, false);
+    assert.equal(otpCalls[0].options.emailRedirectTo, 'https://links.example.test/auth/callback');
+
+    otpError = { code: 'otp_disabled', message: 'Signups not allowed for otp', status: 422 };
+    await authValue.requestMagicLink('new.parent@example.com', false);
+    otpError = { message: 'Signup not allowed', status: 422 };
+    await authValue.requestMagicLink('other.parent@example.com', false);
+    assert.equal(otpCalls.length, 3, 'missing-account Log In still calls signInWithOtp and then resolves');
+    assert.equal(otpCalls[1].options.shouldCreateUser, false);
+    assert.equal(otpCalls[2].options.shouldCreateUser, false);
+
+    otpError = { code: 'over_email_send_rate_limit', message: 'email rate limit exceeded', status: 429 };
+    await assert.rejects(
+      authValue.requestMagicLink('reader@example.com', false),
+      (err) => err.authCode === 'rate-limit' && err.message === 'The sign-in link could not be sent' && !String(err.message).includes('@'),
+    );
+    otpError = { code: 'email_address_invalid', message: 'Unable to validate email address', status: 400 };
+    await assert.rejects(
+      authValue.requestMagicLink('not-an-email', false),
+      (err) => err.authCode === 'invalid-email' && err.message === 'The sign-in link could not be sent',
+    );
+    otpError = { code: 'otp_disabled', message: 'Signups not allowed for otp', status: 422 };
+    await assert.rejects(
+      authValue.requestMagicLink('reader@example.com', true),
+      (err) => err.authCode !== 'no-account' && err.authCode !== 'already-registered' && !/already registered/i.test(err.message),
+    );
+    assert.equal(otpCalls.at(-1).options.shouldCreateUser, true);
+    if (hadDev) globalThis.__DEV__ = previousDev;
+    else delete globalThis.__DEV__;
   }
 
   console.log('Readers UI rendered assertions passed.');
