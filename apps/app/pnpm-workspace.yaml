@@ -8,5 +8,5 @@ minimumReleaseAgeExclude:
   - expo-router@57.0.23
   - expo@57.0.25
 
-ignoredBuiltDependencies:
-  - unrs-resolver
+allowBuilds:
+  unrs-resolver: false
