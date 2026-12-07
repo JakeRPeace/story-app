@@ -15,6 +15,7 @@ Expo ships breaking changes every SDK release. Before writing code touching an E
 
 - Run project CLIs via `pnpm exec` (use `pnpm exec expo install <pkg>` for SDK-compatible packages) and one-off CLIs such as EAS via `pnpm dlx eas-cli <command>` instead of bare `eas`.
 - Run `pnpm lint` and `pnpm exec tsc --noEmit` before declaring any task done.
+- `pnpm run test:sweep` auto-discovers `scripts/test-*.{mjs,cjs}` via [`scripts/run-test-sweep.mjs`](scripts/run-test-sweep.mjs) (do not register tests in `package.json`; use `--list` or `--exclude` / `SWEEP_EXCLUDE` for local runs).
 - Expo Go only includes bundled native modules; after adding a library with native code, use a development build (`pnpm exec expo run:ios` / `run:android`, or `pnpm dlx eas-cli build --profile development`).
 - Prefer recommended Expo modules over third-party libraries, and check available skills before adding dependencies.
 
