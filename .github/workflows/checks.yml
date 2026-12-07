@@ -2,8 +2,23 @@ name: Checks
 
 on:
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'web/links/**'
+      - '.github/workflows/e2e.yml'
+      - '.github/workflows/entire-guard.yml'
+      - '.github/workflows/sql-checks.yml'
   push:
     branches: [master]
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
+      - 'web/links/**'
+      - '.github/workflows/e2e.yml'
+      - '.github/workflows/entire-guard.yml'
+      - '.github/workflows/sql-checks.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -75,104 +90,6 @@ jobs:
 
       - name: Agent docs and config invariants
         run: pnpm run check:agent-docs
-
-  e2e:
-    name: Web UI tests (Playwright)
-    runs-on: ubuntu-latest
-    # Suite regularly exceeds 20m once install + e2e:build + full Playwright finish.
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    defaults:
-      run:
-        working-directory: apps/app
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 10
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 22
-          cache: pnpm
-          cache-dependency-path: apps/app/pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - name: Get Playwright version
-        id: playwright-version
-        run: |
-          version=$(node -p 'require("@playwright/test/package.json").version')
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        id: playwright-cache
-        with:
-          path: ~/.cache/ms-playwright
-          key: ${{ runner.os }}-playwright-${{ steps.playwright-version.outputs.version }}
-      - if: steps.playwright-cache.outputs.cache-hit != 'true'
-        run: pnpm exec playwright install --with-deps chromium
-      - if: steps.playwright-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
-      - run: pnpm run e2e:build
-      - run: pnpm run test:e2e
-      - name: List flaky Playwright tests
-        if: always()
-        run: |
-          node --input-type=module <<'NODE'
-          import { existsSync, readFileSync } from 'node:fs';
-
-          const reportPath = 'playwright-report/results.json';
-          if (!existsSync(reportPath)) {
-            console.log('Playwright JSON report is unavailable.');
-            process.exit(0);
-          }
-
-          const report = JSON.parse(readFileSync(reportPath, 'utf8'));
-          const flaky = [];
-          function visit(suites, parents = []) {
-            for (const suite of suites ?? []) {
-              const path = suite.title ? [...parents, suite.title] : parents;
-              for (const spec of suite.specs ?? []) {
-                for (const test of spec.tests ?? []) {
-                  if (test.status === 'flaky') flaky.push([...path, spec.title, test.projectName].filter(Boolean).join(' › '));
-                }
-              }
-              visit(suite.suites, path);
-            }
-          }
-          visit(report.suites);
-          if (flaky.length) {
-            console.log(`Flaky Playwright tests (${flaky.length}):`);
-            for (const title of flaky) console.log(`- ${title}`);
-          } else {
-            console.log('No flaky Playwright tests.');
-          }
-          NODE
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: failure()
-        with:
-          name: playwright-results
-          path: |
-            apps/app/playwright-report/
-            apps/app/test-results/
-          retention-days: 7
-
-  sql:
-    name: Synthetic SQL authorization and deletion
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
-
-      - name: Verification helper regressions
-        run: bash scripts/test-supabase-rls-helpers.sh
-
-      # Uses a disposable local database, never the hosted project or its secrets.
-      - name: Supabase schema and RLS suites
-        run: bash scripts/test-supabase-rls-docker.sh
 
   prototype:
     name: Browser prototype check

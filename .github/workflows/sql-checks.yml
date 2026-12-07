@@ -1,0 +1,44 @@
+name: SQL checks
+
+on:
+  pull_request:
+    paths:
+      - 'supabase/**'
+      - 'scripts/*rls*'
+      - 'scripts/*supabase*'
+      - 'scripts/*definer*'
+      - '.github/workflows/sql-checks.yml'
+  push:
+    branches: [master]
+    paths:
+      - 'supabase/**'
+      - 'scripts/*rls*'
+      - 'scripts/*supabase*'
+      - 'scripts/*definer*'
+      - '.github/workflows/sql-checks.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sql:
+    name: Synthetic SQL authorization and deletion
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Verification helper regressions
+        run: bash scripts/test-supabase-rls-helpers.sh
+
+      # Uses a disposable local database, never the hosted project or its secrets.
+      - name: Supabase schema and RLS suites
+        run: bash scripts/test-supabase-rls-docker.sh
