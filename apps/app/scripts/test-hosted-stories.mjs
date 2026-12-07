@@ -42,19 +42,24 @@ try {
     'expo-file-system': mediaHost,
   };
 
-  for (const [dev, preview, auth, stories, expected] of [
-    [false, false, 'supabase', 'supabase', false],
-    [true, false, 'supabase', 'supabase', true],
-    [false, true, 'supabase', 'supabase', true],
-    [false, 'true', 'supabase', 'supabase', false],
-    [true, false, 'local', 'supabase', false],
-    [true, false, 'supabase', 'local', false],
+  for (const [dev, preview, hostedOpen, auth, stories, expected] of [
+    [false, false, false, 'supabase', 'supabase', false],
+    [true, false, false, 'supabase', 'supabase', true],
+    [true, false, false, undefined, undefined, true],
+    [false, true, false, 'supabase', 'supabase', true],
+    [false, false, true, undefined, undefined, true],
+    [false, 'true', false, 'supabase', 'supabase', false],
+    [true, false, false, 'local', 'supabase', false],
+    [true, false, false, 'supabase', 'local', false],
   ]) {
-    process.env.EXPO_PUBLIC_STORY_REPOSITORY = stories;
-    process.env.EXPO_PUBLIC_AUTH_PROVIDER = auth;
+    if (stories === undefined) delete process.env.EXPO_PUBLIC_STORY_REPOSITORY;
+    else process.env.EXPO_PUBLIC_STORY_REPOSITORY = stories;
+    if (auth === undefined) delete process.env.EXPO_PUBLIC_AUTH_PROVIDER;
+    else process.env.EXPO_PUBLIC_AUTH_PROVIDER = auth;
     constants.expoConfig.extra.familyStoryDevPreview = preview;
+    constants.expoConfig.extra.familyStoryHostedEnabled = hostedOpen;
     const module = loadTsModule('@/data/hosted-preview', { dev, stubs: sharedStubs });
-    assert.equal(module.supabaseStoriesSelected, expected, 'hosted access requires a dev/preview build and both providers');
+    assert.equal(module.supabaseStoriesSelected, expected, 'hosted access requires a dev/preview/open-production build and non-local providers');
   }
 
   const loader = createTsTestLoader({ stubs: sharedStubs });

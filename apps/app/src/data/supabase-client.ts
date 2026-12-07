@@ -40,7 +40,7 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
  */
 export async function getSupabaseClient(): Promise<SupabaseClient> {
   if (!isHostedPreviewEnabled()) {
-    throw new Error('Supabase client is unavailable outside development and preview builds');
+    throw new Error('Supabase client is unavailable outside development, preview, TestFlight, and production builds');
   }
 
   clientPromise ??= createSupabaseClient();

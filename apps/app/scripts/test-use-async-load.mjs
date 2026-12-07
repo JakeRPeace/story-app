@@ -269,8 +269,16 @@ function createHookHarness(hookFn) {
       dev: true,
       stubs: { '@/components/dev/dev-login-panel': devLoginPanelStub },
     });
-    assert.equal(devMod.DevLoginPanel, 'StubDevLoginPanel');
-    assert.equal(panelLoads, 2);
+    assert.equal(devMod.DevLoginPanel, null);
+    assert.equal(panelLoads, 1, 'dev builds using real auth must not require dev-login-panel');
+
+    delete process.env.EXPO_PUBLIC_AUTH_PROVIDER;
+    const defaultDevMod = loadTsModule('@/components/dev/optional-dev-login', {
+      dev: true,
+      stubs: { '@/components/dev/dev-login-panel': devLoginPanelStub },
+    });
+    assert.equal(defaultDevMod.DevLoginPanel, null);
+    assert.equal(panelLoads, 1, 'default dev builds must not require dev-login-panel');
   } finally {
     if (previousAuthProvider === undefined) delete process.env.EXPO_PUBLIC_AUTH_PROVIDER;
     else process.env.EXPO_PUBLIC_AUTH_PROVIDER = previousAuthProvider;

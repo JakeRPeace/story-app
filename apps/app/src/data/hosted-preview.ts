@@ -52,11 +52,15 @@ export function hostedStoryMediaSource(media: StoryMedia): StoryMediaSource {
   return source;
 }
 
-/** app.config.ts sets the marker only for the internal EAS preview profile. */
+/** app.config.ts enables hosted access for internal preview, TestFlight, and gate-open production builds. */
 export function isHostedPreviewEnabled(): boolean {
-  return __DEV__ || Constants.expoConfig?.extra?.familyStoryDevPreview === true;
+  return (
+    __DEV__ ||
+    Constants.expoConfig?.extra?.familyStoryDevPreview === true ||
+    Constants.expoConfig?.extra?.familyStoryHostedEnabled === true
+  );
 }
 
 export const supabaseStoriesSelected = isHostedPreviewEnabled() &&
-  process.env.EXPO_PUBLIC_STORY_REPOSITORY === 'supabase' &&
-  process.env.EXPO_PUBLIC_AUTH_PROVIDER === 'supabase';
+  process.env.EXPO_PUBLIC_STORY_REPOSITORY !== 'local' &&
+  process.env.EXPO_PUBLIC_AUTH_PROVIDER !== 'local';

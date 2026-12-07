@@ -1,10 +1,14 @@
 # Cid and the Family Story team
 
-Talk to Cid in the main chat. Cid coordinates specialist runs, integrates their work, and returns the result. The names describe AI roles, not separate humans or legal approvers. Jake is the human owner who reviews and merges code PRs.
+> **Gemini / Antigravity exception (Jake, 2026-12-06):** Draft PRs and the Beatrix/Eiko/Freya review gates in this document apply **only with Grok**. When working in **Gemini / Antigravity**, commit and push changes straight to `master` without opening draft PRs or running Grok-team reviewer checks (still respecting secret isolation, synthetic data, `FAMILY_STORY_HOSTED_GATE: "closed"`, Entire guard, and no force-pushes).
+>
+> **Cursor Project:** Commit and fast-forward push straight to `master` (no draft PR). Cid reviews after landing. Never force-push `master`.
+
+Talk to Cid in the main chat (Grok team). Cid coordinates specialist runs, integrates their work, and returns the result. The names describe AI roles, not separate humans or legal approvers. Jake is the human owner who reviews and merges Grok-team code PRs.
 
 | Name | Responsibility |
 |---|---|
-| Jake | Human owner (Jacob Peace, GitHub JakeRPeace); reviews and merges code PRs |
+| Jake | Human owner (Jacob Peace, GitHub JakeRPeace); reviews and merges Grok-team code PRs |
 | Zidane | Portfolio lead above Cid; no power to mark PRs ready, merge, approve PRs or approve Sol runs (Cid marks PRs ready and approves Sol runs; only Jake merges) |
 | Cid | User conversation, Family Story lead, task coordination, integration, progress and marking fully cleared PRs ready |
 | Vivi | Expo client builder, implementation and fixes; authors draft code PRs |
@@ -14,7 +18,7 @@ Talk to Cid in the main chat. Cid coordinates specialist runs, integrates their 
 | Garnet | Product decisions and docs; aligns the PRD, decision register and docs, records decisions and flags conflicts; optional copy and terminology review on request |
 | Moguo | Read-only plan audit and status tracking |
 
-Only Jake merges code PRs. Agents never merge.
+For Grok-team PRs, only Jake merges code PRs; Grok agents never merge.
 
 ## Configuration and trust
 
@@ -42,7 +46,7 @@ Vivi opens code PRs as drafts with `gh pr create --draft`. Cid updates `docs/pla
 
 ### Docs-only changes
 
-The authoring agent (never Freya, Beatrix, or Eiko) commits eligible docs-only changes straight to master after running its own Codex docs check, skipping PR review. This is the only exception to the rule that agents never push to master; code, config, and out-of-scope changes go through a draft PR.
+The authoring agent (never Freya, Beatrix, or Eiko) commits eligible docs-only changes straight to master after running its own Codex docs check, skipping PR review. For the Grok team, that docs-only push and the Cursor Project workflow above are the exceptions to the rule that agents never push to master. Grok-team code, config, and out-of-scope changes go through a draft PR.
 
 Run read-only Codex (`-s read-only`, launched per [AGENTS.md](../../AGENTS.md)) to check the diff for accuracy against the PRD (`docs/design/product-requirements.md`), decision register, and repository, and for secrets or real family data. Fix any blocking findings and rerun; if unfixable, open a draft PR. Record the docs-check commit SHA in the team assumptions log (`story-app-docs/assumptions-log.md`, outside this repo).
 

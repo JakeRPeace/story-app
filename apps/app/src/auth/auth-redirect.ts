@@ -36,6 +36,24 @@ function hasNoCredentialsOrExtraParts(url: URL): boolean {
   return !url.username && !url.password && !url.search && !url.hash;
 }
 
+function isPrivateLanIpv4(hostname: string): boolean {
+  const parts = hostname.split('.');
+  if (parts.length !== 4) return false;
+  const octets: number[] = [];
+  for (const part of parts) {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) return false;
+    const value = Number(part);
+    if (value < 0 || value > 255) return false;
+    octets.push(value);
+  }
+  const [a, b] = octets;
+  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
+function isLocalDevHttpHost(hostname: string): boolean {
+  return hostname === 'localhost' || hostname === '127.0.0.1' || isPrivateLanIpv4(hostname);
+}
+
 export function isAllowedAuthRedirect(
   value: string,
   options: { isDevelopment: boolean; authLinkHost?: string },
@@ -53,7 +71,7 @@ export function isAllowedAuthRedirect(
     }
 
     if (url.protocol === 'http:') {
-      return options.isDevelopment && url.hostname === 'localhost' &&
+      return options.isDevelopment && isLocalDevHttpHost(url.hostname) &&
         url.port === '8081' && url.pathname === AUTH_CALLBACK_PATH;
     }
 

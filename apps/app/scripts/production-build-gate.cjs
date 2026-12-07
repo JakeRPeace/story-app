@@ -8,13 +8,48 @@ function readCommittedEasConfig() {
   return JSON.parse(fs.readFileSync(easConfigPath, 'utf8'));
 }
 
+function configuredDistribution(env, easConfig) {
+  const profile = env.EAS_BUILD_PROFILE;
+  return env.EAS_BUILD_DISTRIBUTION || (profile ? easConfig.build?.[profile]?.distribution : undefined);
+}
+
+function isStoreDistribution(env, easConfig) {
+  const distribution = configuredDistribution(env, easConfig);
+  return typeof distribution === 'string' && distribution.toLowerCase() === 'store';
+}
+
+// Store, TestFlight, and production must not ship debug login. An eas.json typo
+// or an EAS env override of either provider to `local` fails the build. An
+// explicit env value wins over the committed profile; otherwise the profile env
+// is the resolved value. Unset stays the Supabase default, not local.
+function resolvedProvider(env, easConfig, name) {
+  if (Object.prototype.hasOwnProperty.call(env, name) && env[name] != null && env[name] !== '') {
+    return env[name];
+  }
+  const profile = env.EAS_BUILD_PROFILE;
+  return profile ? easConfig.build?.[profile]?.env?.[name] : undefined;
+}
+
+function assertReleaseProvidersNotLocal(env, easConfig) {
+  const profile = env.EAS_BUILD_PROFILE;
+  const releaseBuild = isStoreDistribution(env, easConfig) || profile === 'testflight' || profile === 'production';
+  if (!releaseBuild) return;
+  const auth = resolvedProvider(env, easConfig, 'EXPO_PUBLIC_AUTH_PROVIDER');
+  const stories = resolvedProvider(env, easConfig, 'EXPO_PUBLIC_STORY_REPOSITORY');
+  if (auth === 'local' || stories === 'local') {
+    throw new Error(
+      'Store, TestFlight, and production builds cannot resolve the auth provider or stories provider to local ' +
+        '(EXPO_PUBLIC_AUTH_PROVIDER or EXPO_PUBLIC_STORY_REPOSITORY). Debug login stays opt-in and off for these builds.'
+    );
+  }
+}
+
 // The committed production profile is the sole authority for opening the gate.
 // EAS dashboard variables cannot override a closed or missing eas.json value.
 function assertProductionBuildAllowed(env = process.env, easConfig = readCommittedEasConfig()) {
+  assertReleaseProvidersNotLocal(env, easConfig);
   const profile = env.EAS_BUILD_PROFILE;
-  const configuredDistribution = profile ? easConfig.build?.[profile]?.distribution : undefined;
-  const distribution = env.EAS_BUILD_DISTRIBUTION || configuredDistribution;
-  const storeDistribution = typeof distribution === 'string' && distribution.toLowerCase() === 'store';
+  const storeDistribution = isStoreDistribution(env, easConfig);
   const hostedGateOpen = easConfig.build?.production?.env?.FAMILY_STORY_HOSTED_GATE === 'open';
 
   // Local expo run and Xcode archive commands have no EAS profile and are
@@ -23,6 +58,7 @@ function assertProductionBuildAllowed(env = process.env, easConfig = readCommitt
 
   const nonReleaseProfile = profile === 'development' || profile === 'preview';
   if (nonReleaseProfile && !storeDistribution) return;
+  if (isTestFlightPreview(env, easConfig)) return;
   if (hostedGateOpen) return;
 
   throw new Error(
@@ -34,7 +70,22 @@ function isInternalPreview(env = process.env, easConfig = readCommittedEasConfig
   return env.EAS_BUILD_PROFILE === 'preview' &&
     (env.EAS_BUILD_DISTRIBUTION || easConfig.build?.preview?.distribution) === 'internal';
 }
-module.exports = { assertProductionBuildAllowed, isInternalPreview };
+function isTestFlightPreview(env = process.env, easConfig = readCommittedEasConfig()) {
+  const configured = easConfig.build?.testflight;
+  const distribution = env.EAS_BUILD_DISTRIBUTION || configured?.distribution;
+  return (
+    env.EAS_BUILD_PROFILE === 'testflight' &&
+    typeof distribution === 'string' &&
+    distribution.toLowerCase() === 'store' &&
+    configured?.distribution === 'store' &&
+    configured?.environment === 'preview' &&
+    configured?.env?.EXPO_PUBLIC_MUX_UPLOAD === 'off'
+  );
+}
+function isProductionHostedOpen(easConfig = readCommittedEasConfig()) {
+  return easConfig.build?.production?.env?.FAMILY_STORY_HOSTED_GATE === 'open';
+}
+module.exports = { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview, isProductionHostedOpen };
 if (require.main === module) {
   try { assertProductionBuildAllowed(); } catch (e) { console.error(e.message); process.exit(1); }
 }

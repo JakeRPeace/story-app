@@ -11,8 +11,9 @@ Use this page to find the current project guidance. The repository contains both
 ## Product and design
 
 - [MVP product requirements](design/product-requirements.md) — journeys, roles, behavior, copy, accessibility, and scope.
-- [Watercolor Garden design language](design/design-language.md) — selected visual direction and implementation guidance.
-- [Design values](design/design-tokens.json) — values and source labels for the selected direction, current app theme, and legacy prototype.
+- [Pastoral Storybook UI design blueprint](design/design-blueprint.md) — active visual/tactile design blueprint, drift audit, unified primitives, visual plates, and screen-by-screen specs for the full UI redesign.
+- [Watercolor Garden design language](design/design-language.md) — initial 2026-10-15 visual direction and required PRD copy table.
+- [Design values](design/design-tokens.json) — machine-readable values and source labels for the Pastoral Storybook blueprint, initial Watercolor Garden direction, current app theme, and legacy prototype.
 - [Legacy product requirements](product-requirements.md) — earlier requirements reference; check the design archive's current PRD first.
 
 ## Architecture and decisions
@@ -47,4 +48,4 @@ Use this page to find the current project guidance. The repository contains both
 
 ## Authority and freshness
 
-For product behavior and user-facing copy, follow the [MVP product requirements](design/product-requirements.md) and applicable decision records. For visual implementation, follow the [design language](design/design-language.md). For hosted state, verify the live project; dated test reports and deployment notes are historical evidence only. The root browser prototype and its UX reference are earlier flow explorations, not the selected visual specification.
+For product behavior and user-facing copy, follow the [MVP product requirements](design/product-requirements.md) and applicable decision records. For visual and tactile implementation, follow the [Pastoral Storybook UI design blueprint](design/design-blueprint.md) (evolving [design-language.md](design/design-language.md)). For hosted state, verify the live project; dated test reports and deployment notes are historical evidence only. The root browser prototype and its UX reference are earlier flow explorations, not the selected visual specification.
