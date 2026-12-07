@@ -10,7 +10,7 @@ export async function presentInviteLink(
     platform: string;
     webShare?: (payload: SharePayload) => Promise<void>;
     webCopy?: (url: string) => Promise<void>;
-    nativeShare?: (message: string) => Promise<{ action?: string }>;
+    nativeShare?: (message: string) => Promise<{ action?: string; activityType?: string | null }>;
     sharedAction: string;
   },
 ): Promise<InviteShareOutcome> {
@@ -30,5 +30,12 @@ export async function presentInviteLink(
     return 'dismissed';
   }
   const result = await deps.nativeShare?.(`${text}\n${url}`);
+  // Android Share.share resolves sharedAction immediately and leaves activityType
+  // empty, including when the sheet is dismissed. Only a chosen target
+  // (non-empty activityType) keeps the invite. Anything else is cancelled.
+  if (deps.platform === 'android') {
+    if (result?.action === deps.sharedAction && result.activityType) return 'shared';
+    return 'dismissed';
+  }
   return result?.action === deps.sharedAction ? 'shared' : 'dismissed';
 }

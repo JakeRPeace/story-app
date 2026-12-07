@@ -1,3 +1,4 @@
+import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +24,9 @@ import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import { presentInviteLink } from '@/lib/present-invite-link';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
+
+type InviteShareModule = { share(message: string): Promise<'shared' | 'dismissed'> };
+const inviteShare = requireOptionalNativeModule<InviteShareModule>('InviteShare');
 
 /** Edit one child, their photo, invite links, and Readers. */
 export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
@@ -135,7 +139,15 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
           platform: Platform.OS,
           ...(webShare ? { webShare } : {}),
           ...(webCopy ? { webCopy } : {}),
-          nativeShare: (message) => Share.share({ message }),
+          nativeShare: async (message) => {
+            if (Platform.OS === 'android' && inviteShare) {
+              const shared = await inviteShare.share(message);
+              return shared === 'shared'
+                ? { action: Share.sharedAction, activityType: 'chosen' }
+                : { action: Share.dismissedAction };
+            }
+            return Share.share({ message });
+          },
           sharedAction: Share.sharedAction,
         });
       } catch {

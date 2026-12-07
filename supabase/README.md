@@ -154,6 +154,28 @@ synthetic Mux preview:
 - `SUPABASE_SERVICE_ROLE_KEY` for server-only database operations. Never expose
   it through an `EXPO_PUBLIC_*` variable.
 
+### TestFlight
+
+The `testflight` EAS profile keeps the client switch `EXPO_PUBLIC_MUX_UPLOAD`
+off and turns `EXPO_PUBLIC_CAMERA_UPLOAD` on. Camera upload still does nothing
+on Mux until the server secrets in the list above are set on the Supabase
+project as Edge Function secrets (dashboard or CLI). A TestFlight build needs:
+
+- `MUX_UPLOAD_ENABLED=on` before `mux-upload` will create an upload.
+- `MUX_TOKEN_ID` and `MUX_TOKEN_SECRET` for the Mux API.
+- `MUX_WEBHOOK_SIGNING_SECRET` so `mux-webhook` can verify `video.asset.ready`
+  and `video.asset.errored`.
+- `MUX_SIGNING_KEY_ID` and `MUX_SIGNING_PRIVATE_KEY` for signed playback.
+- `MUX_UPLOAD_ALLOWED_ORIGIN` when the upload page origin is not the default
+  `https://story.peaces.lol`.
+- `MUX_UPLOAD_ALLOWED_PROJECT_REFS` when the project ref is not the default.
+- `MUX_TEST_MODE` left unset, or any value other than `off`, so assets stay
+  watermarked test assets.
+
+Put those only in the Supabase function environment. Do not put secret values
+in the client, `app.config.ts`, `app.json`, `eas.json`, or a committed env
+file. Logs stay ids only.
+
 No vendor keys are committed; keep both switches off by default. See the
 [Mux direct upload API](https://www.mux.com/docs/api-reference/video/direct-uploads/create-direct-upload),
 [webhook guide](https://www.mux.com/docs/core/listen-for-webhooks), and

@@ -16,7 +16,11 @@ patterns=(
 
 # Positive control: production web export with local auth (same path Playwright uses).
 # Avoid `expo export --dev` — SDK 58 empty chunk hashes collide for same-basename routes.
-EXPO_NO_DOTENV=1 \
+# NODE_ENV=production would reject local providers. development is the opt-in that
+# still allows this intentional debug-login export.
+env -u EAS_BUILD_DISTRIBUTION \
+  EAS_BUILD_PROFILE=development \
+  EXPO_NO_DOTENV=1 \
   EXPO_PUBLIC_AUTH_PROVIDER=local \
   EXPO_PUBLIC_STORY_REPOSITORY=local \
   EXPO_PUBLIC_SUPABASE_URL='http://127.0.0.1:4394' \
@@ -44,11 +48,11 @@ if [[ "$failed" -ne 0 ]]; then
   exit 1
 fi
 
-# Negative control: hosted-style production export must strip local demo login.
+# Negative control: an unset auth provider counts as Supabase and must strip local demo login.
 # The panel is gated only by EXPO_PUBLIC_AUTH_PROVIDER=local (optional-dev-login.ts).
 # Keep that comparison inline at module load so Metro can dead-code-eliminate the panel from this export.
-EXPO_NO_DOTENV=1 \
-  EXPO_PUBLIC_AUTH_PROVIDER=supabase \
+env -u EXPO_PUBLIC_AUTH_PROVIDER -u EAS_BUILD_PROFILE -u EAS_BUILD_DISTRIBUTION \
+  EXPO_NO_DOTENV=1 \
   EXPO_PUBLIC_STORY_REPOSITORY=supabase \
   EXPO_PUBLIC_SUPABASE_URL='http://127.0.0.1:4394' \
   EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY='sb_publishable_qa_synthetic' \

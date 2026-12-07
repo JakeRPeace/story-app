@@ -35,12 +35,14 @@ async function createSupabaseClient(): Promise<SupabaseClient> {
 }
 
 /**
- * Create the public client only when a Supabase-backed provider/repository is
- * selected. The local app path never reads or requires Supabase configuration.
+ * Create the public client only when hosted access is on: development,
+ * internal preview, TestFlight, or production with the hosted gate open.
+ * A production build with the gate closed fails closed and stays signed out.
+ * The local app path never reads Supabase configuration.
  */
 export async function getSupabaseClient(): Promise<SupabaseClient> {
   if (!isHostedPreviewEnabled()) {
-    throw new Error('Supabase client is unavailable outside development, preview, TestFlight, and production builds');
+    throw new Error('Supabase client is unavailable while hosted access is off, including a production build with the hosted gate closed');
   }
 
   clientPromise ??= createSupabaseClient();

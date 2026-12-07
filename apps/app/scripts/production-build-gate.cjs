@@ -1,5 +1,7 @@
-// EAS-only hosted-readiness gate. Local expo run / prebuild / Xcode archives
-// are not covered unless an EAS profile or store distribution is supplied.
+// The hosted-readiness gate is EAS-only. The local-provider guard also covers
+// production bundles (NODE_ENV=production): expo export, eas update, and
+// production prebuild. Development and preview profiles may still opt into
+// local debug login. Local expo start and local prebuild stay development mode.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -30,15 +32,23 @@ function resolvedProvider(env, easConfig, name) {
   return profile ? easConfig.build?.[profile]?.env?.[name] : undefined;
 }
 
+function isProductionBundle(env) {
+  return env.NODE_ENV === 'production';
+}
+
 function assertReleaseProvidersNotLocal(env, easConfig) {
   const profile = env.EAS_BUILD_PROFILE;
   const releaseBuild = isStoreDistribution(env, easConfig) || profile === 'testflight' || profile === 'production';
-  if (!releaseBuild) return;
+  const devOptIn = profile === 'development' || profile === 'preview';
+  // eas update and expo export set NODE_ENV=production before app config runs.
+  // development and preview stay allowed to opt into local debug login.
+  const productionBundle = isProductionBundle(env) && !devOptIn;
+  if (!releaseBuild && !productionBundle) return;
   const auth = resolvedProvider(env, easConfig, 'EXPO_PUBLIC_AUTH_PROVIDER');
   const stories = resolvedProvider(env, easConfig, 'EXPO_PUBLIC_STORY_REPOSITORY');
   if (auth === 'local' || stories === 'local') {
     throw new Error(
-      'Store, TestFlight, and production builds cannot resolve the auth provider or stories provider to local ' +
+      'Store, TestFlight, production builds, and production exports cannot resolve the auth provider or stories provider to local ' +
         '(EXPO_PUBLIC_AUTH_PROVIDER or EXPO_PUBLIC_STORY_REPOSITORY). Debug login stays opt-in and off for these builds.'
     );
   }

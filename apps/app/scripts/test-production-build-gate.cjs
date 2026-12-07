@@ -142,4 +142,32 @@ g({
     },
   },
 });
+// Production bundles (expo export, eas update, production prebuild) reject local
+// providers even with no EAS profile. Unset stays the Supabase default. The
+// hosted gate still returns early without a profile, so a closed gate does not
+// fail a profile-less export. development and preview may still opt in.
+assert.throws(() => g({ NODE_ENV: 'production', EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, closed), localProvider);
+assert.throws(() => g({ NODE_ENV: 'production', EXPO_PUBLIC_STORY_REPOSITORY: 'local' }, closed), localProvider);
+assert.throws(() => g({
+  NODE_ENV: 'production',
+  EXPO_PUBLIC_AUTH_PROVIDER: 'local',
+  EXPO_PUBLIC_STORY_REPOSITORY: 'local',
+}, open), localProvider);
+g({ NODE_ENV: 'production' }, closed);
+g({
+  NODE_ENV: 'production',
+  EXPO_PUBLIC_AUTH_PROVIDER: 'supabase',
+  EXPO_PUBLIC_STORY_REPOSITORY: 'supabase',
+}, closed);
+g({ NODE_ENV: 'production', EXPO_PUBLIC_AUTH_PROVIDER: '' }, closed);
+for (const profile of ['development', 'preview']) {
+  g({ NODE_ENV: 'production', EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, closed);
+  g({ NODE_ENV: 'production', EAS_BUILD_PROFILE: profile, EXPO_PUBLIC_STORY_REPOSITORY: 'local' }, closed);
+}
+g({ NODE_ENV: 'development', EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, closed);
+g({ EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, closed);
+assert.throws(
+  () => g({ NODE_ENV: 'production', EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, open),
+  localProvider,
+);
 console.log('Production build gate passed');

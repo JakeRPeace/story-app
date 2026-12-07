@@ -80,4 +80,44 @@ assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
   },
   sharedAction: 'sharedAction',
 }), 'shared');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'android',
+  nativeShare: async () => ({ action: 'sharedAction', activityType: null }),
+  sharedAction: 'sharedAction',
+}), 'dismissed');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'android',
+  nativeShare: async () => ({ action: 'sharedAction' }),
+  sharedAction: 'sharedAction',
+}), 'dismissed');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'android',
+  nativeShare: async () => ({ action: 'sharedAction', activityType: 'chosen' }),
+  sharedAction: 'sharedAction',
+}), 'shared');
+assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
+  platform: 'android',
+  nativeShare: async () => ({ action: 'dismissedAction' }),
+  sharedAction: 'sharedAction',
+}), 'dismissed');
+
+const { readFile } = await import('node:fs/promises');
+const { createRequire } = await import('node:module');
+const require = createRequire(import.meta.url);
+const expoRequire = createRequire(require.resolve('expo/package.json'));
+const { queryAutolinkingModulesFromProjectAsync } = expoRequire('expo-modules-autolinking/exports');
+const inviteConfig = JSON.parse(await readFile(new URL('../modules/invite-share/expo-module.config.json', import.meta.url)));
+assert.deepEqual(inviteConfig.platforms, ['android']);
+const androidModules = await queryAutolinkingModulesFromProjectAsync(process.cwd(), { platform: 'android' });
+const inviteModule = androidModules.find((item) => item.packageName === 'invite-share');
+assert.ok(inviteModule, 'invite-share autolinks on android');
+const kotlin = await readFile(new URL('../modules/invite-share/android/src/main/java/expo/modules/inviteshare/InviteShareModule.kt', import.meta.url), 'utf8');
+const manifest = await readFile(new URL('../modules/invite-share/android/src/main/AndroidManifest.xml', import.meta.url), 'utf8');
+assert.ok(kotlin.includes('EXTRA_CHOSEN_COMPONENT'));
+assert.ok(kotlin.includes('FLAG_MUTABLE'));
+assert.ok(kotlin.includes('createChooser'));
+assert.ok(!kotlin.includes('Log.'));
+assert.ok(!kotlin.includes('println'));
+assert.ok(!kotlin.includes('EXTRA_TEXT') || kotlin.includes('Intent.EXTRA_TEXT'));
+assert.ok(manifest.includes('android:exported="false"'));
 console.log('parent settings image and invite link checks passed');
