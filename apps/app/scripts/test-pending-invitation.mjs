@@ -119,8 +119,14 @@ const {
     const effects = [];
     const cleanupCalls = [];
     const stubs = {
-      '@expo-google-fonts/cormorant-garamond': { CormorantGaramond_500Medium: 'font', CormorantGaramond_500Medium_Italic: 'font', CormorantGaramond_600SemiBold: 'font' },
-      '@expo-google-fonts/lora': { Lora_400Regular: 'font', Lora_500Medium: 'font', Lora_500Medium_Italic: 'font', Lora_600SemiBold: 'font', Lora_700Bold: 'font' },
+      '@expo-google-fonts/cormorant-garamond/500Medium': { CormorantGaramond_500Medium: 'font' },
+      '@expo-google-fonts/cormorant-garamond/500Medium_Italic': { CormorantGaramond_500Medium_Italic: 'font' },
+      '@expo-google-fonts/cormorant-garamond/600SemiBold': { CormorantGaramond_600SemiBold: 'font' },
+      '@expo-google-fonts/lora/400Regular': { Lora_400Regular: 'font' },
+      '@expo-google-fonts/lora/500Medium': { Lora_500Medium: 'font' },
+      '@expo-google-fonts/lora/500Medium_Italic': { Lora_500Medium_Italic: 'font' },
+      '@expo-google-fonts/lora/600SemiBold': { Lora_600SemiBold: 'font' },
+      '@expo-google-fonts/lora/700Bold': { Lora_700Bold: 'font' },
       'expo-font': { useFonts: () => [true, null] },
       'expo-router': { ...DEFAULT_STUBS['expo-router'], usePathname: () => pathname },
       'expo-splash-screen': { preventAutoHideAsync() {}, hideAsync() {} },
@@ -129,6 +135,7 @@ const {
       '@/components/animated-icon': { AnimatedSplashOverlay: 'AnimatedSplashOverlay' },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/components/player/player-back-prevention': { releasePlayerBackPrevention() {}, setPlayerBackPreventionReleaser() {} },
+      '@/components/updates/ota-update-indicator': { OtaUpdateIndicator: () => null },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
       '@/auth/auth-redirect': { isAuthCallbackPath },
       '@/auth/story-viewer': { resolveStoryViewer() {} },

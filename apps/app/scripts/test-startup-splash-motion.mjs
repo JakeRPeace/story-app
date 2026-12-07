@@ -270,7 +270,7 @@ nativeMotionStubs.created = [];
   assert.ok(nativeMotionStubs.created.some((value) => value.value === 1), 'reduced motion starts at the final animated value');
 }
 
-// 3. RootLayout renders and hides splash even if useFonts stalls past timeout, and exports ErrorBoundary.
+// 3. RootLayout renders immediately (never null) and hides splash even if useFonts stalls past timeout, and exports ErrorBoundary.
 {
   let fontTimedOut = false;
   let hideCalls = 0;
@@ -287,8 +287,14 @@ nativeMotionStubs.created = [];
 
   try {
     const stubs = {
-      '@expo-google-fonts/cormorant-garamond': { CormorantGaramond_500Medium: 'f', CormorantGaramond_500Medium_Italic: 'f', CormorantGaramond_600SemiBold: 'f' },
-      '@expo-google-fonts/lora': { Lora_400Regular: 'f', Lora_500Medium: 'f', Lora_500Medium_Italic: 'f', Lora_600SemiBold: 'f', Lora_700Bold: 'f' },
+      '@expo-google-fonts/cormorant-garamond/500Medium': { CormorantGaramond_500Medium: 'f' },
+      '@expo-google-fonts/cormorant-garamond/500Medium_Italic': { CormorantGaramond_500Medium_Italic: 'f' },
+      '@expo-google-fonts/cormorant-garamond/600SemiBold': { CormorantGaramond_600SemiBold: 'f' },
+      '@expo-google-fonts/lora/400Regular': { Lora_400Regular: 'f' },
+      '@expo-google-fonts/lora/500Medium': { Lora_500Medium: 'f' },
+      '@expo-google-fonts/lora/500Medium_Italic': { Lora_500Medium_Italic: 'f' },
+      '@expo-google-fonts/lora/600SemiBold': { Lora_600SemiBold: 'f' },
+      '@expo-google-fonts/lora/700Bold': { Lora_700Bold: 'f' },
       'expo-font': { useFonts: () => [false, null] },
       'expo-router': { ...DEFAULT_STUBS['expo-router'], usePathname: () => '/' },
       'expo-splash-screen': {
@@ -306,6 +312,7 @@ nativeMotionStubs.created = [];
       'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios' } },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/components/player/player-back-prevention': { releasePlayerBackPrevention() {}, setPlayerBackPreventionReleaser() {} },
+      '@/components/updates/ota-update-indicator': { OtaUpdateIndicator: () => null },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
       '@/auth/auth-redirect': { isAuthCallbackPath: () => false },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
@@ -317,14 +324,15 @@ nativeMotionStubs.created = [];
     };
 
     const rootModule = loadTsModule('@/app/_layout', { stubs });
-    assert.equal(rootModule.default(), null, 'waits while fonts are loading before timeout');
+    assert.ok(rootModule.default(), 'renders app shell immediately while fonts load');
     for (const effect of effects.splice(0)) effect();
+    assert.equal(hideCalls, 0, 'keeps native splash up until fonts finish or time out');
     assert.equal(typeof scheduledTimer, 'function', 'registers font-load timeout fallback');
     scheduledTimer();
     assert.equal(fontTimedOut, true, 'timeout marks fonts ready');
 
     const renderedAfterTimeout = rootModule.default();
-    assert.ok(renderedAfterTimeout, 'renders app shell once font timeout elapses');
+    assert.ok(renderedAfterTimeout, 'continues rendering app shell once font timeout elapses');
     for (const effect of effects.splice(0)) effect();
     assert.equal(hideCalls, 1, 'hides native splash once font timeout elapses');
 
@@ -340,4 +348,86 @@ nativeMotionStubs.created = [];
   }
 }
 
-console.log('Startup splash and motion safety tests passed.');
+// 4. OtaUpdateIndicator formats TestFlight preview labels, resolves banner states, and stays inactive when updates are disabled.
+{
+  const otaModule = loadTsModule('@/components/updates/ota-update-indicator', {
+    stubs: {
+      'expo-updates': { isEnabled: false },
+      'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios', select: (spec) => spec.ios ?? spec.default } },
+      'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
+      '@/data/hosted-preview': { isHostedPreviewEnabled: () => true },
+    },
+  });
+
+  assert.equal(otaModule.OtaUpdateIndicator(), null, 'returns null when expo-updates is disabled');
+  assert.equal(
+    otaModule.formatPreviewBuildLabel({ channel: 'testflight', updateId: '01a25241-a1ed-72b0-abd0-4bca6671f7eb', isEmbeddedLaunch: false }),
+    'TestFlight · OTA 01a2524',
+    'formats TestFlight OTA short id',
+  );
+  assert.equal(
+    otaModule.formatPreviewBuildLabel({ channel: 'testflight', updateId: '4573735d-d5f0', isEmbeddedLaunch: true }),
+    'TestFlight · Built-in',
+    'marks embedded launches clearly',
+  );
+  assert.deepEqual(
+    otaModule.resolveOtaBannerState({
+      isChecking: false,
+      isDownloading: true,
+      isUpdatePending: false,
+      isRestarting: false,
+      downloadProgress: 0.64,
+      manualCheckActive: false,
+      reloadQueued: false,
+      reloadFailed: false,
+      manualFeedback: null,
+    }),
+    {
+      tone: 'info',
+      message: 'Downloading update… 64%',
+      showSpinner: true,
+      showReloadButton: false,
+    },
+    'shows download percentage while fetching OTA',
+  );
+  assert.deepEqual(
+    otaModule.resolveOtaBannerState({
+      isChecking: false,
+      isDownloading: false,
+      isUpdatePending: true,
+      isRestarting: false,
+      manualCheckActive: false,
+      reloadQueued: true,
+      reloadFailed: false,
+      manualFeedback: null,
+    }),
+    {
+      tone: 'ready',
+      message: 'Update ready — reloading…',
+      showSpinner: true,
+      showReloadButton: false,
+    },
+    'shows reloading state when OTA is pending',
+  );
+  assert.deepEqual(
+    otaModule.resolveOtaBannerState({
+      isChecking: false,
+      isDownloading: false,
+      isUpdatePending: true,
+      isRestarting: false,
+      manualCheckActive: false,
+      reloadQueued: true,
+      reloadFailed: true,
+      manualFeedback: null,
+    }),
+    {
+      tone: 'ready',
+      message: 'Update ready to apply',
+      showSpinner: false,
+      showReloadButton: true,
+    },
+    'falls back to manual Reload Now button if auto-reload fails',
+  );
+}
+
+console.log('Startup splash, motion, and OTA indicator tests passed.');

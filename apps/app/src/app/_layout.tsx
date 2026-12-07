@@ -1,15 +1,11 @@
-import {
-  CormorantGaramond_500Medium,
-  CormorantGaramond_500Medium_Italic,
-  CormorantGaramond_600SemiBold,
-} from '@expo-google-fonts/cormorant-garamond';
-import {
-  Lora_400Regular,
-  Lora_500Medium,
-  Lora_500Medium_Italic,
-  Lora_600SemiBold,
-  Lora_700Bold,
-} from '@expo-google-fonts/lora';
+import { CormorantGaramond_500Medium } from '@expo-google-fonts/cormorant-garamond/500Medium';
+import { CormorantGaramond_500Medium_Italic } from '@expo-google-fonts/cormorant-garamond/500Medium_Italic';
+import { CormorantGaramond_600SemiBold } from '@expo-google-fonts/cormorant-garamond/600SemiBold';
+import { Lora_400Regular } from '@expo-google-fonts/lora/400Regular';
+import { Lora_500Medium } from '@expo-google-fonts/lora/500Medium';
+import { Lora_500Medium_Italic } from '@expo-google-fonts/lora/500Medium_Italic';
+import { Lora_600SemiBold } from '@expo-google-fonts/lora/600SemiBold';
+import { Lora_700Bold } from '@expo-google-fonts/lora/700Bold';
 import { useFonts } from 'expo-font';
 import { DefaultTheme, type ErrorBoundaryProps, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -20,6 +16,7 @@ import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { primeReducedMotion } from '@/components/ui/motion';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
 import { releasePlayerBackPrevention } from '@/components/player/player-back-prevention';
+import { OtaUpdateIndicator } from '@/components/updates/ota-update-indicator';
 import { cleanupPendingInvitationAtAppStart } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import { useAuth, AuthProvider } from '@/auth/auth-provider';
@@ -170,8 +167,6 @@ export default function RootLayout() {
     }
   }, [fontsReady]);
 
-  if (!fontsReady) return null;
-
   return (
     <ThemeProvider value={DefaultTheme}>
       <AuthProvider>
@@ -279,6 +274,7 @@ export default function RootLayout() {
             })}
           />
         </Stack>
+        <OtaUpdateIndicator />
       </AuthProvider>
     </ThemeProvider>
   );

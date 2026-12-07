@@ -7,7 +7,8 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/e0d76813-e3be-4a26-a03d-9915e2bb51dd"
+      "url": "https://u.expo.dev/e0d76813-e3be-4a26-a03d-9915e2bb51dd",
+      "fallbackToCacheTimeout": 5000
     },
     "orientation": "default",
     "icon": "./assets/images/icon.png",
