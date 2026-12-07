@@ -4,7 +4,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
-const functionsDirectory = resolve(scriptDirectory, '../../../supabase/functions');
+const repoRoot = resolve(scriptDirectory, '../../..');
+const functionsDirectory = resolve(repoRoot, 'supabase/functions');
+// story-prompts imports the shared sanitizer that Metro bundles from the app.
+const sharedSanitizerDirectory = resolve(repoRoot, 'apps/app/src/shared');
 const localDeno = join(homedir(), '.deno', 'bin', 'deno');
 
 function works(command) {
@@ -22,9 +25,14 @@ if (!deno) {
   process.exit(0);
 }
 
-// Read access is scoped to the functions tree: the reader-invitations index test
-// scans handler.ts/index.ts source so a setting without env passthrough fails.
-const result = spawnSync(deno, ['test', `--allow-read=${functionsDirectory}`, functionsDirectory], { stdio: 'inherit' });
+// Read access stays on the functions tree plus the shared sanitizer. The
+// reader-invitations index test scans handler.ts/index.ts so a setting without
+// env passthrough fails.
+const result = spawnSync(
+  deno,
+  ['test', `--allow-read=${functionsDirectory}`, `--allow-read=${sharedSanitizerDirectory}`, functionsDirectory],
+  { stdio: 'inherit' },
+);
 if (result.error) {
   console.error(`Could not run Deno tests: ${result.error.message}`);
   process.exit(1);

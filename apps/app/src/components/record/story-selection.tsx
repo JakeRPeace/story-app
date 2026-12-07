@@ -4,8 +4,16 @@ import { Pressable, StyleSheet, TextInput, View } from 'react-native';
 
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
+import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
+import {
+  containsDisallowedStoryPromptText,
+  isStoryPromptsEnabled,
+  sanitizeStoryPromptLine,
+  STORY_PROMPT_LINE_MAX_LENGTH,
+  type StoryPromptIdea,
+} from '@/data/story-prompts';
 import { books as curatedBooks } from '@/fixtures/family';
 import type { Book, StoryType } from '@/domain/types';
 
@@ -25,6 +33,8 @@ export type RecordingSelection = {
     bookId?: string;
   };
   prompt?: string;
+  /** Session-only cues from StoryPromptSpark; kept in memory and never persisted. */
+  talkingPoints?: string[];
 };
 
 type SelectionStep = 'type' | 'book' | 'manual-book' | 'personal';
@@ -32,10 +42,12 @@ type SelectionStep = 'type' | 'book' | 'manual-book' | 'personal';
 export function StorySelection({
   initialType,
   childName,
+  storyPromptsEnabled = isStoryPromptsEnabled(),
   onContinue,
 }: {
   initialType?: StoryType;
   childName?: string;
+  storyPromptsEnabled?: boolean;
   onContinue: (selection: RecordingSelection) => void;
 }) {
   const [step, setStep] = useState<SelectionStep>(initialType === 'book-reading'
@@ -47,6 +59,10 @@ export function StorySelection({
   const [manualAuthor, setManualAuthor] = useState('');
   const [manualPublicDomainConfirmed, setManualPublicDomainConfirmed] = useState(false);
   const [selectedPrompt, setSelectedPrompt] = useState<string>();
+  const [selectedTalkingPoints, setSelectedTalkingPoints] = useState<string[]>();
+  const [pendingIdea, setPendingIdea] = useState<StoryPromptIdea>();
+  const [confirmDraft, setConfirmDraft] = useState('');
+  const [confirmError, setConfirmError] = useState<string>();
 
   const normalizedSearch = search.trim().toLocaleLowerCase();
   const matchingBooks = curatedBooks.filter((book) => book.publicDomain === true
@@ -62,6 +78,10 @@ export function StorySelection({
       setStep('book');
     } else {
       setSelectedPrompt(undefined);
+      setSelectedTalkingPoints(undefined);
+      setPendingIdea(undefined);
+      setConfirmDraft('');
+      setConfirmError(undefined);
       setStep('personal');
     }
   }
@@ -90,6 +110,30 @@ export function StorySelection({
         bookId: selectedBook.id,
       },
     });
+  }
+
+  function clearPendingIdea() {
+    setPendingIdea(undefined);
+    setConfirmDraft('');
+    setConfirmError(undefined);
+  }
+
+  function beginConfirm(idea: StoryPromptIdea) {
+    setPendingIdea(idea);
+    setConfirmDraft(idea.prompt);
+    setConfirmError(undefined);
+  }
+
+  function commitConfirm() {
+    if (!pendingIdea) return;
+    const cleaned = sanitizeStoryPromptLine(confirmDraft, STORY_PROMPT_LINE_MAX_LENGTH);
+    if (!cleaned || containsDisallowedStoryPromptText(cleaned)) {
+      setConfirmError('Use wording without contact details or links.');
+      return;
+    }
+    setSelectedPrompt(cleaned);
+    setSelectedTalkingPoints(pendingIdea.talkingPoints);
+    clearPendingIdea();
   }
 
   return (
@@ -253,17 +297,77 @@ export function StorySelection({
             <PromptChoice
               prompt="No prompt — I’ll tell my own story."
               selected={selectedPrompt === undefined}
-              onPress={() => setSelectedPrompt(undefined)}
+              onPress={() => {
+                setSelectedPrompt(undefined);
+                setSelectedTalkingPoints(undefined);
+                clearPendingIdea();
+              }}
             />
             {[childName ? `A favorite memory with ${childName}` : 'A favorite memory together', ...PERSONAL_STORY_PROMPTS].map((prompt) => (
               <PromptChoice
                 key={prompt}
                 prompt={prompt}
                 selected={selectedPrompt === prompt}
-                onPress={() => setSelectedPrompt(prompt)}
+                onPress={() => {
+                  setSelectedPrompt(prompt);
+                  setSelectedTalkingPoints(undefined);
+                  clearPendingIdea();
+                }}
               />
             ))}
           </View>
+          {storyPromptsEnabled && (
+            <StoryPromptSpark
+              selectedPrompt={selectedPrompt}
+              onSelectIdea={beginConfirm}
+            />
+          )}
+          {pendingIdea && (
+            <View style={styles.manualPrompt}>
+              <ThemedText type="subtitle" accessibilityRole="header">Edit this idea</ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Change the wording if you want. It becomes your story prompt only after you use it.
+              </ThemedText>
+              <TextInput
+                testID="story-prompt-confirm-input"
+                accessibilityLabel="Edit the story idea before using it"
+                value={confirmDraft}
+                onChangeText={(value) => {
+                  setConfirmDraft(Array.from(value).slice(0, STORY_PROMPT_LINE_MAX_LENGTH).join(''));
+                  setConfirmError(undefined);
+                }}
+                multiline
+                maxLength={STORY_PROMPT_LINE_MAX_LENGTH}
+                style={styles.input}
+              />
+              <View style={styles.talkingPoints}>
+                {pendingIdea.talkingPoints.map((point, pointIndex) => (
+                  <ThemedText key={`confirm-point-${pointIndex}`} type="small" themeColor="textSecondary">
+                    {`• ${point}`}
+                  </ThemedText>
+                ))}
+              </View>
+              {confirmError && (
+                <ThemedText type="small" style={styles.errorText} testID="story-prompt-confirm-error">
+                  {confirmError}
+                </ThemedText>
+              )}
+              <View style={styles.actions}>
+                <PlayerButton
+                  label="Cancel"
+                  testID="story-prompt-confirm-cancel"
+                  variant="tertiary"
+                  onPress={clearPendingIdea}
+                />
+                <PlayerButton
+                  label="Use this idea"
+                  testID="story-prompt-confirm-use"
+                  variant="onMediaPrimary"
+                  onPress={commitConfirm}
+                />
+              </View>
+            </View>
+          )}
           <ThemedText type="small" themeColor="textSecondary">A Story title is optional and can be added after recording.</ThemedText>
           <View style={styles.actions}>
             <PlayerButton label="Back" variant="tertiary" onPress={() => setStep('type')} />
@@ -271,7 +375,11 @@ export function StorySelection({
               label="Continue"
               testID="continue-personal-selection"
               variant="onMediaPrimary"
-              onPress={() => onContinue({ type: 'personal', ...(selectedPrompt ? { prompt: selectedPrompt } : {}) })}
+              onPress={() => onContinue({
+                type: 'personal',
+                ...(selectedPrompt ? { prompt: selectedPrompt } : {}),
+                ...(selectedTalkingPoints?.length ? { talkingPoints: selectedTalkingPoints } : {}),
+              })}
             />
           </View>
           <SelectionDataNotice />
@@ -467,6 +575,12 @@ const styles = StyleSheet.create({
   },
   promptList: {
     gap: SpacingScale.sm + 2,
+  },
+  talkingPoints: {
+    gap: SpacingScale.xs,
+  },
+  errorText: {
+    color: Palette.error,
   },
   promptChoice: {
     ...Tactile?.bookplateCard,

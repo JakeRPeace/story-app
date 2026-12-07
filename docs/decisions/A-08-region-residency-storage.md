@@ -40,7 +40,9 @@
 
 ## Processors and terms
 
-Before real family data: a DPA with each processor (Supabase, Mux, email provider, push provider, error monitoring) and a subprocessor list with region and deletion window. No ad or analytics SDKs on media or child screens. Logs and error reports carry IDs only, never media URLs, file names, or people's names.
+Before real family data: a DPA with each processor (Supabase, Mux, email provider, push provider, error monitoring, and Google Gemini) and a subprocessor list with region and deletion window. No ad or analytics SDKs on media or child screens. Logs and error reports carry IDs only, never media URLs, file names, or people's names.
+
+**Exception accepted by Jake on 2026-12-06:** Google Gemini may be used for Personal Story Prompt Spark. Paid Gemini terms allow transient storage in any country. That conflicts with the US-only default in this memo. Jake accepted the terms risk and asked to keep Gemini. The function sends only the chosen theme and an optional topic word, sets `store: false` on the interaction, and does not send names, ages, photos, or account ids. `store: false` does not by itself promise that Google keeps nothing: safety checks may retain the topic briefly. Parents should not type names. The function stays unavailable unless `GEMINI_PAID_TIER` is exactly `true`, so a free-tier key cannot run it silently. Real family media remains gated on the other A-08 checks.
 
 ## Cost and free-tier cross-check (2026-10-15)
 
