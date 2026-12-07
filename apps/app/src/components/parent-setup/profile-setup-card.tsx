@@ -5,7 +5,7 @@ import { useAuth } from '@/auth/auth-provider';
 import { ThemedText } from '@/components/themed-text';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { FamilyAvatarChoice } from '@/components/parent-setup/family-avatar-choice';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
@@ -71,27 +71,19 @@ export function ProfileSetupCard({ userId }: { userId: string }) {
 
 const styles = StyleSheet.create({
   card: {
+    ...Tactile?.bookplateCard,
     gap: SpacingScale.lg,
-    padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.xl,
-    backgroundColor: Palette.card,
+    padding: SpacingScale.xl,
   },
   heading: { color: Palette.leaf, fontFamily: FontFamily.displaySemiBold },
   field: { gap: SpacingScale.xs },
-  label: { fontFamily: FontFamily.bodySemiBold },
+  label: { fontFamily: FontFamily.bodySemiBold, color: Palette.inkStrong },
   input: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    color: Palette.ink,
-    backgroundColor: Palette.paper,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
   },
   helper: { color: Palette.muted },
-  error: { color: Palette.error },
+  error: { color: Palette.errorInk },
 });

@@ -1,7 +1,7 @@
 import { StyleSheet, TouchableOpacity, View } from 'react-native';
 
 import type { BookshelfSummary } from '@/data/story-repository';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { ThemedText } from '@/components/themed-text';
 
 export type BookshelfPickerProps = {
@@ -84,12 +84,9 @@ export function BookshelfPicker({
 
 const styles = StyleSheet.create({
   container: {
+    ...Tactile?.bookplateCard,
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
   },
   hint: { color: Palette.muted },
   options: { gap: SpacingScale.sm },
@@ -98,16 +95,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SpacingScale.md,
-    paddingHorizontal: SpacingScale.md,
-    paddingVertical: SpacingScale.sm,
+    paddingHorizontal: SpacingScale.lg,
+    paddingVertical: SpacingScale.sm + 2,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    backgroundColor: Palette.paper,
+    borderColor: Palette.bevelEdge,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.linenInset,
   },
   optionSelected: {
-    borderColor: Palette.leafLine,
-    backgroundColor: Palette.green,
+    borderColor: Palette.mossBorder,
+    backgroundColor: Palette.meadowTint,
   },
   optionDisabled: { opacity: 0.72 },
   checkbox: {
@@ -115,19 +112,19 @@ const styles = StyleSheet.create({
     height: 24,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: Palette.muted,
-    borderRadius: 5,
+    borderWidth: 1.5,
+    borderColor: Palette.bevelStrong,
+    borderRadius: Radii.pill,
     backgroundColor: Palette.card,
   },
   checkboxSelected: {
-    borderColor: Palette.sageButton,
-    backgroundColor: Palette.sageButton,
+    borderColor: Palette.moss,
+    backgroundColor: Palette.moss,
   },
   checkmark: {
-    width: 7,
-    height: 12,
-    marginBottom: 3,
+    width: 6,
+    height: 11,
+    marginBottom: 2,
     borderRightWidth: 2,
     borderBottomWidth: 2,
     borderColor: Palette.card,
@@ -145,5 +142,6 @@ const styles = StyleSheet.create({
   label: {
     flexShrink: 1,
     fontFamily: FontFamily.bodySemiBold,
+    color: Palette.inkStrong,
   },
 });

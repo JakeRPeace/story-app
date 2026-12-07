@@ -13,7 +13,7 @@ import { StoryNote } from '@/components/story-note';
 import { confirmStoryRemoval } from '@/components/confirm';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, MaxContentWidth, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, MaxContentWidth, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
@@ -421,7 +421,7 @@ function StoryNoteEditor({ currentNote, onSave }: {
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: Palette.page,
+    backgroundColor: Palette.playerChrome,
   },
   scroll: {
     flex: 1,
@@ -429,7 +429,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     alignItems: 'center',
     paddingHorizontal: SpacingScale.gutter,
-    paddingVertical: SpacingScale.xxl,
+    paddingVertical: SpacingScale.xl,
   },
   content: {
     width: '100%',
@@ -438,7 +438,7 @@ const styles = StyleSheet.create({
   storyLayout: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: SpacingScale.xl,
   },
   player: {
@@ -447,7 +447,13 @@ const styles = StyleSheet.create({
     flexBasis: PLAYER_BASIS,
   },
   meta: {
-    gap: SpacingScale.sm,
+    gap: SpacingScale.md,
+    padding: SpacingScale.lg,
+    borderRadius: Radii.xl,
+    backgroundColor: Palette.vellum,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+    ...Shadows?.card,
   },
   details: {
     flexGrow: 2,
@@ -458,9 +464,9 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
     padding: SpacingScale.md,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderColor: Palette.errorRule,
     borderRadius: Radii.lg,
-    backgroundColor: Palette.card,
+    backgroundColor: Palette.errorTint,
   },
   readerRow: {
     flexDirection: 'row',
@@ -475,34 +481,29 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
     padding: SpacingScale.md,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderColor: Palette.hairline,
     borderRadius: Radii.lg,
     backgroundColor: Palette.card,
   },
   titleInput: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    color: Palette.ink,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
+    fontSize: 16,
   },
   noteEditor: {
     gap: SpacingScale.sm,
     padding: SpacingScale.md,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderColor: Palette.hairline,
     borderRadius: Radii.lg,
     backgroundColor: Palette.card,
   },
   noteInput: {
+    ...Tactile?.insetField,
     minHeight: 112,
-    padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: Radii.md,
-    color: Palette.ink,
+    paddingTop: SpacingScale.md,
+    color: Palette.inkStrong,
     fontFamily: FontFamily.body,
     fontSize: 16,
     lineHeight: 24,

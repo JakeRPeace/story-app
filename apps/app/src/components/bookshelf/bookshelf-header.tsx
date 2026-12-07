@@ -3,10 +3,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
-import { FontFamily, Palette, SpacingScale } from '@/constants/theme';
+import { Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 
-/** Bookshelf header: Parent keeps PRD §9.4 tagline; Reader uses child-facing section copy. */
+/** Bookshelf header: tactile settings icon, botanical sprig, child medallion, and Cormorant title. */
 export function BookshelfHeader({
   name,
   tagline = 'Stories from loved ones',
@@ -32,20 +32,22 @@ export function BookshelfHeader({
             accessibilityLabel="Parent settings"
             testID="bookshelf-settings"
             onPress={onOpenSettings}
-            style={styles.settingsButton}>
-            <ThemedText style={styles.settingsGlyph}>⚙</ThemedText>
+            style={({ pressed }) => [styles.settingsButton, pressed && styles.settingsPressed]}>
+            <View style={styles.settingsIcon}>
+              <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
+            </View>
           </Pressable>
         ) : <View style={styles.settingsSpacer} />}
         {(photoPath || avatarKey || childName) ? (
-          <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={childName ?? ''} size={44} />
+          <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={childName ?? ''} size={48} />
         ) : null}
         <GardenArtwork variant="sprig" style={styles.artwork} />
       </View>
-      <ThemedText type="subtitle" style={styles.title} accessibilityRole="header">
+      <ThemedText type="title" style={styles.title} accessibilityRole="header">
         {name}
       </ThemedText>
       {tagline ? (
-        <ThemedText themeColor="textSecondary" style={styles.tagline}>
+        <ThemedText type="tagline" style={styles.tagline}>
           {tagline}
         </ThemedText>
       ) : null}
@@ -55,47 +57,51 @@ export function BookshelfHeader({
 
 const styles = StyleSheet.create({
   container: {
-    gap: 0,
+    gap: 2,
   },
   artworkRow: {
-    minHeight: 46,
+    minHeight: 50,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: SpacingScale.xs,
+    gap: SpacingScale.sm,
+    marginBottom: SpacingScale.xs,
   },
   settingsButton: {
-    width: 44,
-    height: 44,
+    width: SpacingScale.touchTarget,
+    height: SpacingScale.touchTarget,
     marginRight: 'auto',
     alignItems: 'center',
     justifyContent: 'center',
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.vellum,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Palette.bevelEdge,
+    ...Shadows?.vellumButton,
+  },
+  settingsPressed: {
+    backgroundColor: Palette.vellumButton,
+    transform: [{ translateY: 1 }],
+  },
+  settingsIcon: {
+    width: 20,
+    height: 20,
   },
   settingsSpacer: {
-    width: 44,
-    height: 44,
+    width: SpacingScale.touchTarget,
+    height: SpacingScale.touchTarget,
     marginRight: 'auto',
   },
-  settingsGlyph: {
-    fontSize: 22,
-    lineHeight: 28,
-    color: Palette.sageButton,
-  },
   artwork: {
-    width: 76,
-    height: 46,
+    width: 84,
+    height: 50,
   },
   title: {
-    fontFamily: FontFamily.displaySemiBold,
-    fontSize: 32,
-    lineHeight: 40,
     color: Palette.leaf,
   },
   tagline: {
-    marginTop: SpacingScale.xs,
-    fontSize: 15,
-    lineHeight: 15 * 1.65,
-    color: Palette.muted,
-    fontFamily: FontFamily.bodyItalic,
+    marginTop: 2,
   },
 });

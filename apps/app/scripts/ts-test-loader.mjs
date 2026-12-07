@@ -37,6 +37,7 @@ const transpiledCache = new Map();
 const themeNumber = new Proxy({}, { get: () => 8 });
 const themeColor = new Proxy({}, { get: () => '#f8f4e9' });
 const themeFont = new Proxy({}, { get: () => 'font' });
+const themeStyle = new Proxy({}, { get: () => ({}) });
 
 export const DEFAULT_JSX_RUNTIME = {
   jsx: (type, props, key) => (key === undefined ? { type, props } : { type, props, key }),
@@ -75,6 +76,23 @@ export const DEFAULT_STUBS = {
     SafeAreaView: 'SafeAreaView',
     useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
   },
+  'react-native-svg': {
+    __esModule: true,
+    default: 'Svg',
+    Svg: 'Svg',
+    Circle: 'Circle',
+    Defs: 'Defs',
+    Ellipse: 'Ellipse',
+    G: 'G',
+    Line: 'Line',
+    LinearGradient: 'LinearGradient',
+    Path: 'Path',
+    Polygon: 'Polygon',
+    Polyline: 'Polyline',
+    RadialGradient: 'RadialGradient',
+    Rect: 'Rect',
+    Stop: 'Stop',
+  },
   'expo-router': {
     DefaultTheme: {},
     Link: 'Link',
@@ -90,13 +108,14 @@ export const DEFAULT_STUBS = {
   '@/components/themed-text': { ThemedText: 'ThemedText' },
   '@/components/themed-view': { ThemedView: 'ThemedView' },
   '@/constants/theme': {
-    BookshelfMaxWidth: 600,
+    BookshelfMaxWidth: 560,
     FontFamily: themeFont,
     MaxContentWidth: 800,
     Palette: themeColor,
     Radii: themeNumber,
-    Shadows: {},
+    Shadows: themeStyle,
     SpacingScale: themeNumber,
+    Tactile: themeStyle,
   },
   '@/lib/haptics': { hapticLightImpact() {}, hapticSuccess() {} },
   '@/lib/safe-area-content': { addSafeAreaInset: (value) => value },

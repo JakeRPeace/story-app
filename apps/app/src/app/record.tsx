@@ -23,7 +23,8 @@ import {
   toggleBookshelfSelection,
 } from '@/components/record/bookshelf-picker-state';
 import { ThemedText } from '@/components/themed-text';
-import { Palette, SpacingScale } from '@/constants/theme';
+import { PaperWash } from '@/components/ui/paper-wash';
+import { BookshelfMaxWidth, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import {
   createDraft,
@@ -357,6 +358,7 @@ export default function RecordScreen() {
 
   return (
     <SafeAreaView style={styles.screen} edges={['left', 'right']}>
+      <PaperWash />
       <KeyboardAvoidingView
         style={styles.screen}
         behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}
@@ -365,10 +367,11 @@ export default function RecordScreen() {
           style={styles.scroll}
           contentContainerStyle={[
             styles.content,
-            { paddingBottom: addSafeAreaInset(SpacingScale.gutter, insets.bottom) },
+            { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
           ]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}>
+          <View style={styles.inner}>
           {!hydrated ? (
             <ThemedText>Opening your Bookshelves…</ThemedText>
           ) : !reader ? (
@@ -486,6 +489,7 @@ export default function RecordScreen() {
             </>
           )}
           {error && <ThemedText>{tooLong ? 'This Story is too long to add right now.' : draft?.media ? 'Your Story is still here. Please try again.' : 'Something went wrong. Please try again.'}</ThemedText>}
+          </View>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -493,24 +497,27 @@ export default function RecordScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: Palette.page },
+  screen: { flex: 1, backgroundColor: Palette.parchment },
   scroll: { flex: 1 },
-  content: { padding: SpacingScale.gutter, gap: SpacingScale.lg },
+  content: {
+    alignItems: 'center',
+    paddingHorizontal: SpacingScale.gutter,
+    paddingVertical: SpacingScale.xl,
+  },
+  inner: {
+    width: '100%',
+    maxWidth: BookshelfMaxWidth ?? 560,
+    gap: SpacingScale.lg,
+  },
   messageCard: {
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: SpacingScale.md,
-    backgroundColor: Palette.card,
+    ...Tactile?.bookplateCard,
   },
   recordingContext: {
     gap: SpacingScale.xs,
     padding: SpacingScale.md,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
-    borderRadius: SpacingScale.md,
-    backgroundColor: Palette.card,
+    ...Tactile?.bookplateCard,
   },
 });
 

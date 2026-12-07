@@ -5,7 +5,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { getSupabaseClient } from '@/data/supabase-client';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
@@ -585,19 +585,17 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     justifyContent: 'center',
-    backgroundColor: Palette.page,
+    backgroundColor: Palette.parchment,
     paddingHorizontal: SpacingScale.gutter,
   },
   card: {
+    ...Tactile?.bookplateCard,
     width: '100%',
     maxWidth: 440,
     alignSelf: 'center',
     alignItems: 'center',
     gap: SpacingScale.lg,
     padding: SpacingScale.xl,
-    borderColor: Palette.cardBorder,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radii.xl,
   },
   title: {
     color: Palette.leaf,
@@ -608,13 +606,13 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   button: {
-    minHeight: SpacingScale.touchTarget,
+    ...Tactile?.primaryButtonSurface,
+    minHeight: 48,
     justifyContent: 'center',
     alignItems: 'center',
     alignSelf: 'stretch',
     paddingHorizontal: SpacingScale.lg,
-    backgroundColor: Palette.sageButton,
-    borderRadius: Radii.md,
+    borderRadius: Radii.lg,
   },
   signInForm: {
     alignSelf: 'stretch',
@@ -633,25 +631,21 @@ const styles = StyleSheet.create({
     minWidth: 140,
   },
   emailInput: {
-    minHeight: SpacingScale.touchTarget,
-    paddingHorizontal: SpacingScale.md,
-    backgroundColor: Palette.white,
-    borderColor: Palette.cardBorder,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radii.md,
-    color: Palette.ink,
+    ...Tactile?.insetField,
+    color: Palette.inkStrong,
+    fontFamily: FontFamily.body,
+    fontSize: 16,
   },
   buttonText: {
-    color: Palette.white,
+    color: Palette.card,
     fontFamily: FontFamily.bodySemiBold,
+    fontSize: 15,
     textAlign: 'center',
   },
   secondaryButton: {
-    backgroundColor: Palette.white,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: Palette.cardBorder,
+    ...Tactile?.secondaryButtonSurface,
   },
   secondaryButtonText: {
-    color: Palette.ink,
+    color: Palette.leaf,
   },
 });

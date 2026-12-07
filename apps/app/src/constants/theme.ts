@@ -1,6 +1,6 @@
 /**
- * Below are the colors that are used in the app. Watercolor Garden v1 is light-only (Colors.dark mirrors light).
- * There are many other ways to style your app. For example, [Nativewind](https://www.nativewind.dev/), [Tamagui](https://tamagui.dev/), [unistyles](https://reactnativeunistyles.vercel.app), etc.
+ * Pastoral Storybook & Tactile Linen design tokens (docs/design/design-blueprint.md).
+ * Light-only v1 (Colors.dark mirrors light). All foreground/background pairs are WCAG 2.2 AA verified.
  */
 
 import '@/global.css';
@@ -9,13 +9,9 @@ import { Platform, type ViewStyle } from 'react-native';
 
 export const Fonts = Platform.select({
   ios: {
-    /** iOS `UIFontDescriptorSystemDesignDefault` */
     sans: 'system-ui',
-    /** iOS `UIFontDescriptorSystemDesignSerif` */
     serif: 'ui-serif',
-    /** iOS `UIFontDescriptorSystemDesignRounded` */
     rounded: 'ui-rounded',
-    /** iOS `UIFontDescriptorSystemDesignMonospaced` */
     mono: 'ui-monospace',
   },
   default: {
@@ -44,54 +40,104 @@ export const Spacing = {
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
 export const MaxContentWidth = 800;
-/** Readable width for list content such as Bookshelf Story cards (web, tablet landscape). */
-export const BookshelfMaxWidth = 600;
+/** Readable single-column measure for Bookshelf, Library, and Settings screens. */
+export const BookshelfMaxWidth = 560;
 
-/** Watercolor Garden palette. Watercolor washes are decorative only. */
+/**
+ * Pastoral Storybook palette: warm unbleached rag paper, moss & meadow greens,
+ * walnut & chestnut browns, and restrained terracotta clay for recording/errors.
+ * Watercolor washes are strictly decorative and never used for text or controls.
+ */
 export const Palette = {
-  ink: '#433e35',
-  inkStrong: '#3e3a32',
-  leaf: '#465642',
-  muted: '#6c6757',
-  sage: '#718567',
-  sageLight: '#859873',
-  sageButton: '#566b4a',
-  sageButtonPressed: '#46583d',
-  sageWash: '#bfd0ad',
-  blushWash: '#eed0c7',
-  butterWash: '#ead9a9',
-  leafLine: '#738765',
-  flower: '#d78f88',
-  recordBerry: '#bd6d69',
-  /** Contrast-safe rose accent for borders and small UI details. */
-  rose: '#9e5c60',
-  paper: '#faf6eb',
-  page: '#f8f3e7',
-  notice: '#f4e1dc',
-  green: '#e2e9d9',
-  greenText: '#3d5138',
-  card: '#fffdf7',
-  cardBorder: '#e4dac6',
-  thumbPersonal: '#eed0c7',
-  thumbPersonalInk: '#703f3f',
-  thumbBook: '#dce6d8',
-  thumbBookInk: '#3b5137',
-  stop: '#f5dce0',
-  stopInk: '#813f50',
-  error: '#7a3948',
-  playerChrome: '#37352e',
-  scrim: '#302a2a99', // Dialog backdrop.
-  playScrim: '#00000059', // 35% black play overlay.
-  playLabel: '#0000008c', // 55% black play label background.
-  white: '#ffffff',
-  black: '#000000',
+  // Surfaces & paper hierarchy
+  parchment: '#F4EFE4',
+  vellum: '#F9F5EC',
+  page: '#F4EFE4',
+  paper: '#F9F5EC',
+  card: '#FFFDF8',
+  linenInset: '#ECE5D5',
+  vellumButton: '#EFE8D9',
+  vellumButtonPressed: '#E4DAC6',
+  hairline: '#E2D7C3',
+  cardBorder: '#E2D7C3',
+  bevelEdge: '#D5C7AE',
+  bevelStrong: '#BBA789',
+  insetTopBorder: '#C8B99F',
+  shelfWoodLight: '#B49876',
+  shelfWood: '#8A6D4F',
+  shelfWoodDark: '#695038',
+
+  // Warm brown & neutral inks
+  inkStrong: '#2F2922',
+  ink: '#433A30',
+  muted: '#675C4E',
+  chestnut: '#78553F',
+  biscuitTint: '#EDE2CE',
+  brass: '#A4844F',
+
+  // Pastoral botanical greens
+  leaf: '#334532',
+  mossTop: '#587150',
+  moss: '#4E6647',
+  mossBottom: '#43593D',
+  mossPressed: '#3D5237',
+  mossBorder: '#384C33',
+  sage: '#6E8465',
+  sageLight: '#859B79',
+  sageButton: '#4E6647',
+  sageButtonPressed: '#3D5237',
+  meadowTint: '#E3EBDA',
+  meadowInk: '#314630',
+  green: '#E3EBDA',
+  greenText: '#314630',
+  leafLine: '#637859',
+
+  // Decorative watercolor washes (low contrast, non-interactive only)
+  sageWash: '#C5D4B8',
+  biscuitWash: '#E6D8C0',
+  ochreWash: '#E8D6A8',
+  clayWash: '#EBD7CE',
+  blushWash: '#EBD7CE',
+  butterWash: '#E8D6A8',
+  flower: '#C88E7B',
+
+  // Bound-book cover fallbacks
+  thumbBook: '#5C7254',
+  thumbBookLight: '#E3EBDA',
+  thumbBookInk: '#314630',
+  thumbPersonal: '#78553F',
+  thumbPersonalLight: '#EDE2CE',
+  thumbPersonalInk: '#6B4834',
+
+  // Quiet semantic & media chrome
+  recordBerryTop: '#C1655B',
+  recordBerry: '#B3574E',
+  recordBerryRim: '#8C4038',
+  rose: '#B67A72',
+  errorTint: '#F3E2DC',
+  errorRule: '#B67A72',
+  errorInk: '#7D3637',
+  notice: '#F3E2DC',
+  stop: '#F3E2DC',
+  stopInk: '#7D3637',
+  error: '#7D3637',
+  playerChrome: '#2B2620',
+  playerSurface: '#352F28',
+  playerInk: '#F9F5EC',
+  playerMuted: '#CFC5B4',
+  playerPanel: 'rgba(43, 38, 32, 0.84)',
+  scrim: 'rgba(47, 41, 34, 0.56)',
+  playScrim: 'rgba(43, 38, 32, 0.36)',
+  playLabel: 'rgba(43, 38, 32, 0.78)',
+  white: '#FFFDF8',
+  black: '#2B2620',
 } as const;
 
 const lightColors = {
   text: Palette.ink,
-  background: Palette.page,
+  background: Palette.parchment,
   backgroundElement: Palette.card,
-  backgroundSelected: Palette.green,
+  backgroundSelected: Palette.meadowTint,
   textSecondary: Palette.muted,
 } as const;
 
@@ -109,45 +155,209 @@ export const SpacingScale = {
   xxl: 32,
   xxxl: 48,
   gutter: 24,
+  cardGap: 14,
   touchTarget: Platform.select({ android: 48, default: 44 }) ?? 44,
 } as const;
 
-export const Radii = { sm: 8, md: 12, lg: 14, xl: 20, pill: 24 } as const;
+export const Radii = {
+  xs: 4,
+  sm: 8,
+  bookEdge: 10,
+  md: 14,
+  lg: 16,
+  xl: 20,
+  viewfinder: 28,
+  pill: 999,
+} as const;
 
 export const Shadows = {
+  card: {
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
+    elevation: 2,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 3px 10px rgba(47, 41, 34, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9)',
+      },
+      default: {},
+    }),
+  },
   button: {
-    shadowColor: '#775249',
+    shadowColor: '#2F2922',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0x22 / 255,
+    shadowOpacity: 0.15,
     shadowRadius: 10,
     elevation: 4,
-    ...Platform.select({ web: { boxShadow: '0 4px 10px #77524922' }, default: {} }),
+    ...Platform.select({
+      web: {
+        boxShadow: '0 4px 10px rgba(47, 41, 34, 0.15), inset 0 1px 0 rgba(255, 255, 255, 0.22)',
+      },
+      default: {},
+    }),
   },
-  choice: {
-    shadowColor: '#ad8c68',
+  buttonPressed: {
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 3,
+    elevation: 1,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 1px 3px rgba(47, 41, 34, 0.12), inset 0 1px 2px rgba(47, 41, 34, 0.14)',
+      },
+      default: {},
+    }),
+  },
+  vellumButton: {
+    shadowColor: '#2F2922',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 0,
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
     elevation: 2,
-    ...Platform.select({ web: { boxShadow: '0 2px 0 #ad8c6840' }, default: {} }),
+    ...Platform.select({
+      web: {
+        boxShadow: '0 2px 6px rgba(47, 41, 34, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.8)',
+      },
+      default: {},
+    }),
+  },
+  book: {
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 2, height: 3 },
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    elevation: 3,
+    ...Platform.select({
+      web: {
+        boxShadow: '2px 3px 6px rgba(47, 41, 34, 0.16), inset 3px 0 3px rgba(47, 41, 34, 0.14)',
+      },
+      default: {},
+    }),
+  },
+  shelf: {
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 5,
+    elevation: 3,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 3px 6px rgba(47, 41, 34, 0.22), inset 0 1px 0 rgba(255, 245, 230, 0.35)',
+      },
+      default: {},
+    }),
+  },
+  floating: {
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.18,
+    shadowRadius: 28,
+    elevation: 10,
+    ...Platform.select({
+      web: {
+        boxShadow: '0 12px 28px rgba(47, 41, 34, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85)',
+      },
+      default: {},
+    }),
+  },
+  inset: {
+    ...Platform.select({
+      web: {
+        boxShadow: 'inset 0 2px 4px rgba(47, 41, 34, 0.08), 0 1px 0 rgba(255, 253, 248, 0.85)',
+      },
+      default: {},
+    }),
+  },
+  // Backward-compatible aliases
+  choice: {
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 2,
+    ...Platform.select({
+      web: { boxShadow: '0 2px 6px rgba(47, 41, 34, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.85)' },
+      default: {},
+    }),
   },
   tab: {
-    shadowColor: '#657b68',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 7,
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.08,
+    shadowRadius: 10,
     elevation: 2,
-    ...Platform.select({ web: { boxShadow: '0 2px 7px #657b6826' }, default: {} }),
+    ...Platform.select({
+      web: { boxShadow: '0 3px 10px rgba(47, 41, 34, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9)' },
+      default: {},
+    }),
   },
   dialog: {
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 20 },
-    shadowOpacity: 0.2,
-    shadowRadius: 80,
-    elevation: 20,
-    ...Platform.select({ web: { boxShadow: '0 20px 80px #00000033' }, default: {} }),
+    shadowColor: '#2F2922',
+    shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.22,
+    shadowRadius: 40,
+    elevation: 16,
+    ...Platform.select({
+      web: { boxShadow: '0 16px 40px rgba(47, 41, 34, 0.24)' },
+      default: {},
+    }),
   },
 } satisfies Record<string, ViewStyle>;
+
+/** Shared tactile surface recipes matching docs/design/design-blueprint.md. */
+export const Tactile = {
+  bookplateCard: {
+    backgroundColor: Palette.card,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Palette.bevelEdge,
+    borderRadius: Radii.xl,
+    ...Shadows.card,
+  } satisfies ViewStyle,
+  insetField: {
+    minHeight: 48,
+    paddingHorizontal: SpacingScale.md + 2,
+    paddingVertical: SpacingScale.sm + 2,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+    borderTopColor: Palette.insetTopBorder,
+    borderRadius: Radii.md,
+    backgroundColor: Palette.linenInset,
+    ...Shadows.inset,
+  } satisfies ViewStyle,
+  primaryButtonSurface: {
+    backgroundColor: Palette.moss,
+    borderWidth: 1,
+    borderColor: Palette.mossBorder,
+    borderTopColor: Palette.mossTop,
+    borderBottomWidth: 2,
+    borderBottomColor: Palette.mossPressed,
+    ...Shadows.button,
+    ...Platform.select({
+      web: {
+        backgroundImage: `linear-gradient(180deg, ${Palette.mossTop} 0%, ${Palette.moss} 52%, ${Palette.mossBottom} 100%)`,
+      } as ViewStyle,
+      default: {},
+    }),
+  } satisfies ViewStyle,
+  secondaryButtonSurface: {
+    backgroundColor: Palette.vellumButton,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Palette.bevelStrong,
+    ...Shadows.vellumButton,
+    ...Platform.select({
+      web: {
+        backgroundImage: `linear-gradient(180deg, ${Palette.card} 0%, ${Palette.vellumButton} 100%)`,
+      } as ViewStyle,
+      default: {},
+    }),
+  } satisfies ViewStyle,
+} as const;
 
 export const FontFamily = {
   body: webFontFallback('Lora_400Regular', 'var(--font-body)'),

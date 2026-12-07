@@ -6,66 +6,61 @@ import { StoryDate } from '@/components/bookshelf/story-date';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice';
 import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { StatusSeal } from '@/components/ui/status-seal';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
-/** Warm fallback treatments for Stories without a book cover (PRD §9.4, §13; P-04 open). */
-const FALLBACK = {
-  'book-reading': { background: Palette.thumbBook, foreground: Palette.thumbBookInk, badge: 'Book' },
-  personal: { background: Palette.thumbPersonal, foreground: Palette.thumbPersonalInk, badge: 'Personal Story' },
-} as const;
-
 const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
-/** Shown when a title has no letter or digit at all. */
-const NEUTRAL_COVER_GLYPH = '📖';
-/** Shown instead of an initial when the Reader's name is missing (not "S" from "someone special"). */
-const NEUTRAL_AVATAR_GLYPH = '👤';
 
 /**
- * Fallback cover initial (P-04 still open): the first letter or digit after a
- * leading "The ", "A " or "An ", so "The Velveteen Rabbit" gives V and "'Twas"
- * gives T. Falls back to the first letter or digit anywhere, then a neutral glyph.
+ * Fallback cover initial: the first letter or digit after a leading "The ", "A " or "An ",
+ * so "The Velveteen Rabbit" gives V and "'Twas" gives T.
  */
 export function coverInitial(title: string): string {
   const trimmed = title.trim();
   const withoutArticle = trimmed.replace(/^(the|an|a)\s+/i, '');
   const match = withoutArticle.match(LETTER_OR_DIGIT) ?? trimmed.match(LETTER_OR_DIGIT);
-  return match ? match[0].toUpperCase() : NEUTRAL_COVER_GLYPH;
+  return match ? match[0].toUpperCase() : '';
 }
 
+/**
+ * Miniature clothbound hardcover book frame (72x96) with a subtle left spine crease
+ * and grounded book shadow (docs/design/design-blueprint.md).
+ */
 export function StoryCover({ story }: { story: StorySummary }) {
-  const fallback = FALLBACK[story.type];
-
-  if (story.coverUrl) {
-    return (
-      <Image
-        source={{ uri: story.coverUrl }}
-        style={styles.cover}
-        contentFit="cover"
-        accessibilityRole="image"
-        accessibilityLabel={`Cover art for ${story.title}`}
-        accessibilityIgnoresInvertColors
-      />
-    );
-  }
+  const initial = story.type === 'book-reading' ? coverInitial(story.title) : '';
 
   return (
-    <View style={[styles.cover, styles.fallback, { backgroundColor: fallback.background }]}>
-      <GardenArtwork
-        variant={story.type === 'personal' ? 'personal-cover' : 'book-cover'}
-        style={styles.fallbackArt}
-      />
-      {story.type === 'book-reading' && (
-        <ThemedText style={[styles.fallbackGlyph, { color: fallback.foreground }]}>
-          {coverInitial(story.title)}
-        </ThemedText>
-      )}
-      <View style={styles.fallbackBadgeBackground}>
-        <ThemedText type="smallBold" style={[styles.fallbackBadge, { color: fallback.foreground }]} maxFontSizeMultiplier={1.1} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.8}>
-          {fallback.badge}
-        </ThemedText>
+    <View style={styles.bookShadowWrap}>
+      <View style={styles.bookFrame}>
+        {story.coverUrl ? (
+          <Image
+            source={{ uri: story.coverUrl }}
+            style={styles.coverImage}
+            contentFit="cover"
+            accessibilityRole="image"
+            accessibilityLabel={`Cover art for ${story.title}`}
+            accessibilityIgnoresInvertColors
+          />
+        ) : (
+          <View
+            style={[
+              styles.coverFallback,
+              story.type === 'personal' ? styles.coverFallbackPersonal : styles.coverFallbackBook,
+            ]}>
+            <GardenArtwork
+              variant={story.type === 'personal' ? 'personal-cover' : 'book-cover'}
+              style={styles.fallbackArt}
+            />
+            {story.type === 'book-reading' && initial ? (
+              <ThemedText style={styles.fallbackInitial}>{initial}</ThemedText>
+            ) : null}
+          </View>
+        )}
+        {/* Left clothbound spine crease & specular edge */}
+        <View style={styles.spineGroove} pointerEvents="none" />
+        <View style={styles.spineHighlight} pointerEvents="none" />
       </View>
     </View>
   );
@@ -89,8 +84,7 @@ const DECORATIVE = {
 } as const;
 
 /**
- * Decorative Reader avatar: it sits beside "Read by <name>", which already
- * names the Reader, so screen readers skip it in every case.
+ * Decorative Reader medallion avatar beside "Read by <name>".
  */
 export function ReaderAvatar({
   name,
@@ -117,9 +111,15 @@ export function ReaderAvatar({
   const initial = readerInitial(name, nameMissing);
   return (
     <View style={[styles.avatar, styles.avatarFallback]} {...DECORATIVE}>
-      <ThemedText type="smallBold" style={[styles.avatarLetter, !initial && styles.avatarGlyph]}>
-        {initial ?? NEUTRAL_AVATAR_GLYPH}
-      </ThemedText>
+      {initial ? (
+        <ThemedText type="smallBold" style={styles.avatarLetter}>
+          {initial}
+        </ThemedText>
+      ) : (
+        <View style={styles.avatarIconBox}>
+          <GardenArtwork variant="icon-user" color={Palette.chestnut} />
+        </View>
+      )}
     </View>
   );
 }
@@ -135,7 +135,7 @@ export function StoryCard({
   showReaderAttribution?: boolean;
 }) {
   const date = useStoryDate(story.createdAt);
-  const recoveryNotice = story.recoveryIncomplete ? "Part of this Story couldn’t be recovered." : undefined;
+  const recoveryNotice = story.recoveryIncomplete ? 'Part of this Story couldn’t be recovered.' : undefined;
 
   return (
     <Link href={{ pathname: '/story/[id]', params: { id: story.id, bookshelfId } }} asChild>
@@ -150,12 +150,15 @@ export function StoryCard({
           .filter(Boolean)
           .join(', ')}
         style={({ pressed }) => [styles.target, pressed && styles.pressed]}>
-        <ThemedView type="backgroundElement" style={styles.container}>
+        <View style={styles.container}>
           <StoryCover story={story} />
           <View style={styles.details}>
-            <ThemedText type="default" style={styles.title}>
+            <ThemedText type="cardTitle" style={styles.title}>
               {story.title}
             </ThemedText>
+            {story.type === 'personal' ? (
+              <StatusSeal label="Personal Story" tone="personal" style={styles.typeSeal} />
+            ) : null}
             {showReaderAttribution ? (
               <View style={styles.readerRow}>
                 <ReaderAvatar
@@ -164,13 +167,19 @@ export function StoryCard({
                   imageUrl={story.readerImageUrl}
                   avatarKey={story.readerAvatarKey}
                 />
-                <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>{`Read by ${story.readerName}`}</ThemedText>
+                <ThemedText type="small" style={styles.meta} maxFontSizeMultiplier={1.3}>
+                  {`Read by ${story.readerName}`}
+                </ThemedText>
               </View>
             ) : null}
             <StoryDate isoDate={story.createdAt} type="small" />
-            {recoveryNotice && <ThemedText type="small" style={styles.recoveryNotice}>{recoveryNotice}</ThemedText>}
+            {recoveryNotice ? (
+              <ThemedText type="small" style={styles.recoveryNotice}>
+                {recoveryNotice}
+              </ThemedText>
+            ) : null}
           </View>
-        </ThemedView>
+        </View>
       </Pressable>
     </Link>
   );
@@ -182,81 +191,99 @@ const styles = StyleSheet.create({
     minWidth: SpacingScale.touchTarget,
   },
   container: {
-    backgroundColor: Palette.card,
-    borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    ...Tactile?.bookplateCard,
     flexDirection: 'row',
-    gap: SpacingScale.md,
-    padding: SpacingScale.md,
-    borderRadius: Radii.xl,
-    ...Shadows.tab,
+    alignItems: 'center',
+    gap: SpacingScale.md + 2,
+    padding: SpacingScale.md + 2,
   },
   pressed: {
-    opacity: 0.7,
+    transform: [{ translateY: 1 }],
+    opacity: 0.94,
   },
-  cover: {
-    width: 64,
-    height: 84,
-    borderRadius: Radii.md,
+  bookShadowWrap: {
+    width: 72,
+    height: 96,
+    borderTopLeftRadius: Radii.xs,
+    borderBottomLeftRadius: Radii.xs,
+    borderTopRightRadius: Radii.bookEdge,
+    borderBottomRightRadius: Radii.bookEdge,
+    ...Shadows?.book,
   },
-  fallback: {
+  bookFrame: {
+    width: 72,
+    height: 96,
     position: 'relative',
     overflow: 'hidden',
+    borderTopLeftRadius: Radii.xs,
+    borderBottomLeftRadius: Radii.xs,
+    borderTopRightRadius: Radii.bookEdge,
+    borderBottomRightRadius: Radii.bookEdge,
     borderWidth: 1,
-    borderColor: Palette.cardBorder,
+    borderColor: 'rgba(47, 41, 34, 0.16)',
+  },
+  coverImage: {
+    width: '100%',
+    height: '100%',
+  },
+  coverFallback: {
+    flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: SpacingScale.xs / 2,
-    padding: SpacingScale.xs,
+    position: 'relative',
+  },
+  coverFallbackBook: {
+    backgroundColor: Palette.thumbBook,
+  },
+  coverFallbackPersonal: {
+    backgroundColor: Palette.thumbPersonal,
   },
   fallbackArt: {
     ...StyleSheet.absoluteFill,
   },
-  fallbackGlyph: {
+  fallbackInitial: {
     zIndex: 1,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 30,
+    lineHeight: 36,
+    color: Palette.vellum,
     fontFamily: FontFamily.displaySemiBold,
+    marginBottom: 8,
   },
-  fallbackBadge: {
-    fontSize: 10,
-    lineHeight: 13,
-    flexShrink: 1,
-    fontFamily: FontFamily.bodySemiBold,
-    textAlign: 'center',
-  },
-  fallbackBadgeBackground: {
-    zIndex: 1,
+  spineGroove: {
     position: 'absolute',
-    left: 3,
-    right: 3,
-    bottom: 3,
-    alignItems: 'center',
-    overflow: 'hidden',
-    paddingHorizontal: 2,
-    paddingVertical: 1,
-    borderRadius: 6,
-    backgroundColor: Palette.card,
+    top: 0,
+    bottom: 0,
+    left: 0,
+    width: 6,
+    backgroundColor: 'rgba(47, 41, 34, 0.16)',
+  },
+  spineHighlight: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: 6,
+    width: 1,
+    backgroundColor: 'rgba(255, 253, 248, 0.34)',
   },
   details: {
     flex: 1,
     justifyContent: 'center',
-    gap: SpacingScale.xs,
+    gap: SpacingScale.xs + 1,
+  },
+  typeSeal: {
+    minHeight: 24,
+    paddingHorizontal: SpacingScale.sm + 2,
+    paddingVertical: 2,
   },
   meta: {
-    fontSize: 13,
-    lineHeight: 18,
     color: Palette.muted,
     flexShrink: 1,
   },
   recoveryNotice: {
-    color: Palette.error,
+    color: Palette.errorInk,
   },
   title: {
-    fontSize: 17,
-    lineHeight: 23,
     color: Palette.leaf,
-    fontFamily: FontFamily.displaySemiBold,
     flexShrink: 1,
   },
   readerRow: {
@@ -267,20 +294,23 @@ const styles = StyleSheet.create({
   avatar: {
     width: 24,
     height: 24,
-    borderRadius: Radii.md,
+    borderRadius: 12,
   },
   avatarFallback: {
-    backgroundColor: Palette.thumbPersonal,
+    backgroundColor: Palette.biscuitTint,
     borderWidth: 1,
-    borderColor: Palette.thumbPersonalInk,
+    borderColor: Palette.bevelStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarLetter: {
-    color: Palette.thumbPersonalInk,
-  },
-  avatarGlyph: {
+    color: Palette.chestnut,
     fontSize: 12,
-    lineHeight: 16,
+    lineHeight: 15,
+    fontFamily: FontFamily.displaySemiBold,
+  },
+  avatarIconBox: {
+    width: 14,
+    height: 14,
   },
 });

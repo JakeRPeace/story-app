@@ -4,7 +4,20 @@ import { FontFamily, Fonts, Palette, ThemeColor } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 export type ThemedTextProps = TextProps & {
-  type?: 'default' | 'title' | 'small' | 'smallBold' | 'subtitle' | 'link' | 'linkPrimary' | 'code';
+  type?:
+    | 'default'
+    | 'hero'
+    | 'title'
+    | 'subtitle'
+    | 'cardTitle'
+    | 'tagline'
+    | 'bodyMedium'
+    | 'small'
+    | 'smallBold'
+    | 'pill'
+    | 'link'
+    | 'linkPrimary'
+    | 'code';
   themeColor?: ThemeColor;
 };
 
@@ -16,10 +29,15 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
       style={[
         { color: theme[themeColor ?? 'text'] },
         type === 'default' && styles.default,
+        type === 'hero' && styles.hero,
         type === 'title' && styles.title,
+        type === 'subtitle' && styles.subtitle,
+        type === 'cardTitle' && styles.cardTitle,
+        type === 'tagline' && styles.tagline,
+        type === 'bodyMedium' && styles.bodyMedium,
         type === 'small' && styles.small,
         type === 'smallBold' && styles.smallBold,
-        type === 'subtitle' && styles.subtitle,
+        type === 'pill' && styles.pill,
         type === 'link' && styles.link,
         type === 'linkPrimary' && styles.linkPrimary,
         type === 'code' && styles.code,
@@ -31,41 +49,76 @@ export function ThemedText({ style, type = 'default', themeColor, ...rest }: The
 }
 
 const styles = StyleSheet.create({
-  small: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: FontFamily.body,
+  hero: {
+    fontSize: 38,
+    lineHeight: 44,
+    letterSpacing: -0.3,
+    fontFamily: FontFamily.displaySemiBold,
+    color: Palette.leaf,
   },
-  smallBold: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: FontFamily.bodySemiBold,
+  title: {
+    fontSize: 32,
+    lineHeight: 38,
+    letterSpacing: -0.2,
+    fontFamily: FontFamily.displaySemiBold,
+    color: Palette.leaf,
+  },
+  subtitle: {
+    fontSize: 24,
+    lineHeight: 30,
+    letterSpacing: -0.1,
+    fontFamily: FontFamily.displaySemiBold,
+    color: Palette.leaf,
+  },
+  cardTitle: {
+    fontSize: 20,
+    lineHeight: 26,
+    fontFamily: FontFamily.displaySemiBold,
+    color: Palette.leaf,
+  },
+  tagline: {
+    fontSize: 15,
+    lineHeight: 24,
+    fontFamily: FontFamily.bodyItalic,
+    color: Palette.muted,
   },
   default: {
     fontSize: 16,
-    lineHeight: 24,
+    lineHeight: 25,
     fontFamily: FontFamily.body,
   },
-  title: {
-    fontSize: 36,
-    fontFamily: FontFamily.displaySemiBold,
-    lineHeight: 44,
+  bodyMedium: {
+    fontSize: 15,
+    lineHeight: 22,
+    fontFamily: FontFamily.bodyMedium,
+    color: Palette.inkStrong,
   },
-  subtitle: {
-    fontSize: 28,
-    lineHeight: 36,
-    fontFamily: FontFamily.displayMedium,
+  small: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontFamily: FontFamily.body,
+  },
+  smallBold: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    fontFamily: FontFamily.bodySemiBold,
+  },
+  pill: {
+    fontSize: 13,
+    lineHeight: 16,
+    letterSpacing: 0.2,
+    fontFamily: FontFamily.bodySemiBold,
   },
   link: {
     fontFamily: FontFamily.bodySemiBold,
-    lineHeight: 30,
+    lineHeight: 24,
     fontSize: 14,
   },
   linkPrimary: {
     fontFamily: FontFamily.bodySemiBold,
-    lineHeight: 30,
+    lineHeight: 24,
     fontSize: 14,
-    color: Palette.sageButton,
+    color: Palette.moss,
   },
   code: {
     fontFamily: Fonts.mono,

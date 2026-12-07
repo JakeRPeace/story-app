@@ -25,7 +25,8 @@ import {
   setMediaFocusable,
   subscribeToMediaElement,
 } from '@/components/player/media-element';
-import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
+import { GardenArtwork } from '@/components/garden/garden-artwork';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 import { hapticLightImpact } from '@/lib/haptics';
 
@@ -321,7 +322,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
       ) : phase === 'ended' ? (
         <Overlay>
           {nextStory ? (
-            <>
+            <View style={styles.endBookplate}>
               <Text style={styles.eyebrow} accessibilityRole="header">
                 Up Next
               </Text>
@@ -343,17 +344,18 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
                 />
                 <BackToBookshelf bookshelfId={bookshelfId} />
               </PlayerButtonRow>
-            </>
+            </View>
           ) : (
-            <>
+            <View style={styles.endBookplate}>
               <Text style={styles.theEnd} accessibilityRole="header" accessibilityLabel="The End">
                 The End ❤️
               </Text>
+              <GardenArtwork variant="laurel" style={styles.laurel} />
               <PlayerButtonRow center>
                 <PlayerButton label="Watch Again" variant="onMediaPrimary" onPress={watchAgain} />
                 <BackToBookshelf bookshelfId={bookshelfId} />
               </PlayerButtonRow>
-            </>
+            </View>
           )}
         </Overlay>
       ) : null}
@@ -382,7 +384,7 @@ function BackToBookshelf({ bookshelfId }: { bookshelfId?: string }) {
   );
 }
 
-/** Opaque paper surface over the player; scrolls instead of clipping if text is enlarged. */
+/** Warm vellum overlay over the twilight player; scrolls instead of clipping if text is enlarged. */
 function Overlay({ children }: { children: ReactNode }) {
   return (
     <View style={styles.scrim}>
@@ -393,7 +395,7 @@ function Overlay({ children }: { children: ReactNode }) {
 
 const styles = StyleSheet.create({
   recoveryNotice: {
-    color: Palette.error,
+    color: Palette.errorInk,
   },
   content: {
     gap: SpacingScale.md,
@@ -401,9 +403,12 @@ const styles = StyleSheet.create({
   stage: {
     width: '100%',
     aspectRatio: 16 / 9,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(249, 245, 236, 0.14)',
     backgroundColor: Palette.playerChrome,
+    ...Shadows?.floating,
   },
   videoFrame: {
     position: 'absolute',
@@ -417,41 +422,61 @@ const styles = StyleSheet.create({
     width: '100%',
     height: '100%',
   },
+  endBookplate: {
+    width: '100%',
+    maxWidth: 420,
+    alignItems: 'center',
+    gap: SpacingScale.xs + 2,
+    paddingVertical: SpacingScale.lg,
+    paddingHorizontal: SpacingScale.xl,
+    borderRadius: Radii.xl,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+    backgroundColor: 'rgba(250, 245, 234, 0.96)',
+    ...Shadows?.floating,
+  },
+  laurel: {
+    width: 112,
+    height: 28,
+    marginBottom: SpacingScale.xs,
+  },
   errorCard: {
     width: '100%',
-    backgroundColor: Palette.notice,
-    borderRadius: Radii.md,
-    borderLeftWidth: SpacingScale.xs,
-    borderLeftColor: Palette.rose,
-    paddingVertical: SpacingScale.sm,
-    paddingHorizontal: SpacingScale.md,
+    backgroundColor: Palette.errorTint,
+    borderRadius: Radii.lg,
+    borderWidth: 1,
+    borderColor: Palette.errorRule,
+    borderLeftWidth: 3.5,
+    borderLeftColor: Palette.errorInk,
+    paddingVertical: SpacingScale.md,
+    paddingHorizontal: SpacingScale.lg,
     gap: SpacingScale.xs,
     alignSelf: 'stretch',
-    maxWidth: 520,
+    maxWidth: 480,
   },
   errorTitle: {
-    fontFamily: FontFamily.displayItalic,
-    fontSize: 16,
-    lineHeight: 21,
+    fontFamily: FontFamily.displaySemiBold,
+    fontSize: 18,
+    lineHeight: 24,
     color: Palette.inkStrong,
     textAlign: 'center',
   },
   errorBody: {
     fontFamily: FontFamily.body,
-    fontSize: 13,
-    lineHeight: 18,
-    color: Palette.inkStrong,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Palette.ink,
     textAlign: 'center',
   },
   scrim: {
-    borderRadius: Radii.lg,
+    borderRadius: Radii.xl,
     overflow: 'hidden',
     position: 'absolute',
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
-    backgroundColor: Palette.paper,
+    backgroundColor: 'rgba(43, 38, 32, 0.72)',
   },
   overlayScroll: {
     flex: 1,
@@ -460,39 +485,38 @@ const styles = StyleSheet.create({
     flexGrow: 1,
     justifyContent: 'center',
     alignItems: 'center',
-    gap: SpacingScale.xs,
-    padding: SpacingScale.sm,
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md,
   },
   eyebrow: {
-    color: Palette.leaf,
-    fontSize: 13,
-    lineHeight: 18,
+    color: Palette.chestnut,
+    fontSize: 12.5,
+    lineHeight: 16,
     fontFamily: FontFamily.bodyBold,
-    letterSpacing: 1,
+    letterSpacing: 1.2,
     textTransform: 'uppercase',
-    opacity: 0.85,
   },
   overlayTitle: {
     color: Palette.leaf,
-    fontSize: 18,
-    lineHeight: 24,
-    fontFamily: FontFamily.displayItalic,
+    fontSize: 22,
+    lineHeight: 28,
+    fontFamily: FontFamily.displaySemiBold,
     textAlign: 'center',
   },
   overlayBody: {
-    color: Palette.ink,
+    color: Palette.muted,
     fontSize: 14,
     lineHeight: 20,
-    fontFamily: FontFamily.bodyMedium,
+    fontFamily: FontFamily.bodyItalic,
     textAlign: 'center',
-    marginBottom: SpacingScale.sm,
+    marginBottom: SpacingScale.xs,
   },
   theEnd: {
     color: Palette.leaf,
-    fontSize: 48,
-    lineHeight: 62,
+    fontSize: 38,
+    lineHeight: 46,
     fontFamily: FontFamily.displaySemiBold,
-    marginBottom: SpacingScale.sm,
+    textAlign: 'center',
   },
   playScrim: {
     position: 'absolute',
@@ -502,7 +526,7 @@ const styles = StyleSheet.create({
     left: 0,
     alignItems: 'flex-start',
     justifyContent: 'flex-end',
-    padding: SpacingScale.sm,
+    padding: SpacingScale.md,
   },
   // One control anchored bottom-left so the poster's title stays readable.
   playPill: {
@@ -510,17 +534,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SpacingScale.sm,
     minHeight: SpacingScale.touchTarget,
-    paddingVertical: SpacingScale.xs / 2,
-    paddingLeft: SpacingScale.xs / 2,
-    paddingRight: SpacingScale.md,
-    borderRadius: Radii.pill * 1.5,
-    backgroundColor: Palette.playLabel,
+    paddingVertical: SpacingScale.xs,
+    paddingLeft: SpacingScale.xs,
+    paddingRight: SpacingScale.lg,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.playerPanel,
+    borderWidth: 1,
+    borderColor: 'rgba(249, 245, 236, 0.22)',
   },
   playCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: Radii.pill * 1.5,
-    backgroundColor: Palette.white,
+    width: 38,
+    height: 38,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.card,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -528,20 +554,20 @@ const styles = StyleSheet.create({
     width: 0,
     height: 0,
     marginLeft: 4,
-    borderTopWidth: 9,
-    borderBottomWidth: 9,
-    borderLeftWidth: 14,
-    borderTopColor: `${Palette.black}00`,
-    borderBottomColor: `${Palette.black}00`,
-    borderLeftColor: Palette.ink,
+    borderTopWidth: 8,
+    borderBottomWidth: 8,
+    borderLeftWidth: 13,
+    borderTopColor: 'transparent',
+    borderBottomColor: 'transparent',
+    borderLeftColor: Palette.moss,
   },
   playLabel: {
-    color: Palette.white,
-    fontSize: 16,
-    lineHeight: 24,
+    color: Palette.card,
+    fontSize: 15,
+    lineHeight: 22,
     fontFamily: FontFamily.bodySemiBold,
   },
   pressed: {
-    opacity: 0.8,
+    opacity: 0.85,
   },
 });
