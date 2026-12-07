@@ -229,7 +229,13 @@ nativeMotionStubs.created = [];
 
     const first = renderReveal();
     assert.equal(first.type, 'AnimatedView', 'entrance renders MotionView');
-    assert.equal(hasEntranceStyle(first), true, 'entrance frame carries animated styles');
+    assert.equal(hasEntranceStyle(first), true, 'entrance frame carries transform style');
+    const firstStyles = Array.isArray(first.props.style) ? first.props.style : [first.props.style];
+    assert.equal(
+      firstStyles.some((item) => item && Object.hasOwn(item, 'opacity')),
+      false,
+      'native StoryReveal never animates opacity from 0 (prevents RN Fabric invisible screens)',
+    );
     assert.equal(first.props.children, childElement, 'child element identity is the one passed in');
     const firstInput = commitChild(first);
     assert.equal(firstInput.props.value, 'reader@example.com');
@@ -241,7 +247,12 @@ nativeMotionStubs.created = [];
     const settledInput = commitChild(settled);
     assert.equal(settled.type, 'AnimatedView', 'settled re-render keeps MotionView');
     assert.equal(settled.type, first.type, 'host type does not change when the entrance settles');
-    assert.equal(hasEntranceStyle(settled), false, 'settled frame drops animated styles');
+    assert.equal(
+      hasEntranceStyle(settled),
+      true,
+      'settled frame keeps animated style stably bound at value 1 so RN Fabric restoreDefaultValues never reverts it',
+    );
+    assert.ok(nativeMotionStubs.created.some((value) => value.value === 1), 'settled animated value snaps to resting 1');
     assert.equal(settled.props.children, childElement, 'settled re-render keeps the same child element');
     assert.equal(childMounts, 1, 'settled re-render does not remount the child');
     assert.equal(settledInput.props.value, 'aunt@example.com', 'child input state survives the settled re-render');

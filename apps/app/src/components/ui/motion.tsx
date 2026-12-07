@@ -130,9 +130,12 @@ export function StoryReveal({
 }) {
   const reduced = useReducedMotion();
   const [settled, setSettled] = useState(false);
-  // Resting value when motion is off so the first frame is fully visible, not opacity 0.
-  const [progress] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(reduced ? 1 : 0) : null));
-  const active = CAN_ANIMATE && !reduced && !settled && progress != null;
+  // Capture initial animation eligibility once so an animated node attached at 0 is
+  // never detached later (RN 0.88 Fabric's AnimatedProps.__restoreDefaultValues()
+  // reverts detached native-driven props back to their initial mount value).
+  const [mountedAnimated] = useState(() => CAN_ANIMATE && !reduced);
+  const [progress] = useState(() => (CAN_ANIMATE ? new AnimatedApi.Value(mountedAnimated ? 0 : 1) : null));
+  const active = mountedAnimated && !reduced && !settled && progress != null;
 
   useEffect(() => {
     if (!progress) return;
@@ -164,9 +167,12 @@ export function StoryReveal({
     };
   }, [active, progress, delay, duration]);
 
-  const motionStyle = active && progress
+  // Keep motionStyle stably attached at progress=1 after settling so RN Fabric never
+  // calls restoreDefaultValues() back to the initial mount value. On native, keep
+  // opacity untouched (always 1) and glide on transform so content can never hide.
+  const motionStyle = mountedAnimated && progress
     ? {
-        opacity: progress,
+        ...(Platform.OS === 'web' ? { opacity: progress } : {}),
         transform: [
           {
             translateY: progress.interpolate({
