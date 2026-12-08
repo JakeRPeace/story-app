@@ -1,5 +1,6 @@
+import { Stack } from 'expo-router';
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
@@ -36,6 +37,17 @@ export function PreviewAccountAccess() {
   const [sent, setSent] = useState(false);
   const [authError, setAuthError] = useState<AuthFeedback | null>(null);
   if (provider !== 'supabase' || status === 'loading' || status === 'signed-in') return null;
+
+  const stackApi = Stack as unknown as { Header?: unknown; Title?: unknown; Toolbar?: { Button?: unknown } };
+  const useNativeIosGlassBack =
+    Platform.OS === 'ios' && Boolean(stackApi?.Header && stackApi?.Title && stackApi?.Toolbar?.Button);
+
+  function handleBack() {
+    if (busy) return;
+    setMode('welcome');
+    setSent(false);
+    setAuthError(null);
+  }
 
   async function handleSendLink() {
     if (busy) return;
@@ -111,81 +123,117 @@ export function PreviewAccountAccess() {
   }
 
   return (
-    <StoryReveal key={mode} distance={8} duration={260}>
-      <BookplateCard framed style={styles.authCard}>
-        <GentleFloat amplitude={2.5}>
-          <GardenArtwork variant="storybook" style={styles.authArtwork} />
-        </GentleFloat>
-        <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
-          {mode === 'create' ? 'Create an Account' : 'Log In'}
-        </ThemedText>
-        <ThemedText themeColor="textSecondary" style={styles.centered}>
-          {mode === 'create'
-            ? 'Enter your email and we’ll send a magic link to get started — no password needed.'
-            : 'We’ll email you a sign-in link — no password needed.'}
-        </ThemedText>
-        <InsetField
-          accessibilityLabel="Email address"
-          testID="preview-sign-in-email"
-          placeholder="name@example.com"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoComplete="email"
-          keyboardType="email-address"
-          textContentType="emailAddress"
-          returnKeyType="send"
-          enterKeyHint="send"
-          editable={!busy}
-          value={email}
-          onChangeText={(value) => { setEmail(value); setSent(false); setAuthError(null); }}
-          onSubmitEditing={() => void handleSendLink()}
-        />
-        <PlayerButton
-          label={busy ? 'Sending…' : sent ? 'Send another link' : 'Send sign-in link'}
-          variant="onMediaPrimary"
-          fullWidth
-          disabled={busy || !email.trim()}
-          onPress={() => void handleSendLink()}
-        />
-        {sent ? (
-          <StoryReveal distance={6} duration={220}>
-            <NoticeBanner tone="info" testID="preview-sign-in-sent">
-              <ThemedText accessibilityLiveRegion="polite" style={styles.infoText}>
-                {mode === 'login'
-                  ? LOGIN_SENT_MESSAGE
-                  : `Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
-              </ThemedText>
-              <ThemedText type="small" themeColor="textSecondary">
-                Didn’t see it? Check your spam folder, or tap Send another link.
-              </ThemedText>
-            </NoticeBanner>
-          </StoryReveal>
-        ) : null}
-        {authError ? (
-          <StoryReveal distance={6} duration={220}>
-            <NoticeBanner tone="error" testID="preview-sign-in-error">
-              <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
-                {authErrorMessage(authError)}
-              </ThemedText>
-            </NoticeBanner>
-          </StoryReveal>
-        ) : null}
-        <View style={styles.quietRow}>
-          <PlayerButton
-            label={mode === 'create' ? 'Log In instead' : 'Create an Account instead'}
-            variant="tertiary"
-            disabled={busy}
-            onPress={() => { setMode(mode === 'create' ? 'login' : 'create'); setSent(false); setAuthError(null); }}
+    <View style={[styles.authStage, useNativeIosGlassBack && styles.authStageIos]}>
+      {useNativeIosGlassBack ? (
+        <>
+          <Stack.Header
+            transparent
+            style={{ backgroundColor: 'transparent', shadowColor: 'transparent', color: Palette.inkStrong }}
           />
-          <PlayerButton
-            label="Back"
-            variant="tertiary"
+          <Stack.Title>{''}</Stack.Title>
+          <Stack.Toolbar placement="left">
+            <Stack.Toolbar.Button
+              icon="chevron.left"
+              disabled={busy}
+              accessibilityLabel="Back"
+              onPress={handleBack}>
+              Back
+            </Stack.Toolbar.Button>
+          </Stack.Toolbar>
+        </>
+      ) : (
+        <View style={styles.fallbackBackRow}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Back"
+            testID="auth-back-button"
             disabled={busy}
-            onPress={() => { setMode('welcome'); setSent(false); setAuthError(null); }}
-          />
+            hitSlop={4}
+            onPress={handleBack}
+            style={({ pressed }) => [
+              styles.fallbackBackButton,
+              pressed && !busy && styles.fallbackBackPressed,
+              busy && styles.fallbackBackDisabled,
+            ]}>
+            <View style={styles.fallbackBackIcon}>
+              <GardenArtwork variant="icon-back" color={Palette.moss} />
+            </View>
+            <ThemedText type="smallBold" style={styles.fallbackBackLabel}>
+              Back
+            </ThemedText>
+          </Pressable>
         </View>
-      </BookplateCard>
-    </StoryReveal>
+      )}
+      <StoryReveal key={mode} distance={8} duration={260}>
+        <BookplateCard framed style={styles.authCard}>
+          <GentleFloat amplitude={2.5}>
+            <GardenArtwork variant="storybook" style={styles.authArtwork} />
+          </GentleFloat>
+          <ThemedText type="subtitle" accessibilityRole="header" style={styles.centered}>
+            {mode === 'create' ? 'Create an Account' : 'Log In'}
+          </ThemedText>
+          <ThemedText themeColor="textSecondary" style={styles.centered}>
+            {mode === 'create'
+              ? 'Enter your email and we’ll send a magic link to get started — no password needed.'
+              : 'We’ll email you a sign-in link — no password needed.'}
+          </ThemedText>
+          <InsetField
+            accessibilityLabel="Email address"
+            testID="preview-sign-in-email"
+            placeholder="name@example.com"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            keyboardType="email-address"
+            textContentType="emailAddress"
+            returnKeyType="send"
+            enterKeyHint="send"
+            editable={!busy}
+            value={email}
+            onChangeText={(value) => { setEmail(value); setSent(false); setAuthError(null); }}
+            onSubmitEditing={() => void handleSendLink()}
+          />
+          <PlayerButton
+            label={busy ? 'Sending…' : sent ? 'Send another link' : 'Send sign-in link'}
+            variant="onMediaPrimary"
+            fullWidth
+            disabled={busy || !email.trim()}
+            onPress={() => void handleSendLink()}
+          />
+          {sent ? (
+            <StoryReveal distance={6} duration={220}>
+              <NoticeBanner tone="info" testID="preview-sign-in-sent">
+                <ThemedText accessibilityLiveRegion="polite" style={styles.infoText}>
+                  {mode === 'login'
+                    ? LOGIN_SENT_MESSAGE
+                    : `Check ${sentEmail || 'your email'} for a sign-in link. Open it on this device to continue.`}
+                </ThemedText>
+                <ThemedText type="small" themeColor="textSecondary">
+                  Didn’t see it? Check your spam folder, or tap Send another link.
+                </ThemedText>
+              </NoticeBanner>
+            </StoryReveal>
+          ) : null}
+          {authError ? (
+            <StoryReveal distance={6} duration={220}>
+              <NoticeBanner tone="error" testID="preview-sign-in-error">
+                <ThemedText accessibilityLiveRegion="polite" style={styles.errorText}>
+                  {authErrorMessage(authError)}
+                </ThemedText>
+              </NoticeBanner>
+            </StoryReveal>
+          ) : null}
+          <View style={styles.quietRow}>
+            <PlayerButton
+              label={mode === 'create' ? 'Log In instead' : 'Create an Account instead'}
+              variant="tertiary"
+              disabled={busy}
+              onPress={() => { setMode(mode === 'create' ? 'login' : 'create'); setSent(false); setAuthError(null); }}
+            />
+          </View>
+        </BookplateCard>
+      </StoryReveal>
+    </View>
   );
 }
 
@@ -212,6 +260,38 @@ const styles = StyleSheet.create({
     width: '100%',
     gap: SpacingScale.md,
     marginTop: SpacingScale.sm,
+  },
+  authStage: {
+    gap: SpacingScale.sm,
+  },
+  authStageIos: {
+    paddingTop: SpacingScale.xxl + SpacingScale.md,
+  },
+  fallbackBackRow: {
+    alignItems: 'flex-start',
+  },
+  fallbackBackButton: {
+    minWidth: SpacingScale.touchTarget,
+    minHeight: SpacingScale.touchTarget,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: SpacingScale.xs,
+  },
+  fallbackBackIcon: {
+    width: 18,
+    height: 18,
+  },
+  fallbackBackLabel: {
+    color: Palette.moss,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  fallbackBackPressed: {
+    opacity: 0.68,
+  },
+  fallbackBackDisabled: {
+    opacity: 0.48,
   },
   authCard: {
     padding: SpacingScale.xl,

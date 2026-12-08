@@ -464,4 +464,98 @@ nativeMotionStubs.created = [];
   assert.deepEqual(absolute.props.style, absStyle);
 }
 
+// 6. PreviewAccountAccess uses native iOS Liquid Glass Stack.Toolbar Back button on Log In / Create Account instead of bottom text link.
+{
+  const slots = [];
+  let cursor = 0;
+  const reactStub = {
+    ...DEFAULT_STUBS.react,
+    useState(initial) {
+      const idx = cursor++;
+      if (!(idx in slots)) {
+        slots[idx] = typeof initial === 'function' ? initial() : initial;
+      }
+      return [
+        slots[idx],
+        (next) => {
+          slots[idx] = typeof next === 'function' ? next(slots[idx]) : next;
+        },
+      ];
+    },
+  };
+  const ToolbarButton = 'StackToolbarButton';
+  const Toolbar = Object.assign('StackToolbar', { Button: ToolbarButton });
+  const StackStub = {
+    Screen: 'StackScreen',
+    Header: 'StackHeader',
+    Title: 'StackTitle',
+    Toolbar,
+  };
+  const { PreviewAccountAccess } = loadTsModule('@/components/auth/preview-account-access', {
+    stubs: {
+      react: reactStub,
+      'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios', select: (spec) => spec.ios ?? spec.default } },
+      'expo-router': { ...DEFAULT_STUBS['expo-router'], Stack: StackStub },
+      '@/auth/auth-provider': {
+        useAuth: () => ({
+          provider: 'supabase',
+          status: 'signed-out',
+          session: null,
+          requestMagicLink: async () => {},
+        }),
+      },
+      '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
+      '@/components/player/player-buttons': { PlayerButton: 'PlayerButton' },
+    },
+  });
+
+  const walk = (node, list = []) => {
+    if (Array.isArray(node)) {
+      node.forEach((child) => walk(child, list));
+    } else if (node && typeof node === 'object') {
+      list.push(node);
+      walk(node.props?.children, list);
+    }
+    return list;
+  };
+  const render = () => {
+    cursor = 0;
+    return walk(PreviewAccountAccess());
+  };
+
+  // Welcome mode renders no Stack.Header or Stack.Toolbar.
+  const welcomeNodes = render();
+  assert.equal(welcomeNodes.some((n) => n.type === 'StackHeader'), false, 'welcome mode omits StackHeader');
+  assert.equal(welcomeNodes.some((n) => n.type === Toolbar), false, 'welcome mode omits StackToolbar');
+
+  // Switch to Log In mode: native iOS glass Back button appears in left Stack.Toolbar, bottom Back PlayerButton removed.
+  welcomeNodes.find((n) => n.type === 'PlayerButton' && n.props?.label === 'Log In').props.onPress();
+  const loginNodes = render();
+  const stackHeader = loginNodes.find((n) => n.type === 'StackHeader');
+  assert.ok(stackHeader, 'login mode mounts Stack.Header');
+  assert.equal(stackHeader.props.transparent, true);
+  const stackTitle = loginNodes.find((n) => n.type === 'StackTitle');
+  assert.ok(stackTitle, 'login mode mounts Stack.Title');
+  assert.equal(stackTitle.props.children, '');
+  const stackToolbar = loginNodes.find((n) => n.type === Toolbar);
+  assert.ok(stackToolbar, 'login mode mounts Stack.Toolbar');
+  assert.equal(stackToolbar.props.placement, 'left');
+  const backToolbarBtn = loginNodes.find((n) => n.type === ToolbarButton);
+  assert.ok(backToolbarBtn, 'left Stack.Toolbar contains Stack.Toolbar.Button');
+  assert.equal(backToolbarBtn.props.icon, 'chevron.left');
+  assert.equal(backToolbarBtn.props.accessibilityLabel, 'Back');
+  assert.equal(
+    loginNodes.some((n) => n.type === 'PlayerButton' && n.props?.label === 'Back'),
+    false,
+    'bottom text Back PlayerButton must not render',
+  );
+
+  // Tapping Stack.Toolbar.Button returns cleanly to Welcome mode and unmounts Stack.Header / Stack.Toolbar.
+  backToolbarBtn.props.onPress();
+  const afterBackNodes = render();
+  assert.equal(afterBackNodes.some((n) => n.type === 'StackHeader'), false, 'after Back, StackHeader unmounts');
+  assert.equal(afterBackNodes.some((n) => n.type === Toolbar), false, 'after Back, StackToolbar unmounts');
+  assert.ok(afterBackNodes.some((n) => n.type === 'PlayerButton' && n.props?.label === 'Log In'));
+}
+
 console.log('Startup splash, motion, and OTA indicator tests passed.');
