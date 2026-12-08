@@ -1,5 +1,5 @@
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import Svg, { Circle, Ellipse, G, Line, Path, Rect } from 'react-native-svg';
-import type { StyleProp, ViewStyle } from 'react-native';
 
 import { Palette } from '@/constants/theme';
 
@@ -31,6 +31,26 @@ type GardenArtworkProps = {
   color?: string;
 };
 
+function flattenViewStyle(style?: StyleProp<ViewStyle>): ViewStyle | undefined {
+  if (!style) return undefined;
+  if (typeof StyleSheet?.flatten === 'function') {
+    return StyleSheet.flatten(style) ?? undefined;
+  }
+  const merged: Record<string, unknown> = {};
+  const visit = (item: StyleProp<ViewStyle>) => {
+    if (!item) return;
+    if (Array.isArray(item)) {
+      for (const child of item) visit(child);
+      return;
+    }
+    if (typeof item === 'object') {
+      Object.assign(merged, item);
+    }
+  };
+  visit(style);
+  return Object.keys(merged).length > 0 ? (merged as ViewStyle) : undefined;
+}
+
 function viewBoxFor(variant: GardenArtworkVariant): string {
   switch (variant) {
     case 'sprig':
@@ -59,31 +79,39 @@ function viewBoxFor(variant: GardenArtworkVariant): string {
 
 /** Original, decorative Pastoral Storybook botanical line art & minimal icons. */
 export function GardenArtwork({ variant, style, color }: GardenArtworkProps) {
+  const flat = flattenViewStyle(style);
+  const hasExplicitBounds =
+    flat?.width !== undefined ||
+    flat?.height !== undefined ||
+    flat?.position === 'absolute';
+
   return (
-    <Svg
-      width="100%"
-      height="100%"
-      viewBox={viewBoxFor(variant)}
-      preserveAspectRatio="xMidYMid meet"
-      style={style}
+    <View
+      style={hasExplicitBounds ? style : [styles.fill, style]}
       accessible={false}
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none">
-      {variant === 'sprig' ? <Sprig />
-        : variant === 'storybook' ? <Storybook />
-          : variant === 'reading-nook' ? <ReadingNook />
-            : variant === 'book-cover' ? <BookCover />
-              : variant === 'personal-cover' ? <PersonalCover />
-                : variant === 'laurel' ? <Laurel color={color} />
-                  : variant === 'choice-book' ? <ChoiceBook />
-                    : variant === 'choice-lantern' ? <ChoiceLantern />
-                      : variant === 'medallion-fern' ? <MedallionFern />
-                        : variant === 'medallion-wildflower' ? <MedallionWildflower />
-                          : variant === 'medallion-bird' ? <MedallionBird />
-                            : variant === 'medallion-book' ? <MedallionBook />
-                              : <BotanicalGlyph variant={variant} color={color} />}
-    </Svg>
+      <Svg
+        width="100%"
+        height="100%"
+        viewBox={viewBoxFor(variant)}
+        preserveAspectRatio="xMidYMid meet">
+        {variant === 'sprig' ? <Sprig />
+          : variant === 'storybook' ? <Storybook />
+            : variant === 'reading-nook' ? <ReadingNook />
+              : variant === 'book-cover' ? <BookCover />
+                : variant === 'personal-cover' ? <PersonalCover />
+                  : variant === 'laurel' ? <Laurel color={color} />
+                    : variant === 'choice-book' ? <ChoiceBook />
+                      : variant === 'choice-lantern' ? <ChoiceLantern />
+                        : variant === 'medallion-fern' ? <MedallionFern />
+                          : variant === 'medallion-wildflower' ? <MedallionWildflower />
+                            : variant === 'medallion-bird' ? <MedallionBird />
+                              : variant === 'medallion-book' ? <MedallionBook />
+                                : <BotanicalGlyph variant={variant} color={color} />}
+      </Svg>
+    </View>
   );
 }
 
@@ -421,3 +449,10 @@ function BotanicalGlyph({ variant, color }: { variant: GardenArtworkVariant; col
       return null;
   }
 }
+
+const styles = StyleSheet.create({
+  fill: {
+    width: '100%',
+    height: '100%',
+  },
+});

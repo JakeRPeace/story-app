@@ -21,6 +21,23 @@
         "EXPO_PUBLIC_MUX_UPLOAD": "off"
       }
     },
+    "simulator": {
+      "distribution": "internal",
+      "environment": "preview",
+      "channel": "preview",
+      "ios": {
+        "simulator": true
+      },
+      "env": {
+        "EXPO_PUBLIC_AUTH_PROVIDER": "supabase",
+        "EXPO_PUBLIC_STORY_REPOSITORY": "supabase",
+        "EXPO_PUBLIC_AUTH_LINK_HOST": "story.peaces.lol",
+        "EXPO_PUBLIC_AUTH_REDIRECT_URL": "https://story.peaces.lol/auth/callback",
+        "EXPO_PUBLIC_READERS": "on",
+        "EXPO_PUBLIC_CAMERA_UPLOAD": "on",
+        "EXPO_PUBLIC_MUX_UPLOAD": "on"
+      }
+    },
     "testflight": {
       "distribution": "store",
       "environment": "preview",

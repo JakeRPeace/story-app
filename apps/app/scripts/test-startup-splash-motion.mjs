@@ -373,8 +373,8 @@ nativeMotionStubs.created = [];
   assert.equal(otaModule.OtaUpdateIndicator(), null, 'returns null when expo-updates is disabled');
   assert.equal(
     otaModule.formatPreviewBuildLabel({ channel: 'testflight', updateId: '01a25241-a1ed-72b0-abd0-4bca6671f7eb', isEmbeddedLaunch: false }),
-    'TestFlight · OTA 01a2524',
-    'formats TestFlight OTA short id',
+    'TestFlight · OTA 671f7eb',
+    'formats TestFlight OTA short id from trailing UUIDv7 tail',
   );
   assert.equal(
     otaModule.formatPreviewBuildLabel({ channel: 'testflight', updateId: '4573735d-d5f0', isEmbeddedLaunch: true }),
@@ -439,6 +439,29 @@ nativeMotionStubs.created = [];
     },
     'falls back to manual Reload Now button if auto-reload fails',
   );
+}
+
+// 5. GardenArtwork gives Svg explicit bounded container layout instead of passing style onto Svg with width/height=100%.
+{
+  const gardenModule = loadTsModule('@/components/garden/garden-artwork');
+
+  const sized = gardenModule.GardenArtwork({ variant: 'storybook', style: { width: 196, height: 112 } });
+  assert.equal(sized.type, 'View', 'outer container is View so react-native-svg cannot clobber caller dimensions');
+  assert.deepEqual(sized.props.style, { width: 196, height: 112 });
+  assert.equal(sized.props.children.type, 'Svg');
+  assert.equal(sized.props.children.props.width, '100%');
+  assert.equal(sized.props.children.props.height, '100%');
+  assert.equal(sized.props.children.props.viewBox, '0 0 220 124');
+  assert.equal(Object.hasOwn(sized.props.children.props, 'style'), false, 'Svg must not receive caller style');
+
+  const unsized = gardenModule.GardenArtwork({ variant: 'icon-chevron' });
+  assert.equal(unsized.type, 'View');
+  assert.deepEqual(unsized.props.style, [{ width: '100%', height: '100%' }, undefined]);
+
+  const absStyle = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 };
+  const absolute = gardenModule.GardenArtwork({ variant: 'book-cover', style: absStyle });
+  assert.equal(absolute.type, 'View');
+  assert.deepEqual(absolute.props.style, absStyle);
 }
 
 console.log('Startup splash, motion, and OTA indicator tests passed.');

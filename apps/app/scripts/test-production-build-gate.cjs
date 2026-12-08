@@ -176,4 +176,42 @@ assert.throws(
   () => g({ NODE_ENV: 'production', EAS_BUILD_PROFILE: 'production', EXPO_PUBLIC_AUTH_PROVIDER: 'local' }, open),
   localProvider,
 );
+
+// Simulator preview profile passes against checked-in eas.json and rejects store/non-simulator/production-env misuse.
+g({ EAS_BUILD_PROFILE: 'simulator' });
+assert.equal(isInternalPreview({ EAS_BUILD_PROFILE: 'simulator' }), true);
+const simulatorConfig = {
+  build: {
+    simulator: {
+      distribution: 'internal',
+      environment: 'preview',
+      ios: { simulator: true },
+    },
+    production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'closed' } },
+  },
+};
+g({ EAS_BUILD_PROFILE: 'simulator' }, simulatorConfig);
+assert.equal(isInternalPreview({ EAS_BUILD_PROFILE: 'simulator' }, simulatorConfig), true);
+assert.throws(
+  () => g({ EAS_BUILD_PROFILE: 'simulator', EAS_BUILD_DISTRIBUTION: 'store' }, simulatorConfig),
+  /hosted gate/,
+);
+assert.throws(
+  () => g({ EAS_BUILD_PROFILE: 'simulator' }, {
+    build: {
+      simulator: { distribution: 'internal', environment: 'preview', ios: { simulator: false } },
+      production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'closed' } },
+    },
+  }),
+  /hosted gate/,
+);
+assert.throws(
+  () => g({ EAS_BUILD_PROFILE: 'simulator' }, {
+    build: {
+      simulator: { distribution: 'internal', environment: 'production', ios: { simulator: true } },
+      production: { distribution: 'store', env: { FAMILY_STORY_HOSTED_GATE: 'closed' } },
+    },
+  }),
+  /hosted gate/,
+);
 console.log('Production build gate passed');

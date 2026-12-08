@@ -28,7 +28,7 @@ export function formatPreviewBuildLabel(currentlyRunning: {
       ? 'Preview'
       : 'Preview';
   if (!currentlyRunning.isEmbeddedLaunch && currentlyRunning.updateId) {
-    return `${channelLabel} · OTA ${currentlyRunning.updateId.slice(0, 7)}`;
+    return `${channelLabel} · OTA ${currentlyRunning.updateId.slice(-7)}`;
   }
   return `${channelLabel} · Built-in`;
 }

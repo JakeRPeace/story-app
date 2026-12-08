@@ -68,6 +68,7 @@ function assertProductionBuildAllowed(env = process.env, easConfig = readCommitt
 
   const nonReleaseProfile = profile === 'development' || profile === 'preview';
   if (nonReleaseProfile && !storeDistribution) return;
+  if (isSimulatorPreview(env, easConfig) && !storeDistribution) return;
   if (isTestFlightPreview(env, easConfig)) return;
   if (hostedGateOpen) return;
 
@@ -76,7 +77,19 @@ function assertProductionBuildAllowed(env = process.env, easConfig = readCommitt
       '(see docs/plan/progress.md).'
   );
 }
+function isSimulatorPreview(env = process.env, easConfig = readCommittedEasConfig()) {
+  const configured = easConfig.build?.simulator;
+  const distribution = env.EAS_BUILD_DISTRIBUTION || configured?.distribution;
+  return (
+    env.EAS_BUILD_PROFILE === 'simulator' &&
+    distribution === 'internal' &&
+    configured?.distribution === 'internal' &&
+    configured?.environment === 'preview' &&
+    configured?.ios?.simulator === true
+  );
+}
 function isInternalPreview(env = process.env, easConfig = readCommittedEasConfig()) {
+  if (isSimulatorPreview(env, easConfig)) return true;
   return env.EAS_BUILD_PROFILE === 'preview' &&
     (env.EAS_BUILD_DISTRIBUTION || easConfig.build?.preview?.distribution) === 'internal';
 }
@@ -96,7 +109,7 @@ function isTestFlightPreview(env = process.env, easConfig = readCommittedEasConf
 function isProductionHostedOpen(easConfig = readCommittedEasConfig()) {
   return easConfig.build?.production?.env?.FAMILY_STORY_HOSTED_GATE === 'open';
 }
-module.exports = { assertProductionBuildAllowed, isInternalPreview, isTestFlightPreview, isProductionHostedOpen };
+module.exports = { assertProductionBuildAllowed, isInternalPreview, isSimulatorPreview, isTestFlightPreview, isProductionHostedOpen };
 if (require.main === module) {
   try { assertProductionBuildAllowed(); } catch (e) { console.error(e.message); process.exit(1); }
 }
