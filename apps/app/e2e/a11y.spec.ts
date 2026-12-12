@@ -14,8 +14,13 @@ const INTERACTIVE_CONTROL_SELECTOR = [
 
 async function assertVisibleControlsHaveNames(page: import('@playwright/test').Page) {
   for (const control of await page.locator(INTERACTIVE_CONTROL_SELECTOR).all()) {
-    if (await control.isVisible()) await expect(control).toHaveAccessibleName(/\S/);
+    if (!await control.isVisible() || await isOutsideAccessibleTree(control)) continue;
+    await expect(control).toHaveAccessibleName(/\S/);
   }
+}
+
+async function isOutsideAccessibleTree(control: import('@playwright/test').Locator) {
+  return control.evaluate((element) => !!element.closest('[aria-hidden="true"], [inert]'));
 }
 
 async function assertVisibleControlsMeetTapTarget(
@@ -26,7 +31,7 @@ async function assertVisibleControlsMeetTapTarget(
   let knownGapBox: { width: number; height: number } | null = null;
   for (const control of await page.locator(INTERACTIVE_CONTROL_SELECTOR).all()) {
     if (!await control.isVisible()) continue;
-    if (await control.evaluate((element) => !!element.closest('[aria-hidden="true"], [inert]'))) continue;
+    if (await isOutsideAccessibleTree(control)) continue;
     const name = await control.getAttribute('aria-label') || (await control.textContent())?.trim() || 'unnamed control';
     await expect(control).toHaveAccessibleName(/\S/);
     const box = await control.boundingBox();
@@ -106,6 +111,11 @@ test('A11Y-02: Bookshelf, Story Player, Your Library, Readers, and Delete confir
   await gotoApp(readersPath);
   await expect(page.getByRole('heading', { name: 'Readers', exact: true }).first()).toBeVisible();
   await expect(page.getByTestId('header-back-button')).toBeVisible();
+  // Expo Router keeps the prior Library screen mounted during its transition.
+  // Wait until it leaves the accessibility tree before checking active Readers controls.
+  await expect.poll(() => page.getByTestId('library-account-button').evaluateAll((buttons) =>
+    buttons.length === 0 || buttons.every((button) => !!button.closest('[aria-hidden="true"], [inert]')),
+  )).toBe(true);
   await assertVisibleControlsMeetTapTarget(page, 'Readers');
 });
 
