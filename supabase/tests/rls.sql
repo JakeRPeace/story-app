@@ -21,7 +21,8 @@ DECLARE
     'reader_invitation_send_events',
     'story_deletion_events',
     'child_photo_deletions',
-    'story_prompt_requests'
+    'story_prompt_requests',
+    'client_failure_events'
   ];
   table_count integer;
   public_table_count integer;
@@ -125,7 +126,8 @@ BEGIN
      OR has_table_privilege('anon', 'public.reader_invitation_send_events', 'SELECT')
      OR has_table_privilege('anon', 'public.story_deletion_events', 'SELECT')
      OR has_table_privilege('anon', 'public.child_photo_deletions', 'SELECT')
-     OR has_table_privilege('anon', 'public.story_prompt_requests', 'SELECT') THEN
+     OR has_table_privilege('anon', 'public.story_prompt_requests', 'SELECT')
+     OR has_table_privilege('anon', 'public.client_failure_events', 'SELECT') THEN
     RAISE EXCEPTION 'Expected anon to have no public table SELECT grants';
   END IF;
 
@@ -172,6 +174,16 @@ BEGIN
      OR NOT has_table_privilege('service_role', 'public.story_prompt_requests', 'SELECT')
      OR NOT has_table_privilege('service_role', 'public.story_prompt_requests', 'INSERT') THEN
     RAISE EXCEPTION 'Story prompt quota must be service-role only';
+  END IF;
+
+  IF has_table_privilege('anon', 'public.client_failure_events', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.client_failure_events', 'SELECT')
+     OR has_table_privilege('authenticated', 'public.client_failure_events', 'INSERT')
+     OR has_table_privilege('authenticated', 'public.client_failure_events', 'UPDATE')
+     OR has_table_privilege('authenticated', 'public.client_failure_events', 'DELETE')
+     OR NOT has_table_privilege('service_role', 'public.client_failure_events', 'SELECT')
+     OR NOT has_table_privilege('service_role', 'public.client_failure_events', 'INSERT') THEN
+    RAISE EXCEPTION 'Client failure events must be service-role readable with RPC-only writes';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.story_bookshelves', 'INSERT')

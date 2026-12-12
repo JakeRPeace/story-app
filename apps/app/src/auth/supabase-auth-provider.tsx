@@ -9,6 +9,7 @@ import { clearPendingInvitationOnSignOut } from '@/auth/pending-invitation';
 import { getPendingInvitationStorage } from '@/auth/pending-invitation-storage';
 import type { AuthContextValue, Session, Role } from '@/auth/types';
 import { resolveAuthRedirectUrl } from '@/auth/auth-redirect';
+import { reportClientFailure, withFailurePhase } from '@/data/client-failure-reporting';
 import { getSupabaseClient } from '@/data/supabase-client';
 
 async function appSession(session: SupabaseSession | null, client: SupabaseClient): Promise<Session | null> {
@@ -18,7 +19,9 @@ async function appSession(session: SupabaseSession | null, client: SupabaseClien
     client.from('bookshelves').select('id').eq('owner_id', session.user.id),
     client.from('profiles').select('display_name, avatar_key').eq('user_id', session.user.id).maybeSingle(),
   ]);
-  if (members.error || shelves.error || profile.error) throw new Error('Could not load account access');
+  if (members.error) throw withFailurePhase('bookshelf_members', members.error);
+  if (shelves.error) throw withFailurePhase('bookshelves', shelves.error);
+  if (profile.error) throw withFailurePhase('profiles', profile.error);
   const bookshelfRoles: Record<string, Role> = {};
   for (const row of members.data ?? []) {
     if (row.role === 'reader' || row.role === 'parent') bookshelfRoles[row.bookshelf_id] = row.role;
@@ -95,8 +98,9 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
           setSession(resolved);
           setAuthLoadError(false);
           setStatus(resolved ? 'signed-in' : 'signed-out');
-        }).catch(() => {
+        }).catch((error) => {
           if (!mounted || version !== sessionVersion.current) return;
+          reportClientFailure({ source: 'auth.load', error });
           setSession((current) => {
             if (sessionVersion.current !== version) return current;
             return current?.identity.id === next.user.id ? current : fallbackSession(next);
@@ -202,7 +206,8 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         setSession(resolved);
         setAuthLoadError(false);
         setStatus(resolved ? 'signed-in' : 'signed-out');
-      } catch {
+      } catch (error) {
+        reportClientFailure({ source: 'auth.refresh', error });
         if (version === sessionVersion.current) {
           setSession(previousSession);
           setAuthLoadError(true);

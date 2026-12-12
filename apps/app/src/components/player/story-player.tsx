@@ -28,6 +28,7 @@ import {
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { type StorySummary } from '@/data/story-repository';
 import { hapticLightImpact } from '@/lib/haptics';
 
@@ -199,8 +200,14 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
   }, []);
 
   useEffect(() => {
-    if (__DEV__ && sourceResolutionFailed) {
-      console.warn(`[story-player] source resolve failed story=${story.id}`);
+    if (sourceResolutionFailed) {
+      reportClientFailure({
+        source: 'story.media',
+        phase: 'source_resolve',
+        code: 'source_resolution_failed',
+        message: `story=${story.id}`,
+      });
+      if (__DEV__) console.warn(`[story-player] source resolve failed story=${story.id}`);
     }
   }, [sourceResolutionFailed, story.id]);
 
@@ -265,7 +272,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
 
   return (
     <View style={styles.stage}>
-      {__DEV__ ? <StoryPlaybackErrorListener player={player} storyId={story.id} /> : null}
+      <StoryPlaybackErrorListener player={player} storyId={story.id} />
       {/*
         expo-video's web <video> drops accessibility props, so on web the name
         sits on a labelled group around it; native keeps it on the VideoView.
@@ -382,7 +389,13 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
 function StoryPlaybackErrorListener({ player, storyId }: { player: VideoPlayer; storyId: string }) {
   useEventListener(player, 'statusChange', ({ status, error }) => {
     if (status === 'error') {
-      console.warn(`[story-player] playback error story=${storyId} message=${safePlaybackErrorMessage(error?.message)}`);
+      const message = safePlaybackErrorMessage(error?.message);
+      reportClientFailure({
+        source: 'story.media',
+        phase: 'playback',
+        message: `story=${storyId} message=${message}`,
+      });
+      if (__DEV__) console.warn(`[story-player] playback error story=${storyId} message=${message}`);
     }
   });
   return null;

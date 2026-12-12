@@ -17,6 +17,7 @@ import { FontFamily, Palette, MaxContentWidth, Radii, Shadows, SpacingScale, Tac
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf, displayStoryTitle, type StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -143,7 +144,8 @@ export default function StoryPlayerScreen() {
       await repository.deleteStory(story.id, viewer, bookshelf.id);
       if (isCreator) router.replace('/');
       else setRemovedStory(story);
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'story.load', phase: 'deleteStory', error });
       setRemoveError(true);
     } finally {
       setRemoveBusy(false);
@@ -156,7 +158,8 @@ export default function StoryPlayerScreen() {
     try {
       await repository.restoreStory(removedStory.id, viewer, bookshelf.id);
       setRemovedStory(null);
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'story.load', phase: 'restoreStory', error });
       setRemoveError(true);
     } finally {
       setRemoveBusy(false);

@@ -19,6 +19,14 @@ let currentViewerId = 'user-a';
 const { useAppStories, invalidateLibraryRemoteCache } = loadTsModule('@/data/use-app-stories', {
   stubs: {
     '@/data/hosted-preview': { supabaseStoriesSelected: true },
+    '@/data/client-failure-reporting': {
+      reportClientFailure() {},
+      withFailurePhase(phase, error) {
+        const err = error instanceof Error ? error : new Error(String(error?.message ?? error));
+        err.phase = phase;
+        return err;
+      },
+    },
     '@/auth/story-viewer': {
       resolveStoryViewer(session) {
         if (!session?.identity?.id) return undefined;

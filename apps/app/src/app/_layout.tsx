@@ -25,6 +25,7 @@ import { resolveStoryViewer } from '@/auth/story-viewer';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
+import { installGlobalClientFailureReporting, reportClientFailure } from '@/data/client-failure-reporting';
 import { getWebInvitationCaptureSnapshot, subscribeToWebInvitationCapture } from '@/auth/web-invitation-capture';
 
 const FONT_LOAD_TIMEOUT_MS = 2500;
@@ -38,10 +39,14 @@ export const unstable_settings = {
   anchor: 'index',
 };
 
-export function ErrorBoundary({ retry }: ErrorBoundaryProps) {
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   useEffect(() => {
     void Promise.resolve(SplashScreen.hideAsync()).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    reportClientFailure({ source: 'error_boundary', error });
+  }, [error]);
 
   return (
     <View style={errorStyles.screen}>
@@ -120,6 +125,7 @@ export default function RootLayout() {
   );
 
   useEffect(() => {
+    installGlobalClientFailureReporting();
     void hydrateLocalStories();
   }, []);
 

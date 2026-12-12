@@ -2,6 +2,7 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
+import { reportClientFailure } from './client-failure-reporting';
 import { supabaseStoriesSelected } from './hosted-preview';
 import {
   libraryRemoteAccessKey,
@@ -159,8 +160,9 @@ export function useAppStories(storyId?: string) {
           appliedRevision.current = revision;
           setRemote({ key, shelves: snapshot.shelves, stories: snapshot.stories, error: false });
         }
-      } catch {
+      } catch (error) {
         libraryRemoteByKey.delete(cacheKey);
+        reportClientFailure({ source: 'library.remote', error });
         // Fail closed: cloud errors never fall back to fixtures.
         if (active) setRemote({ key, shelves: [], stories: new Map(), error: true });
       }

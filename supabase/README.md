@@ -99,7 +99,7 @@ Universal Links or App Links.
 ## Database and media boundary
 
 Schema and authorization live in `supabase/migrations/` (`0001_init.sql` through
-`0020_mux_story_segments.sql`) and are verified by [`supabase/tests/rls.sql`](tests/rls.sql),
+`0026_client_failure_events.sql`) and are verified by [`supabase/tests/rls.sql`](tests/rls.sql),
 [`supabase/tests/storage-rls.sql`](tests/storage-rls.sql), and
 [`supabase/tests/story-deletion.sql`](tests/story-deletion.sql) (see
 [`supabase/tests/README.md`](tests/README.md)); HTTP/auth contracts live in
@@ -123,6 +123,13 @@ and `supabase/functions/story-cleanup/handler.test.ts`). Key operational constra
   service-role key is used only by Edge Functions and never shipped to the app.
   Upload/playback URLs and signed tokens are never persisted. Log IDs only.
   Notes stay local-only on device (migration 0010 dropped `stories.note`).
+- **Client failure events (migration 0026):** Hosted/TestFlight clients POST
+  ids-only failure breadcrumbs through `report_client_failure` (rate-limited).
+  Rows live in `client_failure_events` (service-role read only; 14-day purge via
+  `purge_client_failure_events`). Poll recent failures with
+  `select at, source, phase, code, http_status, message, platform, app_version, actor_id
+  from client_failure_events order by at desc limit 50;`.
+
 - **Mux preview (default-off):** Requires both `EXPO_PUBLIC_MUX_UPLOAD=on` and
   server `MUX_UPLOAD_ENABLED=on`. By default only the bundled sample clip is
   uploaded; `EXPO_PUBLIC_CAMERA_UPLOAD=on` streams native camera segments (up to

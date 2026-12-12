@@ -21,6 +21,7 @@ import { PaperWash } from '@/components/ui/paper-wash';
 import { BookshelfMaxWidth, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import type { BookshelfSummary, DeletedStorySummary } from '@/data/story-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -62,7 +63,8 @@ export function LibraryScreen() {
         if (!preserveError) setDeletedErrorState({ viewerId: viewer.id, message: '' });
         setDeletedNow(Date.now());
       }
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'library.remote', phase: 'listDeletedStories', error });
       if (deletedRequest.current === request) setDeletedErrorState({ viewerId: viewer.id, message: 'We couldn’t load Recently Deleted Stories.' });
     } finally {
       if (deletedRequest.current === request) setDeletedLoading(false);
@@ -86,6 +88,7 @@ export function LibraryScreen() {
       await repository.restoreDeletedStory(story.id, viewer);
       await refreshDeletedStories();
     } catch (error) {
+      reportClientFailure({ source: 'library.remote', phase: 'restoreDeletedStory', error });
       const unavailable = error instanceof Error && (
         error.message === 'Story unavailable' ||
         error.message === 'This Story was already restored, or is no longer available.'

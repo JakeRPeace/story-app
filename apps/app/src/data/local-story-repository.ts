@@ -18,6 +18,7 @@ import {
 } from './story-repository';
 import { localStore } from './local-store';
 import { clearDraftReminder } from './draft-expiry-notice';
+import { reportClientFailure } from './client-failure-reporting';
 
 import { checkProtection, cleanupManifest, draftStorySelectionEqual, fileReferences, loadManifest, NeedsCheckError, persistManifest, previousUpload, recoverMissingMedia, repairPendingStoryRemovals as repairRemovalLog, sanitizeDraftStorySelection, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type DraftStorySelection, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
@@ -211,9 +212,10 @@ export function hydrateLocalStories(): Promise<void> {
       }
       if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
       try { await cleanupExpiredDrafts(); } catch { /* Keep loaded Stories available when maintenance must wait. */ }
-    } catch {
+    } catch (error) {
       loadError = true;
       log('load failed');
+      reportClientFailure({ source: 'library.local', phase: 'hydrate', error });
     }
     notify(true);
   })();

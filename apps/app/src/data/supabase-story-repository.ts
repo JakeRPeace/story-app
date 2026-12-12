@@ -10,6 +10,7 @@ import {
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedMediaSource } from './hosted-preview';
+import { withFailurePhase } from './client-failure-reporting';
 import { muxUploader } from './mux-upload';
 import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
@@ -265,7 +266,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       client.from('story_bookshelves').select('bookshelf_id, stories(id)').is('removed_at', null),
       client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
-    if (shelvesResult.error || linksResult.error || membersResult.error) throw new Error('Could not load Your Library');
+    if (shelvesResult.error) throw withFailurePhase('bookshelves', shelvesResult.error);
+    if (linksResult.error) throw withFailurePhase('story_bookshelves', linksResult.error);
+    if (membersResult.error) throw withFailurePhase('bookshelf_members', membersResult.error);
 
     const storyCounts = new Map<string, number>();
     for (const link of linksResult.data ?? []) {
@@ -305,7 +308,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       .eq('bookshelf_id', bookshelfId)
       .is('removed_at', null);
 
-    if (error) throw new Error('Could not load Stories for this Bookshelf');
+    if (error) throw withFailurePhase('listStories', error);
 
     const rows = (data ?? []).map((link) => {
       const storyValue = (link as SupabaseStoryLinkRecord).stories;
