@@ -106,6 +106,7 @@ export function LibraryScreen() {
       <PaperWash />
       <SafeAreaView style={styles.screenTransparent} edges={['left', 'right']}>
         <ScrollView
+          keyboardShouldPersistTaps="handled"
           style={styles.scroll}
           contentContainerStyle={[
             styles.scrollContent,

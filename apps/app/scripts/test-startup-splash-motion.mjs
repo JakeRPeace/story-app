@@ -491,6 +491,7 @@ nativeMotionStubs.created = [];
     Title: 'StackTitle',
     Toolbar,
   };
+  const sentRequests = [];
   const { PreviewAccountAccess } = loadTsModule('@/components/auth/preview-account-access', {
     stubs: {
       react: reactStub,
@@ -501,7 +502,7 @@ nativeMotionStubs.created = [];
           provider: 'supabase',
           status: 'signed-out',
           session: null,
-          requestMagicLink: async () => {},
+          requestMagicLink: async (...args) => { sentRequests.push(args); },
         }),
       },
       '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
@@ -555,7 +556,15 @@ nativeMotionStubs.created = [];
   const afterBackNodes = render();
   assert.equal(afterBackNodes.some((n) => n.type === 'StackHeader'), false, 'after Back, StackHeader unmounts');
   assert.equal(afterBackNodes.some((n) => n.type === Toolbar), false, 'after Back, StackToolbar unmounts');
-  assert.ok(afterBackNodes.some((n) => n.type === 'PlayerButton' && n.props?.label === 'Log In'));
+  afterBackNodes.find(n => n.props?.label === 'Create an Account').props.onPress();
+  render().find(n => n.props?.testID === 'preview-sign-in-email').props.onChangeText('reader@example.com');
+  const create = render();
+  create.find(n => n.props?.testID === 'preview-sign-in-email').props.onSubmitEditing();
+  create.find(n => n.props?.label === 'Send sign-in link').props.onPress();
+  await Promise.resolve();
+  assert.deepEqual(sentRequests, [['reader@example.com', true]], 'Return and tap in the same frame request one email');
+  const library = await readFile(new URL('../src/components/bookshelf/library-screen.tsx', import.meta.url), 'utf8');
+  assert.match(library, /<ScrollView\s+keyboardShouldPersistTaps="handled"/);
 }
 
 console.log('Startup splash, motion, and OTA indicator tests passed.');

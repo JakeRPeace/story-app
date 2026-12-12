@@ -3,7 +3,7 @@ import { hostedOffBaseURL, hostedOnBaseURL, localBaseURL, hostedOffPort, hostedO
 
 export default defineConfig({
   testDir: '.',
-  testMatch: '**/*.spec.ts',
+  testMatch: '**/*.spec.{ts,js}',
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,

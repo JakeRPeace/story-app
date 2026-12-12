@@ -1,5 +1,5 @@
 import { Stack } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';
@@ -33,6 +33,7 @@ export function PreviewAccountAccess() {
   const [mode, setMode] = useState<'welcome' | 'create' | 'login'>('welcome');
   const [email, setEmail] = useState('');
   const [sentEmail, setSentEmail] = useState('');
+  const sending = useRef(false);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [authError, setAuthError] = useState<AuthFeedback | null>(null);
@@ -50,13 +51,14 @@ export function PreviewAccountAccess() {
   }
 
   async function handleSendLink() {
-    if (busy) return;
+    if (sending.current) return;
     const trimmed = email.trim();
     if (!trimmed) return;
     if (!SIMPLE_EMAIL.test(trimmed)) {
       setAuthError('invalid-email');
       return;
     }
+    sending.current = true;
     setBusy(true);
     setAuthError(null);
     try {
@@ -79,6 +81,7 @@ export function PreviewAccountAccess() {
         setAuthError('generic');
       }
     } finally {
+      sending.current = false;
       setBusy(false);
     }
   }

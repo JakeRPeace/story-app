@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { ESLint } from 'eslint';
 import { loadTsModule } from './ts-test-loader.mjs';
 
@@ -143,47 +144,56 @@ assert.match(callbackHelpersSource, /window\.history\.replaceState/);
 assert.match(callbackHelpersSource, /setTimeout\(\(\) => \{[\s\S]*?clearBrowserCodeParam\(\);[\s\S]*?router\.replace\('\/'\);[\s\S]*?\}, 300\)/);
 assert.match(callbackSource, /from '@\/auth\/auth-callback-helpers'/, 'callback route uses extracted auth helpers');
 
-const { onRequest: redirectToCallbackFallback } = loadTsModule(
+const { onRequest: callback } = loadTsModule(
   new URL('../../../web/links/functions/auth/callback.ts', import.meta.url),
 );
-const fallbackResponse = await redirectToCallbackFallback({
-  request: new Request('https://story.example.test/auth/callback?code=fixture-code&state=fixture-state'),
-  next: () => {
-    throw new Error('the un-slashed callback must redirect without calling next');
-  },
+const fallback = new Response('invitation');
+const handle = (suffix) => callback({
+  request: new Request('https://story.example.test/auth/callback' + suffix),
+  next: async () => fallback,
 });
-assert.equal(fallbackResponse.status, 308, 'the callback fallback uses its permanent redirect');
-const fallbackTarget = new URL(fallbackResponse.headers.get('location'));
-assert.equal(fallbackTarget.pathname, '/auth/callback/');
-assert.equal(fallbackTarget.search, '', 'the static callback fallback never receives the auth code query');
 
-let nextCalled = false;
-const staticFallbackResponse = new Response('static callback fallback', { status: 200 });
-const trailingSlashResponse = await redirectToCallbackFallback({
-  request: new Request('https://story.example.test/auth/callback/'),
-  next: async () => {
-    nextCalled = true;
-    return staticFallbackResponse;
-  },
-});
-assert.equal(nextCalled, true, 'the trailing-slash callback serves the static fallback');
-assert.equal(trailingSlashResponse, staticFallbackResponse);
-assert.notEqual(trailingSlashResponse.status, 308);
-assert.equal(trailingSlashResponse.headers.get('location'), null, 'the trailing-slash callback does not redirect');
+assert.equal(await handle('/'), fallback);
+for (const suffix of ['', '?token=ignored', '/?from=test']) {
+  const response = await handle(suffix);
+  assert.equal(response.status, 302);
+  assert.equal(response.headers.get('location'), '/auth/callback/');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+}
 
-nextCalled = false;
-const queriedTrailingSlashResponse = await redirectToCallbackFallback({
-  request: new Request('https://story.example.test/auth/callback/?code=fixture-code&state=fixture-state'),
-  next: () => {
-    nextCalled = true;
-    throw new Error('the queried trailing-slash callback must redirect without calling next');
-  },
-});
-assert.equal(queriedTrailingSlashResponse.status, 308, 'the queried trailing-slash callback uses its permanent redirect');
-const queriedTrailingSlashTarget = new URL(queriedTrailingSlashResponse.headers.get('location'));
-assert.equal(queriedTrailingSlashTarget.pathname, '/auth/callback/');
-assert.equal(queriedTrailingSlashTarget.search, '', 'the static callback fallback never receives the auth code query');
-assert.equal(nextCalled, false, 'the queried trailing-slash callback does not serve the static fallback');
+// Exercise the script as delivered. No request value appears in the HTML or
+// retained history. The only handoff allowed is a user-initiated PKCE code.
+for (const [suffix, hash, allowed] of [
+  ['?code=fixture-code', '', true],
+  ['/?code=fixture-code', '', true],
+  ['?code=fixture-code&code=duplicate', '', false],
+  ['?code=fixture-code&state=extra', '', false],
+  ['?code=fixture-code', '#token=other', false],
+  ['?code=fixture-code%26other%3Dbad', '', false],
+  ['?error=access_denied&error_code=otp_expired', '', false],
+  ['?token_hash=fixture-secret&type=magiclink', '', false],
+  ['?access_token=fixture-secret', '', false],
+]) {
+  const response = await handle(suffix);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+  assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
+  const html = await response.text();
+  assert.doesNotMatch(html, /fixture-|invite-preview|incomplete invitation/i);
+  const button = { hidden: true, addEventListener(event, fn) { assert.equal(event, 'click'); this.click = fn; } };
+  const location = new URL('https://story.example.test/auth/callback' + suffix + hash);
+  const document = { getElementById: (id) => id === 'open-app' ? button : {} };
+  const history = { replaceState(_state, _title, url) { location.href = new URL(url, location); } };
+  runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]+?)<\/script>/)[1], {
+    document, location, history, URLSearchParams,
+  });
+  assert.equal(location.href, 'https://story.example.test/auth/callback/');
+  assert.equal(button.hidden, !allowed);
+  button.click?.();
+  if (allowed) assert.equal(location.href, 'com.alipeace.familystory:///auth/callback?code=fixture-code');
+  else assert.equal(button.click, undefined);
+}
 
 // Reproducible guard check: raw '/auth/callback' comparisons (as in 508e74a^ _layout.tsx)
 // must fail ESLint outside src/auth/auth-redirect.ts, while auth-redirect.ts stays exempt.
