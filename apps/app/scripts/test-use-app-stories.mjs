@@ -14,6 +14,7 @@ let titleWrites = 0;
 let deleteWrites = 0;
 let restoreWrites = 0;
 let restoreDeletedWrites = 0;
+let currentViewerId = 'user-a';
 
 const { useAppStories, invalidateLibraryRemoteCache } = loadTsModule('@/data/use-app-stories', {
   stubs: {
@@ -29,7 +30,7 @@ const { useAppStories, invalidateLibraryRemoteCache } = loadTsModule('@/data/use
         return {
           session: {
             identity: {
-              id: 'user-a',
+              id: currentViewerId,
               bookshelfRoles: { 'shelf-a': 'parent' },
             },
           },
@@ -100,6 +101,15 @@ const { useAppStories, invalidateLibraryRemoteCache } = loadTsModule('@/data/use
         if (hook.refs[index] === undefined) hook.refs[index] = { current: initial };
         return hook.refs[index];
       },
+      useEffect(effect, deps) {
+        const hook = currentHook;
+        const index = hook.effectIndex++;
+        const previous = hook.effects[index];
+        if (!previous || deps.some((value, depIndex) => value !== previous[depIndex])) {
+          hook.effects[index] = deps;
+          effect();
+        }
+      },
       useMemo(factory) { return factory(); },
       useCallback(fn) { return fn; },
     },
@@ -107,11 +117,12 @@ const { useAppStories, invalidateLibraryRemoteCache } = loadTsModule('@/data/use
 });
 
 function renderHook(storyId) {
-  const hook = { stateIndex: 0, reducerIndex: 0, refIndex: 0, states: [], reducers: [], refs: [] };
+  const hook = { stateIndex: 0, reducerIndex: 0, refIndex: 0, effectIndex: 0, states: [], reducers: [], refs: [], effects: [] };
   const run = () => {
     hook.stateIndex = 0;
     hook.reducerIndex = 0;
     hook.refIndex = 0;
+    hook.effectIndex = 0;
     currentHook = hook;
     focusEffects = [];
     const result = useAppStories(storyId);
@@ -186,6 +197,17 @@ await libraryResult.repository.restoreDeletedStory('story-a', { id: 'user-a', ro
 assert.equal(restoreDeletedWrites, 1);
 await library.focus();
 assert.ok(listCalls > beforeRestore, 'restoreDeleted clears the whole library remote cache');
+
+const beforeViewerChange = listCalls;
+currentViewerId = 'user-b';
+await library.focus();
+assert.ok(listCalls > beforeViewerChange, 'changing viewer clears prior viewer snapshots');
+const beforeSignOut = listCalls;
+currentViewerId = undefined;
+await library.focus();
+currentViewerId = 'user-a';
+await library.focus();
+assert.ok(listCalls > beforeSignOut, 'signing out clears snapshots before a later sign-in');
 
 assert.equal(restoreWrites, 0);
 console.info('useAppStories library remote cache hook tests passed');

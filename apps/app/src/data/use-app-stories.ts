@@ -1,5 +1,5 @@
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { supabaseStoriesSelected } from './hosted-preview';
@@ -7,6 +7,7 @@ import {
   libraryRemoteAccessKey,
   libraryRemoteCacheKey,
   shouldRefetchLibraryRemote,
+  trimLibraryRemoteCache,
 } from './library-remote-cache';
 import { updateStoryNote, useLocalStories } from './local-story-repository';
 import { remoteStorySnapshot } from './remote-story-snapshot';
@@ -35,6 +36,7 @@ type InflightRemote = {
 const libraryRemoteByKey = new Map<string, CachedRemote>();
 const libraryRemoteInflight = new Map<string, InflightRemote>();
 let libraryRemoteGeneration = 0;
+let libraryRemoteScope: string | undefined;
 
 /** Drop every hosted Library snapshot and in-flight fetch after a write. */
 export function invalidateLibraryRemoteCache(): void {
@@ -70,6 +72,7 @@ async function loadLibraryRemote(
     };
     if (generation === libraryRemoteGeneration) {
       libraryRemoteByKey.set(cacheKey, snapshot);
+      trimLibraryRemoteCache(libraryRemoteByKey);
     }
     return snapshot;
   })();
@@ -101,13 +104,29 @@ export function useAppStories(storyId?: string) {
   const viewerId = viewer?.id;
   const viewerRole = viewer?.role;
   const accessKey = libraryRemoteAccessKey(session?.identity.bookshelfRoles);
+  const nextScope = viewerId && viewerRole ? JSON.stringify([viewerId, viewerRole, accessKey]) : undefined;
   const key = JSON.stringify([viewerId, viewerRole, accessKey, storyId, revision]);
+
+  // Drop the prior viewer’s rendered snapshot from this hook instance as soon
+  // as its scope changes, including sign-out.
+  useEffect(() => {
+    if (nextScope !== libraryRemoteScope) {
+      invalidateLibraryRemoteCache();
+      libraryRemoteScope = nextScope;
+    }
+    setRemote(undefined);
+  }, [nextScope]);
 
   useFocusEffect(useCallback(() => {
     if (!supabaseStoriesSelected || !viewerId || !viewerRole) return;
     let active = true;
     const cacheKey = libraryRemoteCacheKey(viewerId, accessKey, storyId);
     const cached = libraryRemoteByKey.get(cacheKey);
+    if (cached) {
+      // Map insertion order is the LRU order; focused snapshots remain warm.
+      libraryRemoteByKey.delete(cacheKey);
+      libraryRemoteByKey.set(cacheKey, cached);
+    }
     const force = appliedRevision.current !== revision;
     const refetch = shouldRefetchLibraryRemote({
       cacheKey,
