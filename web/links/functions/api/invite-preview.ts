@@ -28,7 +28,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: P
       body: JSON.stringify({ token }),
     });
     const payload = await response.json();
-    return new Response(JSON.stringify(payload && payload.valid === true ? payload : { valid: false }), { status: 200, headers });
+    return new Response(JSON.stringify({ valid: payload?.valid === true }), { status: 200, headers });
   } catch {
     return unavailable();
   }

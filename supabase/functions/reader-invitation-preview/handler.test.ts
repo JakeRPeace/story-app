@@ -12,7 +12,7 @@ const env = {
   SUPABASE_SERVICE_ROLE_KEY: 'synthetic-service-role-key',
 };
 
-Deno.test('A live link token can preview the inviter and child without putting the token in a URL', async () => {
+Deno.test('A live link token returns only validity without requesting a photo signature', async () => {
   const fetcher: typeof fetch = async (input, init) => {
     const url = new URL(String(input));
     if (url.pathname === '/rest/v1/rpc/preview_reader_invitation') {
@@ -28,9 +28,6 @@ Deno.test('A live link token can preview the inviter and child without putting t
         child_photo_path: '11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333.jpg',
       }]);
     }
-    if (url.pathname.startsWith('/storage/v1/object/sign/child-photos/')) {
-      return Response.json({ signedURL: '/storage/v1/object/sign/child-photos/synthetic?token=short' });
-    }
     throw new Error('Unexpected ' + url.pathname);
   };
   const response = await createReaderInvitationPreviewHandler(env, fetcher)(new Request('https://edge.example.test/preview', {
@@ -38,10 +35,7 @@ Deno.test('A live link token can preview the inviter and child without putting t
     body: JSON.stringify({ token }),
   }));
   const body = await response.json();
-  assertEquals(body.valid, true);
-  assertEquals(body.inviterName, 'Synthetic Parent');
-  assertEquals(body.childName, 'Synthetic Child');
-  assertEquals(String(body.childPhotoUrl).includes(token), false);
+  assertEquals(body, { valid: true });
 });
 
 Deno.test('An email invitation and a bad token preview nothing about the child', async () => {
