@@ -379,6 +379,41 @@ try {
   }
 }
 
+// If a signed URL expires at the boundary between segments, continue with the
+// next segment after re-signing instead of restarting the whole Story.
+{
+  let clock = 20_000;
+  const originalNow = Date.now;
+  const hadDev = Object.hasOwn(globalThis, '__DEV__');
+  const originalDev = globalThis.__DEV__;
+  globalThis.__DEV__ = false;
+  Date.now = () => clock;
+  const segmentUrls = ['a', 'b', 'c'].map((id) => `https://media.example/old-${id}`);
+  const refreshedUrls = ['a', 'b', 'c'].map((id) => `https://media.example/new-${id}`);
+  const segmentHarness = createHookHarness(StoryPlayerStage);
+  const segmentProps = { story: {
+    id: 'expired-segment-story', title: 'Synthetic Story', readerName: 'Test Reader',
+    playbackSource: segmentUrls, playbackExpiresAt: clock + 1000,
+    async refreshPlayback() { return { source: refreshedUrls, expiresAt: clock + 60_000 }; },
+  } };
+  loadedSegments.length = 0;
+  try {
+    segmentHarness.render(segmentProps);
+    clock += 1000;
+    stageListeners.playToEnd();
+    await flushMicrotasks();
+    const ready = segmentHarness.render(segmentProps);
+    assert.equal(loadedSegments.length, 0, 'the next segment waits for the re-signed source');
+    findElement(ready, node => node.props?.accessibilityLabel === 'Play Synthetic Story, read by Test Reader').props.onPress();
+    assert.deepEqual(loadedSegments, [refreshedUrls[1]], 'resuming after expiry starts at the next segment');
+  } finally {
+    segmentHarness.unmount();
+    Date.now = originalNow;
+    if (hadDev) globalThis.__DEV__ = originalDev;
+    else delete globalThis.__DEV__;
+  }
+}
+
 // The web helper gives the next segment to the hls.js instance that owns the <video>.
 {
   class Hls {

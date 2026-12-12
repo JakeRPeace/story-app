@@ -89,7 +89,13 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
     setSigningFailed(false);
     try {
       const source = await signingSession.resolve(reason);
-      segmentIndexRef.current = 0;
+      // Keep the next segment selected when its previous URL expired between
+      // segments. Errors and explicit retries restart at the first segment.
+      if (reason !== 'expired') segmentIndexRef.current = 0;
+      else {
+        const segmentCount = Array.isArray(source) ? source.length : source === undefined ? 0 : 1;
+        if (segmentIndexRef.current >= segmentCount) segmentIndexRef.current = 0;
+      }
       setSigned({ session: signingSession, source });
       setPlayRefused(false);
       setPhase((current) => reason === 'expired' && current === 'ended' ? current : 'ready');
@@ -150,6 +156,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
   useEventListener(player, 'playToEnd', () => {
     if (segmentIndexRef.current + 1 < sources.length) {
       if (refreshPlayback && signingSession.isExpired()) {
+        segmentIndexRef.current += 1;
         void refreshSignedPlayback('expired');
         return;
       }
@@ -213,16 +220,21 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
       return;
     }
     setPhase('playing');
-    playMedia(player, container).catch(handlePlaybackRejection);
+    const selectedSource = sources[segmentIndexRef.current];
+    if (segmentIndexRef.current > 0 && selectedSource !== undefined) {
+      loadSourceAndPlay(player, container, selectedSource).catch(handlePlaybackRejection);
+    } else {
+      playMedia(player, container).catch(handlePlaybackRejection);
+    }
   };
   const watchAgain = () => {
     hapticLightImpact();
     errorRefreshAttempted.current = false;
+    segmentIndexRef.current = 0;
     if (refreshPlayback && signingSession.isExpired()) {
       void refreshSignedPlayback('expired');
       return;
     }
-    segmentIndexRef.current = 0;
     setPhase('playing');
     if (sources.length > 1) {
       loadSourceAndPlay(player, container, source).catch(handlePlaybackRejection);
