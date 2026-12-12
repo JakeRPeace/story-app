@@ -276,7 +276,7 @@ export default function RecordScreen() {
           <View style={styles.submittingRow}>
             <ActivityIndicator size="small" color={Palette.moss} />
             <ThemedText type="small" style={styles.submittingText}>
-              Adding your Story… Keep Storytime open until it’s on the Bookshelf.
+              Adding your Story… Keep Family Story open until it’s on the Bookshelf.
             </ThemedText>
           </View>
         </NoticeBanner>

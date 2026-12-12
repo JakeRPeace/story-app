@@ -98,7 +98,7 @@ The Expo Router app is in [apps/app](../../apps/app/) on **Expo SDK 58**
 (React Native 0.88), aligned so current store Expo Go can open the project.
 Local auth and the local repository remain defaults outside the synthetic
 internal preview. Expo Go remains local/demo auth only (`auth-redirect.ts`
-rejects `exp://`). The hosted Storytime Supabase project exists, but its
+rejects `exp://`). The hosted Family Story Supabase project exists, but its
 current migration/function state has not been verified from this worktree. The
 preview accepts only the bundled sample clip as a single MP4; camera recordings
 and segmented Stories stay on the device. PR #63 has merged Mux webhook

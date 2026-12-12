@@ -1,4 +1,4 @@
-# Cid and the Storytime team
+# Cid and the Family Story team
 
 > **Gemini / Antigravity exception (Jake, 2026-12-06):** Draft PRs and the Beatrix/Eiko/Freya review gates in this document apply **only with Grok**. When working in **Gemini / Antigravity**, commit and push changes straight to `master` without opening draft PRs or running Grok-team reviewer checks (still respecting secret isolation, synthetic data, `FAMILY_STORY_HOSTED_GATE: "closed"`, Entire guard, and no force-pushes).
 >
@@ -10,7 +10,7 @@ Talk to Cid in the main chat (Grok team). Cid coordinates specialist runs, integ
 |---|---|
 | Jake | Human owner (Jacob Peace, GitHub JakeRPeace); reviews and merges Grok-team code PRs |
 | Zidane | Portfolio lead above Cid; no power to mark PRs ready, merge, approve PRs or approve Sol runs (Cid marks PRs ready and approves Sol runs; only Jake merges) |
-| Cid | User conversation, Storytime lead, task coordination, integration, progress and marking fully cleared PRs ready |
+| Cid | User conversation, Family Story lead, task coordination, integration, progress and marking fully cleared PRs ready |
 | Vivi | Expo client builder, implementation and fixes; authors draft code PRs |
 | Eiko | QA, testing, browser prototype and reproducible findings |
 | Beatrix | Correctness and regression review on every code PR |
@@ -64,7 +64,7 @@ Rely on green CI on the same head SHA for all checks in `.github/workflows/check
 
 - Keep PRs big: fold related work into one PR rather than opening several.
 - Codex does the coding; use Codex (default model or Luna above 75% usage) to save Grok Bot usage.
-- Agents do not post in the Project Storytime group chat.
+- Agents do not post in the project group chat.
 - Send nits directly to Vivi; send verdicts to Cid in one line.
 - FYI-only messages between bots use priority `false`.
 

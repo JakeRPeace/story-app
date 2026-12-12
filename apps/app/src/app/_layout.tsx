@@ -55,7 +55,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           Something went wrong
         </Text>
         <Text style={errorStyles.body}>
-          Storytime ran into a snag opening this screen. Try again to continue.
+          Family Story ran into a snag opening this screen. Try again to continue.
         </Text>
         <Pressable
           accessibilityRole="button"

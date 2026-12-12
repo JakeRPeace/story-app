@@ -1,4 +1,4 @@
-# Storytime — Watercolor Garden design language
+# Family Story — Watercolor Garden design language
 
 **Decision:** Jake selected option A, “Watercolor Garden,” on 2026-10-15.
 **Status:** Direction selected; palette and fonts implemented in PR #42. The initial original vector illustrations are implemented in `apps/app/src/components/garden/garden-artwork.tsx`; see Roadmap 18 for rollout status.

@@ -33,7 +33,7 @@ const baseEnvironment = {
   READER_INVITATION_REDIRECT_URL: 'https://story.peaces.lol/auth/callback?source=synthetic&invitation=stale&token=stale',
   READER_INVITATION_ALLOWED_ORIGIN: 'https://story.peaces.lol',
   READER_INVITATION_RESEND_API_KEY: 'synthetic-resend-api-key',
-  READER_INVITATION_EMAIL_FROM: 'Synthetic Storytime <readers@example.com>',
+  READER_INVITATION_EMAIL_FROM: 'Synthetic Family Story <readers@example.com>',
   READER_INVITATION_TOKEN_ENCRYPTION_KEY: 'a'.repeat(64),
   READER_INVITATION_RECIPIENT_HMAC_KEY: recipientHmacKey,
   READER_INVITATION_RECIPIENT_ALLOWLIST: inviteeEmail,

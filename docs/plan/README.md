@@ -1,4 +1,4 @@
-# Storytime project plan
+# Family Story project plan
 
 This plan records the current app, decisions, progress, and concrete work specs. The PRD is the source of truth for product behavior and copy; architecture and decision records describe implementation boundaries and gates.
 
@@ -20,7 +20,7 @@ This plan records the current app, decisions, progress, and concrete work specs.
 
 - Before work starts, give the coding assistant the complete roadmap item: Context, exact files and modules, acceptance criteria, Behavior spec, verification commands, and Gotchas.
 - Follow the PRD for user-facing behavior and exact copy wherever it defines them. Follow the decision register and the dated A-04, A-05, A-06, and A-08 records for architecture, deletion, recovery, and privacy.
-- Keep the current local StoryRepository and AuthProvider implementations available behind their seams. The next milestone after navigation, UI, and draft work is Supabase Auth and database plus Mux video on free tiers. That UI-first ordering is superseded (Jake, 2026-10-28, relayed by Cid; okayed by Jake on #76 in Project Storytime, 2026-10-28 9:00 AM ET): Supabase and Mux work started on 2026-10-15.
+- Keep the current local StoryRepository and AuthProvider implementations available behind their seams. The next milestone after navigation, UI, and draft work is Supabase Auth and database plus Mux video on free tiers. That UI-first ordering is superseded (Jake, 2026-10-28, relayed by Cid; okayed by Jake on #76 in the project chat, 2026-10-28 9:00 AM ET): Supabase and Mux work started on 2026-10-15.
 - Keep Story data behind StoryRepository and drafts behind RecordingRepository. Screens do not call storage or vendor SDKs directly.
 - Use only synthetic fixtures, accounts, names, photos, recordings, screenshots, and validation evidence. Never use real family media or real child names.
 - Do not use real family media in cloud work until Freya's privacy sign-off and the A-08 vendor, region, deletion, backup, and processor gates are satisfied. Do not use real family media on iOS until the saved-recording iCloud backup exclusion is verified on a physical iPhone.

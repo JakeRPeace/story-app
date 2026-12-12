@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#f3eadb">
     <meta name="robots" content="noindex">
-    <title>Open Storytime</title>
+    <title>Open Family Story</title>
     <style>
       :root { color-scheme: light; font-family: Georgia, "Times New Roman", serif; color: #383b43; background: #f3eadb; }
       body { min-height: 100vh; margin: 0; display: grid; place-items: center; padding: 24px; box-sizing: border-box; }
@@ -18,10 +18,10 @@
   </head>
   <body>
     <main>
-      <h1>Storytime</h1>
-      <p id="invite-copy">Open this link on the phone with Storytime installed.</p>
-      <p id="store-row" hidden><a id="store-link">Download Storytime</a></p>
-      <p><button id="open-app" hidden type="button">Open in Storytime</button></p>
+      <h1>Family Story</h1>
+      <p id="invite-copy">Open this link on the phone with Family Story installed.</p>
+      <p id="store-row" hidden><a id="store-link">Download Family Story</a></p>
+      <p><button id="open-app" hidden type="button">Open in Family Story</button></p>
     </main>
     <script>
       const copy = document.getElementById('invite-copy');
@@ -59,9 +59,9 @@
             copy.textContent = 'This invitation is no longer available. Ask the parent for a new link.';
             return;
           }
-          copy.textContent = 'You’ve been invited to read a story. Open Storytime to accept.';
+          copy.textContent = 'You’ve been invited to read a story. Open Family Story to accept.';
         }).catch(() => {
-          copy.textContent = 'Open this link on the phone with Storytime installed.';
+          copy.textContent = 'Open this link on the phone with Family Story installed.';
         });
       }
     </script>

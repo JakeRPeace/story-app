@@ -570,7 +570,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
               </View>
             )}
             <PlayerButton
-              label={showTips ? 'Hide Story Time tips' : 'A few tips for Story Time'}
+              label={showTips ? 'Hide recording tips' : 'A few tips for recording'}
               variant="tertiary"
               onPress={() => setShowTips((show) => !show)}
             />

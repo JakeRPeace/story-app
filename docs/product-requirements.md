@@ -1,4 +1,4 @@
-# Storytime MVP product requirements
+# Family Story MVP product requirements
 
 The current product requirements document is maintained in the design archive alongside the interaction and visual specifications.
 

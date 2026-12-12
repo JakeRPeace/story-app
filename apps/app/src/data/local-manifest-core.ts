@@ -356,7 +356,7 @@ export function backupWithoutStoryContent(json: string): string {
     JSON.stringify(Array.isArray(parsed) ? next : { ...parsed, stories: next });
 }
 
-/** Storytime content does not belong to recovery copies. Live stages can require exact coverage. */
+/** Family Story content does not belong to recovery copies. Live stages can require exact coverage. */
 export function backupCovers(json: string, other: string, preserveStoryContent = false): boolean {
   const serialize = (record: unknown) => {
     const value = preserveStoryContent ? record : withoutRecordStoryContent(record);

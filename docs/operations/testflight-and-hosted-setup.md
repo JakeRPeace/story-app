@@ -1,6 +1,6 @@
 # Hosted Supabase, Mux & iOS TestFlight Setup Runbook
 
-Operator checklist for bringing Storytime’s hosted Supabase project (`rpnvfmdaceodbcvysdra`), Mux long-video streaming, Cloudflare Pages web app (`family-story-app.pages.dev`), Universal Links (`story.peaces.lol`), and iOS TestFlight build online end-to-end.
+Operator checklist for bringing Family Story’s hosted Supabase project (`rpnvfmdaceodbcvysdra`), Mux long-video streaming, Cloudflare Pages web app (`family-story-app.pages.dev`), Universal Links (`story.peaces.lol`), and iOS TestFlight build online end-to-end.
 
 > **Safety reminder:** Keep `apps/app/eas.json` `build.production.env.FAMILY_STORY_HOSTED_GATE: "closed"` until all release/privacy gates in [production-readiness.md](production-readiness.md) are cleared. Never commit secrets or `.env*` files.
 

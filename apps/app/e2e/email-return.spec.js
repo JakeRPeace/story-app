@@ -29,7 +29,7 @@ test('Email return separates sign-in from invitation preview', async ({ page }) 
     const base = 'http://127.0.0.1:' + address.port + '/auth/callback';
     await page.goto(base + '?code=synthetic-code');
     await expect(page).toHaveURL(base + '/');
-    await expect(page.getByRole('button', { name: 'Open Storytime' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Family Story' })).toBeVisible();
     for (const suffix of ['?token_hash=test&type=magiclink', '?error_code=otp_expired', '?code=a&code=b']) {
       await page.goto(base + suffix);
       await expect(page).toHaveURL(base + '/');

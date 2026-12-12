@@ -73,7 +73,7 @@ try {
   const headerBackSource = await source('../src/components/navigation/header-back-button.tsx');
   const devLoginSource = await source('../src/components/dev/dev-login-panel.tsx');
   for (const required of [
-    'Ready for story time?', 'A few tips for Story Time', 'Start Recording',
+    'Ready for story time?', 'A few tips for recording', 'Start Recording',
     'Hold your book however feels natural. We recommend turning your phone sideways so ${listenerName} can see both you and the pages.',
     'Find a cozy spot and share it however feels natural. ${listenerName} will love seeing and hearing you.',
     'testID="recording-countdown"', '● Recording', 'label={paused ? \'Resume\' : \'Pause\'}',

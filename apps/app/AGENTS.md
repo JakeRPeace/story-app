@@ -1,6 +1,6 @@
 This is an Expo/React Native mobile application. Prioritize mobile-first patterns, performance, and cross-platform compatibility.
 
-## Storytime UI/UX references
+## Family Story UI/UX references
 
 Before changing user-facing screens, read [`../../docs/design/README.md`](../../docs/design/README.md), [`../../docs/design/product-requirements.md`](../../docs/design/product-requirements.md), and [`../../docs/design/design-language.md`](../../docs/design/design-language.md). Use [`../../docs/design/design-tokens.json`](../../docs/design/design-tokens.json) with its source labels, and check the design archive for available assets before creating new ones.
 

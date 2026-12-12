@@ -128,7 +128,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     setError('');
     try {
       const created = await readerInvitationRepository.createLink(shelf.id);
-      const text = 'You’re invited to add Stories in Storytime.';
+      const text = 'You’re invited to add Stories in Family Story.';
       const webShare = Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
         ? (payload: { title: string; text: string; url: string }) => navigator.share(payload).then(() => undefined)
         : undefined;

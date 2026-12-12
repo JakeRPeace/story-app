@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Deterministically render Storytime assets from the checked-in SVG master using Inkscape.
+# Deterministically render Family Story assets from the checked-in SVG master using Inkscape.
 set -euo pipefail
 command -v inkscape >/dev/null || { echo 'Inkscape is required.' >&2; exit 1; }
 brand_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 images_dir="$brand_dir/../images"
-master="$brand_dir/storytime-icon.svg"
+master="$brand_dir/family-story-icon.svg"
 mkdir -p "$images_dir"
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT

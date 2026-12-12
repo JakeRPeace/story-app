@@ -12,7 +12,7 @@ import { GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { Palette, SpacingScale } from '@/constants/theme';
 
-const storytimeLogo = require('../../../assets/images/icon.png');
+const familyStoryLogo = require('../../../assets/images/icon.png');
 
 const SIMPLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -93,12 +93,12 @@ export function PreviewAccountAccess() {
       <View style={styles.welcomeStage}>
         <StoryReveal distance={8} duration={380}>
           <GentleFloat amplitude={3}>
-            <Image source={storytimeLogo} accessibilityLabel="Storytime birds forming an open book" resizeMode="contain" style={styles.welcomeArtwork} />
+            <Image source={familyStoryLogo} accessibilityLabel="Family Story birds forming an open book" resizeMode="contain" style={styles.welcomeArtwork} />
           </GentleFloat>
         </StoryReveal>
         <StoryReveal delay={70} distance={8} duration={340} style={styles.welcomeHeader}>
           <ThemedText type="hero" accessibilityRole="header" style={styles.centered}>
-            Storytime
+            Family Story
           </ThemedText>
           <ThemedText type="tagline" style={styles.centered}>
             Stories from the people who love them.
