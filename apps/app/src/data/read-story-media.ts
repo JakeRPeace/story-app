@@ -25,7 +25,7 @@ function cameraFile(path: string, limit: number): File {
   const uri = localStore.resolveClipUri(path);
   if (!uri) throw new Error('Recording unavailable');
   const file = new File(uri);
-  if (!file.exists || file.size <= 0) throw new Error('Recording size unavailable');
+  if (!file.exists || !Number.isSafeInteger(file.size) || file.size <= 0) throw new Error('Recording size unavailable');
   if (file.size > limit) throw new Error(STORY_MEDIA_TOO_LONG_MESSAGE);
   return file;
 }
@@ -40,7 +40,7 @@ function cameraFile(path: string, limit: number): File {
 export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayBuffer>)[] {
   assertHostedMediaSource(source);
   const read = async (file: File) => {
-    if (!file.exists || file.size <= 0) throw new Error('Recording size unavailable');
+    if (!file.exists || !Number.isSafeInteger(file.size) || file.size <= 0) throw new Error('Recording size unavailable');
     if (file.size > STORY_MEDIA_MAX_BYTES) throw new Error(STORY_MEDIA_TOO_LONG_MESSAGE);
     return file.arrayBuffer();
   };

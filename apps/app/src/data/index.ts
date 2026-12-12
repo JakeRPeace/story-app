@@ -34,8 +34,8 @@ export async function submitDraft(id: string, readerId?: string, options?: { tit
     files: storyMediaFiles,
     uploadFile: uploadStoryMediaFile,
     publish: (upload) => supabaseStoryRepository.publishStory(upload),
-    discard: discardDraft,
-    reserveDraftBookshelf: saveDraftReservedBookshelf,
+    discard: (id) => discardDraft(id, draft),
+    reserveDraftBookshelf: (id, readerId, bookshelfId) => saveDraftReservedBookshelf(id, readerId, bookshelfId, draft),
   });
 }
 

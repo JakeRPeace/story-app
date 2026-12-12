@@ -199,6 +199,34 @@ try {
   assert.equal(discarded, false, 'failed publication retains every local take');
   assert.deepEqual(draft, original);
 
+  for (const linkedBookshelfIds of [[], ['test-shelf-unrequested']]) {
+    await assert.rejects(submitStory(draft, undefined, {
+      ...dependencies,
+      async publish() { return { storyId: 'hosted-test-story', linkedBookshelfIds }; },
+      async discard() { assert.fail('no confirmed destination must retain the draft'); },
+    }), /Your Story is still here/);
+  }
+
+  const replacement = { ...draft, submissionId: 'local-replacement' };
+  let release;
+  const pending = new Promise(resolve => { release = resolve; });
+  const firstAttempt = submitStory(replacement, undefined, {
+    ...dependencies,
+    async publish(upload) {
+      assert.equal(upload.submissionId, replacement.submissionId);
+      await pending;
+      throw new Error('Offline');
+    },
+    async discard() { assert.fail('a failed replacement must retain the draft'); },
+  });
+  await assert.rejects(submitStory(replacement, undefined, dependencies), /already being added/);
+  release();
+  await assert.rejects(firstAttempt, /Offline/);
+  events.length = 0;
+  await submitStory(replacement, undefined, dependencies);
+  assert.equal(received.submissionId, replacement.submissionId, 'retry reuses the same replacement submission');
+  assert.deepEqual(events, ['finalized', ['discard', draft.id]], 'local cleanup still uses the draft id');
+
   const { remoteStorySnapshot } = loader.load('@/data/remote-story-snapshot');
   const deleted = [];
   const restored = [];

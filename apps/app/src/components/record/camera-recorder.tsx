@@ -12,6 +12,8 @@ import { BreathingHalo, CountdownPop, GentleFloat, StoryReveal } from '@/compone
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
+import { isCameraUploadEnabled } from '@/data/hosted-preview';
+import { STORY_MEDIA_MAX_SEGMENTS } from '@/data/story-media';
 import { PermissionGate } from './permission-gate';
 import { canCheckRecordingStorage, recordingMinutes, recordingSegmentLimits, recordingWarning, RECORDING_VIDEO_BITRATE } from './recording-budget';
 import { elapsedRecordingMs, pauseRecordingMode, RECORDING_COUNTDOWN } from './recording-controls';
@@ -38,6 +40,7 @@ type CameraRecorderProps = {
   listenerName?: string;
   storyType?: StoryType;
   reuseExistingDraft?: boolean;
+  replacementDraftId?: string;
   initialBookshelfIds?: readonly string[];
   onBusyChange: (busy: boolean) => void;
   onCaptureActive: (active: boolean) => void;
@@ -45,10 +48,10 @@ type CameraRecorderProps = {
 };
 
 export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderProps>(function CameraRecorder(
-  { readerId, bookshelfId, listenerName: listenerNameProp, storyType, reuseExistingDraft, initialBookshelfIds, onBusyChange, onCaptureActive, onSaved },
+  { readerId, bookshelfId, listenerName: listenerNameProp, storyType, reuseExistingDraft, replacementDraftId, initialBookshelfIds, onBusyChange, onCaptureActive, onSaved },
   forwardedRef,
 ) {
-  const { needsCheck, getActiveDraft } = useLocalStories();
+  const { needsCheck } = useLocalStories();
   const cameraRef = useRef<CameraView>(null);
   const [facing, setFacing] = useState<CameraType>('front');
   const [cameraReady, setCameraReady] = useState(false);
@@ -57,6 +60,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   const [recording, setRecording] = useState(false);
   const [captureActive, setCaptureActive] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [lastSegment, setLastSegment] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [pendingTake, setPendingTake] = useState<PendingTake | null>(null);
@@ -285,9 +289,10 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
     setMessage('');
     setStorageNote('');
     let draft: Awaited<ReturnType<typeof createDraft>> | undefined;
-    let savedAnySegment = false;
     let unsavedSegment = false;
     let savedBytes = 0;
+    let savedSegments = 0;
+    const segmentLimit = isCameraUploadEnabled() ? STORY_MEDIA_MAX_SEGMENTS : Infinity;
     try {
       await hydrateLocalStories();
       if (!mountedRef.current) return;
@@ -304,7 +309,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
       const limit = minutes * 60;
       if (minutes < 30) setStorageNote(`Your phone is almost full. You can record about ${minutes} minutes.`);
       setMaxDuration(limit);
-      draft = await createDraft(readerId, bookshelfId, { reuseExistingDraft, selectedBookshelfIds: initialBookshelfIds });
+      draft = await createDraft(readerId, bookshelfId, { reuseExistingDraft, replacementDraftId, selectedBookshelfIds: initialBookshelfIds });
       completedDurationRef.current = 0;
       setElapsedMs(0);
       await lockCurrentOrientation();
@@ -324,6 +329,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
       let replaceSavedTake = !!reuseExistingDraft && !!draft.media;
       while (mountedRef.current && !discardRequestedRef.current && !interruptedRef.current) {
+        if (savedSegments >= segmentLimit) break;
         await waitForCameraReady();
         if (discardRequestedRef.current || interruptedRef.current || !mountedRef.current) break;
         // Use this take's local limit; state updates do not change this async closure.
@@ -344,6 +350,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         pausedDurationRef.current = 0;
         startedAtRef.current = Date.now();
         recordingRef.current = true;
+        setLastSegment(savedSegments + 1 === segmentLimit);
         setRecording(true);
         setPaused(false);
 
@@ -373,7 +380,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             await saveSegment(draft.id, result.uri, durationMs, replaceSavedTake);
             savedBytes += Number.isFinite(segmentBytes) && segmentBytes > 0 ? segmentBytes : Number.NaN;
             replaceSavedTake = false;
-            savedAnySegment = true;
+            savedSegments++;
           } catch {
             unsavedSegment = true;
             if (mountedRef.current) {
@@ -389,7 +396,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             break;
           }
         } else if (stopReasonRef.current !== 'discard') {
-          if (mountedRef.current) setMessage(TAKE_ERROR);
+          if (savedSegments > 0) interruptedRef.current = true;
+          else if (mountedRef.current) setMessage(TAKE_ERROR);
           break;
         }
 
@@ -430,25 +438,27 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         await discardCurrentDraft(draft.id);
         return;
       }
-      if (savedAnySegment && !unsavedSegment && mountedRef.current) onSaved({ interrupted: interruptedRef.current });
+      if (savedSegments > 0 && !unsavedSegment && mountedRef.current) onSaved({ interrupted: interruptedRef.current });
       else if (!unsavedSegment && !interruptedRef.current && mountedRef.current) setMessage(TAKE_ERROR);
     } catch {
-      if (mountedRef.current) setMessage(draft ? TAKE_ERROR : 'We could not start the camera. Please try again.');
+      if (savedSegments > 0 && !unsavedSegment && !discardRequestedRef.current && mountedRef.current) {
+        onSaved({ interrupted: true });
+      } else if (mountedRef.current) setMessage(draft ? TAKE_ERROR : 'We could not start the camera. Please try again.');
     } finally {
       recordingRef.current = false;
       if (mountedRef.current) {
         setRecording(false);
         setPaused(false);
         setCountdown(null);
+        setLastSegment(false);
         setSaving(false);
       }
       await unlockOrientation();
       if (discardRequestedRef.current && !discardSucceededRef.current) {
-        const activeDraft = getActiveDraft(readerId, bookshelfId);
-        if (activeDraft && !needsCheck) {
-          try { await discardCurrentDraft(activeDraft.id); }
+        if (draft && !needsCheck) {
+          try { await discardCurrentDraft(draft.id); }
           catch { /* A failed discard must keep the Reader on the current screen. */ }
-        } else if (!activeDraft) {
+        } else if (!draft) {
           discardSucceededRef.current = true;
         }
       }
@@ -640,13 +650,18 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             <ThemedText testID="record-elapsed" style={styles.elapsed}>{formatTime(elapsedSeconds)}</ThemedText>
             <ThemedText>{formatTime(remainingSeconds)} remaining</ThemedText>
             {!!timeWarning && <ThemedText style={styles.warning}>{timeWarning}</ThemedText>}
+            {lastSegment && (
+              <ThemedText>{toggleRecordingAsyncAvailable
+                ? 'You can keep recording, but you can’t switch cameras again for this Story.'
+                : 'You can keep recording, but you can’t pause or switch cameras again for this Story.'}</ThemedText>
+            )}
             <ThemedText>Keep the app open while you record.</ThemedText>
           </View>
         )}
         {captureActive && (
           <View style={styles.controls}>
-            <PlayerButton label={paused ? 'Resume' : 'Pause'} testID={paused ? 'resume-recording' : 'pause-recording'} disabled={!recording && !paused} onPress={() => void pauseOrResume()} />
-            <PlayerButton label="Switch camera" testID="switch-camera" disabled={saving || countdown !== null || (!recording && !paused)} onPress={() => void switchCamera()} />
+            <PlayerButton label={paused ? 'Resume' : 'Pause'} testID={paused ? 'resume-recording' : 'pause-recording'} disabled={(!recording && !paused) || (lastSegment && !toggleRecordingAsyncAvailable)} onPress={() => void pauseOrResume()} />
+            <PlayerButton label="Switch camera" testID="switch-camera" disabled={lastSegment || saving || countdown !== null || (!recording && !paused)} onPress={() => void switchCamera()} />
             <PlayerButton label="Stop" testID="stop-recording" variant="onMediaPrimary" disabled={(!recording && !paused) || saving} onPress={() => void finish()} />
           </View>
         )}

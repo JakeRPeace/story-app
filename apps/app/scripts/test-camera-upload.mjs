@@ -204,8 +204,11 @@ try {
   assert.equal(globalThis.testIo.some(([kind]) => kind === 'read'), false, 'no bytes are read for an oversize Story');
   setFiles(segmentPaths, [MAX_BYTES, MAX_BYTES, MAX_BYTES]);
   assert.equal(on.native.storyMediaFiles(cameraSource).length, 3, 'exactly 50 MiB per segment is allowed');
-  setFiles(segmentPaths, [3, 0, 3]);
-  assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: 'Recording size unavailable' });
+  for (const invalidSize of [0, -1, Number.NaN, Infinity, 1.5]) {
+    setFiles(segmentPaths, [3, invalidSize, 3]);
+    assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: 'Recording size unavailable' });
+    assert.equal(globalThis.testIo.some(([kind]) => kind === 'read'), false);
+  }
   setFiles(segmentPaths);
   globalThis.testClipUris[segmentPaths[2]] = undefined;
   assert.throws(() => on.native.storyMediaFiles(cameraSource), { message: 'Recording unavailable' },

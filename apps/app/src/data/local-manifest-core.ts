@@ -33,6 +33,9 @@ export type ManifestRecord = {
   selectedBookshelfIds?: string[];
   /** Primary Bookshelf pinned when hosted publication is first attempted. */
   reservedBookshelfId?: string;
+  /** Re-recordings keep their local draft id but must never reuse an earlier upload. */
+  submissionId?: string;
+  previousSubmission?: { id: string; reservedBookshelfId?: string };
   state: 'draft' | 'finished';
   recovered?: boolean;
   /** Some saved media was lost; keep the warning after the storage check is repaired. */
@@ -71,6 +74,17 @@ export const DRAFT_BOOK_TITLE_MAX_LENGTH = 200;
 export const DRAFT_BOOK_AUTHOR_MAX_LENGTH = 120;
 export const DRAFT_PROMPT_MAX_LENGTH = 200;
 export const RECENT_DRAFT_GUARD_MS = 10 * 60 * 1000;
+
+/** Restore the upload identity together with the media when a replacement is rolled back. */
+export function previousUpload(record: ManifestRecord) {
+  const prior = record.previousSubmission;
+  if (!prior) return {};
+  return {
+    submissionId: prior.id === record.id ? undefined : prior.id,
+    reservedBookshelfId: prior.reservedBookshelfId,
+    previousSubmission: undefined,
+  };
+}
 
 /** Optional family content must never make an otherwise readable Story fail to load. */
 export function sanitizeStoryNote(value: unknown): string | undefined {
@@ -377,6 +391,10 @@ export function validManifestRecord(value: unknown): value is ManifestRecord {
     (record.bookshelfIds === undefined || (Array.isArray(record.bookshelfIds) && record.bookshelfIds.every((id) => typeof id === 'string'))) &&
     (record.selectedBookshelfIds === undefined || (Array.isArray(record.selectedBookshelfIds) && record.selectedBookshelfIds.every((id) => typeof id === 'string'))) &&
     (record.reservedBookshelfId === undefined || typeof record.reservedBookshelfId === 'string') &&
+    (record.submissionId === undefined || (typeof record.submissionId === 'string' && /^local-[a-z0-9-]+$/.test(record.submissionId))) &&
+    (record.previousSubmission === undefined || (typeof record.previousSubmission?.id === 'string' &&
+      /^local-[a-z0-9-]+$/.test(record.previousSubmission.id) &&
+      (record.previousSubmission.reservedBookshelfId === undefined || typeof record.previousSubmission.reservedBookshelfId === 'string'))) &&
     (record.storySelection === undefined
       || (typeof record.storySelection === 'object' && !Array.isArray(record.storySelection))) &&
     ['draft', 'finished'].includes(record.state) &&
@@ -892,7 +910,7 @@ export async function recoverMissingMedia(store: ManifestStore, stories: Manifes
     }
     if (record.previousMedia && !previousMissing) {
       replacements.push(record);
-      return { ...record, state: record.previousState ?? record.state,
+      return { ...record, ...previousUpload(record), state: record.previousState ?? record.state,
         media: record.previousMedia, durationMs: record.previousDurationMs,
         previousMedia: undefined, previousDurationMs: undefined, previousState: undefined,
         replacementStartedAt: undefined, updatedAt: new Date(now).toISOString() };
@@ -1021,7 +1039,7 @@ async function cleanupManifestSnapshot(
     if (!restoredDraft && (record.state === 'draft' || finishedReplacement) && Date.parse(expiryStart) <= cutoff) {
       if (finishedReplacement && record.previousMedia) {
         reverted.push(record);
-        kept.push({ ...record, state: 'finished', media: record.previousMedia, durationMs: record.previousDurationMs,
+        kept.push({ ...record, ...previousUpload(record), state: 'finished', media: record.previousMedia, durationMs: record.previousDurationMs,
           previousMedia: undefined, previousDurationMs: undefined, previousState: undefined,
           replacementStartedAt: undefined, updatedAt: new Date(now).toISOString() });
         continue;

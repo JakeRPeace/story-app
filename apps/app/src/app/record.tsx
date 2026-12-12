@@ -133,7 +133,8 @@ export default function RecordScreen() {
   const [cameraBusy, setCameraBusy] = useState(false);
   const [error, setError] = useState(false);
   const [tooLong, setTooLong] = useState(false);
-  const [newTake, setNewTake] = useState(false);
+  const [replacementId, setReplacementId] = useState<string>();
+  const newTake = !!replacementId && replacementId === draft?.id;
   const [interruptedReview, setInterruptedReview] = useState(false);
   const [captureActive, setCaptureActive] = useState(false);
   const [allowRemoval, setAllowRemoval] = useState(false);
@@ -301,6 +302,7 @@ export default function RecordScreen() {
               bookshelfIds: selectedBookshelfIds,
               primaryBookshelfId: primarySelectedBookshelfId,
             });
+            if (!mountedRef.current) return;
             setDraftNote(undefined);
             setDraftTitle(undefined);
             hapticSuccess();
@@ -327,7 +329,7 @@ export default function RecordScreen() {
           if (await confirmRecordAgain() && mountedRef.current) {
             Keyboard.dismiss();
             setInterruptedReview(false);
-            setNewTake(true);
+            setReplacementId(draft.id);
           }
         })}
       />
@@ -361,16 +363,17 @@ export default function RecordScreen() {
         if (needsCheck || !reader || !selectedBookshelf) return;
         const created = await createDraft(
           reader.id,
-          selectedBookshelf.id,
+          draft?.bookshelfId ?? selectedBookshelf.id,
           {
             reuseExistingDraft: newTake,
+            replacementDraftId: replacementId,
             selectedBookshelfIds: initialBookshelfIds,
             ...(activeSelection ? { storySelection: toDraftStorySelection(activeSelection) } : {}),
           },
         );
         await saveDraftClip(created.id, { sampleKey: 'sample-recording' }, 12000);
         setInterruptedReview(false);
-        setNewTake(false);
+        setReplacementId(undefined);
       })}
     />
   ) : null;
@@ -470,13 +473,13 @@ export default function RecordScreen() {
                   {newTake && (
                     <>
                       <ThemedText>Your last take is kept until you save a new one.</ThemedText>
-                      <PlayerButton label="Keep last take" disabled={busy || cameraBusy} onPress={() => setNewTake(false)} />
+                      <PlayerButton label="Keep last take" disabled={busy || cameraBusy} onPress={() => setReplacementId(undefined)} />
                     </>
                   )}
                   {activeSelection && (
                     <RecordingContext
                       selection={activeSelection}
-                      onChange={!hasTake && !newTake ? () => {
+                      onChange={!hasTake && !newTake && !cameraBusy ? () => {
                         setRecordingSelection(undefined);
                         setEditingSelection(true);
                       } : undefined}
@@ -485,7 +488,8 @@ export default function RecordScreen() {
                   <CameraRecorder
                     ref={recorderRef}
                     readerId={reader.id}
-                    bookshelfId={selectedBookshelf.id}
+                    bookshelfId={draft?.bookshelfId ?? selectedBookshelf.id}
+                    replacementDraftId={replacementId}
                     listenerName={requestedId || bookshelfOptions.length === 1 ? selectedBookshelf.childName : undefined}
                     storyType={storyType}
                     reuseExistingDraft={newTake}
@@ -497,7 +501,7 @@ export default function RecordScreen() {
                     }}
                     onSaved={({ interrupted }) => {
                       setInterruptedReview(interrupted);
-                      setNewTake(false);
+                      setReplacementId(undefined);
                       setEditingSelection(false);
                       setError(false);
                     }}

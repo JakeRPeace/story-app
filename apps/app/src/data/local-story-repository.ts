@@ -19,7 +19,7 @@ import {
 import { localStore } from './local-store';
 import { clearDraftReminder } from './draft-expiry-notice';
 
-import { checkProtection, cleanupManifest, draftStorySelectionEqual, fileReferences, loadManifest, NeedsCheckError, persistManifest, recoverMissingMedia, repairPendingStoryRemovals as repairRemovalLog, sanitizeDraftStorySelection, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type DraftStorySelection, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
+import { checkProtection, cleanupManifest, draftStorySelectionEqual, fileReferences, loadManifest, NeedsCheckError, persistManifest, previousUpload, recoverMissingMedia, repairPendingStoryRemovals as repairRemovalLog, sanitizeDraftStorySelection, sanitizeStoryNote, sanitizeStoryTitle, validManifestRecord as valid, restoreFromNewestBackup, startFresh, type DraftStorySelection, type PendingStoryRemovalRepairSummary, type PendingTake, type RestoreResult, type ManifestRecord as LocalStoryRecord } from './local-manifest-core';
 
 export type { ManifestRecord as LocalStoryRecord, DraftStorySelection, DraftBookSelection } from './local-manifest-core';
 export { DRAFT_RETENTION_DAYS, sanitizeDraftStorySelection, draftStorySelectionEqual } from './local-manifest-core';
@@ -298,17 +298,33 @@ const newestDraft = (records: LocalStoryRecord[], readerId: string, bookshelfId?
 export const getActiveDraft = (readerId: string, bookshelfId?: string) => newestDraft(stories, readerId, bookshelfId);
 export const listRecoveredRecordings = () => snapshot.listRecoveredRecordings();
 
+const newSubmissionId = () => `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
 function newDraft(readerId: string, bookshelfId: string): LocalStoryRecord {
   const now = new Date().toISOString();
   return {
-    id: `local-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+    id: newSubmissionId(),
     readerId, bookshelfId, state: 'draft', createdAt: now, updatedAt: now, media: null,
+  };
+}
+
+// A retry of a reserved upload may skip bytes the server already received.
+// Change identity atomically with a new take, never on countdown or plain retry.
+function replacementUpload(record: LocalStoryRecord) {
+  return {
+    submissionId: newSubmissionId(),
+    reservedBookshelfId: undefined,
+    previousSubmission: record.previousSubmission ?? {
+      id: record.submissionId ?? record.id,
+      reservedBookshelfId: record.reservedBookshelfId,
+    },
   };
 }
 
 function previousTake(record: LocalStoryRecord | undefined, take: PendingTake) {
   const previousMedia = record?.previousMedia ?? (take.replaceExistingMedia ? record?.media ?? undefined : undefined);
   return {
+    ...(record?.media && take.replaceExistingMedia ? replacementUpload(record) : {}),
     previousMedia,
     previousDurationMs: take.replaceExistingMedia
       ? record?.previousMedia ? record.previousDurationMs : record?.durationMs
@@ -413,11 +429,17 @@ function withDraftOptions(
 /** reuseExistingDraft returns the active draft without changing its saved take. */
 export function createDraft(readerId: string, bookshelfId: string, options?: {
   reuseExistingDraft?: boolean;
+  replacementDraftId?: string;
   selectedBookshelfIds?: readonly string[];
   storySelection?: DraftStorySelection;
 }): Promise<LocalStoryRecord> {
   return mutate(async () => {
     if (pendingTake && !stories.some((record) => record.id === pendingTake?.draftId && record.recovered)) throw new DraftExistsError();
+    if (options?.reuseExistingDraft && options.replacementDraftId) {
+      const target = draftById(options.replacementDraftId);
+      if (target.readerId !== readerId || target.bookshelfId !== bookshelfId || !target.media) throw new Error('Draft unavailable');
+      return target;
+    }
     const previous = getActiveDraft(readerId, bookshelfId);
     if (previous?.media) {
       if (!options?.reuseExistingDraft) throw new DraftExistsError();
@@ -476,6 +498,7 @@ export function saveDraftClip(
       stories.map((s) =>
         s === draft ? {
           ...s,
+          ...(s.media ? { submissionId: newSubmissionId(), reservedBookshelfId: undefined } : {}),
           media,
           durationMs,
           updatedAt: new Date().toISOString(),
@@ -656,6 +679,7 @@ async function finishRecording(draft: LocalStoryRecord, readerId?: string, optio
       s === draft ? {
         ...s,
         previousMedia: undefined,
+        previousSubmission: undefined,
         previousDurationMs: undefined,
         previousState: undefined,
         replacementStartedAt: undefined,
@@ -754,11 +778,17 @@ export function saveDraftStorySelection(
   });
 }
 
+function checkUploadSnapshot(draft: LocalStoryRecord, snapshot?: LocalStoryRecord) {
+  if (snapshot && (draft.readerId !== snapshot.readerId || draft.submissionId !== snapshot.submissionId
+    || JSON.stringify(draft.media) !== JSON.stringify(snapshot.media))) throw new Error('Recording changed');
+}
+
 /** Pin the first hosted publication Bookshelf before contacting Supabase. */
-export function saveDraftReservedBookshelf(id: string, readerId: string, bookshelfId: string): Promise<void> {
+export function saveDraftReservedBookshelf(id: string, readerId: string, bookshelfId: string, snapshot?: LocalStoryRecord): Promise<void> {
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
+    checkUploadSnapshot(draft, snapshot);
     if (draft.readerId !== readerId) throw new Error('Only the Reader who recorded this Story can add it');
     if (!bookshelfId) throw new Error('A primary Bookshelf is required');
     if (draft.reservedBookshelfId && draft.reservedBookshelfId !== bookshelfId) {
@@ -807,10 +837,12 @@ export async function updateStoryNote(story: StoryDetailsTarget, note: string, v
 }
 
 /** A-06: remove the draft atomically before deleting its media; log ids only. */
-export function discardDraft(id: string): Promise<void> {
+export function discardDraft(id: string, published?: LocalStoryRecord): Promise<void> {
   return mutate(async () => {
     if (needsCheck) throw new NeedsCheckError();
     const draft = draftById(id);
+    // A delayed response must not delete a newer take made on another screen.
+    checkUploadSnapshot(draft, published);
     await persist(stories.filter((s) => s !== draft));
     await clearReminderDismissal(draft.id);
     await deleteMedia(draft);
@@ -827,6 +859,7 @@ export function discardDraftReplacement(id: string): Promise<void> {
     const discardedMedia = draft.media;
     const restored: LocalStoryRecord = {
       ...draft,
+      ...previousUpload(draft),
       state: draft.previousState ?? draft.state,
       media: draft.previousMedia,
       durationMs: draft.previousDurationMs,

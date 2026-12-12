@@ -130,6 +130,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     recordAsync(options) {
       assert.equal(activeCapture, undefined, 'only one native recording at a time');
       events.push('record'); captures.push(normalize(options));
+      if (settings.failCapture === captures.length) return Promise.reject(new Error('Camera unavailable'));
       return new Promise(resolve => {
         const timeout = clock.setTimeout(() => camera.complete(), options.maxDuration * 1000);
         activeCapture = { resolve, timeout };
@@ -195,6 +196,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
         : bookshelves.length === 1 ? { kind: 'selected', bookshelf: bookshelves[0] } : { kind: 'pick', bookshelves },
     },
     '@/data': data,
+    '@/data/hosted-preview': { isCameraUploadEnabled: () => true },
     '@/lib/haptics': { hapticSuccess() {}, hapticLightImpact() {} },
     '@/lib/safe-area-content': { addSafeAreaInset: (padding, inset) => padding + Math.max(0, inset) },
     '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {} },

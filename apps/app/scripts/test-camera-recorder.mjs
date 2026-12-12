@@ -89,6 +89,42 @@ for (const nativePause of [false, true]) for (const event of ['background', 'per
   await session.close();
 }
 
+// A failed camera restart should open the saved part, including on a re-record.
+{
+  const session = await setup({ reuse: true });
+  session.settings.failCapture = 2;
+  await session.start();
+  await session.clock.advance(1000);
+  await session.press('switch-camera');
+  await session.waitForSave();
+  assert.deepEqual(session.saved, [{ interrupted: true }]);
+  assert.deepEqual(session.bytes, ['synthetic-camera-segment-1']);
+  assert.deepEqual(normalize(session.draft.previousMedia), prior.media);
+  await session.close();
+}
+
+// Mux and Storage reject a Story with 21 segments. Keep the last segment
+// recording and only limit controls that would require another segment.
+for (const nativePause of [false, true]) {
+  const session = await setup({ nativePause });
+  await session.start();
+  for (let i = 2; i <= 20; i++) {
+    await session.clock.advance(1000);
+    await session.press('switch-camera');
+    await session.waitForCapture(i);
+  }
+  assert.equal(byId(session.tree, 'switch-camera').props.disabled, true);
+  assert.equal(byId(session.tree, 'pause-recording').props.disabled, !nativePause);
+  if (nativePause) {
+    await session.pause();
+    await session.press('resume-recording');
+  }
+  await session.finish();
+  assert.equal(session.captures.length, 20);
+  assert.equal(session.draft.media.relativePaths.length, 20);
+  await session.close();
+}
+
 // Interruption during a fallback save must not install a waiter after the
 // lifecycle event has already tried to wake it.
 for (const event of ['background', 'permissionLost']) {
@@ -159,6 +195,37 @@ for (const reuse of [false, true]) {
   session.disk.assertBackupsNoteFree('camera process kill');
 }
 
+// An interrupted upload pins both the destination and the server's old bytes.
+// Replacing the take must use a new server submission, even after a process kill.
+{
+  const original = { ...prior, reservedBookshelfId: bookshelfId };
+  const session = await setup({ reuse: true, priorRecord: original });
+  await session.start();
+  assert.equal(session.draft.reservedBookshelfId, bookshelfId, 'starting a retake does not invalidate a retry');
+  await session.pause();
+  const replacement = session.draft;
+  assert.match(replacement.submissionId, /^local-[a-z0-9-]+$/);
+  assert.notEqual(replacement.submissionId, original.id);
+  assert.equal(replacement.reservedBookshelfId, undefined);
+  await session.press('resume-recording');
+  await session.finish();
+  assert.equal(session.draft.submissionId, replacement.submissionId, 'segments share the new submission');
+  session.kill(); session.disk.resume();
+  const restarted = boot(session.disk);
+  await restarted.repo.hydrateLocalStories();
+  const current = restarted.repo.getActiveDraft(readerId, bookshelfId);
+  assert.equal(current.submissionId, replacement.submissionId);
+  await assert.rejects(restarted.repo.saveDraftReservedBookshelf(prior.id, readerId, bookshelfId, original), /Recording changed/);
+  await assert.rejects(restarted.repo.discardDraft(prior.id, original), /Recording changed/);
+  assert.ok(mediaPaths(current.media).every(path => session.disk.data.has(`document/${path}`)), 'late upload cannot delete the retake');
+  await restarted.repo.saveDraftReservedBookshelf(prior.id, readerId, 'bookshelf-second', current);
+  await restarted.repo.discardDraftReplacement(prior.id);
+  const restored = restarted.repo.getActiveDraft(readerId, bookshelfId);
+  assert.equal(restored.submissionId, undefined, 'the first take retries with its original draft id');
+  assert.equal(restored.reservedBookshelfId, bookshelfId);
+  assert.deepEqual(normalize(restored.media), prior.media);
+}
+
 // Exercise route normalization through the screen, including picker rules.
 for (const [param, picker, selected] of [
   [[bookshelfId, 'ignored'], false, bookshelfId], [['  ' + bookshelfId + '  '], false, bookshelfId],
@@ -176,6 +243,32 @@ for (const [param, picker, selected] of [
 
 const secondShelf = { id: 'bookshelf-second', name: 'Second Test Bookshelf' };
 const thirdShelf = { id: 'bookshelf-third', name: 'Third Test Bookshelf' };
+// A recovered take may belong to a different shelf than the first one on the
+// general Record route. Its replacement must not target another active draft.
+{
+  const recovered = { ...prior, recovered: true, bookshelfId: secondShelf.id };
+  const session = await setup({ route: true, reuse: true, priorRecord: recovered, params: { draftId: recovered.id }, shelves: [shelf, secondShelf] });
+  const active = await session.world.repo.createDraft(readerId, secondShelf.id);
+  await session.world.repo.saveDraftClip(active.id, { sampleKey: 'sample-recording' }, 12000);
+  const recordAgain = session.press('record-again', true);
+  await session.answer();
+  await recordAgain;
+  const camera = nodes(session.routeTree).find(node => node.type === 'CameraRecorder');
+  assert.equal(camera.props.bookshelfId, secondShelf.id);
+  assert.equal(camera.props.replacementDraftId, recovered.id);
+  await session.mountRouteCamera();
+  await session.start();
+  await session.finish();
+  assert.equal(session.world.repo.getActiveDraft(readerId, secondShelf.id).media.kind, 'sample');
+  const updated = session.world.repo.listRecoveredRecordings().find(item => item.id === recovered.id);
+  assert.notEqual(updated.media.relativePath, priorPath);
+  assert.deepEqual(normalize(updated.previousMedia), prior.media);
+  await assert.rejects(session.world.repo.createDraft('other-reader', secondShelf.id, {
+    reuseExistingDraft: true, replacementDraftId: recovered.id,
+  }), /Draft unavailable/);
+  await session.close();
+}
+
 const multiShelfReview = await setup({
   route: true,
   reuse: true,
