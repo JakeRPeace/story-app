@@ -617,7 +617,7 @@ work is deferred and is not a prerequisite for this PR.
 
 ## Tracking workflow and documentation homes
 
-GitHub Issues and one GitHub Projects board named Family Story MVP remain the recommended work queue for execution details. Suggested board columns are Backlog, Ready, In progress, and Done; use a small label set such as feature, bug, architecture, spike, and docs. Each issue should state why it exists, expected behavior, acceptance criteria, and related decision/PR links. Avoid an issue for every tiny change. This in-repo table tracks PR-level history, roadmap status, and blockers; update it with every PR.
+GitHub Issues and one GitHub Projects board named Storytime MVP remain the recommended work queue for execution details. Suggested board columns are Backlog, Ready, In progress, and Done; use a small label set such as feature, bug, architecture, spike, and docs. Each issue should state why it exists, expected behavior, acceptance criteria, and related decision/PR links. Avoid an issue for every tiny change. This in-repo table tracks PR-level history, roadmap status, and blockers; update it with every PR.
 
 The durable information stays with its subject:
 

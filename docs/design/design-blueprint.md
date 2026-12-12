@@ -1,4 +1,4 @@
-# Family Story — Pastoral Storybook UI Design Blueprint
+# Storytime — Pastoral Storybook UI Design Blueprint
 
 **Status:** Active visual blueprint for the full UI redesign (2026-12-06).  
 **Evolution of:** [Watercolor Garden design language](design-language.md) (selected 2026-10-15).  
@@ -39,7 +39,7 @@ Before redesigning, this audit captures the exact ways `apps/app` drifted away f
 ## 2. Aesthetic Manifesto — "Pastoral Storybook & Tactile Linen"
 
 ### The Emotional Target
-Opening Family Story should feel like **lifting a clothbound Beatrix Potter-era picture book off a sunlit oak nursery shelf in the English countryside** — quiet, unhurried, deeply warm, and built to last for decades. Every surface should reassure a grandparent recording their first Story and soothe a parent putting a child to bed.
+Opening Storytime should feel like **lifting a clothbound Beatrix Potter-era picture book off a sunlit oak nursery shelf in the English countryside** — quiet, unhurried, deeply warm, and built to last for decades. Every surface should reassure a grandparent recording their first Story and soothe a parent putting a child to bed.
 
 ### Palette Mood
 - **Calm, neutral, warm:** Unbleached cotton rag paper, cream vellum, and warm oat/linen neutrals carry 80% of every screen.
@@ -165,7 +165,7 @@ Fonts are already bundled via `@expo-google-fonts/cormorant-garamond` and `@expo
 
 | Role | Font Family | Size / Line Height | Tracking | Color | Use |
 |---|---|---|---|---|---|
-| `heroDisplay` | `CormorantGaramond_600SemiBold` | `38 / 44` | `-0.3px` | `leaf` | Welcome cover title (`Family Story`) |
+| `heroDisplay` | `CormorantGaramond_600SemiBold` | `38 / 44` | `-0.3px` | `leaf` | Welcome cover title (`Storytime`) |
 | `screenTitle` | `CormorantGaramond_600SemiBold` | `32 / 38` | `-0.2px` | `leaf` | Primary screen headers (`Your Library`, `Clover’s Bookshelf`, `Record a Story`) |
 | `sectionTitle` | `CormorantGaramond_600SemiBold` | `24 / 30` | `-0.1px` | `leaf` | Child section headers, `Recently Deleted`, modal headings, `The End ❤️` |
 | `cardTitle` | `CormorantGaramond_600SemiBold` | `20 / 26` | `0` | `leaf` | Story titles on Bookshelf cards, Bookshelf card names, choice card titles |
@@ -215,7 +215,7 @@ The redesign replaces the 4 fragmented component layers with **one shared primit
 - **Canvas:** Full-bleed `PaperScreen` (`#F4EFE4`) with delicate top-left and bottom-left fern sprigs and ultra-soft sage/biscuit washes.
 - **Welcome Cover State:** Centered editorial book-cover composition — **no `Your Library` header above it when signed out!**
   1. Centered original watercolor emblem (open clothbound book with botanical sprig — echoing the app icon teacup/storybook warmth).
-  2. `heroDisplay` title: **Family Story** (`38px` Cormorant SemiBold, `#334532`).
+  2. `heroDisplay` title: **Storytime** (`38px` Cormorant SemiBold, `#334532`).
   3. Warm `body` subtitle: *“Stories from the people who love them.”* + supporting line *“Fill a Bookshelf with Stories from family and friends, wherever they are.”*
   4. Generous breathing room, followed by stacked full-width tactile buttons: `LinenButton (primary)` **Create an Account** and `LinenButton (secondary)` **Log In**.
 - **Email Magic-Link Step (`create` / `login`):** Transitions cleanly into a single `BookplateCard` centered on parchment with heading (*Create an Account* / *Log In*), calm helper copy (*“We’ll email you a link to sign in.”*), one `InsetField` for Email, `LinenButton (primary)` **Send sign-in link**, and quiet underlined toggle + Back links below. Confirmation (*“Check your email for a sign-in link.”*) renders inside a soft `meadowTint` `NoticeBanner`.

@@ -1,4 +1,4 @@
-# Family Story project plan
+# Storytime project plan
 
 This plan records the current app, decisions, progress, and concrete work specs. The PRD is the source of truth for product behavior and copy; architecture and decision records describe implementation boundaries and gates.
 

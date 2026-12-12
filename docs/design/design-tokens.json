@@ -1,5 +1,5 @@
 {
-  "name": "Family Story",
+  "name": "Storytime",
   "status": "Source-labelled design values. Pastoral Storybook Blueprint (design-blueprint.md, 2026-12-06) is implemented in apps/app/src/constants/theme.ts and apps/app/src/global.css.",
   "sources": {
     "pastoralBlueprint": "design-blueprint.md",

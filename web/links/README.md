@@ -1,4 +1,4 @@
-# Family Story association links
+# Storytime association links
 
 Deploy this directory to the Cloudflare Pages project with:
 

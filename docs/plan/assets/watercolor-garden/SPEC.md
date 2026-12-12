@@ -1,4 +1,4 @@
-# Family Story app — Watercolor Garden visual design mockups (HTML/CSS archive)
+# Storytime app — Watercolor Garden visual design mockups (HTML/CSS archive)
 
 This folder preserves the selected Watercolor Garden mockup decision context. The HTML explorations that produced these screens lived outside the repository; only the selected mockups and notes are checked in here.
 

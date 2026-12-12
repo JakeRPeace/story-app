@@ -2,7 +2,7 @@
   <img src="assets/brand/story-app-logo.png" width="150" alt="An open storybook with pages that form a heart">
 </p>
 
-<h1 align="center">Family Story</h1>
+<h1 align="center">Storytime</h1>
 
 <p align="center"><em>Stories from loved ones</em></p>
 
@@ -13,7 +13,7 @@
 
 ## Stories that travel between generations
 
-Family Story gives grandparents, relatives, and family friends a simple way to share a favorite book or a story of their own. A Parent gathers those recordings on a child's Bookshelf, ready for storytime together—nearby or far away.
+Storytime gives grandparents, relatives, and family friends a simple way to share a favorite book or a story of their own. A Parent gathers those recordings on a child's Bookshelf, ready for storytime together—nearby or far away.
 
 **Choose a book or prompt → record a Story → save it to a Bookshelf → read and watch together.**
 
@@ -119,7 +119,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 
 <p align="center">
   <a href="dist/assets/design/ux-reference.png">
-    <img src="dist/assets/design/ux-reference.png" width="900" alt="Family Story's 18-screen Reader and Parent storytime experience reference">
+    <img src="dist/assets/design/ux-reference.png" width="900" alt="Storytime's 18-screen Reader and Parent storytime experience reference">
   </a>
 </p>
 
