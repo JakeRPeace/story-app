@@ -22,6 +22,7 @@ Use this page to find the current project guidance. The repository contains both
 - [Platform recommendation](architecture/platform-recommendation.md) — platform and architecture recommendation.
 - [Project architecture](plan/architecture.md) — current local seams and intended hosted direction.
 - [Expo app runtime map](architecture/app-runtime.md) — app startup, repository boundary, recording flow, and platform storage responsibilities.
+- [Storytime engineering review](architecture/storytime-review.md) — baseline failure modes and release criteria.
 - [Supabase Edge Function contracts](architecture/edge-functions.md) — endpoint callers, authorization, request shapes, and responses.
 - [Decision records](decisions/) — dated records for backend choice, recording recovery, region/storage, and backend pricing.
 - [Plan decisions](plan/decisions.md) — project-level decisions and assumptions.
