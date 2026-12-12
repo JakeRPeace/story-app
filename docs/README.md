@@ -44,6 +44,7 @@ Use this page to find the current project guidance. The repository contains both
 - [Current state](plan/current-state.md) and [progress](plan/progress.md) — implementation inventory, merged work, blockers, and roadmap status.
 - [Open questions](plan/open-questions.md) — decisions that still need product input.
 - [Testing notes](testing/) — dated local, hosted, flow, and reliability evidence. Treat each report as a snapshot for its stated date and commit, not as a claim about current hosted state.
+- [Storytime release readiness](testing/storytime-release.md) — repeatable synthetic TestFlight candidate workflow, manual and automated checks, and release blockers; no live results implied.
 - [Supabase test guide](../supabase/tests/README.md) — database and row-level security test paths.
 - [Browser prototype check](../scripts/prototype-check.cjs) — structural check for the preserved root prototype.
 - [Browser prototype maintenance](development/browser-prototype.md) — file map, editing workflow, and check coverage.
