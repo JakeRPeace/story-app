@@ -100,6 +100,7 @@ export function useAppStories(storyId?: string) {
   const viewer = resolveStoryViewer(session);
   const [revision, reload] = useReducer((value: number) => value + 1, 0);
   const [remote, setRemote] = useState<RemoteState>();
+  const [remoteScope, setRemoteScope] = useState<string | undefined>(undefined);
   const appliedRevision = useRef<number | undefined>(undefined);
   const viewerId = viewer?.id;
   const viewerRole = viewer?.role;
@@ -107,14 +108,19 @@ export function useAppStories(storyId?: string) {
   const nextScope = viewerId && viewerRole ? JSON.stringify([viewerId, viewerRole, accessKey]) : undefined;
   const key = JSON.stringify([viewerId, viewerRole, accessKey, storyId, revision]);
 
-  // Drop the prior viewer’s rendered snapshot from this hook instance as soon
-  // as its scope changes, including sign-out.
+  // Reset rendered data when the auth scope changes. React rerenders before
+  // committing children, so the previous viewer's snapshot cannot be shown.
+  if (remoteScope !== nextScope) {
+    setRemoteScope(nextScope);
+    setRemote(undefined);
+  }
+
+  // Clear process-wide snapshots when the committed viewer scope changes.
   useEffect(() => {
     if (nextScope !== libraryRemoteScope) {
       invalidateLibraryRemoteCache();
       libraryRemoteScope = nextScope;
     }
-    setRemote(undefined);
   }, [nextScope]);
 
   useFocusEffect(useCallback(() => {
