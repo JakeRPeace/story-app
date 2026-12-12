@@ -1,111 +1,34 @@
 #!/usr/bin/env bash
-# Generate Expo icon/splash/favicon PNGs from Jake's book-with-blossoms mark.
-# Source of truth (docs): docs/plan/assets/v1.png
-# Prefer brand/icon-source.png when present (native 1024 of the same mark).
-# Requirements: python3 with Pillow.
+# Deterministically render Storytime assets from the checked-in SVG master using Inkscape.
 set -euo pipefail
-if ! python3 -c 'import PIL' >/dev/null 2>&1; then
-  echo "Error: python3 with Pillow is required. Install python3 and run: pip install Pillow" >&2
-  exit 1
-fi
+command -v inkscape >/dev/null || { echo 'Inkscape is required.' >&2; exit 1; }
 brand_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-repo_root="$(CDPATH= cd -- "$brand_dir/../../../.." && pwd)"
 images_dir="$brand_dir/../images"
-source_png="$repo_root/docs/plan/assets/v1.png"
-if [[ -f "$brand_dir/icon-source.png" ]]; then
-  source_png="$brand_dir/icon-source.png"
-fi
-if [[ ! -f "$source_png" ]]; then
-  echo "Error: missing source mark at $source_png" >&2
-  exit 1
-fi
+master="$brand_dir/storytime-icon.svg"
 mkdir -p "$images_dir"
-python3 - "$source_png" "$images_dir" <<'PYTHON'
-from pathlib import Path
-import sys
-from PIL import Image, ImageEnhance
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT
 
-PAPER = (250, 246, 235)  # Palette.paper #faf6eb
-# Android adaptive safe zone is a 66dp circle in a 108dp canvas (~r=313 on 1024).
-# Scale the full artboard so subject extent stays inside that circle (was 0.84 / r≈394).
-SAFE_SCALE = 0.66
+# Full-bleed launcher icon (explicit RGB) and compact web favicon.
+inkscape "$master" --export-filename="$images_dir/icon.png" --export-width=1024 --export-height=1024 --export-png-color-mode=RGB_8
+inkscape "$master" --export-filename="$images_dir/favicon.png" --export-width=48 --export-height=48 --export-png-color-mode=RGB_8
 
-source_path = Path(sys.argv[1])
-images = Path(sys.argv[2])
+# Transparent safe-zone foreground, centered at 66% to fit Android's adaptive mask.
+sed -e 's|<rect width="1024" height="1024" fill="#383B43"/>||' \
+    -e 's|transform="translate(512 499) scale(0.974) translate(-627.5 -503)"|transform="translate(174.08 174.08) scale(0.66) translate(512 499) scale(0.974) translate(-627.5 -503)"|' \
+    "$master" > "$tmp_dir/adaptive.svg"
+inkscape "$tmp_dir/adaptive.svg" --export-filename="$images_dir/android-icon-foreground.png" --export-width=1024 --export-height=1024 --export-png-color-mode=RGBA_8
 
-with Image.open(source_path) as raw:
-    master = raw.convert('RGBA')
-if master.size != (1024, 1024):
-    master = master.resize((1024, 1024), Image.Resampling.LANCZOS)
+# Monochrome mask uses solid black artwork with transparent eye holes cut by an SVG mask.
+sed -e 's|<rect width="1024" height="1024" fill="#383B43"/>||' \
+    -e 's|transform="translate(512 499) scale(0.974) translate(-627.5 -503)"|transform="translate(174.08 174.08) scale(0.66) translate(512 499) scale(0.974) translate(-627.5 -503)"|' \
+    -e 's|<g id="book" transform=|<g id="book" mask="url(#eye-mask)" transform=|' \
+    -e 's|#F3EADB|#000000|g' -e 's|#d78f88|#000000|g' \
+    -e '/<g id="book"/i\    <mask id="eye-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="white"/><circle cx="561" cy="265" r="18" fill="black"/><circle cx="751" cy="330" r="14" fill="black"/></mask>' \
+    "$master" > "$tmp_dir/monochrome.svg"
+inkscape "$tmp_dir/monochrome.svg" --export-filename="$images_dir/android-icon-monochrome.png" --export-width=1024 --export-height=1024 --export-png-color-mode=RGBA_8
 
-def match_paper(im: Image.Image, threshold: int = 40) -> Image.Image:
-    """Recolor near-background pixels to exact PAPER so splash/adaptive show no faint square."""
-    rgb = im.convert('RGB')
-    px = rgb.load()
-    corner = px[8, 8]
-    out = rgb.copy()
-    op = out.load()
-    w, h = out.size
-    for y in range(h):
-        for x in range(w):
-            r, g, b = px[x, y]
-            dist = abs(r - corner[0]) + abs(g - corner[1]) + abs(b - corner[2])
-            if dist <= threshold:
-                op[x, y] = PAPER
-    return out
+# Splash artboard background matches Expo's configured slate color exactly.
+inkscape "$master" --export-filename="$images_dir/splash-icon.png" --export-width=1024 --export-height=1024 --export-png-color-mode=RGB_8
 
-def save_rgb(im: Image.Image, path: Path) -> None:
-    """Write opaque RGB PNG (not indexed), matching #33 output style."""
-    im.convert('RGB').save(path, format='PNG', optimize=True, compress_level=9)
-
-papered = match_paper(master)
-
-# App icon + splash: full-bleed opaque RGB on exact paper.
-save_rgb(papered, images / 'icon.png')
-save_rgb(papered, images / 'splash-icon.png')
-
-# Adaptive foreground: scale into safe zone on solid paper.
-inner = int(1024 * SAFE_SCALE)
-offset = (1024 - inner) // 2
-fg = Image.new('RGB', (1024, 1024), PAPER)
-scaled = papered.resize((inner, inner), Image.Resampling.LANCZOS)
-fg.paste(scaled, (offset, offset))
-save_rgb(fg, images / 'android-icon-foreground.png')
-
-# Monochrome silhouette (same safe-zone scale) for Android themed icons.
-rgb = papered
-pixels = rgb.load()
-alpha = Image.new('L', (1024, 1024), 0)
-ap = alpha.load()
-for y in range(1024):
-    for x in range(1024):
-        r, g, b = pixels[x, y]
-        dist = abs(r - PAPER[0]) + abs(g - PAPER[1]) + abs(b - PAPER[2])
-        if dist > 40:
-            lum = int(0.299 * r + 0.587 * g + 0.114 * b)
-            ap[x, y] = max(0, min(255, 255 - lum + 40))
-mono_l = Image.new('L', (1024, 1024), 0)
-mono_inner = alpha.resize((inner, inner), Image.Resampling.LANCZOS)
-mono_l.paste(mono_inner, (offset, offset))
-mono_l = mono_l.point(lambda v: 255 if v > 40 else 0)
-mono = Image.merge('RGBA', (
-    Image.new('L', (1024, 1024), 0),
-    Image.new('L', (1024, 1024), 0),
-    Image.new('L', (1024, 1024), 0),
-    mono_l,
-))
-mono.save(images / 'android-icon-monochrome.png', format='PNG', optimize=True, compress_level=9)
-
-# Favicon 48x48 with slight contrast for small-size readability (RGB, not indexed).
-fav = papered.resize((48, 48), Image.Resampling.LANCZOS)
-fav = ImageEnhance.Contrast(fav).enhance(1.15)
-fav = ImageEnhance.Sharpness(fav).enhance(1.25)
-save_rgb(fav, images / 'favicon.png')
-
-print('Wrote icon.png, splash-icon.png, android-icon-foreground.png,')
-print('android-icon-monochrome.png, favicon.png from', source_path)
-print(f'SAFE_SCALE={SAFE_SCALE} inner={inner}')
-for name in ['icon.png', 'splash-icon.png', 'android-icon-foreground.png', 'android-icon-monochrome.png', 'favicon.png']:
-    im = Image.open(images / name)
-    print(f'  {name}: {im.mode} {im.size} {(images / name).stat().st_size} bytes')
-PYTHON
+printf 'Rendered icon.png, splash-icon.png, android-icon-foreground.png, android-icon-monochrome.png, and favicon.png from %s\n' "$master"

@@ -1,6 +1,6 @@
 import { Stack } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Image, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { useAuth } from '@/auth/auth-provider';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
@@ -11,6 +11,8 @@ import { InsetField } from '@/components/ui/inset-field';
 import { GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { Palette, SpacingScale } from '@/constants/theme';
+
+const storytimeLogo = require('../../../assets/images/icon.png');
 
 const SIMPLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -91,12 +93,12 @@ export function PreviewAccountAccess() {
       <View style={styles.welcomeStage}>
         <StoryReveal distance={8} duration={380}>
           <GentleFloat amplitude={3}>
-            <GardenArtwork variant="storybook" style={styles.welcomeArtwork} />
+            <Image source={storytimeLogo} accessibilityLabel="Storytime birds forming an open book" resizeMode="contain" style={styles.welcomeArtwork} />
           </GentleFloat>
         </StoryReveal>
         <StoryReveal delay={70} distance={8} duration={340} style={styles.welcomeHeader}>
           <ThemedText type="hero" accessibilityRole="header" style={styles.centered}>
-            Family Story
+            Storytime
           </ThemedText>
           <ThemedText type="tagline" style={styles.centered}>
             Stories from the people who love them.
@@ -247,8 +249,9 @@ const styles = StyleSheet.create({
     gap: SpacingScale.lg,
   },
   welcomeArtwork: {
-    width: 196,
-    height: 112,
+    width: 128,
+    height: 128,
+    borderRadius: 24,
   },
   welcomeHeader: {
     alignItems: 'center',

@@ -49,7 +49,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PRODUCTION_ORIGIN = 'https://story.peaces.lol';
 
 const SYSTEM_INSTRUCTION = [
-  'You help grandparents, relatives, and family friends choose a warm personal story to record for a young child in Family Story.',
+  'You help grandparents, relatives, and family friends choose a warm personal story to record for a young child in Storytime.',
   'Return 3 or 4 distinct, inviting personal-story prompts tailored to the chosen theme and optional topic word.',
   'For each prompt, include 2 or 3 short, natural talking points that help the speaker tell the story in their own voice.',
   'Keep every prompt under 120 characters and every talking point under 120 characters.',

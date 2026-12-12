@@ -1,13 +1,5 @@
-# Brand icon assets
+# Storytime icon assets
 
-Source of truth (docs): [`docs/plan/assets/v1.png`](../../../../docs/plan/assets/v1.png) — Jake's 2026-10-15 pick (book with blossoms).
+Source of truth: `storytime-icon.svg`, the Storytime open-book bird mark with dark slate `#383B43`, warm paper `#F3EADB`, and retained coral accent.
 
-Working master: `icon-source.png` (native 1024×1024 of the same mark). `render.sh` prefers this over upscaling the 512 docs reference.
-
-Regenerate Expo PNGs into `../images/`:
-
-```bash
-./render.sh
-```
-
-Adaptive foreground/monochrome use `SAFE_SCALE=0.66` so the mark fits inside Android's 66dp safe circle. Splash/adaptive paper is `#faf6eb`. Light-only for Roadmap 2b.
+Regenerate the Expo PNGs in `../images/` with `./render.sh`. Inkscape renders the master, a transparent adaptive foreground at 66% safe-zone scale, a monochrome mask with transparent eye cutouts, a dark-backed splash, and a 48px favicon. The script requires Inkscape.

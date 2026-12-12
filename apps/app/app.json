@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Family Story",
+    "name": "Storytime",
     "slug": "app",
     "version": "1.0.0",
     "runtimeVersion": {
@@ -21,7 +21,7 @@
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#faf6eb",
+        "backgroundColor": "#383B43",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
@@ -46,7 +46,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#faf6eb",
+          "backgroundColor": "#383B43",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 200
         }
@@ -59,17 +59,17 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Family Story uses your camera so you can record a Story for your family.",
-          "microphonePermission": "Family Story uses your microphone so your family can hear your voice in the Story.",
+          "cameraPermission": "Storytime uses your camera so you can record a Story for your family.",
+          "microphonePermission": "Storytime uses your microphone so your family can hear your voice in the Story.",
           "recordAudioAndroid": true
         }
       ],
       [
         "expo-image-picker",
         {
-          "photosPermission": "Family Story uses your photo library so you can choose a profile photo for your child.",
-          "cameraPermission": "Family Story uses your camera so you can record a Story for your family.",
-          "microphonePermission": "Family Story uses your microphone so your family can hear your voice in the Story."
+          "photosPermission": "Storytime uses your photo library so you can choose a profile photo for your child.",
+          "cameraPermission": "Storytime uses your camera so you can record a Story for your family.",
+          "microphonePermission": "Storytime uses your microphone so your family can hear your voice in the Story."
         }
       ]
     ],

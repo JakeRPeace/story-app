@@ -1,12 +1,22 @@
 {
   "name": "Storytime",
-  "status": "Source-labelled design values. Pastoral Storybook Blueprint (design-blueprint.md, 2026-12-06) is implemented in apps/app/src/constants/theme.ts and apps/app/src/global.css.",
+  "status": "Historical design values with current app brand overrides. See currentBrandOverrides for the authoritative navy, oatmeal, and logo.",
   "sources": {
     "pastoralBlueprint": "design-blueprint.md",
     "selectedDirection": "design-language.md",
     "currentAppTheme": "../../apps/app/src/constants/theme.ts",
     "legacyBrowserPrototype": "../../dist/style.css",
     "productRequirements": "product-requirements.md"
+  },
+  "currentBrandOverrides": {
+    "date": "2026-12-12",
+    "status": "Current brand values; override only these palette roles while retaining the earlier palette as design history.",
+    "colors": {
+      "navy": "#383B43",
+      "oatmeal": "#F3EADB"
+    },
+    "logo": "../../apps/app/assets/brand/storytime-icon.svg",
+    "logoDescription": "Two birds form an open book."
   },
   "pastoralBlueprint": {
     "name": "Pastoral Storybook & Tactile Linen (Watercolor Garden v2)",

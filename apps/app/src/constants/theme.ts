@@ -50,10 +50,10 @@ export const BookshelfMaxWidth = 560;
  */
 export const Palette = {
   // Surfaces & paper hierarchy
-  parchment: '#F4EFE4',
+  parchment: '#F3EADB',
   vellum: '#F9F5EC',
-  page: '#F4EFE4',
-  paper: '#F9F5EC',
+  page: '#F3EADB',
+  paper: '#F3EADB',
   card: '#FFFDF8',
   linenInset: '#ECE5D5',
   vellumButton: '#EFE8D9',
@@ -68,20 +68,20 @@ export const Palette = {
   shelfWoodDark: '#695038',
 
   // Warm brown & neutral inks
-  inkStrong: '#2F2922',
-  ink: '#433A30',
-  muted: '#675C4E',
+  inkStrong: '#26282E',
+  ink: '#3E4149',
+  muted: '#656872',
   chestnut: '#78553F',
   biscuitTint: '#EDE2CE',
   brass: '#A4844F',
 
   // Pastoral botanical greens
-  leaf: '#334532',
-  mossTop: '#587150',
-  moss: '#4E6647',
-  mossBottom: '#43593D',
-  mossPressed: '#3D5237',
-  mossBorder: '#384C33',
+  leaf: '#30333A',
+  mossTop: '#555861',
+  moss: '#383B43',
+  mossBottom: '#30333A',
+  mossPressed: '#292C32',
+  mossBorder: '#2C2F36',
   sage: '#6E8465',
   sageLight: '#859B79',
   sageButton: '#4E6647',
@@ -90,7 +90,7 @@ export const Palette = {
   meadowInk: '#314630',
   green: '#E3EBDA',
   greenText: '#314630',
-  leafLine: '#637859',
+  leafLine: '#686C76',
 
   // Decorative watercolor washes (low contrast, non-interactive only)
   sageWash: '#C5D4B8',

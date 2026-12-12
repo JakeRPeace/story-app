@@ -2,6 +2,7 @@
 
 **Status:** Active visual blueprint for the full UI redesign (2026-12-06).  
 **Evolution of:** [Watercolor Garden design language](design-language.md) (selected 2026-10-15).  
+**Current brand overrides (2026-12-12):** Use navy `#383B43` and oatmeal `#F3EADB` for the current brand palette. The current logo is the [two-bird open-book mark](../../apps/app/assets/brand/storytime-icon.svg). These override the corresponding older palette values below; the rest of this blueprint remains the visual specification.
 **Authority boundary:** Product behavior, permissions, roles, and required copy remain governed by the [MVP product requirements](product-requirements.md) and [decision register](../architecture/decision-register.md). This blueprint is the authoritative **visual, tactile, layout, and component specification** for bringing every screen of `apps/app` into one cohesive aesthetic.  
 **Synthetic-data & original-art rule:** All visual plates and screen examples use invented names (`Clover`, `Bram`, `Grandma Mae`, `Grandpa Owen`, `Aunt Clara`) and 100% original pastoral botanical artwork — never real family media, never Beatrix Potter characters, and never copyrighted book illustrations.
 

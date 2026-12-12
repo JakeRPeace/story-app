@@ -365,6 +365,7 @@ nativeMotionStubs.created = [];
     stubs: {
       'expo-updates': { isEnabled: false },
       'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios', select: (spec) => spec.ios ?? spec.default } },
+      '../../../assets/images/icon.png': 1,
       'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }) },
       '@/data/hosted-preview': { isHostedPreviewEnabled: () => true },
     },
@@ -496,6 +497,7 @@ nativeMotionStubs.created = [];
     stubs: {
       react: reactStub,
       'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios', select: (spec) => spec.ios ?? spec.default } },
+      '../../../assets/images/icon.png': 1,
       'expo-router': { ...DEFAULT_STUBS['expo-router'], Stack: StackStub },
       '@/auth/auth-provider': {
         useAuth: () => ({
