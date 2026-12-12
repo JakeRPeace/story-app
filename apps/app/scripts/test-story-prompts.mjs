@@ -298,6 +298,15 @@ const sparkNodes = findElements(treeFlagOn, (el) => el.type === 'StoryPromptSpar
 assert.equal(sparkNodes.length, 1, 'StoryPromptSpark renders on Tell a Story when flag is on');
 assert.equal('childName' in sparkNodes[0].props, false, 'childName is never passed into StoryPromptSpark');
 
+let directPersonalSelection;
+const initialChoices = StorySelection({ onContinue: (selection) => { directPersonalSelection = selection; } });
+const directPersonalButton = findElements(initialChoices, (el) => el.props?.testID === 'tell-personal-story-without-prompt')[0];
+assert.ok(directPersonalButton, 'prepared storytellers can skip prompt selection from the initial type choice');
+directPersonalButton.props.onPress();
+assert.deepEqual(directPersonalSelection, { type: 'personal' }, 'the direct path starts a personal Story without a prompt or extra fields');
+assert.ok(findElements(initialChoices, (el) => el.props?.testID === 'choose-personal-story').length,
+  'the existing Tell a Story prompt path remains available');
+
 // 4. Spark component: generate ideas, stable keys, and honest Gemini copy.
 function createSlots() {
   const slots = [];

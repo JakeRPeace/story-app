@@ -161,6 +161,12 @@ export function StorySelection({
               onPress={() => chooseType('personal')}
             />
           </View>
+          <PlayerButton
+            label="Tell a Story without a prompt"
+            testID="tell-personal-story-without-prompt"
+            variant="tertiary"
+            onPress={() => onContinue({ type: 'personal' })}
+          />
         </StoryReveal>
       )}
 
