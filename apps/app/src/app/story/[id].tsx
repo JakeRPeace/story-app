@@ -371,7 +371,7 @@ function StoryTitleEditor({ currentTitle, onSave }: {
         onPress={() => {
           setBusy(true);
           setError(false);
-          void onSave(value.trim()).catch(() => setError(true)).finally(() => setBusy(false));
+          void onSave(value.trim()).catch((error) => { reportClientFailure({ source: 'story.load', phase: 'saveTitle', error }); setError(true); }).finally(() => setBusy(false));
         }}
       />
       {error && <ThemedText>We couldn’t save this Story title. Try again.</ThemedText>}
@@ -424,7 +424,7 @@ function StoryNoteEditor({ currentNote, onSave }: {
           setBusy(true);
           setSaved(false);
           setError(false);
-          void onSave(value).then(() => setSaved(true)).catch(() => setError(true)).finally(() => setBusy(false));
+          void onSave(value).then(() => setSaved(true)).catch((error) => { reportClientFailure({ source: 'story.load', phase: 'saveNote', error }); setError(true); }).finally(() => setBusy(false));
         }}
       />
       {saved && <ThemedText accessibilityLiveRegion="polite">Note saved</ThemedText>}

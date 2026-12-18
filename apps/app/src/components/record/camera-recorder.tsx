@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { CameraView, type CameraType } from 'expo-camera';
@@ -440,7 +441,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
       }
       if (savedSegments > 0 && !unsavedSegment && mountedRef.current) onSaved({ interrupted: interruptedRef.current });
       else if (!unsavedSegment && !interruptedRef.current && mountedRef.current) setMessage(TAKE_ERROR);
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'recording', phase: 'capture', error });
       if (savedSegments > 0 && !unsavedSegment && !discardRequestedRef.current && mountedRef.current) {
         onSaved({ interrupted: true });
       } else if (mountedRef.current) setMessage(draft ? TAKE_ERROR : 'We could not start the camera. Please try again.');
@@ -507,7 +509,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             pausedAtRef.current = Date.now();
             setPaused(true);
           }
-        } catch {
+        } catch (error) {
+          reportClientFailure({ source: 'recording', phase: 'pause', error });
           setMessage('Pause is not available right now.');
         }
       } else {
@@ -524,7 +527,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
   async function switchCamera() {
     if (!captureActiveRef.current) {
-      await changeFacing().catch(() => setMessage('We could not switch cameras. Please try again.'));
+      await changeFacing().catch((error) => { reportClientFailure({ source: 'recording', phase: 'switchCamera', error }); setMessage('We could not switch cameras. Please try again.'); });
       return;
     }
     if (recordingRef.current) {

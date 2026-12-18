@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { loadTsModule } from './ts-test-loader.mjs';
 
 const rpcCalls = [];
+const visibleCalls = [];
 let installStorage = new Map();
 
 const {
@@ -16,6 +17,7 @@ const {
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'public-test-key',
   },
   stubs: {
+    '@/data/visible-failures': { addVisibleFailure: (input) => visibleCalls.push(input) },
     'expo-constants': {
       nativeApplicationVersion: '1.2.3',
       expoConfig: { version: '1.2.3', extra: { familyStoryDevPreview: true } },
@@ -89,6 +91,7 @@ rpcCalls.length = 0;
 reportClientFailure({ source: 'other', message: 'should not send' });
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(rpcCalls.length, 0);
+assert.equal(visibleCalls.at(-1).message, 'should not send');
 setClientFailureReportingEnabled(true);
 
 console.info('Client failure reporting tests passed');

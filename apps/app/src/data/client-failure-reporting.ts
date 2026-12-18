@@ -1,6 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { addVisibleFailure } from './visible-failures';
 import { isHostedPreviewEnabled } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 
@@ -113,9 +114,9 @@ async function resolveInstallId(): Promise<string | undefined> {
  * Never throws to callers. No-ops when hosted access is off or reporting is disabled.
  */
 export function reportClientFailure(input: ClientFailureReport): void {
-  if (!reportingEnabled || !isHostedPreviewEnabled()) return;
-
   const fromError = readErrorFields(input.error);
+  addVisibleFailure({ source: input.source, phase: input.phase ?? fromError.phase, code: input.code ?? fromError.code, status: input.httpStatus ?? fromError.httpStatus, message: input.message ?? fromError.message });
+  if (!reportingEnabled || !isHostedPreviewEnabled()) return;
   const source = input.source;
   const phase = sanitizeClientFailureMessage(input.phase ?? fromError.phase, 64) || undefined;
   const code = sanitizeClientFailureMessage(input.code ?? fromError.code, 64) || undefined;
@@ -157,7 +158,7 @@ export function reportClientFailure(input: ClientFailureReport): void {
 
 /** Attach once: JS exceptions and unhandled promise rejections become remote breadcrumbs. */
 export function installGlobalClientFailureReporting(): void {
-  if (globalHandlersInstalled || !isHostedPreviewEnabled()) return;
+  if (globalHandlersInstalled) return;
   globalHandlersInstalled = true;
 
   const errorUtils = (globalThis as {

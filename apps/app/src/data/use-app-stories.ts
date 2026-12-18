@@ -2,10 +2,11 @@ import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
-import { reportClientFailure } from './client-failure-reporting';
+import { reportClientFailure, withFailurePhase } from './client-failure-reporting';
 import { supabaseStoriesSelected } from './hosted-preview';
 import {
   libraryRemoteAccessKey,
+  libraryLoadError,
   libraryRemoteCacheKey,
   shouldRefetchLibraryRemote,
   trimLibraryRemoteCache,
@@ -59,7 +60,7 @@ async function loadLibraryRemote(
   const pending = (async (): Promise<CachedRemote> => {
     const shelves = await supabaseStoryRepository.listBookshelves(viewer);
     const entries = await Promise.all(shelves.map(async (shelf) => [
-      shelf.id, await supabaseStoryRepository.listStories(shelf.id, viewer),
+      shelf.id, await Promise.resolve().then(() => supabaseStoryRepository.listStories(shelf.id, viewer)).catch((error: unknown) => { throw withFailurePhase('listStoriesForShelf', error); }),
     ] as const));
     const playable = storyId ? await supabaseStoryRepository.getStory(storyId, viewer) : undefined;
     const stories = new Map(entries.map(([id, rows]) => [id,
@@ -197,7 +198,7 @@ export function useAppStories(storyId?: string) {
     repository,
     hosted: true,
     hydrated: local.hydrated && (!viewerId || !!current),
-    loadError: local.loadError || current?.error === true,
+    loadError: libraryLoadError(local.loadError, current?.error, remoteScope === nextScope ? remote?.error : false),
     retryLoad: async () => { await local.retryLoad(); reload(); },
   } : { ...local, hosted: false };
 }

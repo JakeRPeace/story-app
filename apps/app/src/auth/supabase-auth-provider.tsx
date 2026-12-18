@@ -177,6 +177,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
           if (!createAccount && (code === 'otp_disabled' || /signups?\s+not\s+allowed/i.test(message))) {
             return;
           }
+          reportClientFailure({ source: 'auth.load', phase: 'sendSignInLink', error });
           const classified = new Error('The sign-in link could not be sent') as Error & { authCode?: string };
           if (status === 429 || code === 'over_email_send_rate_limit' || /rate\s*limit/i.test(message)) {
             classified.authCode = 'rate-limit';
@@ -200,7 +201,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         const client = clientRef.current ?? await getSupabaseClient();
         clientRef.current = client;
         const { data, error } = await client.auth.getSession();
-        if (error) throw new Error();
+        if (error) throw error;
         const resolved = await appSession(data.session, client);
         if (version !== sessionVersion.current) return;
         setSession(resolved);

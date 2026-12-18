@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -163,7 +164,8 @@ export default function RecordScreen() {
         && JSON.stringify(current.bookshelfIds) === JSON.stringify(persistedBookshelfIds)
         ? undefined
         : current);
-    }).catch(() => {
+    }).catch((error) => {
+      reportClientFailure({ source: 'recording', phase: 'saveDraft', error });
       if (mountedRef.current) setError(true);
     });
   }, [draft, reader, persistedBookshelfIds, selectedBookshelfIds, bookshelfSelection]);
@@ -172,7 +174,8 @@ export default function RecordScreen() {
   useEffect(() => {
     if (!reader || !draft || hasTake || routeStoryType !== 'personal') return;
     if (!draft.storySelection || draft.storySelection.type === 'personal') return;
-    void saveDraftStorySelection(draft.id, reader.id, { type: 'personal' }).catch(() => {
+    void saveDraftStorySelection(draft.id, reader.id, { type: 'personal' }).catch((error) => {
+      reportClientFailure({ source: 'recording', phase: 'saveDraft', error });
       if (mountedRef.current) setError(true);
     });
   }, [reader, draft, hasTake, routeStoryType]);
@@ -210,6 +213,7 @@ export default function RecordScreen() {
     try {
       await operation();
     } catch (caught) {
+      if (!(caught instanceof NeedsCheckError)) reportClientFailure({ source: 'recording', phase: 'saveOrUpload', error: caught });
       if (mountedRef.current) {
         setError(!(caught instanceof NeedsCheckError));
         // Mirrors STORY_MEDIA_TOO_LONG_MESSAGE from data/story-media (camera upload over the hosted limits).
@@ -231,7 +235,8 @@ export default function RecordScreen() {
           setDraftTitle({ draftId: draft.id, value });
           setError(false);
           if (reader) {
-            void saveDraftTitle(draft.id, reader.id, value).catch(() => {
+            void saveDraftTitle(draft.id, reader.id, value).catch((error) => {
+              reportClientFailure({ source: 'recording', phase: 'saveDraftTitle', error });
               if (mountedRef.current) setError(true);
             });
           }
@@ -449,7 +454,8 @@ export default function RecordScreen() {
                         selectedBookshelfIds: initialBookshelfIds,
                         storySelection,
                       });
-                    void persist.catch(() => {
+                    void persist.catch((error) => {
+                      reportClientFailure({ source: 'recording', phase: 'saveStorySelection', error });
                       if (mountedRef.current) setError(true);
                     });
                   }}

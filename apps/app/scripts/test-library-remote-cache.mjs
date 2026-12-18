@@ -44,3 +44,12 @@ assert.equal(snapshots.size, LIBRARY_REMOTE_MAX_ENTRIES, 'snapshot retention has
 assert.equal(snapshots.has('snapshot-0'), false, 'oldest full snapshot is evicted first');
 
 console.info('Library remote cache helper tests passed');
+
+// Local hydration can clear before the remote retry settles. Keep the remote
+// failure visible until a successful result replaces it.
+const { libraryLoadError } = loadTsModule('@/data/library-remote-cache');
+assert.equal(libraryLoadError(true, undefined, true), true);
+assert.equal(libraryLoadError(false, undefined, true), true);
+assert.equal(libraryLoadError(false, true, true), true);
+assert.equal(libraryLoadError(false, false, true), false);
+assert.equal(libraryLoadError(false, undefined, false), false);

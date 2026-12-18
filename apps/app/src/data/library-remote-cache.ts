@@ -42,3 +42,8 @@ export function shouldRefetchLibraryRemote(input: {
   if (input.fetchedAt == null) return true;
   return input.now - input.fetchedAt >= (input.ttlMs ?? LIBRARY_REMOTE_TTL_MS);
 }
+
+/** Retain the previous failure while a retry is pending, until its result arrives. */
+export function libraryLoadError(localError: boolean, currentError?: boolean, previousError?: boolean): boolean {
+  return localError || (currentError ?? previousError ?? false);
+}

@@ -12,6 +12,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { VisibleFailures } from '@/components/ui/visible-failures';
 import { HeaderBackButton } from '@/components/navigation/header-back-button';
 import { primeReducedMotion } from '@/components/ui/motion';
 import { playerBackLabel, resolvePlayerBack, type PlayerBackAction, type PreviousRoute } from '@/components/player/player-back';
@@ -66,6 +67,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           <Text style={errorStyles.buttonLabel}>Try Again</Text>
         </Pressable>
       </View>
+      <VisibleFailures />
     </View>
   );
 }
@@ -136,9 +138,9 @@ export default function RootLayout() {
         isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS),
         Date.now(),
         isAuthCallbackRoute,
-      ).catch(() => undefined);
-    } catch {
-      // Storage can be unavailable during app startup.
+      ).catch((error) => reportClientFailure({ source: 'library.local', phase: 'startupInvitationStorage', error }));
+    } catch (error) {
+      reportClientFailure({ source: 'library.local', phase: 'startupInvitationStorage', error });
     }
   }, [isAuthCallbackRoute]);
 
@@ -281,6 +283,7 @@ export default function RootLayout() {
           />
         </Stack>
         <OtaUpdateIndicator />
+        <VisibleFailures />
       </AuthProvider>
     </ThemeProvider>
   );

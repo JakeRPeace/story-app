@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { useEvent, useEventListener } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useRef } from 'react';
@@ -29,7 +30,7 @@ export function DraftReview({ source, listenerName, title, onChangeTitle, note, 
   useEventListener(player, 'playToEnd', () => {
     if (segmentIndexRef.current + 1 >= sources.length) return;
     segmentIndexRef.current += 1;
-    void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch(() => {});
+    void player.replaceAsync(sources[segmentIndexRef.current]).then(() => player.play()).catch((error) => reportClientFailure({ source: 'story.media', phase: 'draftPlayback', error }));
   });
   const input = useRef<TextInputInstance>(null);
   const label = `Note to ${listenerName?.trim() || 'your listener'}`;
