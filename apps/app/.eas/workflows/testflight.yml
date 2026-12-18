@@ -1,6 +1,7 @@
 name: TestFlight iOS build
 on:
   push:
+    if: ${{ app.id == 'e0d76813-e3be-4a26-a03d-9915e2bb51dd' }}
     tags:
       - 'testflight-*'
 jobs:
