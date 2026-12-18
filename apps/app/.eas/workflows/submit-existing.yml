@@ -1,0 +1,22 @@
+name: Submit existing TestFlight build
+on:
+  push:
+    if: ${{ app.id == 'e0d76813-e3be-4a26-a03d-9915e2bb51dd' }}
+    tags:
+      - 'submit-existing-ad6f7fb-02'
+jobs:
+  lookup:
+    type: get-build
+    params:
+      platform: ios
+      distribution: store
+      profile: testflight
+      app_identifier: com.alipeace.familystory
+      git_commit_hash: ad6f7fb4f97eb658448f16af7afcbb7ac7fd5027
+  submit_ios:
+    type: submit
+    needs: [lookup]
+    if: ${{ needs.lookup.outputs.build_id && needs.lookup.outputs.git_commit_hash == 'ad6f7fb4f97eb658448f16af7afcbb7ac7fd5027' }}
+    params:
+      build_id: ${{ needs.lookup.outputs.build_id }}
+      profile: testflight
