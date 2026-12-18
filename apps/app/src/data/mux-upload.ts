@@ -1,3 +1,4 @@
+import { safeOperationError } from './client-failure-reporting';
 import { isHostedPreviewEnabled } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 
@@ -33,7 +34,8 @@ export const muxUploader: DirectMediaUploader = {
       const { data, error } = await client.functions.invoke('mux-upload', {
         body: { ...input, storyTitle: input.storyTitle ?? null },
       });
-      if (error || typeof data?.uploadId !== 'string') throw new Error();
+      if (error) throw error;
+      if (typeof data?.uploadId !== 'string') throw new Error('Invalid upload response');
       if (typeof data.url === 'string') {
         if (new URL(data.url).protocol !== 'https:') throw new Error();
         return { uploadId: data.uploadId, url: data.url, alreadyUploaded: false };
@@ -42,8 +44,8 @@ export const muxUploader: DirectMediaUploader = {
         return { uploadId: data.uploadId, assetId: data.assetId, alreadyUploaded: true };
       }
       throw new Error();
-    } catch {
-      throw new Error('Mux upload is unavailable');
+    } catch (error) {
+      throw safeOperationError('Mux upload is unavailable', 'createUpload', error);
     }
   },
 };

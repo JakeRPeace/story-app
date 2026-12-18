@@ -145,6 +145,7 @@ export class MockBackend {
   stories: MockRow[] = [];
   deletedStories: MockDeletedStory[] = [];
   deletedListFailureCount = 0;
+  shelfStoryFailureCount = 0;
   storyDeleteDelayMs = 0;
   readers = makeReaders();
   childPhotoUploads: string[] = [];
@@ -390,6 +391,11 @@ export const test = base.extend<Fixtures>({
           return;
         }
         const table = url.pathname.slice('/rest/v1/'.length);
+        if (table === 'story_bookshelves' && url.searchParams.has('bookshelf_id') && mock.shelfStoryFailureCount > 0) {
+          mock.shelfStoryFailureCount -= 1;
+          await reply(403, { code: '42501', message: 'permission denied' });
+          return;
+        }
         const hostedShelves = mock.role === 'parent' ? mock.shelves : mock.shelves.filter((shelf) =>
           mock.readers.some((reader) => reader.status === 'active' && reader.reader_id === me.id &&
             Array.isArray(reader.bookshelf_ids) && reader.bookshelf_ids.includes(String(shelf.id))));

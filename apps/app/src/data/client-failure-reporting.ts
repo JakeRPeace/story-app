@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
-import { addVisibleFailure } from './visible-failures';
+import { addVisibleFailure, safeMessage } from './visible-failures';
 import { isHostedPreviewEnabled } from './hosted-preview';
 import { getSupabaseClient } from './supabase-client';
 
@@ -75,11 +75,12 @@ function readErrorFields(error: unknown): { code?: string; httpStatus?: number; 
     message?: unknown;
     phase?: unknown;
     name?: unknown;
+    context?: { status?: unknown };
   };
   const code = typeof record.code === 'string' ? record.code
     : typeof record.name === 'string' && record.name !== 'Error' ? record.name
       : undefined;
-  const statusValue = typeof record.status === 'number' ? record.status : undefined;
+  const statusValue = typeof record.status === 'number' ? record.status : typeof record.context?.status === 'number' ? record.context.status : undefined;
   const httpStatus = statusValue !== undefined && statusValue >= 100 && statusValue <= 599 ? statusValue : undefined;
   const message = typeof record.message === 'string' ? record.message : undefined;
   const phase = typeof record.phase === 'string' ? record.phase : undefined;
@@ -114,14 +115,18 @@ async function resolveInstallId(): Promise<string | undefined> {
  * Never throws to callers. No-ops when hosted access is off or reporting is disabled.
  */
 export function reportClientFailure(input: ClientFailureReport): void {
-  const fromError = readErrorFields(input.error);
-  addVisibleFailure({ source: input.source, phase: input.phase ?? fromError.phase, code: input.code ?? fromError.code, status: input.httpStatus ?? fromError.httpStatus, message: input.message ?? fromError.message });
+  let fromError: ReturnType<typeof readErrorFields> = {};
+  try { fromError = readErrorFields(input.error); } catch { /* Host objects may throw during inspection. */ }
+  try {
+    addVisibleFailure({ source: input.source, phase: input.phase ?? fromError.phase, code: input.code ?? fromError.code, status: input.httpStatus ?? fromError.httpStatus, message: input.message ?? fromError.message });
+  } catch { /* Diagnostics must never interrupt the failing operation. */ }
   if (!reportingEnabled || !isHostedPreviewEnabled()) return;
   const source = input.source;
   const phase = sanitizeClientFailureMessage(input.phase ?? fromError.phase, 64) || undefined;
   const code = sanitizeClientFailureMessage(input.code ?? fromError.code, 64) || undefined;
   const httpStatus = input.httpStatus ?? fromError.httpStatus;
-  const message = sanitizeClientFailureMessage(input.message ?? fromError.message, 200);
+  const safeReason = safeMessage(input.message ?? fromError.message);
+  const message = safeReason === 'The operation could not be completed. Please try again.' ? '' : safeReason;
 
   if (__DEV__) {
     console.warn(
@@ -170,12 +175,11 @@ export function installGlobalClientFailureReporting(): void {
   if (errorUtils?.setGlobalHandler) {
     const previous = errorUtils.getGlobalHandler?.();
     errorUtils.setGlobalHandler((error, isFatal) => {
-      reportClientFailure({
-        source: 'unhandled.js',
-        phase: isFatal ? 'fatal' : 'nonfatal',
-        error,
-      });
-      previous?.(error, isFatal);
+      try {
+        reportClientFailure({ source: 'unhandled.js', phase: isFatal ? 'fatal' : 'nonfatal', error });
+      } finally {
+        previous?.(error, isFatal);
+      }
     });
   }
 
@@ -191,10 +195,11 @@ export function installGlobalClientFailureReporting(): void {
 }
 
 /** Attach a phase label so library load catches can report which query failed. */
-export function withFailurePhase(phase: string, error: unknown): Error {
+export function withFailurePhase(phase: string, error: unknown, status?: number): Error {
   if (error instanceof Error) {
     const tagged = error as Error & { phase?: string; code?: string; status?: number };
     tagged.phase = phase;
+    if (status && !tagged.status) tagged.status = status;
     return tagged;
   }
   if (typeof error === 'string') {
@@ -210,5 +215,12 @@ export function withFailurePhase(phase: string, error: unknown): Error {
   tagged.phase = phase;
   if (typeof record?.code === 'string') tagged.code = record.code;
   if (typeof record?.status === 'number') tagged.status = record.status;
+  else if (status) tagged.status = status;
   return tagged;
+}
+
+/** Preserve diagnostics when a boundary must replace unsafe provider text. */
+export function safeOperationError(message: string, phase: string, error: unknown): Error {
+  const fields = readErrorFields(error);
+  return Object.assign(new Error(message), { phase, code: fields.code, status: fields.httpStatus });
 }

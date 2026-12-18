@@ -10,7 +10,7 @@ import {
 } from '@/data/supabase-story-mappers';
 import { sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedMediaSource } from './hosted-preview';
-import { withFailurePhase } from './client-failure-reporting';
+import { reportClientFailure, safeOperationError, withFailurePhase } from './client-failure-reporting';
 import { muxUploader } from './mux-upload';
 import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
@@ -74,12 +74,13 @@ async function readerProfileMap(client: Awaited<ReturnType<typeof getSupabaseCli
   const userIds = [...new Set(rows.map((row) => row.created_by).filter((id): id is string => !!id))];
   if (!userIds.length) return new Map<string, SupabaseReaderProfile>();
   try {
-    const { data, error } = await client.from('profiles')
+    const { data, error, status } = await client.from('profiles')
       .select('user_id, display_name, avatar_key')
       .in('user_id', userIds);
-    if (error) return new Map<string, SupabaseReaderProfile>();
+    if (error) { reportClientFailure({ source: 'library.remote', phase: 'readerProfiles', error, httpStatus: status }); return new Map<string, SupabaseReaderProfile>(); }
     return new Map((data ?? []).map((profile: SupabaseReaderProfile) => [profile.user_id, profile]));
-  } catch {
+  } catch (error) {
+    reportClientFailure({ source: 'library.remote', phase: 'readerProfiles', error });
     return new Map<string, SupabaseReaderProfile>();
   }
 }
@@ -165,7 +166,7 @@ async function uploadWithMux(
         headers: { 'Content-Type': 'video/mp4' },
         body: bytes,
       });
-      if (!response.ok) throw new Error();
+      if (!response.ok) throw Object.assign(new Error('Upload request failed'), { status: response.status, phase: 'uploadMedia' });
     }
   }
   return waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
@@ -179,8 +180,8 @@ async function addMuxProviders(
   // the Mux preview switch is intentionally enabled.
   if (process.env.EXPO_PUBLIC_MUX_UPLOAD !== 'on' || !rows.length) return rows;
   const ids = [...new Set(rows.map((row) => row.id))];
-  const { data, error } = await client.from('stories').select('id, media_provider').in('id', ids);
-  if (error) throw new Error('Could not load Story media');
+  const { data, error, status } = await client.from('stories').select('id, media_provider').in('id', ids);
+  if (error) throw withFailurePhase('storyMediaProviders', error, status);
   const providers = new Map((data ?? []).map((row) => [row.id, row.media_provider]));
   return rows.map((row) => ({ ...row, media_provider: providers.get(row.id) }));
 }
@@ -266,9 +267,9 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       client.from('story_bookshelves').select('bookshelf_id, stories(id)').is('removed_at', null),
       client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
-    if (shelvesResult.error) throw withFailurePhase('bookshelves', shelvesResult.error);
-    if (linksResult.error) throw withFailurePhase('story_bookshelves', linksResult.error);
-    if (membersResult.error) throw withFailurePhase('bookshelf_members', membersResult.error);
+    if (shelvesResult.error) throw withFailurePhase('bookshelves', shelvesResult.error, shelvesResult.status);
+    if (linksResult.error) throw withFailurePhase('story_bookshelves', linksResult.error, linksResult.status);
+    if (membersResult.error) throw withFailurePhase('bookshelf_members', membersResult.error, membersResult.status);
 
     const storyCounts = new Map<string, number>();
     for (const link of linksResult.data ?? []) {
@@ -302,13 +303,13 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
   // Visibility is enforced by hosted RLS; the viewer arg is reserved for parity with local/fixture.
   async listStories(bookshelfId: string, _viewer: StoryViewer): Promise<StorySummary[]> {
     const client = await getSupabaseClient();
-    const { data, error } = await client
+    const { data, error, status } = await client
       .from('story_bookshelves')
       .select(`stories(${STORY_COLUMNS})`)
       .eq('bookshelf_id', bookshelfId)
       .is('removed_at', null);
 
-    if (error) throw withFailurePhase('listStories', error);
+    if (error) throw withFailurePhase('listStories', error, status);
 
     const rows = (data ?? []).map((link) => {
       const storyValue = (link as SupabaseStoryLinkRecord).stories;
@@ -371,7 +372,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         target_bookshelf_id: reservationBookshelfId,
         target_submission_id: upload.submissionId,
       });
-      if (beginError || typeof storyId !== 'string') throw new Error();
+      if (beginError) throw withFailurePhase('beginStoryUpload', beginError);
+      if (typeof storyId !== 'string') throw new Error();
 
       const finalize = async (paths: string[]): Promise<StoryPublishResult> => {
         const { data: linkedBookshelfIds, error } = await client.rpc('publish_story_upload_to_bookshelves', {
@@ -393,7 +395,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const existing = muxEnabled
         ? await client.from('stories').select('id, media_provider').eq('id', storyId).maybeSingle()
         : await client.from('stories').select('id').eq('id', storyId).maybeSingle();
-      if (existing.error) throw new Error();
+      if (existing.error) throw withFailurePhase('lookupUpload', existing.error, existing.status);
       if ((existing.data as { media_provider?: string } | null)?.media_provider === 'mux') {
         return await waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
       }
@@ -428,8 +430,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         paths.push(path);
       }
       return await finalize(paths);
-    } catch {
-      throw new Error('Your Story is still here. Please try again.');
+    } catch (error) {
+      throw safeOperationError('Your Story is still here. Please try again.', (error && typeof error === 'object' && 'phase' in error && typeof error.phase === 'string') ? error.phase : 'publishStory', error);
     }
   },
 
@@ -460,12 +462,12 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
           target_story_id: storyId,
           target_bookshelf_id: bookshelfId,
         });
-        if (error) throw new Error();
+        if (error) throw withFailurePhase('unlinkStory', error);
       }
-    } catch {
-      throw new Error(viewer.role === 'reader' || creator
+    } catch (error) {
+      throw safeOperationError(viewer.role === 'reader' || creator
         ? 'Could not delete this Story. Please try again.'
-        : 'Could not remove this Story from this Bookshelf. Please try again.');
+        : 'Could not remove this Story from this Bookshelf. Please try again.', 'deleteStory', error);
     }
   },
 

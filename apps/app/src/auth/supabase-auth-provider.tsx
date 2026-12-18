@@ -19,9 +19,9 @@ async function appSession(session: SupabaseSession | null, client: SupabaseClien
     client.from('bookshelves').select('id').eq('owner_id', session.user.id),
     client.from('profiles').select('display_name, avatar_key').eq('user_id', session.user.id).maybeSingle(),
   ]);
-  if (members.error) throw withFailurePhase('bookshelf_members', members.error);
-  if (shelves.error) throw withFailurePhase('bookshelves', shelves.error);
-  if (profile.error) throw withFailurePhase('profiles', profile.error);
+  if (members.error) throw withFailurePhase('bookshelf_members', members.error, members.status);
+  if (shelves.error) throw withFailurePhase('bookshelves', shelves.error, shelves.status);
+  if (profile.error) throw withFailurePhase('profiles', profile.error, profile.status);
   const bookshelfRoles: Record<string, Role> = {};
   for (const row of members.data ?? []) {
     if (row.role === 'reader' || row.role === 'parent') bookshelfRoles[row.bookshelf_id] = row.role;
@@ -134,10 +134,13 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         unsubscribeAuth = () => data.subscription.unsubscribe();
 
         const { data: sessionData, error } = await client.auth.getSession();
+        if (error) throw error;
         lastUserId = sessionData.session?.user.id;
-        updateSession(error ? null : sessionData.session);
-      } catch {
+        updateSession(sessionData.session);
+      } catch (error) {
+        reportClientFailure({ source: 'auth.load', phase: 'getSession', error });
         updateSession(null);
+        if (mounted) setAuthLoadError(true);
       }
     })();
 
@@ -226,7 +229,7 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
       try {
         const client = await getSupabaseClient();
         const { error } = await client.auth.signOut();
-        if (error) throw new Error('Sign-out could not be completed');
+        if (error) throw error;
         try {
           await cleanup;
         } catch {
@@ -235,7 +238,8 @@ export function SupabaseAuthProvider({ children }: PropsWithChildren) {
         setSession(null);
         setAuthLoadError(false);
         setStatus('signed-out');
-      } catch {
+      } catch (error) {
+        reportClientFailure({ source: 'auth.load', phase: 'signOut', error });
         throw new Error('Sign-out could not be completed');
       }
     },

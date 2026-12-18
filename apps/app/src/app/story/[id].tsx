@@ -424,7 +424,7 @@ function StoryNoteEditor({ currentNote, onSave }: {
           setBusy(true);
           setSaved(false);
           setError(false);
-          void onSave(value).then(() => setSaved(true)).catch((error) => { reportClientFailure({ source: 'story.load', phase: 'saveNote', error }); setError(true); }).finally(() => setBusy(false));
+          void onSave(value).then(() => setSaved(true)).catch((error) => { reportClientFailure({ source: 'library.local', phase: 'saveNote', error }); setError(true); }).finally(() => setBusy(false));
         }}
       />
       {saved && <ThemedText accessibilityLiveRegion="polite">Note saved</ThemedText>}

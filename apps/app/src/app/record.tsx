@@ -213,7 +213,7 @@ export default function RecordScreen() {
     try {
       await operation();
     } catch (caught) {
-      if (!(caught instanceof NeedsCheckError)) reportClientFailure({ source: 'recording', phase: 'saveOrUpload', error: caught });
+      if (!(caught instanceof NeedsCheckError)) reportClientFailure({ source: 'recording', phase: caught && typeof caught === 'object' && 'phase' in caught && typeof caught.phase === 'string' ? caught.phase : 'saveOrUpload', error: caught });
       if (mountedRef.current) {
         setError(!(caught instanceof NeedsCheckError));
         // Mirrors STORY_MEDIA_TOO_LONG_MESSAGE from data/story-media (camera upload over the hosted limits).
@@ -263,7 +263,8 @@ export default function RecordScreen() {
             return saveDraftBookshelfSelection(draft.id, draft.readerId, next).then(() => {
               if (!mountedRef.current) return;
               setBookshelfSelection((current) => current === optimistic ? undefined : current);
-            }).catch(() => {
+            }).catch((error) => {
+              reportClientFailure({ source: 'recording', phase: 'saveBookshelfSelection', error });
               if (mountedRef.current) setError(true);
             });
           }}

@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -126,6 +127,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
         hapticLightImpact();
       }
     } catch (error) {
+      if (!(error instanceof NeedsCheckError)) reportClientFailure({ source: 'library.local', phase: 'discardDraft', error });
       setError(!(error instanceof NeedsCheckError));
     } finally {
       finishing.current = false;
@@ -142,7 +144,8 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
       await dismissDraftReminder(AsyncStorage, draft.id);
       setReminderDismissal({ draftId: draft.id, dismissed: true });
       hapticLightImpact();
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'library.local', phase: 'dismissReminder', error });
       setError(true);
     } finally {
       finishing.current = false;
@@ -164,7 +167,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
           router.push({ pathname: '/record', params: { draftId: id } });
         }
       }
-    } catch (error) { setError(!(error instanceof NeedsCheckError)); }
+    } catch (error) { if (!(error instanceof NeedsCheckError)) reportClientFailure({ source: 'library.local', phase: 'recoverOrDiscardDraft', error }); setError(!(error instanceof NeedsCheckError)); }
     finally { finishing.current = false; setBusy(false); }
   }
 
@@ -183,7 +186,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
         await retryPendingTake(bookshelf?.id);
         hapticSuccess();
       }
-    } catch { setError(true); }
+    } catch (error) { reportClientFailure({ source: 'library.local', phase: 'recoverRecording', error }); setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
 
@@ -195,7 +198,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
     try {
       if (recover && reader && bookshelf) await recoverPendingTake(bookshelf.id);
       else if (await confirmDismissPendingCheck()) await dismissPendingTakeCheck();
-    } catch { setError(true); }
+    } catch (error) { reportClientFailure({ source: 'library.local', phase: 'recoverRecording', error }); setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
 
@@ -206,7 +209,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
     setError(false);
     try {
       await assignRecoveredRecordingReader(id, readerId);
-    } catch { setError(true); }
+    } catch (error) { reportClientFailure({ source: 'library.local', phase: 'recoverRecording', error }); setError(true); }
     finally { finishing.current = false; setBusy(false); }
   }
 

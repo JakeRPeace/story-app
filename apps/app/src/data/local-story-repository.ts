@@ -176,7 +176,8 @@ export function hydrateLocalStories(): Promise<void> {
       pendingTakeNeedsCheck = localStore.pendingTakeNeedsCheck();
       try {
         pendingTake = localStore.readPendingTake();
-      } catch {
+      } catch (error) {
+        reportClientFailure({ source: 'library.local', phase: 'readPendingTake', error });
         pendingTakeNeedsCheck = true;
         pendingTake = null;
         try { await localStore.quarantinePendingTake(); } catch { /* The unreadable marker still protects the cache. */ }
@@ -186,7 +187,7 @@ export function hydrateLocalStories(): Promise<void> {
         log('pending dropped', pendingTake.draftId);
         pendingTake = null;
       }
-      try { await localStore.checkCameraCache(); } catch { pendingTakeNeedsCheck = true; }
+      try { await localStore.checkCameraCache(); } catch (error) { reportClientFailure({ source: 'library.local', phase: 'checkCameraCache', error }); pendingTakeNeedsCheck = true; }
       pendingTakeNeedsCheck ||= localStore.pendingTakeNeedsCheck();
       const loaded = await readRecords();
       stories = loaded.records;
@@ -208,7 +209,7 @@ export function hydrateLocalStories(): Promise<void> {
         (pendingTake.importPath && (fileReferences([...stories, ...unknownRecords]).has(pendingTake.importPath) ||
           pendingImportVerified || localStore.resolveClipUri(pendingTake.importPath) || localStore.resolveClipUri(`${pendingTake.importPath}.tmp`)))
       )) {
-        await importPendingTake().catch(() => log('pending save deferred', pendingTake?.draftId));
+        await importPendingTake().catch((error) => { reportClientFailure({ source: 'library.local', phase: 'importPendingTake', error }); log('pending save deferred', pendingTake?.draftId); });
       }
       if (!needsCheck && !pendingTakeNeedsCheck && pendingTake && localStore.tombstones().includes(pendingTake.draftId)) await removePendingTake();
       try { await cleanupExpiredDrafts(); } catch { /* Keep loaded Stories available when maintenance must wait. */ }

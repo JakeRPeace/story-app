@@ -1,6 +1,7 @@
 import { Asset } from 'expo-asset';
 import { File, UploadTask, UploadType } from 'expo-file-system';
 import { assertHostedMediaSource } from './hosted-preview';
+import { safeOperationError } from './client-failure-reporting';
 import { localStore } from './local-store';
 import {
   STORY_MEDIA_CAMERA_MAX_BYTES,
@@ -82,8 +83,8 @@ export async function uploadStoryMediaFile(source: StoryMediaSource, index: numb
       headers: { 'Content-Type': 'video/mp4' },
     }).uploadAsync();
     status = result.status;
-  } catch {
-    throw new Error('Upload failed');
+  } catch (error) {
+    throw safeOperationError('Upload failed', 'uploadMedia', error);
   }
-  if (!(status >= 200 && status < 300)) throw new Error('Upload failed');
+  if (!(status >= 200 && status < 300)) throw Object.assign(new Error('Upload failed'), { phase: 'uploadMedia', status });
 }

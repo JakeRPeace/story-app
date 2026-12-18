@@ -100,7 +100,8 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
       setSigned({ session: signingSession, source });
       setPlayRefused(false);
       setPhase((current) => reason === 'expired' && current === 'ended' ? current : 'ready');
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'story.media', phase: 'signPlayback', error });
       setSigningFailed(true);
     } finally {
       setSigning(false);
@@ -162,7 +163,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
         return;
       }
       segmentIndexRef.current += 1;
-      void loadSourceAndPlay(player, container, sources[segmentIndexRef.current]).catch(() => setPlayRefused(true));
+      void loadSourceAndPlay(player, container, sources[segmentIndexRef.current]).catch((error) => { reportClientFailure({ source: 'story.media', phase: 'nextSegment', error }); setPlayRefused(true); });
       return;
     }
     setPhase('ended');
@@ -184,7 +185,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
     // Signing twice in one second can return the same URL. Reload even then,
     // so Try Again can recover a failed player with an unchanged source string.
     let active = true;
-    void player.replaceAsync(source).catch(() => { if (active) setPlayRefused(true); });
+    void player.replaceAsync(source).catch((error) => { if (active) { reportClientFailure({ source: 'story.media', phase: 'replaceSource', error }); setPlayRefused(true); } });
     return () => { active = false; };
   }, [signed, signingSession, player, source]);
 
@@ -196,6 +197,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
       setPhase('ready');
       return;
     }
+    reportClientFailure({ source: 'story.media', phase: 'startPlayback', error });
     setPlayRefused(true);
   }, []);
 

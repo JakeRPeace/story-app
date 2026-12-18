@@ -9,6 +9,7 @@ const {
   sanitizeClientFailureMessage,
   reportClientFailure,
   withFailurePhase,
+  safeOperationError,
   setClientFailureReportingEnabled,
   setClientFailureInstallIdForTests,
 } = loadTsModule('@/data/client-failure-reporting', {
@@ -17,7 +18,7 @@ const {
     EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'public-test-key',
   },
   stubs: {
-    '@/data/visible-failures': { addVisibleFailure: (input) => visibleCalls.push(input) },
+    '@/data/visible-failures': { addVisibleFailure: (input) => visibleCalls.push(input), safeMessage: () => 'The operation could not be completed. Please try again.' },
     'expo-constants': {
       nativeApplicationVersion: '1.2.3',
       expoConfig: { version: '1.2.3', extra: { familyStoryDevPreview: true } },
@@ -61,6 +62,11 @@ assert.equal(tagged.phase, 'bookshelves');
 assert.equal(tagged.code, '42501');
 assert.equal(tagged.status, 403);
 assert.match(tagged.message, /permission denied/);
+const safe = safeOperationError('Upload failed', 'uploadMedia', { code: '42501', status: 403, message: 'secret payload' });
+assert.equal(safe.message, 'Upload failed');
+assert.equal(safe.code, '42501');
+assert.equal(safe.status, 403);
+assert.equal(safe.phase, 'uploadMedia');
 
 globalThis.__DEV__ = false;
 setClientFailureReportingEnabled(true);
@@ -81,7 +87,7 @@ assert.equal(rpcCalls[0].args.p_source, 'library.remote');
 assert.equal(rpcCalls[0].args.p_phase, 'bookshelves');
 assert.equal(rpcCalls[0].args.p_code, 'PGRST116');
 assert.equal(rpcCalls[0].args.p_http_status, 404);
-assert.equal(rpcCalls[0].args.p_message, 'Could not load [redacted]');
+assert.equal(rpcCalls[0].args.p_message, null);
 assert.equal(rpcCalls[0].args.p_platform, 'ios');
 assert.equal(rpcCalls[0].args.p_app_version, '1.2.3');
 assert.equal(rpcCalls[0].args.p_install_id, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');

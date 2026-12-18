@@ -1,3 +1,4 @@
+import { reportClientFailure } from './client-failure-reporting';
 import { isFamilyAvatarKey, isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
 import type { FamilyRepository, ParentProfile } from './family-repository';
 import { getSupabaseClient } from './supabase-client';
@@ -10,7 +11,7 @@ export const supabaseFamilyRepository: FamilyRepository = {
       .select('display_name, avatar_key')
       .eq('user_id', userId)
       .maybeSingle();
-    if (error) throw new Error('Could not load your profile');
+    if (error) { reportClientFailure({ source: 'family', phase: 'getProfile', error }); throw new Error('Could not load your profile'); }
     return data ? {
       displayName: data.display_name,
       ...(isFamilyAvatarKey(data.avatar_key) ? { avatarKey: data.avatar_key } : {}),
@@ -30,8 +31,10 @@ export const supabaseFamilyRepository: FamilyRepository = {
         avatar_key: profile.avatarKey ?? null,
         updated_at: new Date().toISOString(),
       }, { onConflict: 'user_id' }).select('user_id').maybeSingle();
-      if (error || data?.user_id !== userId) throw new Error();
-    } catch {
+      if (error) throw error;
+      if (data?.user_id !== userId) throw new Error();
+    } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'saveProfile', error });
       throw new Error('We couldn’t save your profile. Try again.');
     }
   },
@@ -54,7 +57,9 @@ export const supabaseFamilyRepository: FamilyRepository = {
       });
       const { data: authData, error: authError } = await client.auth.getUser();
       const created = Array.isArray(data) ? data[0] : undefined;
-      if (error || authError || typeof authData.user?.id !== 'string' ||
+      if (error) throw error;
+      if (authError) throw authError;
+      if (typeof authData.user?.id !== 'string' ||
         typeof created?.bookshelf_id !== 'string' || typeof created?.child_id !== 'string') {
         throw new Error();
       }
@@ -69,7 +74,8 @@ export const supabaseFamilyRepository: FamilyRepository = {
         storyCount: 0,
         readerCount: 0,
       };
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'createChildBookshelf', error });
       throw new Error('We couldn’t create this Bookshelf. Try again.');
     }
   },
@@ -88,7 +94,9 @@ export const supabaseFamilyRepository: FamilyRepository = {
       });
       const { data: authData, error: authError } = await client.auth.getUser();
       const updated = Array.isArray(data) ? data[0] : undefined;
-      if (error || authError || typeof authData.user?.id !== 'string' ||
+      if (error) throw error;
+      if (authError) throw authError;
+      if (typeof authData.user?.id !== 'string' ||
         typeof updated?.bookshelf_id !== 'string' || typeof updated?.child_id !== 'string') {
         throw new Error();
       }
@@ -104,7 +112,8 @@ export const supabaseFamilyRepository: FamilyRepository = {
         storyCount: 0,
         readerCount: 0,
       };
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'updateChildBookshelf', error });
       throw new Error('We couldn’t save this Child. Try again.');
     }
   },
@@ -130,9 +139,11 @@ export const supabaseFamilyRepository: FamilyRepository = {
         target_bookshelf_id: targetBookshelfId,
         target_story_ids: uniqueStoryIds,
       });
-      if (error || typeof data !== 'number' || data < 0) throw new Error();
+      if (error) throw error;
+      if (typeof data !== 'number' || data < 0) throw new Error();
       return data;
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'family', phase: 'shareStories', error });
       throw new Error('We couldn’t add those Stories. Try again.');
     }
   },
