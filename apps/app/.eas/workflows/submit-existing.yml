@@ -1,0 +1,29 @@
+name: Submit existing TestFlight build
+on:
+  push:
+    if: ${{ app.id == 'e0d76813-e3be-4a26-a03d-9915e2bb51dd' }}
+    tags:
+      - 'submit-existing-ad6f7fb-03'
+jobs:
+  lookup:
+    type: get-build
+    params:
+      platform: ios
+      distribution: store
+      profile: testflight
+      app_identifier: com.alipeace.familystory
+      git_commit_hash: ad6f7fb4f97eb658448f16af7afcbb7ac7fd5027
+  submit_ios:
+    needs: [lookup]
+    if: ${{ needs.lookup.outputs.build_id && needs.lookup.outputs.git_commit_hash == 'ad6f7fb4f97eb658448f16af7afcbb7ac7fd5027' }}
+    environment: preview
+    env:
+      EAS_BUILD_PROFILE: testflight
+      BUILD_ID: ${{ needs.lookup.outputs.build_id }}
+    steps:
+      - uses: eas/checkout
+      - uses: eas/install_node_modules
+      - name: Submit exact iOS build
+        run: |
+          node -e 'const a=require("./app.json").expo; const e=require("./eas.json"); if(a.owner!=="jrp07f" || a.extra.eas.projectId!=="e0d76813-e3be-4a26-a03d-9915e2bb51dd" || e.submit.testflight.ios.appleTeamId!=="T2TFJL5T26" || e.submit.testflight.ios.ascAppId!=="6844109229" || !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(process.env.BUILD_ID || "")) process.exit(1)'
+          npm exec --yes --package=eas-cli@28.5.0 -- eas submit --platform ios --profile testflight --id "$BUILD_ID" --non-interactive --wait
