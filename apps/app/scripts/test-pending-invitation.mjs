@@ -140,6 +140,7 @@ const {
       '@/auth/auth-redirect': { isAuthCallbackPath },
       '@/auth/story-viewer': { resolveStoryViewer() {} },
       '@/data': { hydrateLocalStories() {}, useLocalStories() {} },
+      '@/data/client-failure-reporting': { reportClientFailure() {}, installGlobalClientFailureReporting() {} },
       '@/auth/web-invitation-capture': { getWebInvitationCaptureSnapshot: () => ({ sequence: 0 }), subscribeToWebInvitationCapture() {} },
       '@/auth/pending-invitation': {
         cleanupPendingInvitationAtAppStart: (...args) => {
@@ -376,6 +377,7 @@ const {
       '@/auth/pending-invitation-storage': { getPendingInvitationStorage: () => storage },
       '@/auth/auth-redirect': {},
       '@/data/supabase-client': { getSupabaseClient: async () => client },
+      '@/data/client-failure-reporting': { reportClientFailure() {}, withFailurePhase: (_phase, error) => error },
     },
   });
   SupabaseAuthProvider({ children: null });

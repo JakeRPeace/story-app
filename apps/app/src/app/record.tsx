@@ -196,7 +196,8 @@ export default function RecordScreen() {
         await recorderRef.current?.discardAndWait();
         setAllowRemoval(true);
         repeat();
-      } catch {
+      } catch (error) {
+        reportClientFailure({ source: 'recording', phase: 'discardAndLeave', error });
         if (mountedRef.current) setError(true);
       } finally {
         promptOpenRef.current = false;

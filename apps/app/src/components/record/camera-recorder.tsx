@@ -382,7 +382,8 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
             savedBytes += Number.isFinite(segmentBytes) && segmentBytes > 0 ? segmentBytes : Number.NaN;
             replaceSavedTake = false;
             savedSegments++;
-          } catch {
+          } catch (error) {
+            reportClientFailure({ source: 'recording', phase: 'saveSegment', error });
             unsavedSegment = true;
             if (mountedRef.current) {
               setPendingTake({
@@ -459,7 +460,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
       if (discardRequestedRef.current && !discardSucceededRef.current) {
         if (draft && !needsCheck) {
           try { await discardCurrentDraft(draft.id); }
-          catch { /* A failed discard must keep the Reader on the current screen. */ }
+          catch (error) { reportClientFailure({ source: 'recording', phase: 'discardDraft', error }); /* Keep the Reader on the current screen. */ }
         } else if (!draft) {
           discardSucceededRef.current = true;
         }

@@ -449,6 +449,7 @@ try {
   const { muxUploader } = loadTsModule('@/data/mux-upload', {
     stubs: {
       '@/data/hosted-preview': { isHostedPreviewEnabled: () => testPreview },
+      '@/data/client-failure-reporting': { safeOperationError: (message, phase) => Object.assign(new Error(message), { phase }) },
       '@/data/supabase-client': {
         getSupabaseClient: async () => ({ functions: { invoke: (...args) => testInvoke(...args) } }),
       },

@@ -1,6 +1,7 @@
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
+import { withNativeDialog } from '@/data/native-dialog-state';
 import { preparedChildPhotoBytes } from '@/lib/image-metadata';
 
 export { preparedChildPhotoBytes };
@@ -16,17 +17,17 @@ function decodeBase64(value: string): Uint8Array {
 
 /** Pick a library photo, resize it on device, and strip EXIF/GPS before upload. */
 export async function preparePickedChildPhoto(): Promise<Uint8Array | null> {
-  const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+  const permission = await withNativeDialog(() => ImagePicker.requestMediaLibraryPermissionsAsync());
   if (!permission.granted) {
     throw new Error('Photo library access is needed to choose a Child photo.');
   }
-  const picked = await ImagePicker.launchImageLibraryAsync({
+  const picked = await withNativeDialog(() => ImagePicker.launchImageLibraryAsync({
     mediaTypes: ['images'],
     allowsEditing: true,
     aspect: [1, 1],
     quality: 1,
     exif: false,
-  });
+  }));
   if (picked.canceled || !picked.assets[0]?.uri) return null;
   const saved = await manipulateAsync(picked.assets[0].uri, [{ resize: { width: MAX_EDGE } }], {
     compress: 0.82,

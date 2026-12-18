@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -137,7 +138,8 @@ function ActiveOtaUpdateIndicator() {
           },
         },
       });
-    } catch {
+    } catch (error) {
+      reportClientFailure({ source: 'other', phase: 'reloadUpdate', error });
       setReloadFailed(true);
     }
   }, []);
@@ -166,8 +168,9 @@ function ActiveOtaUpdateIndicator() {
       } else if (manual) {
         showTransientFeedback('info', 'Already up to date');
       }
-    } catch {
+    } catch (error) {
       if (manual) {
+        reportClientFailure({ source: 'other', phase: 'checkForUpdate', error });
         showTransientFeedback('error', 'Couldn’t check for updates');
       }
     } finally {

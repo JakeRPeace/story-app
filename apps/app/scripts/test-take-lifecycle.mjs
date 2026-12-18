@@ -5,6 +5,7 @@ import { loadTsModule } from './ts-test-loader.mjs';
 
 // Render the real card/player wrappers; platform hosts and the player stage stay inert.
 const uiStubs = {
+  '@/data/client-failure-reporting': { reportClientFailure() {} },
   expo: { useEventListener() {} },
   'expo-image': { Image: 'Image' },
   'expo-video': { useVideoPlayer: () => ({}), VideoView: 'VideoView' },

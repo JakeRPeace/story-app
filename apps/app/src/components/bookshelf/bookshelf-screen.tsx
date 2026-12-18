@@ -240,7 +240,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                 <PlayerButton label="Repair" testID="repair-protection" disabled={busy} onPress={() => {
                   setBusy(true);
                   setError(false);
-                  void repairProtection().then(() => setRestoreMessage('')).catch(() => setError(true)).finally(() => setBusy(false));
+                  void repairProtection().then(() => setRestoreMessage('')).catch((error) => { reportClientFailure({ source: 'library.local', phase: 'repairProtection', error }); setError(true); }).finally(() => setBusy(false));
                 }} />
               </View>
             )}
@@ -283,7 +283,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                       ? `We brought back ${restored} ${restored === 1 ? 'recording' : 'recordings'}.${unresolvedClips ? ` Some older recordings are still saved ${savedLocation}.` : ''}`
                       : restoreFailed);
                     setShowRecovery(false);
-                  }).catch(() => setRestoreMessage(restoreFailed)).finally(() => setBusy(false));
+                  }).catch((error) => { reportClientFailure({ source: 'library.local', phase: 'restoreOlderStories', error }); setRestoreMessage(restoreFailed); }).finally(() => setBusy(false));
                 }} />
                 <PlayerButton label="Start fresh" testID="start-fresh" disabled={busy} onPress={() => {
                   void (async () => {
@@ -291,10 +291,10 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                     setBusy(true);
                     await startFreshKeepingFiles();
                     setShowRecovery(false);
-                  })().catch(() => setError(true)).finally(() => setBusy(false));
+                  })().catch((error) => { reportClientFailure({ source: 'library.local', phase: 'startFresh', error }); setError(true); }).finally(() => setBusy(false));
                 }} />
                 <PlayerButton label="OK" testID="dismiss-recovery-notice" onPress={() => {
-                  void dismissRecoveryNotice().then(() => setShowRecovery(false)).catch(() => setError(true));
+                  void dismissRecoveryNotice().then(() => setShowRecovery(false)).catch((error) => { reportClientFailure({ source: 'library.local', phase: 'dismissRecoveryNotice', error }); setError(true); });
                 }} />
               </View>
             )}

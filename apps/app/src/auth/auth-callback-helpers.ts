@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { Platform } from 'react-native';
 import { router } from 'expo-router';
 
@@ -39,7 +40,8 @@ export const authCallbackRemountState: {
 export async function clearStoredPendingInvitation() {
   try {
     await clearPendingInvitation(getPendingInvitationStorage());
-  } catch {
+  } catch (error) {
+    reportClientFailure({ source: 'invite', phase: 'clearPendingInvitation', error });
     // Keep a completed sign-out or invitation action successful if local cleanup is unavailable.
   }
 }

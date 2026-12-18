@@ -3,6 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { withNativeDialog } from '@/data/native-dialog-state';
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { ChildAvatar } from '@/components/avatar/child-avatar';
@@ -100,6 +102,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
       await retryLoad();
       setMessage('Photo saved.');
     } catch (cause) {
+      reportClientFailure({ source: 'family', phase: 'uploadChildPhoto', error: cause });
       setError(cause instanceof Error ? cause.message : 'We couldn’t save this photo. Try again.');
     } finally {
       setBusy(false);
@@ -116,6 +119,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
       await retryLoad();
       setMessage('Photo removed.');
     } catch (cause) {
+      reportClientFailure({ source: 'family', phase: 'removeChildPhoto', error: cause });
       setError(cause instanceof Error ? cause.message : 'We couldn’t remove this photo. Try again.');
     } finally {
       setBusy(false);
@@ -137,7 +141,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
         : undefined;
       let outcome: 'shared' | 'copied' | 'dismissed' = 'dismissed';
       try {
-        outcome = await presentInviteLink(created.inviteUrl, text, {
+        outcome = await withNativeDialog(() => presentInviteLink(created.inviteUrl, text, {
           platform: Platform.OS,
           ...(webShare ? { webShare } : {}),
           ...(webCopy ? { webCopy } : {}),
@@ -151,8 +155,9 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
             return Share.share({ message });
           },
           sharedAction: Share.sharedAction,
-        });
-      } catch {
+        }));
+      } catch (error) {
+        if (!(error instanceof Error && error.name === 'AbortError')) reportClientFailure({ source: 'invite', phase: 'shareLink', error });
         outcome = 'dismissed';
       }
       if (outcome === 'dismissed') {

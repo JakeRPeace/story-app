@@ -1,3 +1,4 @@
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -137,7 +138,8 @@ export default function AuthCallbackScreen() {
       const saveOrClear = readersEnabled
         ? savePendingInvitation(incomingInvitationToken, storage, Date.now(), invitationEpochRef.current)
         : clearPendingInvitation(storage);
-      void saveOrClear.catch(() => {
+      void saveOrClear.catch((error) => {
+        reportClientFailure({ source: 'invite', phase: 'savePendingInvitation', error });
         pendingInvitationSavedRef.current = false;
       });
     }
@@ -157,7 +159,8 @@ export default function AuthCallbackScreen() {
       if (!activeInvitationToken) {
         try {
           activeInvitationToken = await loadPendingInvitation(getPendingInvitationStorage());
-        } catch {
+        } catch (error) {
+          reportClientFailure({ source: 'invite', phase: 'loadPendingInvitation', error });
           activeInvitationToken = undefined;
         }
         if (!active || epoch !== getPendingInvitationEpoch()) return;
@@ -214,7 +217,8 @@ export default function AuthCallbackScreen() {
       if (!activeInvitationToken) {
         try {
           activeInvitationToken = await loadPendingInvitation(getPendingInvitationStorage());
-        } catch {
+        } catch (error) {
+          reportClientFailure({ source: 'invite', phase: 'loadPendingInvitation', error });
           activeInvitationToken = undefined;
         }
         if (!active || epoch !== getPendingInvitationEpoch()) return;
@@ -247,7 +251,7 @@ export default function AuthCallbackScreen() {
         const authResult = code
           ? await client.auth.exchangeCodeForSession(code)
           : await client.auth.verifyOtp({ token_hash: tokenHash!, type: verificationType as 'invite' | 'magiclink' });
-        if (authResult.error) throw new Error('Sign-in link could not be completed');
+        if (authResult.error) throw authResult.error;
         authenticated = true;
         if (!active || epoch !== getPendingInvitationEpoch()) return;
 
@@ -261,8 +265,9 @@ export default function AuthCallbackScreen() {
         setExchangeStatus('complete');
         scheduleBookshelfRedirect();
         clearCodeFromUrl();
-      } catch {
+      } catch (error) {
         if (active && epoch === getPendingInvitationEpoch()) {
+          reportClientFailure({ source: 'auth.load', phase: 'completeSignIn', error });
           const nextStatus: AuthCallbackStatus = activeInvitationToken
             ? authenticated ? 'accept-error' : 'invite-signin'
             : 'error';
@@ -356,8 +361,9 @@ export default function AuthCallbackScreen() {
       setAcceptedChildName(childName && childName.length <= 60 ? childName : undefined);
       setExchangeStatus('invitation-ready');
       clearCodeFromUrl();
-    } catch {
+    } catch (error) {
       if (epoch !== getPendingInvitationEpoch()) return;
+      reportClientFailure({ source: 'invite', phase: 'accept', error });
       clearCodeFromUrl();
       setSignInError('We couldn’t confirm acceptance. No Bookshelf access was changed. Try again.');
     } finally {

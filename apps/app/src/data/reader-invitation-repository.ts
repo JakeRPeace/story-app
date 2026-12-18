@@ -1,3 +1,4 @@
+import { reportClientFailure } from './client-failure-reporting';
 import { getSupabaseClient } from './supabase-client';
 
 export type ReaderInvitationStatus = 'pending' | 'active' | 'expired' | 'declined' | 'removed';
@@ -53,6 +54,7 @@ async function invoke<T>(action: Record<string, unknown>): Promise<T> {
     const client = await getSupabaseClient();
     const { data, error } = await client.functions.invoke('reader-invitations', { body: action });
     if (error) {
+      reportClientFailure({ source: 'invite', phase: typeof action.action === 'string' ? action.action : 'request', error });
       const context = error.context;
       if (context instanceof Response) {
         try {
@@ -67,6 +69,7 @@ async function invoke<T>(action: Record<string, unknown>): Promise<T> {
     return data as T;
   } catch (error) {
     if (error instanceof ReaderInvitationsUnavailableError) throw error;
+    reportClientFailure({ source: 'invite', phase: typeof action.action === 'string' ? action.action : 'request', error });
     throw new ReaderInvitationsUnavailableError();
   }
 }

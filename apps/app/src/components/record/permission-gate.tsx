@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { Camera, useCameraPermissions, useMicrophonePermissions } from 'expo-camera';
 
+import { withNativeDialog } from '@/data/native-dialog-state';
+import { reportClientFailure } from '@/data/client-failure-reporting';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
@@ -53,14 +55,16 @@ export function PermissionGate({
     setRequesting(true);
     try {
       try {
-        await requestCameraPermission();
-      } catch {
+        await withNativeDialog(requestCameraPermission);
+      } catch (error) {
+        reportClientFailure({ source: 'recording', phase: 'requestCameraPermission', error });
         // Still ask for microphone access, in the requested order.
       }
       if (!mountedRef.current) return;
       try {
-        await requestMicrophonePermission();
-      } catch {
+        await withNativeDialog(requestMicrophonePermission);
+      } catch (error) {
+        reportClientFailure({ source: 'recording', phase: 'requestMicrophonePermission', error });
         // The settings card below explains how to try again.
       }
     } finally {
@@ -111,7 +115,7 @@ export function PermissionGate({
         <PlayerButton
           label="Open Settings"
           variant="onMediaPrimary"
-          onPress={() => void Linking.openSettings().catch(() => {})}
+          onPress={() => void Linking.openSettings().catch((error) => reportClientFailure({ source: 'recording', phase: 'openSettings', error }))}
         />
         {canAskAgain && (
           <PlayerButton

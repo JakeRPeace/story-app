@@ -308,6 +308,7 @@ function boot(disk) {
     defaultStubs: false,
     stubs: {
       'expo-file-system': filesystem(disk),
+      '@/data/client-failure-reporting': { reportClientFailure() {} },
       expo: { requireOptionalNativeModule: () => null },
       react: { useSyncExternalStore: (_, get) => get() },
       '@react-native-async-storage/async-storage': { __esModule: true, default: storage(disk) },

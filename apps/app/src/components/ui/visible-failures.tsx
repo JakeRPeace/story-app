@@ -1,11 +1,13 @@
 import { useSyncExternalStore } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { nativeDialogIsActive, subscribeNativeDialog } from '@/data/native-dialog-state';
 import { dismissVisibleFailure, getVisibleFailures, subscribeVisibleFailures } from '@/data/visible-failures';
 
 export function VisibleFailures() {
   const failures = useSyncExternalStore(subscribeVisibleFailures, getVisibleFailures, getVisibleFailures);
+  const dialogActive = useSyncExternalStore(subscribeNativeDialog, nativeDialogIsActive, () => false);
   const failure = failures[0];
-  return <Modal visible={!!failure} transparent animationType="fade" onRequestClose={() => { if (failure) dismissVisibleFailure(failure.id); }}>
+  return <Modal visible={!!failure && !dialogActive} transparent animationType="fade" onRequestClose={() => { if (failure) dismissVisibleFailure(failure.id); }}>
     {failure && <View style={styles.backdrop}><View style={styles.card} accessibilityViewIsModal>
       <ScrollView><Text accessibilityRole="header" style={styles.title}>Something went wrong</Text>
         <Text style={styles.text}>{failure.message}</Text>
