@@ -10,7 +10,7 @@ Operator checklist for bringing Storytime’s hosted Supabase project (`rpnvfmda
 
 Run from the repository root with the Supabase CLI linked to `rpnvfmdaceodbcvysdra`:
 
-### 1a. Verify and apply migrations (`0001`–`0025`)
+### 1a. Verify and apply migrations (`0001`–`0026`)
 
 ```bash
 supabase migration list

@@ -26,7 +26,7 @@ additional_redirect_urls = [
 [auth.email]
 enable_confirmations = true
 
-[inbucket]
+[local_smtp]
 enabled = true
 
 [functions.mux-upload]
