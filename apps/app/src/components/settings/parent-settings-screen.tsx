@@ -91,6 +91,7 @@ export function ParentSettingsScreen() {
       <PaperWash />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
         <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },

@@ -415,8 +415,6 @@ export default function RecordScreen() {
             <ThemedText>You do not have a Bookshelf to record to yet.</ThemedText>
           ) : (
             <>
-              <ThemedText type="title">Record a Story</ThemedText>
-              <ThemedText>Stories can be up to 30 minutes.</ThemedText>
               {needsCheck && <ThemedText>{PROTECTION_CHECK_MESSAGE}</ThemedText>}
               {pendingTakeWriteFailed && (
                 <>
@@ -544,12 +542,13 @@ const styles = StyleSheet.create({
   content: {
     alignItems: 'center',
     paddingHorizontal: SpacingScale.gutter,
-    paddingVertical: SpacingScale.xl,
+    paddingTop: SpacingScale.md,
+    paddingBottom: SpacingScale.xl,
   },
   inner: {
     width: '100%',
     maxWidth: BookshelfMaxWidth ?? 560,
-    gap: SpacingScale.lg,
+    gap: SpacingScale.md,
   },
   submittingRow: {
     flexDirection: 'row',

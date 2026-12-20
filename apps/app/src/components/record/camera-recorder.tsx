@@ -612,7 +612,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           </View>
         )}
         {!!storageNote && <ThemedText style={styles.storageNote}>{storageNote}</ThemedText>}
-        <View style={styles.preview}>
+        <View style={styles.preview} pointerEvents="none">
           <CameraView
             key={facing}
             ref={cameraRef}
@@ -720,7 +720,7 @@ const styles = StyleSheet.create({
   },
   preview: {
     width: '100%',
-    height: 412,
+    height: 340,
     overflow: 'hidden',
     borderRadius: Radii.viewfinder,
     borderWidth: 6,

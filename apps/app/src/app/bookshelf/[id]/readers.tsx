@@ -77,11 +77,13 @@ export default function ReadersRoute() {
   }
 
   const goBackToBookshelf = useCallback(() => {
-    router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } });
+    if (router.canGoBack()) router.back();
+    else router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } });
   }, [bookshelfId]);
   const readersHeader = {
     title: 'Readers',
     headerBackTitle: 'Bookshelf',
+    animationTypeForReplace: 'pop',
     headerLeft: () => <HeaderBackButton label="Bookshelf" onPress={goBackToBookshelf} />,
   } as const;
 

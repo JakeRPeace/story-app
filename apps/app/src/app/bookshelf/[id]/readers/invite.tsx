@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Stack, router, useLocalSearchParams, useNavigation } from 'expo-router';
 
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
@@ -43,9 +43,16 @@ function InviteReaderForBookshelf({ bookshelfId }: { bookshelfId: string }) {
     errorMessage: 'We couldn’t load the Bookshelves you own. Check your connection and try again.',
   });
 
+  const navigation = useNavigation();
   const goBackToReaders = useCallback(() => {
-    router.replace({ pathname: '/bookshelf/[id]/readers', params: { id: bookshelfId } });
-  }, [bookshelfId]);
+    const state = navigation.getState();
+    const prev = state && state.index > 0 ? state.routes[state.index - 1] : undefined;
+    if (prev?.name === 'bookshelf/[id]/readers' && router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace({ pathname: '/bookshelf/[id]/readers', params: { id: bookshelfId } });
+    }
+  }, [bookshelfId, navigation]);
   const inviteHeader = {
     title: 'Invite a Reader',
     headerBackTitle: 'Readers',

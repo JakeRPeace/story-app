@@ -191,8 +191,8 @@ export default function RootLayout() {
             },
             contentStyle: { backgroundColor: Palette.parchment },
           }}>
-          <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false }} />
-          <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false }} />
+          <Stack.Screen name="index" options={{ title: 'Your Library', headerShown: false, animationTypeForReplace: 'pop' }} />
+          <Stack.Screen name="library" options={{ title: 'Your Library', headerShown: false, animationTypeForReplace: 'pop' }} />
           <Stack.Screen
             name="child/new"
             options={{
@@ -228,10 +228,15 @@ export default function RootLayout() {
               title: 'Bookshelf',
               headerBackTitle: 'Your Library',
               headerShown: true,
+              animationTypeForReplace: 'pop',
               headerLeft: ({ canGoBack }) => canGoBack
                 ? <HeaderBackButton label="Your Library" onPress={() => router.back()} />
                 : null,
             }}
+          />
+          <Stack.Screen
+            name="bookshelf/[id]/readers"
+            options={{ animationTypeForReplace: 'pop' }}
           />
           <Stack.Screen name="auth/callback" options={{ title: 'Sign in', headerShown: false }} />
           <Stack.Screen
