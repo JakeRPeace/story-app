@@ -57,7 +57,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    name: config.name ?? 'app',
+    name: config.name ?? 'Storytime',
     slug: config.slug ?? 'app',
     ios,
     android,

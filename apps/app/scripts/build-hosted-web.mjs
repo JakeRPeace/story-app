@@ -142,7 +142,7 @@ function buildHostedWeb(argv, parentEnv = process.env) {
   ].join('\n');
   writeFileSync(path.join(resolvedOutDir, '_headers'), headers, 'utf8');
 
-  const forbiddenMarkers = ['familystory-dev-login-sentinel', 'Sign in as demo'];
+  const forbiddenMarkers = ['storytime-dev-login-sentinel', 'Sign in as demo'];
   for (const file of jsFilesUnder(resolvedOutDir)) {
     const contents = readFileSync(file, 'utf8');
     for (const marker of forbiddenMarkers) {

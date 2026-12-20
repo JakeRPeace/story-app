@@ -9,7 +9,7 @@ import { ThemedView } from '@/components/themed-view';
 import { Radii, Spacing, SpacingScale } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-export const DEV_LOGIN_SENTINEL = 'familystory-dev-login-sentinel';
+export const DEV_LOGIN_SENTINEL = 'storytime-dev-login-sentinel';
 
 export function DevLoginPanel() {
   const { session, signIn, signOut } = useAuth();

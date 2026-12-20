@@ -1,4 +1,4 @@
-# Family Story design archive
+# Storytime design archive
 
 This is the entry point for the product, interaction, and visual design work stored with the repository. Start here before changing user-facing screens.
 
@@ -25,14 +25,14 @@ When references disagree, follow the PRD for product behavior and copy, the deci
 | [18-screen UX reference](../../dist/assets/design/ux-reference.png) | Earlier screen examples. Its copy and visual treatment may be out of date; current docs take precedence. |
 | [Detailed FigJam flow](https://www.figma.com/board/XV7WNzwQ8QsPz2MHEtXHG8/Family-Story-%E2%80%94-Detailed-flow-with-screen-wireframes?node-id=0-1&p=f&t=yBeRTkbjmRfhuupL-0) and [repository snapshot](../../assets/design/figjam/family-story-detailed-flow.png) | Earlier end-to-end screen flow and decision branches. Use current PRD and decision records for updated behavior and copy. |
 | [Chair fabric reference](../../assets/design/references/chair-fabric-reference.jpeg) | Earlier user-provided visual inspiration, preserved as design history. |
-| [Family Story logo](../../assets/brand/story-app-logo.png) | Existing brand asset. |
-| [Current Expo theme](../../apps/app/src/constants/theme.ts), [two-bird Family Story icon](../../apps/app/assets/brand/family-story-icon.svg), and [web font setup](../../apps/app/src/global.css) | Runtime palette and product mark; navy `#383B43` and oatmeal `#F3EADB` are the current brand colors. |
+| [Storytime logo](../../assets/brand/story-app-logo.png) | Existing brand asset. |
+| [Current Expo theme](../../apps/app/src/constants/theme.ts), [two-bird Storytime icon](../../apps/app/assets/brand/storytime-icon.svg), and [web font setup](../../apps/app/src/global.css) | Runtime palette and product mark; navy `#383B43` and oatmeal `#F3EADB` are the current brand colors. |
 | [Original garden illustrations](../../apps/app/src/components/garden/garden-artwork.tsx) | Reusable vector artwork for the Bookshelf, recording setup, Story covers, and empty states (Roadmap 18). |
 | [Live browser prototype](https://family-story-bitsy-prototype.aliciarpeace.chatgpt.site/) | Published preview of the earlier interactive prototype. |
 
 ## Selected direction
 
-The visual direction remains **Pastoral Storybook & Tactile Linen** (evolving Watercolor Garden), with a current brand override of navy `#383B43` and oatmeal `#F3EADB`. The two-bird open-book mark in [`family-story-icon.svg`](../../apps/app/assets/brand/family-story-icon.svg) is the current logo. Earlier palette details remain design history; use the override for those two colors and follow the blueprint for other visual decisions. See [design-blueprint.md](design-blueprint.md) and [design-language.md](design-language.md).
+The visual direction remains **Pastoral Storybook & Tactile Linen** (evolving Watercolor Garden), with a current brand override of navy `#383B43` and oatmeal `#F3EADB`. The two-bird open-book mark in [`storytime-icon.svg`](../../apps/app/assets/brand/storytime-icon.svg) is the current logo. Earlier palette details remain design history; use the override for those two colors and follow the blueprint for other visual decisions. See [design-blueprint.md](design-blueprint.md) and [design-language.md](design-language.md).
 
 Use only original decorative artwork. Keep illustrations away from text and controls. All mockups use synthetic names and invented sample media.
 

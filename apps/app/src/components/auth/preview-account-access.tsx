@@ -10,9 +10,10 @@ import { BookplateCard } from '@/components/ui/bookplate-card';
 import { InsetField } from '@/components/ui/inset-field';
 import { GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
+import { APP_NAME } from '@/constants/brand';
 import { Palette, SpacingScale } from '@/constants/theme';
 
-const familyStoryLogo = require('../../../assets/images/icon.png');
+const storytimeLogo = require('../../../assets/images/icon.png');
 
 const SIMPLE_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -93,12 +94,12 @@ export function PreviewAccountAccess() {
       <View style={styles.welcomeStage}>
         <StoryReveal distance={8} duration={380}>
           <GentleFloat amplitude={3}>
-            <Image source={familyStoryLogo} accessibilityLabel="Family Story birds forming an open book" resizeMode="contain" style={styles.welcomeArtwork} />
+            <Image source={storytimeLogo} accessibilityLabel={`${APP_NAME} birds forming an open book`} resizeMode="contain" style={styles.welcomeArtwork} />
           </GentleFloat>
         </StoryReveal>
         <StoryReveal delay={70} distance={8} duration={340} style={styles.welcomeHeader}>
           <ThemedText type="hero" accessibilityRole="header" style={styles.centered}>
-            Family Story
+            {APP_NAME}
           </ThemedText>
           <ThemedText type="tagline" style={styles.centered}>
             Stories from the people who love them.

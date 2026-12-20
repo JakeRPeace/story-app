@@ -260,7 +260,7 @@ Run pnpm inside apps/app. Expo Go cannot load custom native media modules; use a
 
 ### Context
 
-Jake decided (Jake, 2026-10-15, relayed by Zidane) that this is the next milestone after navigation, UI, and draft status/review playback work. Use Supabase for email magic-link Auth and relational data, and Mux for video. Keep the local StoryRepository and AuthProvider implementations available behind their seams. This replaces local-only as the next step; local providers remain the default outside the synthetic Supabase/Mux preview, whose code is merged on master; hosted rollout is not verified (see [current state](current-state.md)). **Ordering superseded (Jake, 2026-10-28, relayed by Cid; okayed by Jake on #76 in the project chat, 2026-10-28 9:00 AM ET):** the early plan to finish UI work before Supabase is superseded; Supabase and Mux work started on 2026-10-15.
+Jake decided (Jake, 2026-10-15, relayed by Zidane) that this is the next milestone after navigation, UI, and draft status/review playback work. Use Supabase for email magic-link Auth and relational data, and Mux for video. Keep the local StoryRepository and AuthProvider implementations available behind their seams. This replaces local-only as the next step; local providers remain the default outside the synthetic Supabase/Mux preview, whose code is merged on master; hosted rollout is not verified (see [current state](current-state.md)). **Ordering superseded (Jake, 2026-10-28, relayed by Cid; okayed by Jake on #76 in Project Storytime, 2026-10-28 9:00 AM ET):** the early plan to finish UI work before Supabase is superseded; Supabase and Mux work started on 2026-10-15.
 
 The [pricing comparison](../decisions/backend-pricing.md) gives these constraints:
 
@@ -307,7 +307,7 @@ New app files:
 New backend files at the repository root:
 
 - supabase/config.toml
-- supabase/migrations/202610150001_family_story.sql
+- supabase/migrations/0001_init.sql
 - supabase/functions/_shared/authorization.ts
 - supabase/functions/create-mux-upload/index.ts
 - supabase/functions/mux-webhook/index.ts

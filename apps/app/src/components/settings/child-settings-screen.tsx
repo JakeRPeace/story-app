@@ -18,6 +18,7 @@ import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
+import { APP_NAME } from '@/constants/brand';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
@@ -132,7 +133,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     setError('');
     try {
       const created = await readerInvitationRepository.createLink(shelf.id);
-      const text = 'You’re invited to add Stories in Family Story.';
+      const text = `You’re invited to add Stories in ${APP_NAME}.`;
       const webShare = Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
         ? (payload: { title: string; text: string; url: string }) => navigator.share(payload).then(() => undefined)
         : undefined;

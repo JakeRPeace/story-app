@@ -1,5 +1,5 @@
 {
-  "name": "Family Story",
+  "name": "Storytime",
   "status": "Historical design values with current app brand overrides. See currentBrandOverrides for the authoritative navy, oatmeal, and logo.",
   "sources": {
     "pastoralBlueprint": "design-blueprint.md",
@@ -15,7 +15,7 @@
       "navy": "#383B43",
       "oatmeal": "#F3EADB"
     },
-    "logo": "../../apps/app/assets/brand/family-story-icon.svg",
+    "logo": "../../apps/app/assets/brand/storytime-icon.svg",
     "logoDescription": "Two birds form an open book."
   },
   "pastoralBlueprint": {

@@ -1,3 +1,5 @@
+import { APP_NAME } from '@/constants/brand';
+
 export type InviteShareOutcome = 'shared' | 'copied' | 'dismissed';
 
 type SharePayload = { title: string; text: string; url: string };
@@ -17,7 +19,7 @@ export async function presentInviteLink(
   if (deps.platform === 'web') {
     if (deps.webShare) {
       try {
-        await deps.webShare({ title: 'Family Story', text, url });
+        await deps.webShare({ title: APP_NAME, text, url });
         return 'shared';
       } catch (cause) {
         if (cause instanceof Error && cause.name === 'AbortError') return 'dismissed';

@@ -323,6 +323,7 @@ nativeMotionStubs.created = [];
       'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios' } },
       '@/components/player/player-back': { playerBackLabel() {}, resolvePlayerBack() {} },
       '@/components/player/player-back-prevention': { releasePlayerBackPrevention() {}, setPlayerBackPreventionReleaser() {} },
+      '@/data/client-failure-reporting': { installGlobalClientFailureReporting() {}, reportClientFailure() {} },
       '@/components/updates/ota-update-indicator': { OtaUpdateIndicator: () => null },
       '@/auth/auth-provider': { useAuth() {}, AuthProvider: 'AuthProvider' },
       '@/auth/auth-redirect': { isAuthCallbackPath: () => false },
@@ -363,6 +364,7 @@ nativeMotionStubs.created = [];
 {
   const otaModule = loadTsModule('@/components/updates/ota-update-indicator', {
     stubs: {
+      '@/data/client-failure-reporting': { reportClientFailure() {} },
       'expo-updates': { isEnabled: false },
       'react-native': { ...DEFAULT_STUBS['react-native'], Platform: { OS: 'ios', select: (spec) => spec.ios ?? spec.default } },
       '../../../assets/images/icon.png': 1,
@@ -528,6 +530,9 @@ nativeMotionStubs.created = [];
 
   // Welcome mode renders no Stack.Header or Stack.Toolbar.
   const welcomeNodes = render();
+  const { expo } = JSON.parse(await readFile(new URL('../app.json', import.meta.url), 'utf8'));
+  assert.equal(expo.name, 'Storytime');
+  assert.equal(welcomeNodes.find((n) => n.props?.accessibilityRole === 'header')?.props.children, expo.name);
   assert.equal(welcomeNodes.some((n) => n.type === 'StackHeader'), false, 'welcome mode omits StackHeader');
   assert.equal(welcomeNodes.some((n) => n.type === Toolbar), false, 'welcome mode omits StackToolbar');
 

@@ -29,7 +29,7 @@ test('Email return separates sign-in from invitation preview', async ({ page }) 
     const base = 'http://127.0.0.1:' + address.port + '/auth/callback';
     await page.goto(base + '?code=synthetic-code');
     await expect(page).toHaveURL(base + '/');
-    await expect(page.getByRole('button', { name: 'Open Family Story' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open Storytime' })).toBeVisible();
     for (const suffix of ['?token_hash=test&type=magiclink', '?error_code=otp_expired', '?code=a&code=b']) {
       await page.goto(base + suffix);
       await expect(page).toHaveURL(base + '/');
@@ -39,7 +39,7 @@ test('Email return separates sign-in from invitation preview', async ({ page }) 
     expect(previews).toBe(0);
     await page.goto(base + '#token=' + 'a'.repeat(64));
     await expect.poll(() => previews).toBe(1);
-    await expect(page.locator('#open-app')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Open in Storytime' })).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Synthetic Private Child');
     await page.goto(base);
     await expect(page.locator('#open-app')).toBeHidden();

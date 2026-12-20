@@ -22,7 +22,7 @@ Use this page to find the current project guidance. The repository contains both
 - [Platform recommendation](architecture/platform-recommendation.md) — platform and architecture recommendation.
 - [Project architecture](plan/architecture.md) — current local seams and intended hosted direction.
 - [Expo app runtime map](architecture/app-runtime.md) — app startup, repository boundary, recording flow, and platform storage responsibilities.
-- [Family Story engineering review](architecture/family-story-review.md) — baseline failure modes and release criteria.
+- [Storytime engineering review](architecture/storytime-review.md) — baseline failure modes and release criteria.
 - [Supabase Edge Function contracts](architecture/edge-functions.md) — endpoint callers, authorization, request shapes, and responses.
 - [Decision records](decisions/) — dated records for backend choice, recording recovery, region/storage, and backend pricing.
 - [Plan decisions](plan/decisions.md) — project-level decisions and assumptions.
@@ -44,7 +44,7 @@ Use this page to find the current project guidance. The repository contains both
 - [Current state](plan/current-state.md) and [progress](plan/progress.md) — implementation inventory, merged work, blockers, and roadmap status.
 - [Open questions](plan/open-questions.md) — decisions that still need product input.
 - [Testing notes](testing/) — dated local, hosted, flow, and reliability evidence. Treat each report as a snapshot for its stated date and commit, not as a claim about current hosted state.
-- [Family Story release readiness](testing/family-story-release.md) — repeatable synthetic TestFlight candidate workflow, manual and automated checks, and release blockers; no live results implied.
+- [Storytime release readiness](testing/storytime-release.md) — repeatable synthetic TestFlight candidate workflow, manual and automated checks, and release blockers; no live results implied.
 - [Supabase test guide](../supabase/tests/README.md) — database and row-level security test paths.
 - [Browser prototype check](../scripts/prototype-check.cjs) — structural check for the preserved root prototype.
 - [Browser prototype maintenance](development/browser-prototype.md) — file map, editing workflow, and check coverage.

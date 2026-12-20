@@ -10,7 +10,7 @@ function signInPage(): Response {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Sign in to Family Story</title>
+<title>Sign in to Storytime</title>
 <style nonce="${nonce}">
 body { margin:0; background:#f3eadb; color:#383b43; font:18px/1.55 Georgia,serif; }
 main { max-width:24rem; margin:12vh auto; padding:2rem; text-align:center; }
@@ -19,10 +19,10 @@ button { font:inherit; background:#383b43; color:#fffaf1; border:none; padding:1
 button:focus-visible { outline:3px solid #83515d; outline-offset:4px; }
 </style></head>
 <body><main>
-<h1>Sign in to Family Story</h1>
-<p id="message">This sign-in link is invalid or has expired. Open Family Story and request a new email.</p>
-<button type="button" id="open-app" hidden>Open Family Story</button>
-<p id="help" hidden>On another device? Request a new link in Family Story on the phone you want to use.</p>
+<h1>Sign in to Storytime</h1>
+<p id="message">This sign-in link is invalid or has expired. Open Storytime and request a new email.</p>
+<button type="button" id="open-app" hidden>Open Storytime</button>
+<p id="help" hidden>On another device? Request a new link in Storytime on the phone you want to use.</p>
 </main>
 <script nonce="${nonce}">
   const params = new URLSearchParams(location.search);

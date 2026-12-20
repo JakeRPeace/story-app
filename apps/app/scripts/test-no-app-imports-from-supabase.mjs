@@ -12,7 +12,7 @@ const EXPECTED_MESSAGE =
 
 async function lintRule(code, relativePath = 'src/data/story-prompts.ts') {
   const [result] = await eslint.lintText(code, { filePath: relativePath });
-  return result.messages.filter((m) => m.ruleId === 'family-story/no-imports-outside-app');
+  return result.messages.filter((m) => m.ruleId === 'storytime/no-imports-outside-app');
 }
 
 // Reconstructed pre-fix import from 4b2c4a4:apps/app/src/data/story-prompts.ts (fixed in b1a6a60).

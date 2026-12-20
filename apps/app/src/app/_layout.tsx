@@ -24,6 +24,7 @@ import { useAuth, AuthProvider } from '@/auth/auth-provider';
 import { isAuthCallbackPath } from '@/auth/auth-redirect';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { isReadersFeatureEnabled } from '@/components/readers/readers-helpers';
+import { APP_NAME } from '@/constants/brand';
 import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import { hydrateLocalStories, useLocalStories } from '@/data';
 import { installGlobalClientFailureReporting, reportClientFailure } from '@/data/client-failure-reporting';
@@ -56,7 +57,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
           Something went wrong
         </Text>
         <Text style={errorStyles.body}>
-          Family Story ran into a snag opening this screen. Try again to continue.
+          {APP_NAME} ran into a snag opening this screen. Try again to continue.
         </Text>
         <Pressable
           accessibilityRole="button"

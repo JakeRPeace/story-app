@@ -1,4 +1,4 @@
-# Family Story — MVP Product Requirements Document
+# Storytime — MVP Product Requirements Document
 
 **Status:** Product specification for developer handoff  
 **Scope:** MVP  
@@ -6,7 +6,7 @@
 
 ## 1. Product Overview and Vision
 
-Family Story makes it easy for loved ones to record themselves reading public-domain children's books or telling a personal story and place those video Stories on a child's Bookshelf. A parent can then watch those Stories with their child whenever they choose.
+Storytime makes it easy for loved ones to record themselves reading public-domain children's books or telling a personal story and place those video Stories on a child's Bookshelf. A parent can then watch those Stories with their child whenever they choose.
 
 The product is not a video-file manager. It is a personal, digital collection of stories: a way for grandparents, relatives, and family friends to feel present in a child's life even when they cannot be there in person.
 
@@ -37,7 +37,7 @@ The opportunity is to create a purpose-built, warm, low-friction experience that
 
 ### Product principles
 
-1. **Optimize for memories, not media management.** People should think about children, loved ones, books, and Family Story—not uploads, files, permissions, or databases.
+1. **Optimize for memories, not media management.** People should think about children, loved ones, books, and Storytime—not uploads, files, permissions, or databases.
 2. **Make the next action obvious.** Especially for a first-time or less technical Reader, the experience should plainly answer what to do next.
 3. **Teach rather than control.** Offer helpful recording guidance, but do not impose rigid framing or orientation rules.
 4. **Protect the work people have done.** Once a recording is saved as a durable draft and reaches review, an upload failure or later app interruption must not lose it. Before that save point, recovery is best effort; a force-quit during active capture is not guaranteed to recover.
@@ -65,7 +65,7 @@ Use these terms consistently in product copy, designs, and requirements.
 
 | Term | Meaning |
 |---|---|
-| **Family Story** | The product name. Write the product name as two words, with a capital F and a capital S. |
+| **Storytime** | The product name. Write it as one word with a capital S. |
 | **Your Library** | The collection of Bookshelves a person can access. |
 | **Bookshelf** | One child's collection of Stories, e.g., **Bitsy's Bookshelf**. |
 | **Story** | One completed recording of a Reader: either a reading of a public-domain book or a personal story. |
@@ -620,7 +620,7 @@ One account can be both Parent and Reader. There is no permanent role selection.
 - **Decided (Jake, 2026-10-15, relayed by Zidane):** An invitation expires seven days after issue. Token handling below remains **Assumption (logged)** (implemented in PRs #71 and #75). Resending issues a new token and invalidates the old one; cancelling invalidates the pending token. Acceptance requires signing in with the invited email address (case-insensitive match); if another account is signed in, no Bookshelf access is granted until the invitee authenticates with the invited address.
 - **Invitation link privacy (current behavior, PRs #71 and #75; [supabase/README.md](../../supabase/README.md), [edge-functions.md](../architecture/edge-functions.md)).** An invitation link carries a secret token after `#token=` in the address; browsers do not send that fragment in requests, so it does not reach server access logs. On web, the app captures it and removes it from the address bar and browser history before any screen reads the address, and never writes it back. A `?token=` form of the link is different: it still reaches the server, and can land in its access logs, before the app strips it from the address; fixing that is the deferred item from PR #75. Only the `#token=` fragment form stays out of requests. The server uses only a hash of the token for checks, and the app's functions must not log request bodies or invitation URLs.
 - **Pending invitation while signing in (current behavior, PR #75; [supabase/README.md](../../supabase/README.md), [progress](../plan/progress.md)).** If the invitee must sign in first, the app keeps the pending invitation on that device for at most one hour; it survives opening the start page in another tab and Back/Forward navigation. Expired entries are rejected. The stored entry is cleared when the invitation is accepted, declined, or found unavailable, or when the signed-in email does not match. After a wrong-email result the app still holds the invitation in memory; if the invitee then requests a new sign-in link, it is stored again with a new one-hour expiry.
-- **Sign-out (current behavior; [supabase/README.md](../../supabase/README.md), [production readiness](../operations/production-readiness.md)).** Signing out with the app's **Sign out** button clears any pending invitation on that device and clears the remote view, so no Bookshelves or Stories from the signed-out account remain on screen. For a sign-out that starts outside that button, the app also clears the pending invitation when it receives Supabase's `SIGNED_OUT` event (a best-effort cleanup, as with the button). **Local mode:** A local production build has no sign-in or sign-out (it always shows the signed-out state, e.g. “Sign in to see Your Library.”), because local mode is a local check only and real use will go through Supabase builds once the hosted gates open (see current state); the dev-only test panel provides sign-in and sign-out in development builds (Cid, 2026-10-31, as Family Story lead; pending Jake's merge of Vivi's PR).
+- **Sign-out (current behavior; [supabase/README.md](../../supabase/README.md), [production readiness](../operations/production-readiness.md)).** Signing out with the app's **Sign out** button clears any pending invitation on that device and clears the remote view, so no Bookshelves or Stories from the signed-out account remain on screen. For a sign-out that starts outside that button, the app also clears the pending invitation when it receives Supabase's `SIGNED_OUT` event (a best-effort cleanup, as with the button). **Local mode:** A local production build has no sign-in or sign-out (it always shows the signed-out state, e.g. “Sign in to see Your Library.”), because local mode is a local check only and real use will go through Supabase builds once the hosted gates open (see current state); the dev-only test panel provides sign-in and sign-out in development builds (Cid, 2026-10-31, as Storytime lead; pending Jake's merge of Vivi's PR).
 
 ### 10.5 Bookshelf and Story sharing
 

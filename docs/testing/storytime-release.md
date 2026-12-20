@@ -1,4 +1,4 @@
-# Family Story release readiness
+# Storytime release readiness
 
 Use this checklist for a synthetic-data TestFlight candidate. It is a repeatable
 verification plan, not evidence that any check has passed. Record build number,

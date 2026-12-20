@@ -14,7 +14,7 @@ export function configuredAppStoreUrl(value: string | undefined): string | undef
   if (url.protocol !== 'https:' || url.hostname !== 'apps.apple.com') return undefined;
   if (url.username || url.password || url.search || url.hash) return undefined;
   const path = url.pathname.replace(/\/$/, '');
-  if (path === '/app/family-story' || !/\/id\d{6,}$/.test(path)) return undefined;
+  if (!/\/id\d{6,}$/.test(path)) return undefined;
   return `https://apps.apple.com${path}`;
 }
 

@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title">
-  <title id="title">Family Story — two birds form an open book</title>
+  <title id="title">Storytime — two birds form an open book</title>
   <rect width="1024" height="1024" fill="#383B43"/>
   <g id="book" transform="translate(512 499) scale(0.974) translate(-627.5 -503)">
     <path fill="#F3EADB" d="M244 695V366Q265 373 285 383C312 228 426 159 525 172C582 179 623 217 628 273L671 310L618 316C550 341 524 407 566 471C594 514 619 540 619 601V765C543 669 376 625 244 695Z"/>

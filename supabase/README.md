@@ -3,7 +3,7 @@
 Roadmap 4's synthetic dev preview can upload the bundled sample clip to private
 Storage, publish its metadata through the Supabase StoryRepository, and read it
 from another authorized preview session. Camera recordings stay local. Hosted
-Family Story is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
+Storytime is project `rpnvfmdaceodbcvysdra`. Deployment records below are dated;
 the 2026-10-19 local review did not verify its current schema or deployed functions.
 Compare actual history with every migration through `0020_mux_story_segments.sql`
 before any rollout. See
@@ -45,7 +45,7 @@ bytes emit a value-free warning and are persisted in chunks. Web continues to
 use AsyncStorage (browser localStorage), which any script running on the page
 can read; treat web sessions as XSS-exposed. Remote auth is dev/preview-only.
 
-Family Story's hosted existing allowlist is exactly
+Storytime's hosted existing allowlist is exactly
 `https://story.peaces.lol/auth/callback`, which is the plain web callback that
 Reader invitation sign-in links use. Adding the native callback
 `com.alipeace.familystory://auth/callback` to hosted Auth `Redirect URLs` is an
@@ -410,7 +410,7 @@ voices, child names, or family content. Keep production's gate closed.
    Storage objects, records `mux_not_configured`, and retains the row. Signing
    signing-key ID/private key and webhook signing secret are described in the
    Mux setup above. Migration 0013 and the Mux functions have not been applied
-   or verified on hosted Family Story; use only synthetic accounts/media.
+   or verified on hosted Storytime; use only synthetic accounts/media.
 
 5. After the A-08 retention decision is complete and migration 0015 is applied,
    schedule the closed-invitation purge before enabling real recipients. Confirm

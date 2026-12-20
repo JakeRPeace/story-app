@@ -49,7 +49,7 @@ assert.equal(pngStripped.includes(Buffer.from('tEXt')), false);
 assert.equal(pngStripped.includes(Buffer.from('IEND')), true);
 
 const inviteUrl = `https://story.peaces.lol/auth/callback#token=${token}`;
-const inviteText = 'You’re invited to add Stories in Family Story.';
+const inviteText = 'You’re invited to add Stories in Storytime.';
 assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
   platform: 'web',
   webCopy: async (value) => { assert.equal(value, inviteUrl); },
@@ -57,7 +57,9 @@ assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
 }), 'copied');
 assert.equal(await share.presentInviteLink(inviteUrl, inviteText, {
   platform: 'web',
-  webShare: async () => {},
+  webShare: async (payload) => {
+    assert.deepEqual(payload, { title: 'Storytime', text: inviteText, url: inviteUrl });
+  },
   webCopy: async () => { throw new Error('A completed share must not also copy'); },
   sharedAction: 'sharedAction',
 }), 'shared');

@@ -180,6 +180,8 @@ for (const [suffix, hash, allowed] of [
   assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
   assert.match(response.headers.get('content-security-policy'), /default-src 'none'/);
   const html = await response.text();
+  assert.match(html, /<title>Sign in to Storytime<\/title>/);
+  assert.match(html, />Open Storytime<\/button>/);
   assert.doesNotMatch(html, /fixture-|invite-preview|incomplete invitation/i);
   const button = { hidden: true, addEventListener(event, fn) { assert.equal(event, 'click'); this.click = fn; } };
   const location = new URL('https://story.example.test/auth/callback' + suffix + hash);

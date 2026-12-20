@@ -300,7 +300,7 @@ export { DevLoginPanel };
   const [devLoginResult] = await eslint.lintText(preFixDevLoginSnippet, {
     filePath: `${appDir}src/components/bookshelf/__proof-dev-login.tsx`,
   });
-  const devLoginMsg = devLoginResult.messages.find((m) => m.ruleId === 'family-story/no-guarded-rule-suppressions');
+  const devLoginMsg = devLoginResult.messages.find((m) => m.ruleId === 'storytime/no-guarded-rule-suppressions');
   assert.ok(devLoginMsg, 'ESLint must reject @typescript-eslint/no-require-imports suppression in src/');
   assert.match(devLoginMsg.message, /@\/components\/dev\/optional-dev-login/);
 
@@ -315,7 +315,7 @@ export function Proof({ load }: { load: () => Promise<void> }) {
   const [effectResult] = await eslint.lintText(preFixEffectSnippet, {
     filePath: `${appDir}src/app/bookshelf/[id]/__proof-readers.tsx`,
   });
-  const effectMsg = effectResult.messages.find((m) => m.ruleId === 'family-story/no-guarded-rule-suppressions');
+  const effectMsg = effectResult.messages.find((m) => m.ruleId === 'storytime/no-guarded-rule-suppressions');
   assert.ok(effectMsg, 'ESLint must reject react-hooks/set-state-in-effect suppression in src/');
   assert.match(effectMsg.message, /@\/hooks\/use-async-load/);
 

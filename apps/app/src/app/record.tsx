@@ -26,6 +26,7 @@ import {
 import { ThemedText } from '@/components/themed-text';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
+import { APP_NAME } from '@/constants/brand';
 import { BookshelfMaxWidth, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import {
@@ -283,7 +284,7 @@ export default function RecordScreen() {
           <View style={styles.submittingRow}>
             <ActivityIndicator size="small" color={Palette.moss} />
             <ThemedText type="small" style={styles.submittingText}>
-              Adding your Story… Keep Family Story open until it’s on the Bookshelf.
+              Adding your Story… Keep {APP_NAME} open until it’s on the Bookshelf.
             </ThemedText>
           </View>
         </NoticeBanner>

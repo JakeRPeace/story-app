@@ -96,7 +96,7 @@ for (const variant of variants) {
     const bundles = textFilesUnder(path.join(appRoot, output))
       .map((file) => readFileSync(file, 'utf8'))
       .join('\n');
-    for (const marker of ['familystory-dev-login-sentinel', 'use-sample-clip']) {
+    for (const marker of ['storytime-dev-login-sentinel', 'use-sample-clip']) {
       if (!bundles.includes(marker)) {
         throw new Error(`The local auth export is missing the DevLogin/sample marker: ${marker}`);
       }

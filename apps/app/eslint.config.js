@@ -15,7 +15,7 @@ const GUARDED_SUPPRESSIONS = {
     "Do not suppress @typescript-eslint/no-require-imports in src/. For DevLoginPanel gated by __DEV__ || AUTH_PROVIDER === 'local', import { DevLoginPanel } from '@/components/dev/optional-dev-login' (stripped from hosted production builds by check:dev-login).",
   'react-hooks/set-state-in-effect':
     "Do not suppress react-hooks/set-state-in-effect in src/. For async data loads, use useAsyncLoad from '@/hooks/use-async-load' (which derives loading/error state and guards stale requests) or update state only in async callbacks.",
-  'family-story/no-imports-outside-app': OUTSIDE_APP_IMPORT_MESSAGE,
+  'storytime/no-imports-outside-app': OUTSIDE_APP_IMPORT_MESSAGE,
 };
 
 function getStaticStringValue(node) {
@@ -46,7 +46,7 @@ function resolvesOutsideApp(specifier, filename) {
 // Keep empty unless a reviewed exception cannot use the shared helpers above.
 const ALLOWED_SUPPRESSION_FILES = new Set([]);
 
-const familyStoryPlugin = {
+const storytimePlugin = {
   rules: {
     'no-guarded-rule-suppressions': {
       meta: {
@@ -186,19 +186,19 @@ module.exports = defineConfig([
   {
     files: ['src/**/*.{ts,tsx,js,jsx}'],
     plugins: {
-      'family-story': familyStoryPlugin,
+      'storytime': storytimePlugin,
     },
     rules: {
-      'family-story/no-guarded-rule-suppressions': 'error',
+      'storytime/no-guarded-rule-suppressions': 'error',
     },
   },
   {
     files: ['src/**/*.{ts,tsx,js,jsx}', 'index.js', 'modules/**/*.{ts,tsx,js,jsx}'],
     plugins: {
-      'family-story': familyStoryPlugin,
+      'storytime': storytimePlugin,
     },
     rules: {
-      'family-story/no-imports-outside-app': 'error',
+      'storytime/no-imports-outside-app': 'error',
     },
   },
   {

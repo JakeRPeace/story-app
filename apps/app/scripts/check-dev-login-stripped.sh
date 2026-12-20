@@ -10,7 +10,7 @@ prod_output_dir=$(mktemp -d /tmp/dev-login-prod-export.XXXXXX)
 # SDK 58 production bundles no longer embed source-path substrings like
 # `components/dev/` or `dev-identities`. Grep stable runtime markers instead.
 patterns=(
-  'familystory-dev-login-sentinel'
+  'storytime-dev-login-sentinel'
   'Sign in as demo'
 )
 

@@ -3,7 +3,7 @@ Pod::Spec.new do |s|
   s.version        = '1.0.0'
   s.summary        = 'Story media backup exclusion and read-back'
   s.description    = 'Local-only backup exclusion for synthetic Story recording validation.'
-  s.author         = 'Family Story'
+  s.author         = 'Storytime'
   s.homepage       = 'https://expo.dev'
   s.license        = { :type => 'MIT' }
   s.platforms      = { :ios => '16.4' }

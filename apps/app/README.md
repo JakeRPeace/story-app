@@ -1,4 +1,4 @@
-# Family Story Expo app
+# Storytime Expo app
 
 This TypeScript app uses Expo Router on **Expo SDK 58** (React Native 0.88). The browser prototype remains at the repository root; see the root [README](../../README.md) for both run flows.
 

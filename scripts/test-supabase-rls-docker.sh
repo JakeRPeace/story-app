@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-container_name="${SUPABASE_RLS_CONTAINER_NAME:-family-story-rls-pg}"
+container_name="${SUPABASE_RLS_CONTAINER_NAME:-storytime-rls-pg}"
 postgres_port=54322
 postgres_password='local-test-only-password'
-jwt_secret='family-story-test-only-jwt-secret-2026-10-15'
+jwt_secret='storytime-test-only-jwt-secret-2026-10-15'
 # Use Supabase's public GHCR images to avoid ECR pull throttling on shared CI runners.
 postgres_image='ghcr.io/supabase/postgres:17.11.0.004'
 gotrue_image='ghcr.io/supabase/gotrue:v2.197.0'
@@ -143,11 +143,11 @@ for migration in "${migrations[@]}"; do
 done
 
 docker exec -i "$container_name" psql -U supabase_admin -d postgres -v ON_ERROR_STOP=1 < "$repo_root/supabase/seed.sql"
-docker cp "$repo_root/supabase/tests" "$container_name:/tmp/family-story-rls-tests"
+docker cp "$repo_root/supabase/tests" "$container_name:/tmp/storytime-rls-tests"
 # Every current suite, including new migration checks, is discovered at run time.
 while IFS= read -r suite; do
   docker exec "$container_name" psql -X -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-    -f "/tmp/family-story-rls-tests/${suite##*/}"
+    -f "/tmp/storytime-rls-tests/${suite##*/}"
   printf '%s: PASS\n' "${suite##*/}"
 done < <(list_sql_suites)
 
