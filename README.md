@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/app/assets/images/icon.png" width="150" alt="Storytime logo: two birds forming an open book on a dark slate background">
+  <img src="assets/brand/storytime-logo.svg" width="150" alt="Storytime logo: two birds forming an open book">
 </p>
 
 <h1 align="center">Storytime</h1>
@@ -89,7 +89,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 ```text
 .
 ├── assets/
-│   └── brand/       # Earlier prototype logo asset
+│   └── brand/       # Storytime README logo and earlier prototype asset
 ├── archives/        # Packaged prototype snapshots
 ├── docs/            # Product, design, architecture, and project workflow
 ├── dist/            # Browser prototype and hosting output
