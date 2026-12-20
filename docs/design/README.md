@@ -25,7 +25,7 @@ When references disagree, follow the PRD for product behavior and copy, the deci
 | [18-screen UX reference](../../dist/assets/design/ux-reference.png) | Earlier screen examples. Its copy and visual treatment may be out of date; current docs take precedence. |
 | [Detailed FigJam flow](https://www.figma.com/board/XV7WNzwQ8QsPz2MHEtXHG8/Family-Story-%E2%80%94-Detailed-flow-with-screen-wireframes?node-id=0-1&p=f&t=yBeRTkbjmRfhuupL-0) and [repository snapshot](../../assets/design/figjam/family-story-detailed-flow.png) | Earlier end-to-end screen flow and decision branches. Use current PRD and decision records for updated behavior and copy. |
 | [Chair fabric reference](../../assets/design/references/chair-fabric-reference.jpeg) | Earlier user-provided visual inspiration, preserved as design history. |
-| [Storytime logo](../../assets/brand/story-app-logo.png) | Existing brand asset. |
+| [Storytime logo](../../apps/app/assets/images/icon.png) | Current rendered app icon (two birds forming an open book). |
 | [Current Expo theme](../../apps/app/src/constants/theme.ts), [two-bird Storytime icon](../../apps/app/assets/brand/storytime-icon.svg), and [web font setup](../../apps/app/src/global.css) | Runtime palette and product mark; navy `#383B43` and oatmeal `#F3EADB` are the current brand colors. |
 | [Original garden illustrations](../../apps/app/src/components/garden/garden-artwork.tsx) | Reusable vector artwork for the Bookshelf, recording setup, Story covers, and empty states (Roadmap 18). |
 | [Live browser prototype](https://family-story-bitsy-prototype.aliciarpeace.chatgpt.site/) | Published preview of the earlier interactive prototype. |

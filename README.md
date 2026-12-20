@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/brand/story-app-logo.png" width="150" alt="An open storybook with pages that form a heart">
+  <img src="apps/app/assets/images/icon.png" width="150" alt="Storytime logo: two birds forming an open book on a dark slate background">
 </p>
 
 <h1 align="center">Storytime</h1>
@@ -89,7 +89,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 ```text
 .
 ├── assets/
-│   └── brand/       # Source app logo
+│   └── brand/       # Earlier prototype logo asset
 ├── archives/        # Packaged prototype snapshots
 ├── docs/            # Product, design, architecture, and project workflow
 ├── dist/            # Browser prototype and hosting output
@@ -97,7 +97,7 @@ This is a session-only prototype. It does not capture or play real video. Sign-i
 │   │   └── design/  # UX reference used by the prototype
 │   └── story-app-logo.png
 ├── apps/
-│   └── app/          # Expo Router app (TypeScript)
+│   └── app/          # Expo Router app (TypeScript) and current brand icon/assets
 ├── scripts/         # Prototype check script
 ├── .openai/         # Hosting configuration
 └── server.cjs       # Local preview server
