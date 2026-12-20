@@ -1,0 +1,24 @@
+name: Storytime iOS OTA
+on:
+  push:
+    if: ${{ app.id == 'e0d76813-e3be-4a26-a03d-9915e2bb51dd' }}
+    branches: [master, main]
+
+# Keep OTAs in their own queue so they never wait behind native iOS builds.
+concurrency:
+  group: storytime-ota
+  queue: max
+
+jobs:
+  update_ios:
+    type: update
+    environment: preview
+    env:
+      EAS_BUILD_PROFILE: testflight
+    params:
+      platform: ios
+      channel: testflight
+      message: Storytime ${{ github.sha }}
+    hooks:
+      after_checkout:
+        - run: node scripts/testflight-preflight.mjs update

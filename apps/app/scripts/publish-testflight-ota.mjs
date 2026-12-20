@@ -94,6 +94,11 @@ export function updateCommandArgs(message) {
  */
 export function mergedTestflightUpdateEnv(profileEnv, parentEnv) {
   const env = { ...parentEnv };
+  // A local web export can leave these in the shell. Resolve both together
+  // from EAS preview, avoiding mixed projects and a false positive on KEY.
+  delete env.EXPO_PUBLIC_SUPABASE_URL;
+  delete env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  delete env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
   const parentGate = Object.hasOwn(parentEnv, UNTOUCHED_NAME) ? parentEnv[UNTOUCHED_NAME] : undefined;
   for (const [name, value] of Object.entries(profileEnv)) {
     if (name === UNTOUCHED_NAME) continue;

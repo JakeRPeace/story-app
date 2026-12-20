@@ -1,15 +1,26 @@
-name: TestFlight iOS build
+name: Storytime iOS TestFlight
 on:
   push:
     if: ${{ app.id == 'e0d76813-e3be-4a26-a03d-9915e2bb51dd' }}
+    branches: [master, main]
     tags:
       - 'testflight-*'
+
+# Keep rapid native builds in order while Apple processes each submission.
+concurrency:
+  group: storytime-testflight
+  queue: max
+
 jobs:
   build_ios:
     type: build
     params:
       platform: ios
       profile: testflight
+    hooks:
+      after_checkout:
+        - run: node scripts/testflight-preflight.mjs build
+
   submit_ios:
     type: submit
     needs: [build_ios]

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prepareTestflight } from './testflight-preflight.mjs';
 
 import {
   injectedEnvNames,
@@ -16,6 +17,22 @@ const appRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const easText = readFileSync(path.join(appRoot, 'eas.json'), 'utf8');
 const profileEnv = readTestflightProfileEnv(easText);
 const fileProfile = JSON.parse(easText).build.testflight.env;
+
+const worker = {
+  EAS_BUILD_PROFILE: 'testflight',
+  EXPO_PUBLIC_SUPABASE_URL: 'https://example.com',
+  EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'synthetic',
+};
+const switches = {};
+prepareTestflight('build', worker, easText, () => assert.fail('build already gets profile env'));
+prepareTestflight('update', worker, easText, (name, value) => { switches[name] = value; });
+assert.deepEqual(switches, fileProfile);
+assert.throws(() => prepareTestflight('build', {}, easText), /EXPO_PUBLIC_SUPABASE_URL/);
+assert.throws(() => prepareTestflight('update', { ...worker, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: '' }, easText), /PUBLISHABLE_KEY/);
+assert.throws(() => prepareTestflight('update', { ...worker, EAS_BUILD_PROFILE: 'production' }, easText), /profile/);
+const manual = mergedTestflightUpdateEnv(fileProfile, worker);
+assert.equal(manual.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY, undefined);
+assert.equal(manual.EXPO_PUBLIC_SUPABASE_URL, undefined);
 
 const parent = {
   PATH: '/usr/bin',
