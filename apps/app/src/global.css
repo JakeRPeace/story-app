@@ -10,7 +10,7 @@ html,
 body,
 #root {
   background-color: #f3eadb;
-  color: #3e4149;
+  color: #1d2c3c;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -26,9 +26,9 @@ body::before {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' fill='%23433a30'/%3E%3C/svg%3E");
 }
 
-/* Accessible warm moss focus outline for keyboard navigation on web. */
+/* Accessible chair-blue focus outline for keyboard navigation on web. */
 :focus-visible {
-  outline: 2.5px solid #4e6647;
+  outline: 2.5px solid #1d2c3c;
   outline-offset: 2px;
 }
 

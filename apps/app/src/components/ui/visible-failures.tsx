@@ -20,9 +20,9 @@ export function VisibleFailures() {
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 },
   card: { backgroundColor: '#F3EADB', borderRadius: 16, padding: 24, maxHeight: '80%' },
-  title: { color: '#383B43', fontSize: 22, fontWeight: '700', marginBottom: 12 },
-  text: { color: '#383B43', fontSize: 16, lineHeight: 23 },
-  detail: { color: '#383B43', fontSize: 14, lineHeight: 22, marginTop: 16 },
-  button: { backgroundColor: '#383B43', borderRadius: 8, padding: 14, marginTop: 16, alignItems: 'center' },
+  title: { color: '#1D2C3C', fontSize: 22, fontWeight: '700', marginBottom: 12 },
+  text: { color: '#1D2C3C', fontSize: 16, lineHeight: 23 },
+  detail: { color: '#1D2C3C', fontSize: 14, lineHeight: 22, marginTop: 16 },
+  button: { backgroundColor: '#1D2C3C', borderRadius: 8, padding: 14, marginTop: 16, alignItems: 'center' },
   buttonText: { color: '#FFFFFF', fontSize: 16, fontWeight: '600' },
 });
