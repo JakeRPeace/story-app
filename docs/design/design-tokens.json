@@ -9,14 +9,20 @@
     "productRequirements": "product-requirements.md"
   },
   "currentBrandOverrides": {
-    "date": "2026-12-12",
-    "status": "Current brand values; override only these palette roles while retaining the earlier palette as design history.",
+    "date": "2026-12-20",
+    "status": "Current brand values sampled from assets/design/references/chair-fabric-reference.jpeg; override only these palette roles while retaining earlier palettes as design history.",
     "colors": {
-      "navy": "#383B43",
-      "oatmeal": "#F3EADB"
+      "chairBlue": "#1D2C3C",
+      "chairBlueDarkMode": "#5C7C99",
+      "chairTan": "#BD9B7D",
+      "warmWeave": "#977657",
+      "oatmeal": "#F3EADB",
+      "navy": "#1D2C3C"
     },
     "logo": "../../apps/app/assets/brand/storytime-icon.svg",
-    "logoDescription": "Two birds form an open book."
+    "readmeLogoLight": "../../assets/brand/storytime-logo.svg",
+    "readmeLogoDark": "../../assets/brand/storytime-logo-dark.svg",
+    "logoDescription": "Two birds (chair blue and chair tan) form an open book."
   },
   "pastoralBlueprint": {
     "name": "Pastoral Storybook & Tactile Linen (Watercolor Garden v2)",

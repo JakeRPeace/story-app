@@ -7,7 +7,7 @@ This is the entry point for the product, interaction, and visual design work sto
 | Reference | Authority |
 |---|---|
 | [MVP product requirements](product-requirements.md) | User journeys, product behavior, roles, required copy, accessibility requirements, and MVP boundaries. |
-| [Pastoral Storybook UI design blueprint](design-blueprint.md) | Active visual & tactile blueprint (2026-12-06), with current brand overrides: navy `#383B43`, oatmeal `#F3EADB`, and the two-bird mark. |
+| [Pastoral Storybook UI design blueprint](design-blueprint.md) | Active visual & tactile blueprint (2026-12-06), with current chair-fabric brand overrides: Chair Blue `#1D2C3C`, Chair Tan `#BD9B7D`, Warm Weave `#977657`, Oatmeal `#F3EADB`, and the blue-and-tan two-bird mark. |
 | [Watercolor Garden design language](design-language.md) | Original 2026-10-15 direction record, typography decision, and exact PRD copy table. |
 | [Design values (JSON)](design-tokens.json) | Machine-readable historical palettes plus current app brand overrides. |
 | [Decision register](../architecture/decision-register.md) and [project plan](../plan/README.md) | Product and implementation decisions, project constraints, and current work. |
@@ -25,14 +25,14 @@ When references disagree, follow the PRD for product behavior and copy, the deci
 | [18-screen UX reference](../../dist/assets/design/ux-reference.png) | Earlier screen examples. Its copy and visual treatment may be out of date; current docs take precedence. |
 | [Detailed FigJam flow](https://www.figma.com/board/XV7WNzwQ8QsPz2MHEtXHG8/Family-Story-%E2%80%94-Detailed-flow-with-screen-wireframes?node-id=0-1&p=f&t=yBeRTkbjmRfhuupL-0) and [repository snapshot](../../assets/design/figjam/family-story-detailed-flow.png) | Earlier end-to-end screen flow and decision branches. Use current PRD and decision records for updated behavior and copy. |
 | [Chair fabric reference](../../assets/design/references/chair-fabric-reference.jpeg) | Earlier user-provided visual inspiration, preserved as design history. |
-| [Storytime logo](../../assets/brand/storytime-logo.svg) | Rounded-corner Storytime logo (two birds forming an open book) for README/web; [app icon PNG](../../apps/app/assets/images/icon.png) stays square for app stores. |
-| [Current Expo theme](../../apps/app/src/constants/theme.ts), [two-bird Storytime icon](../../apps/app/assets/brand/storytime-icon.svg), and [web font setup](../../apps/app/src/global.css) | Runtime palette and product mark; navy `#383B43` and oatmeal `#F3EADB` are the current brand colors. |
+| [Storytime logo](../../assets/brand/storytime-logo.svg) | Floating blue-and-tan two-bird logo for README/web ([dark-mode variant](../../assets/brand/storytime-logo-dark.svg)); [app icon SVG](../../apps/app/assets/brand/storytime-icon.svg) keeps a square oatmeal background for app stores. |
+| [Current Expo theme](../../apps/app/src/constants/theme.ts), [two-bird Storytime icon](../../apps/app/assets/brand/storytime-icon.svg), and [web font setup](../../apps/app/src/global.css) | Runtime palette and product mark; Chair Blue `#1D2C3C`, Chair Tan `#BD9B7D`, Warm Weave `#977657`, and Oatmeal `#F3EADB` are the current brand colors. |
 | [Original garden illustrations](../../apps/app/src/components/garden/garden-artwork.tsx) | Reusable vector artwork for the Bookshelf, recording setup, Story covers, and empty states (Roadmap 18). |
 | [Live browser prototype](https://family-story-bitsy-prototype.aliciarpeace.chatgpt.site/) | Published preview of the earlier interactive prototype. |
 
 ## Selected direction
 
-The visual direction remains **Pastoral Storybook & Tactile Linen** (evolving Watercolor Garden), with a current brand override of navy `#383B43` and oatmeal `#F3EADB`. The two-bird open-book mark in [`storytime-icon.svg`](../../apps/app/assets/brand/storytime-icon.svg) is the current logo. Earlier palette details remain design history; use the override for those two colors and follow the blueprint for other visual decisions. See [design-blueprint.md](design-blueprint.md) and [design-language.md](design-language.md).
+The visual direction remains **Pastoral Storybook & Tactile Linen** (evolving Watercolor Garden), with a current chair-fabric brand override of Chair Blue `#1D2C3C`, Chair Tan `#BD9B7D`, Warm Weave `#977657`, and Oatmeal `#F3EADB` (sampled from [`chair-fabric-reference.jpeg`](../../assets/design/references/chair-fabric-reference.jpeg)). The two-bird open-book mark in [`storytime-icon.svg`](../../apps/app/assets/brand/storytime-icon.svg) is the current logo. Earlier palette details remain design history; use the override for those colors and follow the blueprint for other visual decisions. See [design-blueprint.md](design-blueprint.md) and [design-language.md](design-language.md).
 
 Use only original decorative artwork. Keep illustrations away from text and controls. All mockups use synthetic names and invented sample media.
 

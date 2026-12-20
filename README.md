@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/brand/storytime-logo.svg" width="150" alt="Storytime logo: two birds forming an open book">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/storytime-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="assets/brand/storytime-logo.svg">
+    <img src="assets/brand/storytime-logo.svg" width="160" alt="Storytime logo: two birds in chair blue and chair tan forming an open book">
+  </picture>
 </p>
 
 <h1 align="center">Storytime</h1>

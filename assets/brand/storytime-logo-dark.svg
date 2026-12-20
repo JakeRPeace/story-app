@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="804" height="760" viewBox="110 110 804 760" role="img" aria-labelledby="title">
+  <title id="title">Storytime — two birds form an open book</title>
+  <defs>
+    <mask id="eyes-dark">
+      <rect x="0" y="0" width="1200" height="1200" fill="#fff"/>
+      <circle cx="561" cy="265" r="19" fill="#000"/>
+      <circle cx="751" cy="330" r="15" fill="#000"/>
+    </mask>
+  </defs>
+  <g id="book" transform="translate(512 490) scale(0.94) translate(-627.5 -503)" mask="url(#eyes-dark)">
+    <path fill="#5C7C99" d="M244 695V366Q265 373 285 383C312 228 426 159 525 172C582 179 623 217 628 273L671 310L618 316C550 341 524 407 566 471C594 514 619 540 619 601V765C543 669 376 625 244 695Z"/>
+    <path fill="#BD9B7D" d="M637 766V572C637 511 663 476 693 441Q724 405 700 361L661 336L707 322C749 227 896 247 922 391Q966 374 1011 366V695C891 628 722 656 637 766Z"/>
+    <path fill="#F3EADB" d="M244 727C402 650 584 724 628 814C681 720 865 650 1011 727V764C875 702 704 746 636 835Q628 837 620 835C550 745 380 702 244 764Z"/>
+  </g>
+</svg>

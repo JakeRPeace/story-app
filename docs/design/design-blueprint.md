@@ -2,7 +2,7 @@
 
 **Status:** Active visual blueprint for the full UI redesign (2026-12-06).  
 **Evolution of:** [Watercolor Garden design language](design-language.md) (selected 2026-10-15).  
-**Current brand overrides (2026-12-12):** Use navy `#383B43` and oatmeal `#F3EADB` for the current brand palette. The current logo is the [two-bird open-book mark](../../apps/app/assets/brand/storytime-icon.svg). These override the corresponding older palette values below; the rest of this blueprint remains the visual specification.
+**Current brand overrides (2026-12-20):** Sampled directly from [`chair-fabric-reference.jpeg`](../../assets/design/references/chair-fabric-reference.jpeg): Chair Blue (`#1D2C3C`, dark-mode mark `#5C7C99`), Chair Tan (`#BD9B7D`), Warm Weave (`#977657`), and Oatmeal (`#F3EADB`). The current logo is the [two-bird open-book mark](../../apps/app/assets/brand/storytime-icon.svg) (blue bird + tan bird). These override the corresponding older palette values below; the rest of this blueprint remains the visual specification.
 **Authority boundary:** Product behavior, permissions, roles, and required copy remain governed by the [MVP product requirements](product-requirements.md) and [decision register](../architecture/decision-register.md). This blueprint is the authoritative **visual, tactile, layout, and component specification** for bringing every screen of `apps/app` into one cohesive aesthetic.  
 **Synthetic-data & original-art rule:** All visual plates and screen examples use invented names (`Clover`, `Bram`, `Grandma Mae`, `Grandpa Owen`, `Aunt Clara`) and 100% original pastoral botanical artwork — never real family media, never Beatrix Potter characters, and never copyrighted book illustrations.
 
@@ -12,7 +12,7 @@
 
 | Plate | Covers |
 |---|---|
-| [01 — Mood, Materials & Tactile Specimens](blueprint/01-mood-and-materials.jpg) | Rag paper canvas, stitched moss-linen CTA, pressed vellum secondary button, recessed parchment input, linen-bound storybook cover frame, walnut shelf trim, botanical medallion avatars, and 6-swatch palette. |
+| [01 — Mood, Materials & Tactile Specimens](blueprint/01-mood-and-materials.jpg) | Rag paper canvas, stitched chair-blue linen CTA, pressed vellum secondary button, recessed parchment input, chair-blue linen-bound storybook cover with tan bird-and-book mark, walnut shelf trim, botanical medallion avatars, and 6-swatch chair-fabric palette (Oatmeal, Chair Blue, Chair Tan, Warm Weave, Walnut, Terracotta Clay). |
 | [02 — Welcome, Your Library & Bookshelf](blueprint/02-library-and-bookshelf.jpg) | Pastoral Welcome cover, Parent Your Library with wooden shelf trim and botanical medallions, and Bookshelf with bound-book Story cards. |
 | [03 — Story Selection, Record & Draft Review](blueprint/03-record-and-review.jpg) | Choice bookplates (`Read a Book` / `Tell a Personal Story`), mounted watercolor-mat camera viewfinder with domed terracotta shutter, and Draft Review with recessed inputs & moss Bookshelf pills. |
 | [04 — Story Player, Readers & Child Settings](blueprint/04-player-readers-settings.jpg) | Warm charcoal twilight Story Player & `The End ❤️` bookplate overlay, Readers management cards & status seals, and Child Settings medallion & calm destructive zone. |
