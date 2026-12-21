@@ -221,6 +221,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
       <PaperWash />
       <SafeAreaView style={styles.safeArea} edges={['left', 'right', 'bottom']}>
         <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[
             styles.scrollContent,
             { paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom) },
@@ -255,7 +256,7 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
                           testID="child-settings-name"
                           value={name}
                           onChangeText={setName}
-                          maxLength={80}
+                          maxLength={60}
                           accessibilityLabel="Child name"
                           placeholderTextColor={Palette.muted}
                           selectionColor={Palette.moss}

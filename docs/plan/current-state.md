@@ -1,7 +1,20 @@
 # Current state
 
-**Snapshot:** 2026-11-16, `origin/master` at `3893c36` (PR #81 merge). Status lines
-cover implementation through #81; hosted deployment and A-08 gates remain open.
+**Snapshot:** 2026-12-21, `origin/master` at `193c462` (with hosted Supabase
+`rpnvfmdaceodbcvysdra` reconciled on 2026-12-20/21). Real-data, A-08, and
+device-test gates remain open.
+
+> **Hosted Supabase verified (2026-12-20/21):** Migrations `0001`–`0026` are
+> applied and reconciled (`db push --remote --dry-run` reports up to date). All
+> 8 Edge Functions are deployed and active (`mux-upload` v24, `mux-upload-status`
+> v8, `mux-webhook` v8, `mux-playback-token` v8, `story-cleanup` v15,
+> `reader-invitations` v14, `reader-invitation-preview` v5, `story-prompts` v1).
+> All 8 Mux secrets (`MUX_UPLOAD_ENABLED=on`, `MUX_TEST_MODE=off`, token,
+> signing key, webhook secret, origin) and `READER_INVITATION_RECIPIENT_HMAC_KEY`
+> are set; `pg_cron` runs `story-cleanup-sweep`,
+> `purge-closed-reader-invitations`, and `purge-client-failure-events`. Email
+> invites (Resend keys/allowlist) and Prompt Spark (Gemini keys) remain
+> disabled. End-to-end iPhone TestFlight verification is still pending.
 
 Parent Settings (migrations `0021_parent_settings.sql` through
 `0023_link_invitation_recipient_limits.sql`) adds child editing, private

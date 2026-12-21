@@ -123,10 +123,11 @@ export default function NewChildScreen() {
       <PaperWash />
       <SafeAreaView style={styles.screen} edges={['left', 'right']}>
         <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={[
             styles.content,
             {
-              paddingTop: addSafeAreaInset(SpacingScale.lg, insets.top),
+              paddingTop: SpacingScale.lg,
               paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom),
             },
           ]}>
