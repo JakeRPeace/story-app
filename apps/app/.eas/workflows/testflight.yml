@@ -1,10 +1,8 @@
 name: Storytime iOS TestFlight
+# Manual-only: never trigger native EAS iOS builds automatically on pushes, PRs, or tags.
+# Run explicitly via `pnpm dlx eas-cli workflow:run testflight.yml` or the Expo dashboard only when requested.
 on:
-  push:
-    if: ${{ app.id == 'e0d76813-e3be-4a26-a03d-9915e2bb51dd' }}
-    branches: [master, main]
-    tags:
-      - 'testflight-*'
+  workflow_dispatch: {}
 
 # Keep rapid native builds in order while Apple processes each submission.
 concurrency:
