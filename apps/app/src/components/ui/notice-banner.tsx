@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { Palette, Radii, SpacingScale } from '@/constants/theme';
+import { Palette, SpacingScale } from '@/constants/theme';
 
 export type NoticeTone = 'info' | 'warm' | 'error';
 
@@ -40,20 +40,17 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
     paddingVertical: SpacingScale.md,
     paddingHorizontal: SpacingScale.lg,
-    borderRadius: Radii.lg,
-    borderWidth: 1,
-    borderColor: Palette.sageWash,
-    borderLeftWidth: 3.5,
-    borderLeftColor: Palette.moss,
+    borderRadius: 13,
+    borderWidth: 0,
+    borderLeftWidth: 3,
+    borderLeftColor: Palette.sage,
     backgroundColor: Palette.meadowTint,
   },
   warm: {
-    borderColor: Palette.bevelEdge,
-    borderLeftColor: Palette.chestnut,
-    backgroundColor: Palette.vellum,
+    borderLeftColor: Palette.rose,
+    backgroundColor: Palette.notice,
   },
   error: {
-    borderColor: Palette.errorRule,
     borderLeftColor: Palette.errorInk,
     backgroundColor: Palette.errorTint,
   },

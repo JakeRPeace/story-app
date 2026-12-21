@@ -14,7 +14,7 @@ import { ProfileSetupCard } from '@/components/parent-setup/profile-setup-card';
 import { PlayerButton, PlayerLinkButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { BookplateCard, ShelfLedge } from '@/components/ui/bookplate-card';
+import { BookplateCard } from '@/components/ui/bookplate-card';
 import { GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
@@ -141,7 +141,6 @@ export function LibraryScreen() {
                   <ThemedText type="tagline">Stories from loved ones</ThemedText>
                 </View>
                 <View style={styles.headerActions}>
-                  <GardenArtwork variant="sprig" style={styles.headerSprig} />
                   {session ? (
                     <LibraryAccountButton
                       displayName={session.identity.displayName}
@@ -225,7 +224,7 @@ export function LibraryScreen() {
                   <View style={styles.shelfList}>
                     {ownedBookshelves.map((bookshelf, index) => (
                       <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
-                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage newCount={newCountForShelf(bookshelf, true)} />
+                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage newCount={newCountForShelf(bookshelf, true)} index={index} />
                       </StoryReveal>
                     ))}
                   </View>
@@ -237,7 +236,7 @@ export function LibraryScreen() {
                   <View style={styles.shelfList}>
                     {invitedBookshelves.map((bookshelf, index) => (
                       <StoryReveal key={bookshelf.id} delay={Math.min((ownedBookshelves.length + index) * 55, 275)} distance={10} duration={320}>
-                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage={false} newCount={0} />
+                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage={false} newCount={0} index={ownedBookshelves.length + index} />
                       </StoryReveal>
                     ))}
                   </View>
@@ -249,7 +248,7 @@ export function LibraryScreen() {
                   const canManage = resolveBookshelfCapabilities(bookshelf, viewer).canManage;
                   return (
                     <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
-                      <LibraryBookshelfUnit bookshelf={bookshelf} canManage={canManage} newCount={newCountForShelf(bookshelf, canManage)} />
+                      <LibraryBookshelfUnit bookshelf={bookshelf} canManage={canManage} newCount={newCountForShelf(bookshelf, canManage)} index={index} />
                     </StoryReveal>
                   );
                 })}
@@ -262,7 +261,6 @@ export function LibraryScreen() {
                   label="Record a Story"
                   testID="library-record-story"
                   variant="onMediaPrimary"
-                  pill
                   fullWidth
                 />
               </View>
@@ -352,12 +350,15 @@ function LibraryBookshelfUnit({
   bookshelf,
   canManage,
   newCount = 0,
+  index = 0,
 }: {
   bookshelf: BookshelfSummary;
   canManage: boolean;
   newCount?: number;
+  index?: number;
 }) {
   const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
+  const isSageCard = index % 2 === 1;
   const count = bookshelf.storyCount ?? 0;
   const metaText = canManage
     ? `${bookshelfCount(count)} · ${readerCount(bookshelf.readerCount)}`
@@ -378,13 +379,13 @@ function LibraryBookshelfUnit({
           onPressOut={spring.onPressOut}
           style={({ pressed }) => [styles.cardTarget, pressed && styles.pressed]}>
           <MotionView style={spring.animatedStyle}>
-            <BookplateCard style={styles.shelfCard}>
+            <BookplateCard style={[styles.shelfCard, isSageCard ? styles.shelfCardSage : styles.shelfCardCream]}>
               <View style={styles.cardHeading}>
                 <ChildAvatar
                   photoPath={bookshelf.childPhotoPath}
                   avatarKey={bookshelf.childAvatarKey}
                   fallbackLabel={bookshelf.childName ?? ''}
-                  size={52}
+                  size={48}
                 />
                 <View style={styles.cardText}>
                   <View style={styles.titleRow}>
@@ -401,14 +402,13 @@ function LibraryBookshelfUnit({
                   </ThemedText>
                 </View>
                 <View style={styles.chevronBox}>
-                  <GardenArtwork variant="icon-chevron" color={Palette.chestnut} />
+                  <GardenArtwork variant="icon-chevron" color={Palette.muted} />
                 </View>
               </View>
             </BookplateCard>
           </MotionView>
         </Pressable>
       </Link>
-      <ShelfLedge style={styles.shelfLedge} />
     </View>
   );
 }
@@ -457,7 +457,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: SpacingScale.sm,
   },
-  headerSprig: { width: 72, height: 44 },
   accountTarget: {
     width: SpacingScale.touchTarget,
     height: SpacingScale.touchTarget,
@@ -501,32 +500,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingScale.sm,
     paddingVertical: 2,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.biscuitTint,
+    backgroundColor: Palette.blushSoft,
     borderWidth: 1,
-    borderColor: Palette.bevelEdge,
+    borderColor: Palette.blushBorder,
   },
   newDot: {
     width: 6,
     height: 6,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.brass,
+    backgroundColor: Palette.rose,
   },
   newPillText: {
-    color: Palette.chestnut,
+    color: Palette.thumbPersonalInk,
     fontSize: 11,
     lineHeight: 14,
   },
-  shelfList: { gap: SpacingScale.xl },
+  shelfList: { gap: SpacingScale.md },
   shelfUnit: { gap: 0 },
   shelfCard: {
-    borderBottomLeftRadius: 12,
-    borderBottomRightRadius: 12,
-    paddingVertical: SpacingScale.lg,
+    borderRadius: 15,
+    paddingVertical: SpacingScale.md + 4,
     paddingHorizontal: SpacingScale.lg,
   },
-  shelfLedge: {
-    marginHorizontal: -4,
-    marginTop: -2,
+  shelfCardCream: {
+    backgroundColor: Palette.vellum,
+    borderColor: Palette.bevelEdge,
+  },
+  shelfCardSage: {
+    backgroundColor: Palette.sageSoft,
+    borderColor: Palette.sageWash,
   },
   primaryCtaWrap: { paddingTop: SpacingScale.xs },
   deletedSection: { gap: SpacingScale.md, paddingTop: SpacingScale.sm },
@@ -539,9 +541,9 @@ const styles = StyleSheet.create({
   },
   deletedCopy: { flex: 1, gap: 2 },
   cardTarget: { minHeight: SpacingScale.touchTarget },
-  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md + 2 },
+  cardHeading: { flexDirection: 'row', alignItems: 'center', gap: SpacingScale.md },
   cardText: { flex: 1, gap: 2 },
-  bookshelfName: { color: Palette.leaf, fontSize: 22, lineHeight: 28 },
+  bookshelfName: { color: Palette.inkStrong, fontSize: 16, lineHeight: 22 },
   chevronBox: { width: 18, height: 18 },
   errorText: { color: Palette.errorInk },
   pressed: { opacity: 0.96 },

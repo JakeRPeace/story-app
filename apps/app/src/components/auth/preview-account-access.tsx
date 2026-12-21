@@ -94,7 +94,9 @@ export function PreviewAccountAccess() {
       <View style={styles.welcomeStage}>
         <StoryReveal distance={8} duration={380}>
           <GentleFloat amplitude={3}>
-            <Image source={storytimeLogo} accessibilityLabel={`${APP_NAME} birds forming an open book`} resizeMode="contain" style={styles.welcomeArtwork} />
+            <View style={styles.welcomeMedallion}>
+              <Image source={storytimeLogo} accessibilityLabel={`${APP_NAME} birds forming an open book`} resizeMode="contain" style={styles.welcomeArtwork} />
+            </View>
           </GentleFloat>
         </StoryReveal>
         <StoryReveal delay={70} distance={8} duration={340} style={styles.welcomeHeader}>
@@ -171,7 +173,7 @@ export function PreviewAccountAccess() {
         </View>
       )}
       <StoryReveal key={mode} distance={8} duration={260}>
-        <BookplateCard framed style={styles.authCard}>
+        <BookplateCard style={styles.authCard}>
           <GentleFloat amplitude={2.5}>
             <GardenArtwork variant="storybook" style={styles.authArtwork} />
           </GentleFloat>
@@ -246,13 +248,23 @@ export function PreviewAccountAccess() {
 const styles = StyleSheet.create({
   welcomeStage: {
     alignItems: 'center',
-    paddingVertical: SpacingScale.xl,
+    paddingVertical: SpacingScale.xxl,
     gap: SpacingScale.lg,
   },
+  welcomeMedallion: {
+    width: 156,
+    height: 156,
+    borderRadius: 78,
+    backgroundColor: Palette.vellum,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+  },
   welcomeArtwork: {
-    width: 128,
-    height: 128,
-    borderRadius: 24,
+    width: 108,
+    height: 108,
+    borderRadius: 20,
   },
   welcomeHeader: {
     alignItems: 'center',
@@ -260,12 +272,12 @@ const styles = StyleSheet.create({
   },
   welcomeBody: {
     textAlign: 'center',
-    color: Palette.ink,
-    maxWidth: 340,
+    color: Palette.muted,
+    maxWidth: 320,
   },
   welcomeActions: {
     width: '100%',
-    gap: SpacingScale.md,
+    gap: SpacingScale.sm + 2,
     marginTop: SpacingScale.sm,
   },
   authStage: {
@@ -290,8 +302,8 @@ const styles = StyleSheet.create({
     height: 18,
   },
   fallbackBackLabel: {
-    color: Palette.moss,
-    fontSize: 15,
+    color: Palette.muted,
+    fontSize: 14,
     lineHeight: 20,
   },
   fallbackBackPressed: {

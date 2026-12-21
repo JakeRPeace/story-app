@@ -8,7 +8,7 @@ import { FamilyAvatarMark } from '@/components/parent-setup/family-avatar-choice
 import { ThemedText } from '@/components/themed-text';
 import { MotionView, usePressSpring } from '@/components/ui/motion';
 import { StatusSeal } from '@/components/ui/status-seal';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { type StorySummary } from '@/data/story-repository';
 import { useStoryDate } from '@/hooks/use-story-date';
 
@@ -201,6 +201,9 @@ export function StoryCard({
               </ThemedText>
             ) : null}
           </View>
+          <View style={styles.chevronBox} {...DECORATIVE}>
+            <GardenArtwork variant="icon-chevron" color={Palette.muted} />
+          </View>
         </MotionView>
       </Pressable>
     </Link>
@@ -214,34 +217,26 @@ const styles = StyleSheet.create({
   },
   container: {
     ...Tactile?.bookplateCard,
+    borderRadius: 13,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SpacingScale.md + 2,
-    padding: SpacingScale.md + 2,
+    gap: 13,
+    padding: 12,
   },
   pressed: {
     opacity: 0.96,
   },
   bookShadowWrap: {
-    width: 72,
-    height: 96,
-    borderTopLeftRadius: Radii.xs,
-    borderBottomLeftRadius: Radii.xs,
-    borderTopRightRadius: Radii.bookEdge,
-    borderBottomRightRadius: Radii.bookEdge,
-    ...Shadows?.book,
+    width: 58,
+    height: 76,
+    borderRadius: Radii.sm,
   },
   bookFrame: {
-    width: 72,
-    height: 96,
+    width: 58,
+    height: 76,
     position: 'relative',
     overflow: 'hidden',
-    borderTopLeftRadius: Radii.xs,
-    borderBottomLeftRadius: Radii.xs,
-    borderTopRightRadius: Radii.bookEdge,
-    borderBottomRightRadius: Radii.bookEdge,
-    borderWidth: 1,
-    borderColor: 'rgba(47, 41, 34, 0.16)',
+    borderRadius: Radii.sm,
   },
   bookShadowWrapLarge: {
     width: 104,
@@ -269,43 +264,38 @@ const styles = StyleSheet.create({
   },
   fallbackArt: {
     ...StyleSheet.absoluteFill,
+    opacity: 0.25,
   },
   fallbackInitial: {
     zIndex: 1,
-    fontSize: 30,
-    lineHeight: 36,
-    color: Palette.vellum,
+    fontSize: 28,
+    lineHeight: 34,
+    color: Palette.thumbBookInk,
     fontFamily: FontFamily.displaySemiBold,
-    marginBottom: 8,
   },
   fallbackInitialLarge: {
     fontSize: 42,
     lineHeight: 48,
-    marginBottom: 12,
   },
   spineGroove: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    width: 6,
-    backgroundColor: 'rgba(47, 41, 34, 0.16)',
+    width: 0,
+    height: 0,
   },
   spineHighlight: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 6,
-    width: 1,
-    backgroundColor: 'rgba(255, 253, 248, 0.34)',
+    width: 0,
+    height: 0,
   },
   details: {
     flex: 1,
     justifyContent: 'center',
-    gap: SpacingScale.xs + 1,
+    gap: 4,
+  },
+  chevronBox: {
+    width: 16,
+    height: 16,
   },
   typeSeal: {
-    minHeight: 24,
+    minHeight: 22,
     paddingHorizontal: SpacingScale.sm + 2,
     paddingVertical: 2,
   },
@@ -323,7 +313,7 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
   },
   title: {
-    color: Palette.leaf,
+    color: Palette.inkStrong,
     flexShrink: 1,
   },
   newPill: {
@@ -333,47 +323,45 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingScale.sm,
     paddingVertical: 2,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.biscuitTint,
+    backgroundColor: Palette.blushSoft,
     borderWidth: 1,
-    borderColor: Palette.bevelEdge,
+    borderColor: Palette.blushBorder,
   },
   newDot: {
     width: 6,
     height: 6,
     borderRadius: Radii.pill,
-    backgroundColor: Palette.brass,
+    backgroundColor: Palette.rose,
   },
   newPillText: {
-    color: Palette.chestnut,
+    color: Palette.thumbPersonalInk,
     fontSize: 11,
     lineHeight: 14,
   },
   bookSubtitle: {
-    fontFamily: FontFamily.bodyItalic,
+    fontStyle: 'italic',
     color: Palette.muted,
     flexShrink: 1,
   },
   readerRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: SpacingScale.sm,
+    gap: 6,
   },
   avatar: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
   },
   avatarFallback: {
-    backgroundColor: Palette.biscuitTint,
-    borderWidth: 1,
-    borderColor: Palette.bevelStrong,
+    backgroundColor: Palette.thumbPersonal,
     alignItems: 'center',
     justifyContent: 'center',
   },
   avatarLetter: {
-    color: Palette.chestnut,
-    fontSize: 12,
-    lineHeight: 15,
+    color: Palette.thumbPersonalInk,
+    fontSize: 11,
+    lineHeight: 14,
     fontFamily: FontFamily.displaySemiBold,
   },
   avatarIconBox: {

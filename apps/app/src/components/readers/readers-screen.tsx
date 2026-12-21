@@ -135,9 +135,16 @@ export function ReadersScreen({
               <ReaderCard>
                 <View style={ui.section}>
                   <View style={ui.statusRow}>
-                    <ThemedText type="default" style={[ui.readerName, { flexShrink: 1 }]}>
-                      {ownerReader.displayName === 'You' ? 'You' : `${ownerReader.displayName} (You)`}
-                    </ThemedText>
+                    <View style={ui.readerIdentityRow}>
+                      <View style={ui.readerTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+                        <ThemedText style={ui.readerTileLetter}>
+                          {(ownerReader.displayName.trim()[0] || 'Y').toUpperCase()}
+                        </ThemedText>
+                      </View>
+                      <ThemedText type="default" style={[ui.readerName, { flexShrink: 1 }]}>
+                        {ownerReader.displayName === 'You' ? 'You' : `${ownerReader.displayName} (You)`}
+                      </ThemedText>
+                    </View>
                     <View style={ui.statusPill}>
                       <ThemedText style={ui.statusPillText}>Parent</ThemedText>
                     </View>
@@ -279,9 +286,16 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
   return (
     <View style={ui.section}>
       <View style={ui.statusRow}>
-        <ThemedText type="default" style={[ui.readerName, reader.status === 'removed' && ui.removedReaderName, { flexShrink: 1 }]}>
-          {reader.displayName || reader.email}
-        </ThemedText>
+        <View style={ui.readerIdentityRow}>
+          <View style={ui.readerTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+            <ThemedText style={ui.readerTileLetter}>
+              {((reader.displayName || reader.email).trim()[0] || 'R').toUpperCase()}
+            </ThemedText>
+          </View>
+          <ThemedText type="default" style={[ui.readerName, reader.status === 'removed' && ui.removedReaderName, { flexShrink: 1 }]}>
+            {reader.displayName || reader.email}
+          </ThemedText>
+        </View>
         <View style={pillStyle}>
           <ThemedText style={pillTextStyle}>{statusLabel}</ThemedText>
         </View>

@@ -66,14 +66,12 @@ export function LinenButton({
           ? styles.destructivePressed
           : styles.quietPressed;
   const textColor = isPrimary
-    ? Palette.card
-    : variant === 'secondary'
-      ? Palette.leaf
-      : variant === 'meadow'
-        ? Palette.meadowInk
-        : variant === 'destructive' || variant === 'destructiveQuiet'
-          ? Palette.errorInk
-          : Palette.muted;
+    ? '#FFFFFF'
+    : variant === 'secondary' || variant === 'meadow'
+      ? Palette.meadowInk
+      : variant === 'destructive' || variant === 'destructiveQuiet'
+        ? Palette.errorInk
+        : Palette.muted;
 
   return (
     <Pressable
@@ -109,12 +107,6 @@ export function LinenButton({
             disabled && styles.disabled,
             spring.animatedStyle,
           ]}>
-          {isPrimary ? (
-            <View
-              pointerEvents="none"
-              style={[styles.stitchRing, pill && styles.stitchRingPill]}
-            />
-          ) : null}
           <Text
             style={[
               styles.label,
@@ -167,11 +159,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: SpacingScale.md,
     paddingHorizontal: SpacingScale.xl - 4,
-    borderRadius: Radii.lg,
+    borderRadius: Radii.md,
     position: 'relative',
   },
   solidHeight: {
-    minHeight: 48,
+    minHeight: 50,
   },
   pill: {
     borderRadius: Radii.pill,
@@ -187,50 +179,25 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.mossPressed,
     ...Shadows?.buttonPressed,
   },
-  stitchRing: {
-    position: 'absolute',
-    top: 3,
-    right: 3,
-    bottom: 3,
-    left: 3,
-    borderRadius: Radii.lg - 3,
-    borderWidth: 1,
-    borderStyle: 'dashed',
-    borderColor: 'rgba(255, 253, 248, 0.22)',
-  },
-  stitchRingPill: {
-    borderRadius: Radii.pill,
-  },
   secondary: {
     ...Tactile?.secondaryButtonSurface,
   },
   secondaryPressed: {
     backgroundColor: Palette.vellumButtonPressed,
-    ...Shadows?.buttonPressed,
   },
   meadow: {
     backgroundColor: Palette.meadowTint,
-    borderWidth: 1,
-    borderColor: Palette.sageWash,
-    borderBottomWidth: 1.5,
-    borderBottomColor: Palette.sage,
-    ...Shadows?.vellumButton,
+    borderWidth: 0,
   },
   meadowPressed: {
-    backgroundColor: '#D6E2CB',
-    ...Shadows?.buttonPressed,
+    backgroundColor: Palette.vellumButtonPressed,
   },
   destructive: {
-    backgroundColor: Palette.errorTint,
-    borderWidth: 1,
-    borderColor: Palette.errorRule,
-    borderBottomWidth: 1.5,
-    borderBottomColor: '#9E6159',
-    ...Shadows?.vellumButton,
+    backgroundColor: Palette.stop,
+    borderWidth: 0,
   },
   destructivePressed: {
-    backgroundColor: '#EAD2CA',
-    ...Shadows?.buttonPressed,
+    backgroundColor: '#ECCFD4',
   },
   quiet: {
     paddingHorizontal: SpacingScale.sm,
@@ -251,12 +218,14 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 15,
     lineHeight: 20,
-    letterSpacing: 0.2,
+    fontWeight: '600',
+    letterSpacing: 0.1,
     fontFamily: FontFamily.bodySemiBold,
     textAlign: 'center',
   },
   quietLabel: {
     fontSize: 14,
+    fontWeight: '400',
     textDecorationLine: 'underline',
   },
   row: {

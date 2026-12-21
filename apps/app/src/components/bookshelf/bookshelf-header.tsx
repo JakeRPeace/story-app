@@ -4,10 +4,10 @@ import { ChildAvatar } from '@/components/avatar/child-avatar';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
 import { MotionView, usePressSpring } from '@/components/ui/motion';
-import { Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale } from '@/constants/theme';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 
-/** Bookshelf header: tactile settings icon, botanical sprig, child medallion, and Cormorant title. */
+/** Bookshelf header: child medallion, quiet settings button, eyebrow, and Lora title. */
 export function BookshelfHeader({
   name,
   tagline = 'Stories from loved ones',
@@ -30,28 +30,30 @@ export function BookshelfHeader({
     <View style={styles.container}>
       <View style={styles.artworkRow}>
         {(photoPath || avatarKey || childName) ? (
-          <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={childName ?? ''} size={52} />
+          <ChildAvatar photoPath={photoPath} avatarKey={avatarKey} fallbackLabel={childName ?? ''} size={48} />
         ) : <View style={styles.avatarSpacer} />}
-        <View style={styles.rightCluster}>
-          <GardenArtwork variant="sprig" style={styles.artwork} />
-          {onOpenSettings ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={childName ? `Settings for ${childName}` : 'Bookshelf settings'}
-              testID="bookshelf-settings"
-              onPress={onOpenSettings}
-              onPressIn={settingsSpring.onPressIn}
-              onPressOut={settingsSpring.onPressOut}
-              style={({ pressed }) => [styles.settingsTarget, pressed && styles.settingsPressed]}>
-              <MotionView style={[styles.settingsButton, settingsSpring.animatedStyle]}>
-                <View style={styles.settingsIcon}>
-                  <GardenArtwork variant="icon-settings" color={Palette.chestnut} />
-                </View>
-              </MotionView>
-            </Pressable>
-          ) : null}
-        </View>
+        {onOpenSettings ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={childName ? `Settings for ${childName}` : 'Bookshelf settings'}
+            testID="bookshelf-settings"
+            onPress={onOpenSettings}
+            onPressIn={settingsSpring.onPressIn}
+            onPressOut={settingsSpring.onPressOut}
+            style={({ pressed }) => [styles.settingsTarget, pressed && styles.settingsPressed]}>
+            <MotionView style={[styles.settingsButton, settingsSpring.animatedStyle]}>
+              <View style={styles.settingsIcon}>
+                <GardenArtwork variant="icon-settings" color={Palette.muted} />
+              </View>
+            </MotionView>
+          </Pressable>
+        ) : null}
       </View>
+      {tagline !== null ? (
+        <ThemedText type="smallBold" style={styles.eyebrow}>
+          MADE WITH LOVE
+        </ThemedText>
+      ) : null}
       <ThemedText type="title" style={styles.title} accessibilityRole="header">
         {name}
       </ThemedText>
@@ -69,7 +71,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   artworkRow: {
-    minHeight: 52,
+    minHeight: 48,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -79,11 +81,6 @@ const styles = StyleSheet.create({
   avatarSpacer: {
     width: 1,
     height: 1,
-  },
-  rightCluster: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SpacingScale.sm,
   },
   settingsTarget: {
     width: SpacingScale.touchTarget,
@@ -95,23 +92,25 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radii.pill,
-    backgroundColor: Palette.vellum,
+    backgroundColor: Palette.card,
     borderWidth: 1,
     borderColor: Palette.hairline,
-    borderBottomWidth: 1.5,
-    borderBottomColor: Palette.bevelEdge,
-    ...Shadows?.vellumButton,
   },
   settingsPressed: {
-    backgroundColor: Palette.vellumButton,
+    backgroundColor: Palette.vellum,
   },
   settingsIcon: {
     width: 20,
     height: 20,
   },
-  artwork: {
-    width: 82,
-    height: 48,
+  eyebrow: {
+    fontFamily: FontFamily.bodyBold,
+    fontWeight: '700',
+    fontSize: 11,
+    lineHeight: 15,
+    letterSpacing: 1.5,
+    color: Palette.leaf,
+    marginTop: SpacingScale.xs,
   },
   title: {
     color: Palette.leaf,

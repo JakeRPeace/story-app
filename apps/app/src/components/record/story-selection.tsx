@@ -7,7 +7,7 @@ import { PlayerButton } from '@/components/player/player-buttons';
 import { StoryPromptSpark } from '@/components/record/story-prompt-spark';
 import { ThemedText } from '@/components/themed-text';
 import { MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import {
   containsDisallowedStoryPromptText,
   isStoryPromptsEnabled,
@@ -149,6 +149,7 @@ export function StorySelection({
             <StoryTypeChoice
               testID="choose-book-reading"
               artwork="choice-book"
+              tone="cream"
               heading="Read a Book"
               description="Record yourself reading a public-domain book."
               onPress={() => chooseType('book-reading')}
@@ -156,6 +157,7 @@ export function StorySelection({
             <StoryTypeChoice
               testID="choose-personal-story"
               artwork="choice-lantern"
+              tone="sage"
               heading="Tell a Story"
               description="Share a personal memory, family story, or message for the child."
               onPress={() => chooseType('personal')}
@@ -297,6 +299,7 @@ export function StorySelection({
           <View style={styles.promptList} accessibilityRole="radiogroup" accessibilityLabel="Optional personal story prompt">
             <PromptChoice
               prompt="No prompt — I’ll tell my own story."
+              tone="cream"
               selected={selectedPrompt === undefined}
               onPress={() => {
                 setSelectedPrompt(undefined);
@@ -304,10 +307,11 @@ export function StorySelection({
                 clearPendingIdea();
               }}
             />
-            {[childName ? `A favorite memory with ${childName}` : 'A favorite memory together', ...PERSONAL_STORY_PROMPTS].map((prompt) => (
+            {[childName ? `A favorite memory with ${childName}` : 'A favorite memory together', ...PERSONAL_STORY_PROMPTS].map((prompt, index) => (
               <PromptChoice
                 key={prompt}
                 prompt={prompt}
+                tone={index % 3 === 0 ? 'blush' : index % 3 === 1 ? 'sage' : 'cream'}
                 selected={selectedPrompt === prompt}
                 onPress={() => {
                   setSelectedPrompt(prompt);
@@ -398,17 +402,19 @@ export function StorySelection({
 function StoryTypeChoice({
   testID,
   artwork,
+  tone = 'cream',
   heading,
   description,
   onPress,
 }: {
   testID: string;
   artwork: 'choice-book' | 'choice-lantern';
+  tone?: 'cream' | 'sage';
   heading: string;
   description: string;
   onPress: () => void;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.982, translateY: 1.5 });
+  const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.25 });
   return (
     <Pressable
       testID={testID}
@@ -418,10 +424,12 @@ function StoryTypeChoice({
       onPressIn={spring.onPressIn}
       onPressOut={spring.onPressOut}>
       {({ pressed }) => (
-        <MotionView style={[styles.typeChoice, pressed && styles.pressed, spring.animatedStyle]}>
+        <MotionView style={[styles.typeChoice, tone === 'sage' ? styles.typeChoiceSage : styles.typeChoiceCream, pressed && styles.pressed, spring.animatedStyle]}>
           <GardenArtwork variant={artwork} style={styles.choiceArt} />
-          <ThemedText type="subtitle" accessibilityRole="header" style={styles.choiceHeading}>{heading}</ThemedText>
-          <ThemedText themeColor="textSecondary" style={styles.choiceCopy}>{description}</ThemedText>
+          <View style={styles.choiceText}>
+            <ThemedText type="cardTitle" accessibilityRole="header" style={styles.choiceHeading}>{heading}</ThemedText>
+            <ThemedText type="small" themeColor="textSecondary" style={styles.choiceCopy}>{description}</ThemedText>
+          </View>
         </MotionView>
       )}
     </Pressable>
@@ -464,8 +472,9 @@ function BookResult({ book, selected, onPress }: { book: Book; selected: boolean
   );
 }
 
-function PromptChoice({ prompt, selected, onPress }: { prompt: string; selected: boolean; onPress: () => void }) {
+function PromptChoice({ prompt, tone = 'cream', selected, onPress }: { prompt: string; tone?: 'cream' | 'blush' | 'sage'; selected: boolean; onPress: () => void }) {
   const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.25 });
+  const toneStyle = tone === 'blush' ? styles.promptBlush : tone === 'sage' ? styles.promptSage : styles.promptCream;
   return (
     <Pressable
       accessibilityRole="radio"
@@ -475,7 +484,7 @@ function PromptChoice({ prompt, selected, onPress }: { prompt: string; selected:
       onPressIn={spring.onPressIn}
       onPressOut={spring.onPressOut}>
       {({ pressed }) => (
-        <MotionView style={[styles.promptChoice, selected && styles.selectedOption, pressed && styles.pressed, spring.animatedStyle]}>
+        <MotionView style={[styles.promptChoice, toneStyle, selected && styles.selectedOption, pressed && styles.pressed, spring.animatedStyle]}>
           <ThemedText style={styles.promptText}>{prompt}</ThemedText>
           <View style={[styles.radio, selected && styles.radioSelected]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             {selected && <View style={styles.radioDot} />}
@@ -529,23 +538,36 @@ const styles = StyleSheet.create({
   },
   typeChoice: {
     ...Tactile?.bookplateCard,
-    minHeight: 152,
+    minHeight: 88,
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: SpacingScale.xs + 2,
-    paddingVertical: SpacingScale.lg + 4,
-    paddingHorizontal: SpacingScale.xl,
+    gap: 14,
+    paddingVertical: 18,
+    paddingHorizontal: 16,
+    borderRadius: 15,
+  },
+  typeChoiceCream: {
+    backgroundColor: Palette.vellum,
+    borderColor: Palette.bevelEdge,
+  },
+  typeChoiceSage: {
+    backgroundColor: Palette.sageSoft,
+    borderColor: Palette.sageWash,
   },
   choiceArt: {
-    width: 108,
-    height: 82,
-    marginBottom: SpacingScale.xs,
+    width: 52,
+    height: 52,
+    flexShrink: 0,
+  },
+  choiceText: {
+    flex: 1,
+    gap: 3,
   },
   choiceHeading: {
-    textAlign: 'center',
+    textAlign: 'left',
   },
   choiceCopy: {
-    textAlign: 'center',
+    textAlign: 'left',
   },
   bookList: {
     gap: SpacingScale.sm + 2,
@@ -570,30 +592,25 @@ const styles = StyleSheet.create({
   },
   bookCover: {
     width: 54,
-    height: 72,
-    borderTopLeftRadius: Radii.xs,
-    borderBottomLeftRadius: Radii.xs,
-    borderTopRightRadius: Radii.sm,
-    borderBottomRightRadius: Radii.sm,
+    height: 70,
+    borderRadius: Radii.sm,
     overflow: 'hidden',
     backgroundColor: Palette.thumbBook,
-    ...Shadows?.book,
   },
   bookCoverFallback: {
     position: 'relative',
     justifyContent: 'center',
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(47, 41, 34, 0.16)',
   },
   bookCoverArt: {
     ...StyleSheet.absoluteFill,
+    opacity: 0.25,
   },
   bookInitial: {
-    color: Palette.vellum,
+    color: Palette.thumbBookInk,
     fontFamily: FontFamily.displaySemiBold,
-    fontSize: 26,
-    lineHeight: 32,
+    fontSize: 24,
+    lineHeight: 30,
   },
   bookBadge: {
     position: 'absolute',
@@ -673,9 +690,24 @@ const styles = StyleSheet.create({
     gap: SpacingScale.md,
     paddingHorizontal: SpacingScale.lg,
     paddingVertical: SpacingScale.md,
+    borderRadius: 14,
+  },
+  promptCream: {
+    backgroundColor: Palette.vellum,
+    borderColor: Palette.bevelEdge,
+  },
+  promptBlush: {
+    backgroundColor: Palette.blushSoft,
+    borderColor: Palette.blushBorder,
+  },
+  promptSage: {
+    backgroundColor: Palette.sageSoft,
+    borderColor: Palette.sageWash,
   },
   promptText: {
     flex: 1,
+    fontWeight: '500',
+    color: Palette.inkStrong,
   },
   radio: {
     width: 22,

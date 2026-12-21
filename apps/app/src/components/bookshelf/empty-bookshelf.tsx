@@ -2,7 +2,6 @@ import { StyleSheet, View } from 'react-native';
 
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { ThemedText } from '@/components/themed-text';
-import { BookplateCard } from '@/components/ui/bookplate-card';
 import { LinenButton } from '@/components/ui/linen-button';
 import { GentleFloat, StoryReveal } from '@/components/ui/motion';
 import { SpacingScale } from '@/constants/theme';
@@ -37,7 +36,7 @@ export function EmptyBookshelf({
 
   return (
     <StoryReveal distance={10} duration={340}>
-      <BookplateCard framed style={styles.container}>
+      <View style={styles.container}>
         <GentleFloat amplitude={3}>
           <GardenArtwork variant="storybook" style={styles.artwork} />
         </GentleFloat>
@@ -55,7 +54,6 @@ export function EmptyBookshelf({
           <LinenButton
             label="Record a Story"
             variant="primary"
-            pill
             fullWidth
             disabled={!onRecordStory}
             onPress={onRecordStory}
@@ -70,7 +68,7 @@ export function EmptyBookshelf({
             />
           ) : null}
         </View>
-      </BookplateCard>
+      </View>
     </StoryReveal>
   );
 }

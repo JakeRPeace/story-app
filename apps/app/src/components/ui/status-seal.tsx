@@ -19,14 +19,18 @@ export function StatusSeal({
 }) {
   const containerTone = tone === 'active' || tone === 'book'
     ? styles.meadow
-    : tone === 'warning'
-      ? styles.warning
-      : styles.biscuit;
+    : tone === 'personal'
+      ? styles.personal
+      : tone === 'warning'
+        ? styles.warning
+        : styles.biscuit;
   const textTone = tone === 'active' || tone === 'book'
     ? styles.meadowText
-    : tone === 'warning'
-      ? styles.warningText
-      : styles.biscuitText;
+    : tone === 'personal'
+      ? styles.personalText
+      : tone === 'warning'
+        ? styles.warningText
+        : styles.biscuitText;
 
   return (
     <View style={[styles.seal, containerTone, style]}>
@@ -40,30 +44,32 @@ export function StatusSeal({
 const styles = StyleSheet.create({
   seal: {
     alignSelf: 'flex-start',
-    minHeight: 28,
+    minHeight: 26,
     justifyContent: 'center',
     paddingHorizontal: SpacingScale.md,
-    paddingVertical: SpacingScale.xs,
+    paddingVertical: 4,
     borderRadius: Radii.pill,
-    borderWidth: 1,
   },
   meadow: {
     backgroundColor: Palette.meadowTint,
-    borderColor: Palette.sageWash,
   },
   meadowText: {
     color: Palette.meadowInk,
   },
+  personal: {
+    backgroundColor: Palette.blushWash,
+  },
+  personalText: {
+    color: Palette.thumbPersonalInk,
+  },
   biscuit: {
-    backgroundColor: Palette.biscuitTint,
-    borderColor: Palette.bevelEdge,
+    backgroundColor: Palette.vellum,
   },
   biscuitText: {
     color: Palette.chestnut,
   },
   warning: {
-    backgroundColor: Palette.errorTint,
-    borderColor: Palette.errorRule,
+    backgroundColor: Palette.stop,
   },
   warningText: {
     color: Palette.errorInk,

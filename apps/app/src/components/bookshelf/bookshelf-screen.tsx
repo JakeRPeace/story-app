@@ -444,7 +444,6 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
                           label="Record a Story"
                           testID="record-story"
                           variant="onMediaPrimary"
-                          pill
                           fullWidth
                           disabled={!!pendingTake || pendingTakeWriteFailed}
                         />
@@ -624,32 +623,34 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   modeSwitch: {
-    alignSelf: 'flex-start',
+    alignSelf: 'stretch',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
-    padding: 3,
-    borderRadius: Radii.pill,
-    backgroundColor: Palette.linenInset,
-    borderWidth: 1,
-    borderColor: Palette.bevelEdge,
+    gap: 4,
+    padding: 4,
+    borderRadius: 12,
+    backgroundColor: Palette.meadowTint,
   },
   modeOption: {
+    flex: 1,
     minHeight: SpacingScale.touchTarget,
+    alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: SpacingScale.md + 2,
-    borderRadius: Radii.pill,
+    paddingHorizontal: SpacingScale.md,
+    borderRadius: 9,
   },
   modeOptionSelected: {
     backgroundColor: Palette.card,
   },
   modeOptionText: {
-    color: Palette.muted,
-    fontSize: 13,
-    lineHeight: 17,
+    color: Palette.meadowInk,
+    fontSize: 14,
+    fontWeight: '500',
+    lineHeight: 18,
   },
   modeOptionTextSelected: {
     color: Palette.leaf,
+    fontWeight: '600',
   },
   actionBar: {
     flexDirection: 'row',
@@ -686,11 +687,10 @@ const styles = StyleSheet.create({
     gap: SpacingScale.sm,
     padding: SpacingScale.md,
     backgroundColor: Palette.meadowTint,
-    borderWidth: 1,
-    borderColor: Palette.sageWash,
-    borderLeftWidth: 3.5,
-    borderLeftColor: Palette.moss,
-    borderRadius: Radii.lg,
+    borderWidth: 0,
+    borderLeftWidth: 3,
+    borderLeftColor: Palette.sage,
+    borderRadius: 13,
   },
   draftNoticeTitle: {
     color: Palette.meadowInk,

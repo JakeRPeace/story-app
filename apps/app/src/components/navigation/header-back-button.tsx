@@ -13,7 +13,7 @@ export function HeaderBackButton({
   onPress: () => void;
   tone?: 'light' | 'dark';
 }) {
-  const color = tone === 'dark' ? Palette.playerInk : Palette.moss;
+  const color = tone === 'dark' ? Palette.playerInk : Palette.muted;
 
   return (
     <Pressable
@@ -37,16 +37,17 @@ const styles = StyleSheet.create({
     minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 2,
+    gap: 4,
     paddingHorizontal: 4,
   },
   iconBox: {
-    width: 18,
-    height: 18,
+    width: 16,
+    height: 16,
   },
   headerBackLabel: {
-    fontFamily: FontFamily.bodySemiBold,
-    fontSize: 15,
+    fontFamily: FontFamily.bodyMedium,
+    fontWeight: '500',
+    fontSize: 14,
     lineHeight: 20,
   },
   headerBackPressed: { opacity: 0.68 },

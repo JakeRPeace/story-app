@@ -75,15 +75,18 @@ const styles = StyleSheet.create({
     gap: SpacingScale.xs,
   },
   label: {
-    fontFamily: FontFamily.bodySemiBold,
-    color: Palette.inkStrong,
+    fontFamily: FontFamily.bodyMedium,
+    fontWeight: '500',
+    fontSize: 14,
+    lineHeight: 20,
+    color: Palette.ink,
   },
   input: {
     ...Tactile?.insetField,
     color: Palette.inkStrong,
     fontFamily: FontFamily.body,
-    fontSize: 16,
-    lineHeight: 23,
+    fontSize: 15.5,
+    lineHeight: 22,
   },
   multiline: {
     minHeight: 108,
@@ -93,8 +96,8 @@ const styles = StyleSheet.create({
   focused: {
     borderColor: Palette.moss,
     borderTopColor: Palette.moss,
-    borderWidth: 2,
-    backgroundColor: Palette.vellum,
+    borderWidth: 1.5,
+    backgroundColor: Palette.card,
   },
   counter: {
     textAlign: 'right',

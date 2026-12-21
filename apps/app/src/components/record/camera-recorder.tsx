@@ -6,12 +6,11 @@ import { File, Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
 
 import { confirmDiscard, confirmFinishStory } from '@/components/confirm';
-import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
-import { BreathingHalo, CountdownPop, GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
+import { BreathingHalo, CountdownPop, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
-import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
+import { FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
 import { isCameraUploadEnabled } from '@/data/hosted-preview';
 import { STORY_MEDIA_MAX_SEGMENTS } from '@/data/story-media';
@@ -560,7 +559,6 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   const remainingSeconds = Math.max(0, maxDuration - elapsedSeconds);
   const timeWarning = recording && recordingWarning(maxDuration, elapsedSeconds);
   const showSetup = !captureActive && !pendingTake;
-  const hudFlipDisabled = saving || countdown !== null || (captureActive ? (lastSegment || (!recording && !paused)) : (!cameraReady || needsCheck));
   const listenerName = listenerNameProp?.trim() || 'Your listener';
   const bookReading = storyType === 'book-reading';
   const instructions = bookReading
@@ -571,60 +569,37 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
     <View style={styles.content}>
       <PermissionGate holdOpen={captureActive || saving} onPermissionLost={stopForPermissionLoss}>
         {showSetup && (
-          <View style={styles.setupCard}>
+          <View style={styles.setupHeader}>
             <ThemedText type="subtitle" accessibilityRole="header">Ready for story time?</ThemedText>
-            <GentleFloat amplitude={2.5}>
-              <GardenArtwork variant="reading-nook" style={styles.setupArtwork} />
-            </GentleFloat>
-            <ThemedText>{instructions}</ThemedText>
-            <PlayerButton
-              label="Switch camera"
-              testID="setup-switch-camera"
-              disabled={!cameraReady || needsCheck}
-              onPress={() => void switchCamera()}
-            />
+            <ThemedText type="small" themeColor="textSecondary">{instructions}</ThemedText>
             {isPortrait && bookReading && !portraitTipDismissed && (
               <View style={styles.tipNotice}>
-                <ThemedText>Tip: Turn your phone sideways so the book and your face are easier to see.</ThemedText>
+                <ThemedText type="small">Tip: Turn your phone sideways so the book and your face are easier to see.</ThemedText>
                 <PlayerButton label="Dismiss" variant="tertiary" onPress={() => setPortraitTipDismissed(true)} />
               </View>
             )}
-            <PlayerButton
-              label={showTips ? 'Hide recording tips' : 'A few tips for recording'}
-              variant="tertiary"
-              onPress={() => setShowTips((show) => !show)}
-            />
-            {showTips && (
-              <StoryReveal distance={6} duration={240} style={styles.tipsList}>
-                {bookReading ? (
-                  <>
-                    <ThemedText type="smallBold">Turn your phone sideways — Landscape makes it easier to see you and the book.</ThemedText>
-                    <ThemedText type="smallBold">Hold the book naturally — Don’t worry about keeping it perfectly framed.</ThemedText>
-                    <ThemedText type="smallBold">Find a cozy, well-lit spot — Natural light works beautifully.</ThemedText>
-                    <ThemedText type="smallBold">Find somewhere quiet — Your voice is the most important part.</ThemedText>
-                    <ThemedText>Most importantly, be yourself. {listenerName} will love hearing your voice.</ThemedText>
-                  </>
-                ) : (
-                  <>
-                    <ThemedText type="smallBold">Find a cozy, well-lit spot — Natural light works beautifully.</ThemedText>
-                    <ThemedText type="smallBold">Find somewhere quiet — Your voice is the most important part.</ThemedText>
-                    <ThemedText>Most importantly, be yourself. {listenerName} will love hearing your voice.</ThemedText>
-                  </>
-                )}
-                <PlayerButton
-                  label={bookReading ? 'Got it — let’s read!' : 'Got it — let’s share!'}
-                  variant="onMediaSecondary"
-                  onPress={() => setShowTips(false)}
-                />
-              </StoryReveal>
-            )}
-            <PlayerButton
-              label="Start Recording"
-              testID="start-recording"
-              variant="onMediaPrimary"
-              disabled={!cameraReady || needsCheck}
-              onPress={() => void startRecording()}
-            />
+          </View>
+        )}
+        {captureActive && (
+          <View style={styles.recordingStatusRow}>
+            <View style={styles.recordingStatusLeft}>
+              <BreathingHalo
+                active={!paused}
+                color={paused ? Palette.chestnut : Palette.recordBerry}
+                size={10}
+              />
+              <ThemedText testID="recording-indicator" accessibilityLiveRegion="polite" style={styles.recordingLabel}>
+                {paused ? '● Paused' : '● Recording'}
+              </ThemedText>
+            </View>
+            <View style={styles.recordingStatusRight}>
+              <ThemedText testID="record-elapsed" style={styles.recordingElapsed}>
+                {formatTime(elapsedSeconds)}
+              </ThemedText>
+              <ThemedText style={styles.recordingRemaining}>
+                {formatTime(remainingSeconds)} left
+              </ThemedText>
+            </View>
           </View>
         )}
         {!!storageNote && <ThemedText style={styles.storageNote}>{storageNote}</ThemedText>}
@@ -656,76 +631,98 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
               </CountdownPop>
             </View>
           )}
-          <Pressable
-            testID="hud-flip-camera"
-            accessibilityRole="button"
-            accessibilityLabel="Switch camera"
-            accessibilityState={{ disabled: hudFlipDisabled }}
-            disabled={hudFlipDisabled}
-            onPress={() => void switchCamera()}
-            style={({ pressed }) => [styles.hudFlipButton, pressed && !hudFlipDisabled && styles.hudFlipPressed, hudFlipDisabled && styles.hudFlipDisabled]}>
-            <View style={styles.hudFlipIcon} pointerEvents="none">
-              <GardenArtwork variant="icon-camera-flip" color={Palette.playerInk} />
-            </View>
-          </Pressable>
-          {captureActive && (
-            <>
-              <View style={styles.hudPill} pointerEvents="none">
-                <BreathingHalo
-                  active={!paused}
-                  color={paused ? Palette.chestnut : Palette.recordBerry}
-                  size={12}
-                />
-                <ThemedText testID="recording-indicator" accessibilityLiveRegion="polite" style={styles.hudIndicator}>
-                  {paused ? '● Paused' : '● Recording'}
-                </ThemedText>
-                <ThemedText testID="record-elapsed" style={styles.hudElapsed}>
-                  {formatTime(elapsedSeconds)}
-                </ThemedText>
-                <ThemedText style={styles.hudRemaining}>
-                  {formatTime(remainingSeconds)} left
-                </ThemedText>
-              </View>
-              {(!!timeWarning || lastSegment) && (
-                <View style={styles.hudNoticePill} pointerEvents="none">
-                  {!!timeWarning && <ThemedText style={styles.hudWarning}>{timeWarning}</ThemedText>}
-                  {lastSegment && (
-                    <ThemedText style={styles.hudNoticeText}>{toggleRecordingAsyncAvailable
-                      ? 'You can keep recording, but you can’t switch cameras again for this Story.'
-                      : 'You can keep recording, but you can’t pause or switch cameras again for this Story.'}</ThemedText>
-                  )}
-                </View>
+          {captureActive && (!!timeWarning || lastSegment) && (
+            <View style={styles.hudNoticePill} pointerEvents="none">
+              {!!timeWarning && <ThemedText style={styles.hudWarning}>{timeWarning}</ThemedText>}
+              {lastSegment && (
+                <ThemedText style={styles.hudNoticeText}>{toggleRecordingAsyncAvailable
+                  ? 'You can keep recording, but you can’t switch cameras again for this Story.'
+                  : 'You can keep recording, but you can’t pause or switch cameras again for this Story.'}</ThemedText>
               )}
-            </>
+            </View>
           )}
         </View>
+        {showSetup && (
+          <View style={styles.setupActions}>
+            <PlayerButton
+              label="Switch camera"
+              testID="setup-switch-camera"
+              fullWidth
+              disabled={!cameraReady || needsCheck}
+              onPress={() => void switchCamera()}
+            />
+            <PlayerButton
+              label="Start Recording"
+              testID="start-recording"
+              variant="onMediaPrimary"
+              fullWidth
+              disabled={!cameraReady || needsCheck}
+              onPress={() => void startRecording()}
+            />
+            <PlayerButton
+              label={showTips ? 'Hide recording tips' : 'A few tips for recording'}
+              variant="tertiary"
+              onPress={() => setShowTips((show) => !show)}
+            />
+            {showTips && (
+              <StoryReveal distance={6} duration={240} style={styles.tipsList}>
+                {bookReading ? (
+                  <>
+                    <ThemedText type="smallBold">Turn your phone sideways — Landscape makes it easier to see you and the book.</ThemedText>
+                    <ThemedText type="smallBold">Hold the book naturally — Don’t worry about keeping it perfectly framed.</ThemedText>
+                    <ThemedText type="smallBold">Find a cozy, well-lit spot — Natural light works beautifully.</ThemedText>
+                    <ThemedText type="smallBold">Find somewhere quiet — Your voice is the most important part.</ThemedText>
+                    <ThemedText>Most importantly, be yourself. {listenerName} will love hearing your voice.</ThemedText>
+                  </>
+                ) : (
+                  <>
+                    <ThemedText type="smallBold">Find a cozy, well-lit spot — Natural light works beautifully.</ThemedText>
+                    <ThemedText type="smallBold">Find somewhere quiet — Your voice is the most important part.</ThemedText>
+                    <ThemedText>Most importantly, be yourself. {listenerName} will love hearing your voice.</ThemedText>
+                  </>
+                )}
+                <PlayerButton
+                  label={bookReading ? 'Got it — let’s read!' : 'Got it — let’s share!'}
+                  variant="onMediaSecondary"
+                  onPress={() => setShowTips(false)}
+                />
+              </StoryReveal>
+            )}
+          </View>
+        )}
         {captureActive && (
           <>
             <View style={styles.controlsBar}>
-              <PlayerButton
-                label={paused ? 'Resume' : 'Pause'}
-                testID={paused ? 'resume-recording' : 'pause-recording'}
-                variant="onMediaSecondary"
-                pill
-                disabled={(!recording && !paused) || (lastSegment && !toggleRecordingAsyncAvailable)}
-                onPress={() => void pauseOrResume()}
-              />
-              <RecordStopShutter
-                label="Stop"
-                testID="stop-recording"
-                disabled={(!recording && !paused) || saving}
-                onPress={() => void finish()}
-              />
-              <PlayerButton
+              <RecordControlTile
+                glyph="↻"
+                shortLabel="Switch"
                 label="Switch camera"
                 testID="switch-camera"
-                variant="onMediaSecondary"
-                pill
+                tone="sage"
                 disabled={lastSegment || saving || countdown !== null || (!recording && !paused)}
                 onPress={() => void switchCamera()}
               />
+              <RecordControlTile
+                glyph={paused ? '▶' : 'Ⅱ'}
+                shortLabel={paused ? 'Resume' : 'Pause'}
+                label={paused ? 'Resume' : 'Pause'}
+                testID={paused ? 'resume-recording' : 'pause-recording'}
+                tone="sage"
+                disabled={(!recording && !paused) || (lastSegment && !toggleRecordingAsyncAvailable)}
+                onPress={() => void pauseOrResume()}
+              />
+              <RecordControlTile
+                glyph="■"
+                shortLabel="Stop"
+                label="Stop"
+                testID="stop-recording"
+                tone="stop"
+                disabled={(!recording && !paused) || saving}
+                onPress={() => void finish()}
+              />
             </View>
-            <ThemedText type="small" style={styles.recordCaption}>Keep the app open while you record.</ThemedText>
+            <ThemedText type="small" style={styles.recordCaption}>Take your time. This moment is yours.</ThemedText>
+            <ThemedText type="small" style={styles.recordSubCaption}>Keep the app open while you record.</ThemedText>
           </>
         )}
       </PermissionGate>
@@ -739,18 +736,25 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   );
 });
 
-function RecordStopShutter({
+function RecordControlTile({
+  glyph,
+  shortLabel,
   label,
   testID,
+  tone,
   disabled,
   onPress,
 }: {
+  glyph: string;
+  shortLabel: string;
   label: string;
   testID: string;
+  tone: 'sage' | 'stop';
   disabled: boolean;
   onPress: () => void;
 }) {
-  const spring = usePressSpring({ scaleTo: 0.92, translateY: 1.5, disabled });
+  const spring = usePressSpring({ scaleTo: 0.96, translateY: 1, disabled });
+  const isStop = tone === 'stop';
   return (
     <Pressable
       testID={testID}
@@ -761,9 +765,10 @@ function RecordStopShutter({
       onPress={onPress}
       onPressIn={spring.onPressIn}
       onPressOut={spring.onPressOut}
-      style={styles.shutterTarget}>
-      <MotionView style={[styles.shutterFace, disabled && styles.shutterDisabled, spring.animatedStyle]}>
-        <View style={styles.shutterSquare} pointerEvents="none" />
+      style={styles.tileTarget}>
+      <MotionView style={[styles.tileFace, isStop ? styles.tileStop : styles.tileSage, disabled && styles.tileDisabled, spring.animatedStyle]}>
+        <ThemedText style={[styles.tileGlyph, isStop && styles.tileStopText]}>{glyph}</ThemedText>
+        <ThemedText type="smallBold" style={[styles.tileLabel, isStop && styles.tileStopText]}>{shortLabel}</ThemedText>
       </MotionView>
     </Pressable>
   );
@@ -776,110 +781,84 @@ function formatTime(totalSeconds: number) {
 }
 
 const styles = StyleSheet.create({
-  content: { width: '100%', gap: SpacingScale.lg },
-  setupCard: {
-    ...Tactile?.bookplateCard,
-    gap: SpacingScale.md,
-    padding: SpacingScale.lg + 4,
-  },
-  setupArtwork: {
-    width: '100%',
-    maxWidth: 268,
-    height: 132,
-    alignSelf: 'center',
-    marginVertical: -SpacingScale.xs,
-  },
-  tipsList: {
-    gap: SpacingScale.sm,
-    padding: SpacingScale.md + 2,
-    backgroundColor: Palette.meadowTint,
-    borderWidth: 1,
-    borderColor: Palette.sageWash,
-    borderRadius: Radii.lg,
-  },
-  tipNotice: {
+  content: { width: '100%', gap: SpacingScale.md },
+  setupHeader: {
     gap: SpacingScale.xs,
-    padding: SpacingScale.md,
-    backgroundColor: Palette.vellum,
-    borderWidth: 1,
-    borderColor: Palette.bevelEdge,
-    borderLeftWidth: 3.5,
-    borderLeftColor: Palette.chestnut,
-    borderRadius: Radii.lg,
   },
-  preview: {
-    width: '100%',
-    height: 360,
-    position: 'relative',
-    overflow: 'hidden',
-    borderRadius: Radii.viewfinder,
-    borderWidth: 6,
-    borderColor: Palette.card,
-    backgroundColor: Palette.playerChrome,
-    ...Shadows?.floating,
+  setupActions: {
+    gap: SpacingScale.sm + 2,
+    paddingTop: SpacingScale.xs,
   },
-  cameraWrap: { flex: 1 },
-  camera: { flex: 1 },
-  hudFlipButton: {
-    position: 'absolute',
-    top: SpacingScale.md,
-    right: SpacingScale.md,
-    width: SpacingScale.touchTarget,
-    height: SpacingScale.touchTarget,
-    borderRadius: Radii.pill,
+  recordingStatusRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: Palette.playerPanel,
-    borderWidth: 1,
-    borderColor: 'rgba(249, 245, 236, 0.22)',
+    justifyContent: 'space-between',
+    gap: SpacingScale.sm,
+    paddingHorizontal: 2,
   },
-  hudFlipPressed: {
-    opacity: 0.85,
+  recordingStatusLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
-  hudFlipDisabled: {
-    opacity: 0.45,
-  },
-  hudFlipIcon: {
-    width: 20,
-    height: 20,
-  },
-  loading: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: Palette.parchment },
-  countdownOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(43, 38, 32, 0.52)' },
-  countdownText: { color: Palette.card, fontSize: 72, lineHeight: 88 },
-  hudPill: {
-    position: 'absolute',
-    top: SpacingScale.md,
-    left: SpacingScale.md,
+  recordingStatusRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: SpacingScale.sm,
-    paddingHorizontal: SpacingScale.md,
-    paddingVertical: 6,
-    borderRadius: Radii.pill,
-    backgroundColor: Palette.playerPanel,
-    borderWidth: 1,
-    borderColor: 'rgba(249, 245, 236, 0.18)',
   },
-  hudIndicator: {
-    color: Palette.playerInk,
+  recordingLabel: {
+    color: Palette.recordBerry,
     fontFamily: FontFamily.bodySemiBold,
-    fontSize: 13,
-    lineHeight: 16,
+    fontWeight: '600',
+    fontSize: 14,
+    lineHeight: 18,
   },
-  hudElapsed: {
-    color: Palette.playerInk,
+  recordingElapsed: {
+    color: Palette.recordBerry,
     fontFamily: FontFamily.bodySemiBold,
-    fontSize: 13,
-    lineHeight: 16,
+    fontWeight: '600',
+    fontSize: 14,
+    lineHeight: 18,
     fontVariant: ['tabular-nums'],
   },
-  hudRemaining: {
-    color: Palette.playerMuted,
+  recordingRemaining: {
+    color: Palette.muted,
     fontFamily: FontFamily.body,
     fontSize: 12,
     lineHeight: 16,
     fontVariant: ['tabular-nums'],
   },
+  tipsList: {
+    gap: SpacingScale.sm,
+    padding: SpacingScale.md + 2,
+    backgroundColor: Palette.sageSoft,
+    borderRadius: Radii.lg,
+  },
+  tipNotice: {
+    gap: SpacingScale.xs,
+    padding: SpacingScale.md,
+    backgroundColor: Palette.notice,
+    borderLeftWidth: 3,
+    borderLeftColor: Palette.rose,
+    borderRadius: 13,
+    marginTop: SpacingScale.xs,
+  },
+  preview: {
+    width: '100%',
+    height: 340,
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: Radii.viewfinder,
+    borderWidth: 1,
+    borderColor: Palette.hairline,
+    backgroundColor: '#DED1BB',
+    ...Shadows?.card,
+  },
+  cameraWrap: { flex: 1 },
+  camera: { flex: 1 },
+  loading: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: '#DED1BB' },
+  countdownOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(255, 250, 241, 0.72)' },
+  countdownText: { color: Palette.leaf, fontSize: 72, lineHeight: 88 },
   hudNoticePill: {
     position: 'absolute',
     bottom: SpacingScale.md,
@@ -887,20 +866,21 @@ const styles = StyleSheet.create({
     right: SpacingScale.md,
     paddingHorizontal: SpacingScale.md,
     paddingVertical: SpacingScale.xs + 2,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.playerPanel,
+    borderRadius: Radii.pill,
+    backgroundColor: 'rgba(255, 252, 247, 0.92)',
     alignItems: 'center',
     gap: 2,
   },
   hudWarning: {
-    color: Palette.card,
+    color: Palette.errorInk,
     fontFamily: FontFamily.bodySemiBold,
+    fontWeight: '600',
     fontSize: 12,
     lineHeight: 16,
     textAlign: 'center',
   },
   hudNoticeText: {
-    color: Palette.playerMuted,
+    color: Palette.ink,
     fontFamily: FontFamily.body,
     fontSize: 12,
     lineHeight: 16,
@@ -908,50 +888,57 @@ const styles = StyleSheet.create({
   },
   controlsBar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: SpacingScale.sm,
-    paddingVertical: SpacingScale.sm + 2,
-    paddingHorizontal: SpacingScale.md + 2,
-    backgroundColor: Palette.card,
-    borderWidth: 1,
-    borderColor: Palette.hairline,
-    borderBottomWidth: 1.5,
-    borderBottomColor: Palette.bevelEdge,
-    borderRadius: Radii.pill,
-    ...Shadows?.card,
+    alignItems: 'stretch',
+    gap: 10,
   },
-  shutterTarget: {
-    width: 62,
-    height: 62,
-    borderRadius: Radii.pill,
+  tileTarget: {
+    flex: 1,
+    minHeight: 68,
+  },
+  tileFace: {
+    flex: 1,
+    minHeight: 68,
+    borderRadius: Radii.md,
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 2,
+    paddingVertical: 12,
+    paddingHorizontal: 6,
   },
-  shutterFace: {
-    width: 58,
-    height: 58,
-    borderRadius: Radii.pill,
-    backgroundColor: Palette.recordBerry,
-    borderWidth: 3,
-    borderColor: Palette.card,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...Shadows?.button,
+  tileSage: {
+    backgroundColor: Palette.meadowTint,
   },
-  shutterDisabled: {
-    opacity: 0.48,
+  tileStop: {
+    backgroundColor: Palette.stop,
   },
-  shutterSquare: {
-    width: 18,
-    height: 18,
-    borderRadius: 4,
-    backgroundColor: Palette.card,
+  tileDisabled: {
+    opacity: 0.45,
+  },
+  tileGlyph: {
+    color: Palette.meadowInk,
+    fontSize: 16,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  tileLabel: {
+    color: Palette.meadowInk,
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
+  },
+  tileStopText: {
+    color: Palette.stopInk,
   },
   recordCaption: {
     color: Palette.muted,
     fontFamily: FontFamily.body,
+    textAlign: 'center',
+  },
+  recordSubCaption: {
+    color: Palette.muted,
+    fontFamily: FontFamily.body,
+    fontSize: 12,
+    lineHeight: 16,
     textAlign: 'center',
   },
   storageNote: { color: Palette.errorInk },

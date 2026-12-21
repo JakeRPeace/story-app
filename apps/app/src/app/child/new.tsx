@@ -11,7 +11,7 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { StoryReveal } from '@/components/ui/motion';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, FontFamily, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
+import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository } from '@/data';
 import type { BookshelfSummary, StorySummary } from '@/data/story-repository';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
@@ -306,12 +306,12 @@ const styles = StyleSheet.create({
     gap: SpacingScale.md,
     padding: SpacingScale.md,
     borderWidth: 1,
-    borderColor: Palette.bevelEdge,
-    borderRadius: Radii.lg,
-    backgroundColor: Palette.linenInset,
+    borderColor: Palette.hairline,
+    borderRadius: 13,
+    backgroundColor: Palette.card,
   },
-  storyChoiceSelected: { borderColor: Palette.mossBorder, backgroundColor: Palette.meadowTint },
-  checkbox: { width: 24, height: 24, borderRadius: Radii.pill, borderWidth: 1.5, borderColor: Palette.bevelStrong, backgroundColor: Palette.card, alignItems: 'center', justifyContent: 'center' },
+  storyChoiceSelected: { borderColor: Palette.moss, backgroundColor: Palette.sageSoft },
+  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: Palette.insetTopBorder, backgroundColor: Palette.card, alignItems: 'center', justifyContent: 'center' },
   checkboxChecked: { borderColor: Palette.moss, backgroundColor: Palette.moss },
   checkmark: { color: Palette.card, fontFamily: FontFamily.bodyBold, fontSize: 14, lineHeight: 18 },
   storyText: { flex: 1, gap: 2 },

@@ -187,7 +187,7 @@ export default function RootLayout() {
             headerTitleStyle: {
               color: Palette.leaf,
               fontFamily: FontFamily.displaySemiBold,
-              fontSize: 22,
+              fontSize: 19,
             },
             contentStyle: { backgroundColor: Palette.parchment },
           }}>
@@ -268,7 +268,7 @@ export default function RootLayout() {
               headerTitleStyle: {
                 color: Palette.playerInk,
                 fontFamily: FontFamily.displaySemiBold,
-                fontSize: 22,
+                fontSize: 19,
               },
               contentStyle: { backgroundColor: Palette.playerChrome },
               // Always shown: the anchor Library sits under cold deep links, so the

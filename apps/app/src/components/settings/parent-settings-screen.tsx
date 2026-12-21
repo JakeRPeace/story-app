@@ -102,7 +102,6 @@ export function ParentSettingsScreen() {
                 <ThemedText type="title" accessibilityRole="header">Account & Settings</ThemedText>
                 <ThemedText type="tagline">Your profile and Your Library.</ThemedText>
               </View>
-              <GardenArtwork variant="sprig" style={styles.sprig} />
             </View>
             {provider !== 'supabase' && (
               <NoticeBanner tone="warm">
@@ -293,7 +292,6 @@ const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: BookshelfMaxWidth, gap: SpacingScale.xl },
   headerRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: SpacingScale.md },
   heading: { flex: 1, gap: 2 },
-  sprig: { width: 82, height: 48 },
   emptyCard: { alignItems: 'center', padding: SpacingScale.xl, gap: SpacingScale.md },
   centered: { textAlign: 'center' },
   childrenSection: { gap: SpacingScale.md },
