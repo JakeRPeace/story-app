@@ -65,6 +65,7 @@ try {
     '@react-native-async-storage/async-storage': { __esModule: true, default: asyncStorage },
     '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 1 }, sampleMediaByStoryId: {} },
     'expo-file-system': { Paths, FileMode, File, Directory },
+    '@/data/client-failure-reporting': { reportClientFailure() {} },
   };
   globalThis.__DEV__ = true;
   const dataLoader = createTsTestLoader({ defaultStubs: false, stubs: dataStubs });
@@ -163,6 +164,7 @@ try {
     canUnlinkStoryFromBookshelf: (story, viewer, hosted) => Boolean(hosted && viewer?.role === 'parent' && story && !canDeleteStory(story, viewer)),
     displayStoryTitle: (title, fallback) => title?.trim() || fallback?.trim() || 'Untitled Story',
     markStorySeen: async () => ({}),
+    reportClientFailure: () => {},
     confirmDiscard: async () => true, confirmLeaveRecording: async () => true, confirmRecordAgain: async () => true,
     confirmDismissPendingCheck: async () => true, confirmKeepRecovered: async () => true, confirmStartFresh: async () => true,
     hapticSuccess: () => {}, hapticLightImpact: () => {},
@@ -181,7 +183,7 @@ try {
     attachHlsSource: () => () => {}, hasMediaError: () => false, setMediaFocusable: () => {}, subscribeToMediaElement: () => () => {},
     playMedia: async () => {}, reloadMedia: async () => {}, restartMedia: async () => {}, loadSourceAndPlay: async () => {},
     consumeAutoplay: () => false, requestAutoplay: () => {},
-    Palette: {}, SpacingScale: {}, FontFamily: {}, Radii: {}, MaxContentWidth: 800, BookshelfMaxWidth: 800,
+    Palette: {}, SpacingScale: {}, Shadows: {}, Tactile: {}, FontFamily: {}, Radii: {}, MaxContentWidth: 800, BookshelfMaxWidth: 800,
     ActivityIndicator: 'ActivityIndicator', View: 'View', Text: 'Text', TextInput: 'TextInput', Pressable: 'Pressable', ScrollView: 'ScrollView',
     SafeAreaView: 'SafeAreaView', KeyboardAvoidingView: 'KeyboardAvoidingView', VideoView: 'VideoView',
     ThemedText: 'ThemedText', ThemedView: 'ThemedView', CameraRecorder: 'CameraRecorder', StorySelection: 'StorySelection',
@@ -211,7 +213,7 @@ try {
     '@/components/record/bookshelf-picker', '@/components/record/bookshelf-picker-state',
     '@/components/record/camera-recorder', '@/components/record/story-selection',
     '@/components/themed-text', '@/components/themed-view',
-    '@/constants/theme', '@/data', '@/data/story-repository', '@/data/story-seen-state',
+    '@/constants/theme', '@/data', '@/data/client-failure-reporting', '@/data/story-repository', '@/data/story-seen-state',
     '@/lib/haptics', '@/lib/safe-area-content',
   ];
   const uiLoader = createTsTestLoader({

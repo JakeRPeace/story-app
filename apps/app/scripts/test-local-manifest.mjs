@@ -91,6 +91,7 @@ try {
     '@/fixtures/family': familyModule,
     '@/fixtures/sample-media': fixturesStub,
     '@/data/story-repository': fixturesStub,
+    '@/data/client-failure-reporting': { reportClientFailure() {} },
     '@react-native-async-storage/async-storage': { __esModule: true, default: asyncStorageStub },
     'expo-file-system': { Paths, FileMode, File, Directory },
   };
@@ -2473,6 +2474,7 @@ try {
       return [...result, id];
     },
     hapticLightImpact: () => {}, hapticSuccess: () => {},
+    reportClientFailure: () => {},
     draftNotice: () => null,
     DRAFT_EXPIRY_COPY: {
       banner: days => days === 1
@@ -2493,7 +2495,7 @@ try {
     dismissDraftReminder: async (storage, draftId) => storage.setItem(reminderKey(draftId), 'dismissed'),
     Alert: { alert: (...args) => uiState.alerts.push(args) },
     Platform: { get OS() { return uiState.os; } }, StyleSheet: { create: value => value },
-    Palette: {}, Radii: {}, SpacingScale: {}, FontFamily: { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth: 100,
+    Palette: {}, Radii: {}, SpacingScale: {}, Shadows: {}, Tactile: {}, FontFamily: { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth: 100,
     ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', View: 'View', SafeAreaView: 'SafeAreaView', KeyboardAvoidingView: 'KeyboardAvoidingView',
     Keyboard: { dismiss() {} },
     ThemedText: 'ThemedText', ThemedView: 'ThemedView', PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton',
@@ -2539,7 +2541,7 @@ try {
     '@/components/record/camera-recorder', '@/components/record/draft-review',
     '@/components/record/story-selection',
     '@/components/themed-text', '@/components/themed-view',
-    '@/constants/theme', '@/data', '@/data/draft-expiry-notice', '@/data/story-repository', '@/data/story-seen-state',
+    '@/constants/theme', '@/data', '@/data/client-failure-reporting', '@/data/draft-expiry-notice', '@/data/story-repository', '@/data/story-seen-state',
     '@/fixtures/family', '@/lib/haptics', '@/lib/safe-area-content',
   ];
   const { PENDING_TAKE_UNSAVED_MESSAGE } = localManifestCore;

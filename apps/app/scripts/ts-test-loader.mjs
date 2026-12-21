@@ -93,6 +93,7 @@ export const DEFAULT_STUBS = {
     Rect: 'Rect',
     Stop: 'Stop',
   },
+  'expo-constants': { __esModule: true, default: { expoConfig: { extra: {} } } },
   'expo-router': {
     DefaultTheme: {},
     Link: 'Link',
