@@ -27,6 +27,9 @@ const STORAGE_CHECK_ERROR = "We couldn’t check your phone’s storage. Please 
 function availableDiskSpace(): number | undefined {
   try { return Paths.availableDiskSpace; } catch { return undefined; }
 }
+function nowMs(): number {
+  return Date.now();
+}
 type StopReason = 'finish' | 'switch-camera' | 'pause-fallback' | 'interrupted' | 'discard' | null;
 type PendingTake = { draftId: string; uri: string; durationMs: number; interrupted: boolean; replaceExistingMedia: boolean };
 
@@ -87,10 +90,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   const resumeWaiterRef = useRef<(() => void) | null>(null);
   const discardWaitersRef = useRef<{ resolve: () => void; reject: (error: unknown) => void }[]>([]);
   const discardSucceededRef = useRef(false);
-  const toggleRecordingAsyncAvailable = (() => {
-    try { return cameraReady && cameraRef.current?.getSupportedFeatures().toggleRecordingAsyncAvailable === true; }
-    catch { return false; }
-  })();
+  const [toggleRecordingAsyncAvailable, setToggleRecordingAsyncAvailable] = useState(false);
 
   const setCaptureState = useCallback((active: boolean) => {
     captureActiveRef.current = active;
@@ -115,7 +115,16 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
   const markCameraReady = useCallback(() => {
     cameraReadyRef.current = true;
-    if (mountedRef.current) setCameraReady(true);
+    let canToggleRecording = false;
+    try {
+      canToggleRecording = cameraRef.current?.getSupportedFeatures().toggleRecordingAsyncAvailable === true;
+    } catch {
+      canToggleRecording = false;
+    }
+    if (mountedRef.current) {
+      setCameraReady(true);
+      setToggleRecordingAsyncAvailable(canToggleRecording);
+    }
     cameraReadyWaiterRef.current?.();
     cameraReadyWaiterRef.current = null;
   }, []);
@@ -136,7 +145,10 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
   const changeFacing = useCallback(async () => {
     cameraReadyRef.current = false;
-    if (mountedRef.current) setCameraReady(false);
+    if (mountedRef.current) {
+      setCameraReady(false);
+      setToggleRecordingAsyncAvailable(false);
+    }
     const ready = waitForCameraReady();
     setFacing((current) => current === 'front' ? 'back' : 'front');
     await ready;
@@ -144,7 +156,10 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
 
   const stopForPermissionLoss = useCallback(() => {
     cameraReadyRef.current = false;
-    if (mountedRef.current) setCameraReady(false);
+    if (mountedRef.current) {
+      setCameraReady(false);
+      setToggleRecordingAsyncAvailable(false);
+    }
     if (!captureActiveRef.current) return;
     interruptedRef.current = true;
     requestStop('interrupted');
@@ -349,7 +364,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
         stopReasonRef.current = null;
         pausedAtRef.current = 0;
         pausedDurationRef.current = 0;
-        startedAtRef.current = Date.now();
+        startedAtRef.current = nowMs();
         recordingRef.current = true;
         setLastSegment(savedSegments + 1 === segmentLimit);
         setRecording(true);
@@ -366,7 +381,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           if (mountedRef.current) setRecording(false);
         }
 
-        const endAt = pausedAtRef.current || Date.now();
+        const endAt = pausedAtRef.current || nowMs();
         const durationMs = Math.max(1, Math.min(endAt - startedAtRef.current - pausedDurationRef.current, segmentLimits.maxDuration * 1000));
         completedDurationRef.current += durationMs;
         startedAtRef.current = 0;

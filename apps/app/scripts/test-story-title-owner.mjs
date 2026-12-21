@@ -215,6 +215,14 @@ const story = { id: 'synthetic-story', readerId: 'owning-reader' };
         '@/components/parent-setup/profile-setup-card': { ProfileSetupCard: 'ProfileSetupCard' },
         '@/components/parent-setup/family-avatar-choice': { FamilyAvatarMark: 'FamilyAvatarMark' },
         '@/components/avatar/child-avatar': { ChildAvatar: 'ChildAvatar' },
+        '@/data/story-seen-state': {
+          EMPTY_SEEN_STORIES: {},
+          countNewStoriesForViewer: () => 0,
+          getCachedSeenStoryIds: () => ({}),
+          isStoryNewForViewer: () => false,
+          loadSeenStoryIds: async () => ({}),
+          markStorySeen: async () => ({}),
+        },
       },
     });
     const storyModule = screenLoader.load('@/app/story/[id]');

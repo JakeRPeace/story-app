@@ -2494,12 +2494,13 @@ try {
     Alert: { alert: (...args) => uiState.alerts.push(args) },
     Platform: { get OS() { return uiState.os; } }, StyleSheet: { create: value => value },
     Palette: {}, Radii: {}, SpacingScale: {}, FontFamily: { bodySemiBold: 'body-semibold' }, BookshelfMaxWidth: 100,
-    Pressable: 'Pressable', ScrollView: 'ScrollView', View: 'View', SafeAreaView: 'SafeAreaView', KeyboardAvoidingView: 'KeyboardAvoidingView',
+    ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', ScrollView: 'ScrollView', View: 'View', SafeAreaView: 'SafeAreaView', KeyboardAvoidingView: 'KeyboardAvoidingView',
     Keyboard: { dismiss() {} },
     ThemedText: 'ThemedText', ThemedView: 'ThemedView', PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton',
     BookshelfPicker: 'BookshelfPicker',
     isReadersFeatureEnabled: value => value === 'on',
     BookshelfHeader: 'BookshelfHeader', EmptyBookshelf: 'EmptyBookshelf', StoryCard: 'StoryCard', StoryTimeView: 'StoryTimeView',
+    EMPTY_SEEN_STORIES: {}, getCachedSeenStoryIds: () => ({}), isStoryNewForViewer: () => false, loadSeenStoryIds: async () => ({}),
     storiesForChild: (childName) => childName ? `Stories for ${childName}` : 'Stories for this child',
     BackToBookshelf: 'BackToBookshelf', CameraRecorder: 'CameraRecorder', DraftReview: 'DraftReview',
     DevLoginPanel: null,
@@ -2538,7 +2539,7 @@ try {
     '@/components/record/camera-recorder', '@/components/record/draft-review',
     '@/components/record/story-selection',
     '@/components/themed-text', '@/components/themed-view',
-    '@/constants/theme', '@/data', '@/data/draft-expiry-notice', '@/data/story-repository',
+    '@/constants/theme', '@/data', '@/data/draft-expiry-notice', '@/data/story-repository', '@/data/story-seen-state',
     '@/fixtures/family', '@/lib/haptics', '@/lib/safe-area-content',
   ];
   const { PENDING_TAKE_UNSAVED_MESSAGE } = localManifestCore;

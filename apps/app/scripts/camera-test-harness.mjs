@@ -153,7 +153,7 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     AppState: { addEventListener: (_, fn) => { appListeners.add(fn); return { remove: () => appListeners.delete(fn) }; } },
     Alert: { alert: (...args) => dialogs.push(args) },
     StyleSheet: { create: value => value }, Platform: { OS: 'ios' }, Keyboard: { dismiss() {} },
-    View: 'View', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
+    ActivityIndicator: 'ActivityIndicator', Pressable: 'Pressable', View: 'View', ScrollView: 'ScrollView', KeyboardAvoidingView: 'KeyboardAvoidingView',
   };
   const data = { ...world.core, ...world.repo, useLocalStories: () => ({ ...world.repo.useLocalStories(), repository: { listBookshelves: () => readerShelves } }) };
   data.useAppStories = data.useLocalStories;
@@ -200,13 +200,21 @@ async function setup({ reuse = false, priorRecord = prior, nativePause = false, 
     '@/data/client-failure-reporting': { reportClientFailure() {} },
     '@/lib/haptics': { hapticSuccess() {}, hapticLightImpact() {} },
     '@/lib/safe-area-content': { addSafeAreaInset: (padding, inset) => padding + Math.max(0, inset) },
-    '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {} },
+    '@/constants/theme': { Palette: {}, SpacingScale: {}, Radii: {}, FontFamily: {}, Shadows: {}, Tactile: {}, BookshelfMaxWidth: 560 },
     '@/components/player/player-buttons': { PlayerButton: 'PlayerButton', PlayerLinkButton: 'PlayerLinkButton' },
     '@/components/record/draft-review': { DraftReview: 'DraftReview' },
     '@/components/record/bookshelf-picker': { BookshelfPicker: 'BookshelfPicker' },
     '@/components/record/story-selection': { StorySelection: 'StorySelection' },
     '@/components/garden/garden-artwork': { GardenArtwork: 'GardenArtwork' },
     '@/components/themed-text': { ThemedText: 'ThemedText' },
+    '@/components/ui/motion': {
+      BreathingHalo: 'BreathingHalo',
+      CountdownPop: 'CountdownPop',
+      GentleFloat: 'GentleFloat',
+      MotionView: 'MotionView',
+      StoryReveal: 'StoryReveal',
+      usePressSpring: () => ({ onPressIn() {}, onPressOut() {}, animatedStyle: undefined }),
+    },
     '@/components/record/permission-gate': { PermissionGate: 'PermissionGate' },
   };
   const context = createContext({

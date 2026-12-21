@@ -1,7 +1,7 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { router, useFocusEffect } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as ReactNative from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -61,8 +61,7 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
   const [storyTime, setStoryTime] = useState(false);
   const [seenStories, setSeenStories] = useState<Readonly<Record<string, true>>>(EMPTY_SEEN_STORIES);
   const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
-  const viewer = resolveStoryViewer(session, bookshelfId);
-  const viewerId = viewer?.id;
+  const viewer = useMemo(() => resolveStoryViewer(session, bookshelfId), [session, bookshelfId]);
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
   const capabilities = resolveBookshelfCapabilities(bookshelf, viewer);
@@ -73,9 +72,9 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
   const showReadersAction = capabilities.canManageReaders && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
   const showRecordAction = Boolean(reader && capabilities.canRecordStory && stories.length > 0);
   const newStoryIds: Record<string, true> = {};
-  if (capabilities.canViewAllStories && viewerId) {
+  if (capabilities.canViewAllStories && viewer) {
     for (const story of stories) {
-      if (isStoryNewForViewer(story, viewerId, seenStories)) newStoryIds[story.id] = true;
+      if (isStoryNewForViewer(story, viewer.id, seenStories)) newStoryIds[story.id] = true;
     }
   }
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
@@ -133,17 +132,17 @@ export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { 
     useCallback(() => {
       clearAutoplayRequest();
       setNoticeNow(Date.now());
-      if (!viewerId) {
+      if (!viewer) {
         setSeenStories(EMPTY_SEEN_STORIES);
         return;
       }
       let active = true;
-      setSeenStories(getCachedSeenStoryIds(viewerId));
-      void loadSeenStoryIds(viewerId).then((ids) => {
+      setSeenStories(getCachedSeenStoryIds(viewer.id));
+      void loadSeenStoryIds(viewer.id).then((ids) => {
         if (active) setSeenStories(ids);
       }).catch(() => {});
       return () => { active = false; };
-    }, [viewerId]),
+    }, [viewer]),
   );
 
   async function handleDiscardDraft() {

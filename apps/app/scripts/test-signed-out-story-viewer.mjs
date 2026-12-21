@@ -76,6 +76,8 @@ const { resolveStoryViewer } = loadTsModule('@/auth/story-viewer');
         '@/components/bookshelf/empty-bookshelf': { EmptyBookshelf: 'EmptyBookshelf' },
         '@/components/bookshelf/recovered-recording-card': { RecoveredRecordingCard: 'RecoveredRecordingCard' },
         '@/components/bookshelf/story-card': { StoryCard: 'StoryCard' },
+        '@/components/bookshelf/story-time-view': { StoryTimeView: 'StoryTimeView' },
+        '@/data/story-seen-state': { EMPTY_SEEN_STORIES: {}, getCachedSeenStoryIds: () => ({}), isStoryNewForViewer: () => false, loadSeenStoryIds: async () => ({}) },
         '@/components/dev/optional-dev-login': { DevLoginPanel: null },
         '@/components/player/autoplay-intent': { clearAutoplayRequest() {} },
         '@/auth/auth-provider': { useAuth: () => ({ session: null, provider: 'supabase', status: 'signed-in', authLoadError: true, refresh: async () => { refreshCalls++; } }) },

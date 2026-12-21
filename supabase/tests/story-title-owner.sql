@@ -15,7 +15,7 @@ INSERT INTO public.bookshelf_members (bookshelf_id, user_id, role, status)
 VALUES ('00000000-0000-4000-8000-000000000010', '00000000-0000-4000-8000-000000000003', 'reader', 'active')
 ON CONFLICT (bookshelf_id, user_id) DO UPDATE SET role = excluded.role, status = excluded.status;
 
--- Column grants must keep every Story field other than title read-only.
+-- Column grants must keep every Story field other than title and note read-only.
 DO $$
 DECLARE writable_column text;
 BEGIN
@@ -26,7 +26,7 @@ BEGIN
     FROM information_schema.columns
     WHERE table_schema = 'public'
       AND table_name = 'stories'
-      AND column_name <> 'title'
+      AND column_name NOT IN ('title', 'note')
       AND has_column_privilege('authenticated', 'public.stories', column_name, 'UPDATE')
     LIMIT 1;
   IF FOUND THEN
