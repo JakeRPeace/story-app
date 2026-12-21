@@ -13,12 +13,13 @@ BEGIN;
 
 DO $$
 DECLARE
-  prep_sig constant text := 'public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer)';
+  prep_sig constant text := 'public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer,text)';
   fin_sig constant text := 'public.finalize_mux_story_upload(text,text,text,text,uuid,integer,double precision)';
   fail_sig constant text := 'public.fail_mux_story_upload(text,text,text,uuid,integer)';
 BEGIN
   -- Replaced signatures are gone, so a defaulted argument cannot make an ambiguous overload.
   IF to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text)') IS NOT NULL
+     OR to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer)') IS NOT NULL
      OR to_regprocedure('public.finalize_mux_story_upload(text,text,text,text,uuid)') IS NOT NULL
      OR to_regprocedure('public.fail_mux_story_upload(text,text,text,uuid)') IS NOT NULL
      OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace

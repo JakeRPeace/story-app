@@ -11,6 +11,7 @@ let listCalls = 0;
 let holdInflight = false;
 let releaseInflight;
 let titleWrites = 0;
+let noteWrites = 0;
 let deleteWrites = 0;
 let restoreWrites = 0;
 let restoreDeletedWrites = 0;
@@ -73,6 +74,7 @@ const { useAppStories, invalidateLibraryRemoteCache } = loadTsModule('@/data/use
           return id === storyA.id ? { ...storyA } : id === storyB.id ? { ...storyB } : undefined;
         },
         async updateStoryTitle() { titleWrites += 1; },
+        async updateStoryNote() { noteWrites += 1; },
         async deleteStory() { deleteWrites += 1; },
         async restoreStory() { restoreWrites += 1; },
         async listDeletedStories() { return []; },
@@ -198,6 +200,16 @@ await libraryResult.repository.updateStoryTitle(
 assert.equal(titleWrites, 1);
 await library.focus();
 assert.ok(listCalls > beforeTitle, 'rename clears the whole library remote cache');
+
+const beforeNote = listCalls;
+await libraryResult.repository.updateStoryNote(
+  { id: 'story-b', readerId: 'user-a' },
+  'Synthetic updated note',
+  { id: 'user-a', role: 'parent' },
+);
+assert.equal(noteWrites, 1);
+await library.focus();
+assert.ok(listCalls > beforeNote, 'note update clears the whole library remote cache');
 
 const beforeRestore = listCalls;
 libraryResult = await library.focus();

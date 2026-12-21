@@ -11,7 +11,7 @@ import {
   shouldRefetchLibraryRemote,
   trimLibraryRemoteCache,
 } from './library-remote-cache';
-import { updateStoryNote, useLocalStories } from './local-story-repository';
+import { useLocalStories } from './local-story-repository';
 import { remoteStorySnapshot } from './remote-story-snapshot';
 import { supabaseStoryRepository } from './supabase-story-repository';
 import type { BookshelfSummary, StorySummary, StoryViewer } from './story-repository';
@@ -177,7 +177,10 @@ export function useAppStories(storyId?: string) {
       await supabaseStoryRepository.updateStoryTitle(...args);
       afterLibraryWrite(reload);
     },
-    updateStoryNote,
+    updateStoryNote: async (...args) => {
+      await supabaseStoryRepository.updateStoryNote(...args);
+      afterLibraryWrite(reload);
+    },
     deleteStory: async (storyId, currentViewer, bookshelfId, creator) => {
       await supabaseStoryRepository.deleteStory(storyId, currentViewer, bookshelfId, creator);
       afterLibraryWrite(reload);

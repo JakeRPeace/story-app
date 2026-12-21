@@ -222,13 +222,10 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub', '10000000-0000-4000-8000-000000000002', true);
   -- Direct Story inserts are covered by the picker suite; publication stays
   -- behind the SECURITY DEFINER RPC and accepts the legacy note argument.
-  result := public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic local-only note');
+  result := public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic synced note');
   PERFORM public.publish_story_upload(upload_id, ARRAY[object_path], 'Synthetic Storage Story', 'Synthetic retry note');
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
-  ) THEN
-    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
+  IF (SELECT note FROM public.stories WHERE id = upload_id) IS DISTINCT FROM 'Synthetic synced note' THEN
+    RAISE EXCEPTION 'First publication note must persist and retries must not overwrite it';
   END IF;
   IF result <> upload_id OR (SELECT count(*) FROM public.stories WHERE id = upload_id) <> 1
     OR (SELECT count(*) FROM public.story_bookshelves WHERE story_id = upload_id) <> 1 THEN

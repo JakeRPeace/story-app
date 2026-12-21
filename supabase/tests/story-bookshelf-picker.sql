@@ -80,11 +80,8 @@ BEGIN
      OR has_column_privilege('authenticated', 'public.stories', 'media_paths', 'INSERT') THEN
     RAISE EXCEPTION 'Authenticated clients must not have Story INSERT privileges';
   END IF;
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
-  ) THEN
-    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
+  IF has_column_privilege('authenticated', 'public.stories', 'note', 'INSERT') THEN
+    RAISE EXCEPTION 'Authenticated clients must not have INSERT privilege on stories.note';
   END IF;
 END $$;
 

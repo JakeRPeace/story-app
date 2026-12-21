@@ -5,7 +5,7 @@ import type { RecordingRepository } from './recording-repository';
 import { supabaseStoriesSelected } from './hosted-preview';
 import { storyMediaFiles, uploadStoryMediaFile } from './read-story-media';
 import { submitStory } from './submit-story';
-import type { StoryPublishResult } from './story-media';
+import type { StoryPublishResult, StoryUploadProgress } from './story-media';
 
 /** The app-wide async-capable repository seam; local remains the release default. */
 export const storyRepository: StoryRepository = supabaseStoriesSelected
@@ -23,7 +23,17 @@ export function useStoryRepository() {
 export { useAppStories } from './use-app-stories';
 
 /** Return the Story id and Bookshelves that were actually linked for navigation. */
-export async function submitDraft(id: string, readerId?: string, options?: { title?: string; note?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string }): Promise<StoryPublishResult> {
+export async function submitDraft(
+  id: string,
+  readerId?: string,
+  options?: {
+    title?: string;
+    note?: string;
+    bookshelfIds?: readonly string[];
+    primaryBookshelfId?: string;
+    onProgress?: (progress: StoryUploadProgress) => void;
+  },
+): Promise<StoryPublishResult> {
   if (!supabaseStoriesSelected) {
     const linkedBookshelfIds = await finishDraft(id, readerId, options);
     return { storyId: id, linkedBookshelfIds };
@@ -32,7 +42,7 @@ export async function submitDraft(id: string, readerId?: string, options?: { tit
   if (readerId && readerId !== draft.readerId) throw new Error('Only the Reader who recorded this Story can add it');
   return submitStory(draft, options, {
     files: storyMediaFiles,
-    uploadFile: uploadStoryMediaFile,
+    uploadFile: (source, index, url, onProgress) => uploadStoryMediaFile(source, index, url, onProgress),
     publish: (upload) => supabaseStoryRepository.publishStory(upload),
     discard: (id) => discardDraft(id, draft),
     reserveDraftBookshelf: (id, readerId, bookshelfId) => saveDraftReservedBookshelf(id, readerId, bookshelfId, draft),
@@ -56,6 +66,7 @@ export {
   useLocalStories, hydrateLocalStories, retryLoad, dismissRecoveryNotice, DraftExistsError,
   rememberPendingRecording, retryPendingTake, discardPendingTake, recoverPendingTake, dismissPendingTakeCheck,
 } from './local-story-repository';
+export type { StoryUploadProgress } from './story-media';
 export type { RecordingRepository } from './recording-repository';
 export type { PendingTake, RestoreResult, DraftStorySelection, DraftBookSelection } from './local-manifest-core';
 export { NeedsCheckError, normalizeStoryTitleInput, sanitizeDraftStorySelection, PENDING_TAKE_CHECK_MESSAGE, PENDING_TAKE_UNSAVED_MESSAGE, PROTECTION_CHECK_MESSAGE, STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH } from './local-manifest-core';

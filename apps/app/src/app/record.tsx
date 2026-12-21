@@ -27,7 +27,7 @@ import { ThemedText } from '@/components/themed-text';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
 import { APP_NAME } from '@/constants/brand';
-import { BookshelfMaxWidth, Palette, SpacingScale, Tactile } from '@/constants/theme';
+import { BookshelfMaxWidth, Palette, Radii, SpacingScale, Tactile } from '@/constants/theme';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
 import {
   createDraft,
@@ -43,6 +43,7 @@ import {
   PROTECTION_CHECK_MESSAGE,
   useAppStories,
   type DraftStorySelection,
+  type StoryUploadProgress,
 } from '@/data';
 import { resolveRecordingBookshelf } from '@/data/story-repository';
 import type { StoryType } from '@/domain/types';
@@ -132,6 +133,7 @@ export default function RecordScreen() {
   const title = draftTitle && draftTitle.draftId === draft?.id ? draftTitle.value : draft?.title ?? '';
   const [busy, setBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<StoryUploadProgress>();
   const [cameraBusy, setCameraBusy] = useState(false);
   const [error, setError] = useState(false);
   const [tooLong, setTooLong] = useState(false);
@@ -279,16 +281,48 @@ export default function RecordScreen() {
             ? 'Your sample Story is ready to finish.'
             : 'Your Story is saved on this phone.'}
       </ThemedText>
-      {submitting ? (
-        <NoticeBanner tone="info" testID="story-adding-status">
-          <View style={styles.submittingRow}>
-            <ActivityIndicator size="small" color={Palette.moss} />
-            <ThemedText type="small" style={styles.submittingText}>
-              Adding your Story… Keep {APP_NAME} open until it’s on the Bookshelf.
-            </ThemedText>
-          </View>
-        </NoticeBanner>
-      ) : null}
+      {submitting ? (() => {
+        const uploadPct = uploadProgress?.stage === 'uploading'
+          ? Math.round(Math.min(1, Math.max(0, uploadProgress.fraction)) * 100)
+          : 0;
+        const barPercent = uploadProgress?.stage === 'uploading'
+          ? Math.round(5 + Math.min(1, Math.max(0, uploadProgress.fraction)) * 80)
+          : uploadProgress?.stage === 'processing'
+            ? 92
+            : uploadProgress?.stage === 'finalizing'
+              ? 97
+              : 6;
+        const stageLabel = uploadProgress?.stage === 'uploading'
+          ? (uploadProgress.segmentCount > 1
+            ? `Uploading part ${uploadProgress.segmentIndex + 1} of ${uploadProgress.segmentCount} — ${uploadPct}%`
+            : `Uploading your Story — ${uploadPct}%`)
+          : uploadProgress?.stage === 'processing'
+            ? 'Processing your video… Almost on the Bookshelf.'
+            : uploadProgress?.stage === 'finalizing'
+              ? 'Placing your Story on the Bookshelf…'
+              : 'Preparing your Story…';
+        return (
+          <NoticeBanner tone="info" testID="story-adding-status">
+            <View style={styles.submittingWrap}>
+              <View style={styles.submittingRow}>
+                <ActivityIndicator size="small" color={Palette.moss} />
+                <ThemedText type="smallBold" style={styles.submittingText}>
+                  {stageLabel}
+                </ThemedText>
+              </View>
+              <View
+                style={styles.progressTrack}
+                accessibilityRole="progressbar"
+                accessibilityValue={{ min: 0, max: 100, now: barPercent }}>
+                <View style={[styles.progressFill, { width: `${barPercent}%` }]} />
+              </View>
+              <ThemedText type="small" style={styles.submittingHint}>
+                Keep {APP_NAME} open until it’s on the Bookshelf.
+              </ThemedText>
+            </View>
+          </NoticeBanner>
+        );
+      })() : null}
       <PlayerButton
         label={submitting
           ? 'Adding Story…'
@@ -303,12 +337,16 @@ export default function RecordScreen() {
         onPress={() => act(async () => {
           Keyboard.dismiss();
           setSubmitting(true);
+          setUploadProgress({ stage: 'preparing' });
           try {
             const published = await submitDraft(draft.id, reader?.id, {
               note: note.trim() || undefined,
               title: title.trim() || undefined,
               bookshelfIds: selectedBookshelfIds,
               primaryBookshelfId: primarySelectedBookshelfId,
+              onProgress: (next) => {
+                if (mountedRef.current) setUploadProgress(next);
+              },
             });
             if (!mountedRef.current) return;
             setDraftNote(undefined);
@@ -324,7 +362,10 @@ export default function RecordScreen() {
               router.replace('/');
             }
           } finally {
-            if (mountedRef.current) setSubmitting(false);
+            if (mountedRef.current) {
+              setSubmitting(false);
+              setUploadProgress(undefined);
+            }
           }
         })}
       />
@@ -550,6 +591,9 @@ const styles = StyleSheet.create({
     maxWidth: BookshelfMaxWidth ?? 560,
     gap: SpacingScale.md,
   },
+  submittingWrap: {
+    gap: SpacingScale.sm,
+  },
   submittingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -558,6 +602,21 @@ const styles = StyleSheet.create({
   submittingText: {
     flex: 1,
     color: Palette.meadowInk,
+  },
+  submittingHint: {
+    color: Palette.muted,
+  },
+  progressTrack: {
+    width: '100%',
+    height: 8,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.hairline,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.moss,
   },
   errorText: {
     color: Palette.errorInk,

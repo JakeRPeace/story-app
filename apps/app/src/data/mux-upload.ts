@@ -8,7 +8,9 @@ export interface DirectMediaUploader {
     bookshelfIds: string[];
     storyId: string;
     storyTitle?: string;
-    /** Book/Personal selection (migration 0019). Never cover URLs or notes. */
+    /** Optional sanitized listener note (migration 0027); never sent to Mux metadata or logs. */
+    storyNote?: string | null;
+    /** Book/Personal selection (migration 0019). Never cover URLs. */
     storyType?: 'book-reading' | 'personal';
     bookTitle?: string | null;
     author?: string | null;
@@ -31,8 +33,13 @@ export const muxUploader: DirectMediaUploader = {
     }
     try {
       const client = await getSupabaseClient();
+      const { storyNote, ...rest } = input;
       const { data, error } = await client.functions.invoke('mux-upload', {
-        body: { ...input, storyTitle: input.storyTitle ?? null },
+        body: {
+          ...rest,
+          storyTitle: rest.storyTitle ?? null,
+          ...(storyNote ? { storyNote } : {}),
+        },
       });
       if (error) throw error;
       if (typeof data?.uploadId !== 'string') throw new Error('Invalid upload response');

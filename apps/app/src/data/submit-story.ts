@@ -1,12 +1,18 @@
-import type { ManifestRecord } from './local-manifest-core';
-import type { StoryMediaSource, StoryMediaUpload, StoryPublishResult } from './story-media';
+import { sanitizeStoryNote, type ManifestRecord } from './local-manifest-core';
+import type { StoryMediaSource, StoryMediaUpload, StoryPublishResult, StoryUploadProgress } from './story-media';
 import { hostedStoryMediaSource } from './hosted-preview';
 
-type SubmitOptions = { title?: string; note?: string; bookshelfIds?: readonly string[]; primaryBookshelfId?: string };
+type SubmitOptions = {
+  title?: string;
+  note?: string;
+  bookshelfIds?: readonly string[];
+  primaryBookshelfId?: string;
+  onProgress?: (progress: StoryUploadProgress) => void;
+};
 type SubmitDependencies = {
   files(source: StoryMediaSource): (() => Promise<ArrayBuffer>)[];
   /** Native only: streams a camera segment from disk to an upload URL. Never used for the sample. */
-  uploadFile?(source: StoryMediaSource, index: number, url: string): Promise<void>;
+  uploadFile?(source: StoryMediaSource, index: number, url: string, onProgress?: (fraction: number) => void): Promise<void>;
   publish(upload: StoryMediaUpload): Promise<StoryPublishResult>;
   discard(id: string): Promise<void>;
   reserveDraftBookshelf?(id: string, readerId: string, bookshelfId: string): Promise<void>;
@@ -52,14 +58,19 @@ async function publishDraft(
     readerId: draft.readerId,
     title: options ? options.title : draft.title,
     ...(draft.storySelection ? { storySelection: draft.storySelection } : {}),
-    // Notes stay in local state; preview publication never sends family notes.
-    note: null,
+    note: sanitizeStoryNote(options ? options.note : draft.note) ?? null,
     mediaSource,
     fileCount: files.length,
     readFile: (index) => files[index](),
     ...(dependencies.uploadFile && typeof mediaSource === 'object'
-      ? { uploadFile: (index: number, url: string) => dependencies.uploadFile!(mediaSource, index, url) }
+      ? {
+        uploadFile: (index: number, url: string, onProgress?: (fraction: number) => void) =>
+          onProgress
+            ? dependencies.uploadFile!(mediaSource, index, url, onProgress)
+            : dependencies.uploadFile!(mediaSource, index, url),
+      }
       : {}),
+    ...(options?.onProgress ? { onProgress: options.onProgress } : {}),
   });
   if (!published.storyId || !published.linkedBookshelfIds.length ||
     published.linkedBookshelfIds.some((id) => !bookshelfIds.includes(id))) {

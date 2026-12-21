@@ -69,7 +69,12 @@ export function storyMediaFiles(source: StoryMediaSource): (() => Promise<ArrayB
  * on a 2xx response. Errors are replaced with a fixed message because native errors can embed the
  * URL; the upload URL is never logged.
  */
-export async function uploadStoryMediaFile(source: StoryMediaSource, index: number, url: string): Promise<void> {
+export async function uploadStoryMediaFile(
+  source: StoryMediaSource,
+  index: number,
+  url: string,
+  onProgress?: (fraction: number) => void,
+): Promise<void> {
   assertHostedMediaSource(source);
   if (typeof source !== 'object' || new URL(url).protocol !== 'https:') throw new Error('Recording unavailable');
   const path = source.relativePaths[index];
@@ -81,6 +86,13 @@ export async function uploadStoryMediaFile(source: StoryMediaSource, index: numb
       httpMethod: 'PUT',
       uploadType: UploadType.BINARY_CONTENT,
       headers: { 'Content-Type': 'video/mp4' },
+      ...(onProgress ? {
+        onProgress: ({ bytesSent, totalBytes }) => {
+          if (Number.isFinite(totalBytes) && totalBytes > 0) {
+            onProgress(Math.min(1, Math.max(0, bytesSent / totalBytes)));
+          }
+        },
+      } : {}),
     }).uploadAsync();
     status = result.status;
   } catch (error) {

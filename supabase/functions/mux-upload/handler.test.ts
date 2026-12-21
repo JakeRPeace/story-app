@@ -183,10 +183,34 @@ Deno.test('Mux upload forwards the Book/Personal selection to the prepare RPC on
   }]);
 });
 
-Deno.test('Mux upload rejects malformed selection fields and cover URLs or notes before any network call', async () => {
+Deno.test('Mux upload forwards storyNote to prepare RPC without sending it to Mux', async () => {
+  const prepared: Array<Record<string, unknown>> = [];
+  const base = createCallRecorder();
+  const fetcher: typeof fetch = (input, init = {}) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/rest/v1/rpc/prepare_mux_story_upload') prepared.push(JSON.parse(String(init.body)));
+    return base.fetcher(input, init);
+  };
+  const response = await createMuxUploadHandler(environment, fetcher)(requestWith({
+    storyTitle: 'Synthetic title',
+    storyNote: '  Synthetic note for listener  ',
+  }));
+  assertEquals(response.status, 502);
+  assertEquals(prepared, [{
+    target_upload_id: storyId,
+    target_bookshelf_ids: [bookshelfId],
+    target_story_title: 'Synthetic title',
+    target_story_note: 'Synthetic note for listener',
+  }]);
+  assertEquals(base.created.length, 1);
+  assertEquals(JSON.stringify(base.created).includes('Synthetic note for listener'), false);
+});
+
+Deno.test('Mux upload rejects malformed selection fields, cover URLs, unknown note key, or overlong storyNote before any network call', async () => {
   for (const extra of [
     { storyType: 'podcast' }, { storyType: 7 }, { bookTitle: 5 }, { author: ['x'] }, { prompt: { text: 'x' } },
     { bookTitle: 'x'.repeat(1001) }, { coverUrl: 'https://covers.example.test/a.png' }, { note: 'Synthetic note' },
+    { storyNote: 42 }, { storyNote: 'x'.repeat(1001) },
   ]) {
     const recorder = prepareRecorder();
     const response = await createMuxUploadHandler(environment, recorder.fetcher)(requestWith(extra));

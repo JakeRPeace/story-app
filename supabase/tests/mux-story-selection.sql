@@ -8,13 +8,13 @@ BEGIN;
 
 DO $$
 DECLARE
-  -- Migration 0020 widens both signatures (segment count; segment index and duration). This suite
-  -- runs after every migration, so it pins the current ones; mux-story-segments.sql covers 0020.
-  new_sig constant text := 'public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer)';
+  -- Migrations 0020 and 0027 widen prepare_mux_story_upload (segment count, then story note).
+  new_sig constant text := 'public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer,text)';
   fin_sig constant text := 'public.finalize_mux_story_upload(text,text,text,text,uuid,integer,double precision)';
 BEGIN
   IF to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text)') IS NOT NULL
      OR to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text)') IS NOT NULL
+     OR to_regprocedure('public.prepare_mux_story_upload(uuid,uuid[],text,text,text,text,text,integer)') IS NOT NULL
      OR (SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
          WHERE n.nspname = 'public' AND p.proname = 'prepare_mux_story_upload') <> 1
      OR to_regprocedure(new_sig) IS NULL

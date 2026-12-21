@@ -210,11 +210,16 @@ BEGIN
      ) THEN
     RAISE EXCEPTION 'Authenticated clients must publish Stories through the publish RPCs';
   END IF;
-  IF EXISTS (
+  IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
     WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
   ) THEN
-    RAISE EXCEPTION 'Story notes must remain local and the stories.note column must not exist';
+    RAISE EXCEPTION 'Migration 0027 must add public.stories.note';
+  END IF;
+  IF has_column_privilege('authenticated', 'public.stories', 'note', 'INSERT')
+     OR NOT has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
+     OR has_column_privilege('anon', 'public.stories', 'note', 'SELECT') THEN
+    RAISE EXCEPTION 'stories.note must allow authenticated UPDATE only (never INSERT or anon SELECT)';
   END IF;
 
   IF has_table_privilege('authenticated', 'public.recordings', 'SELECT') THEN

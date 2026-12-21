@@ -1,5 +1,5 @@
 import type { BookshelfSummary, StorySummary } from './story-repository';
-import { sanitizeStoryTitle } from './local-manifest-core';
+import { sanitizeStoryNote, sanitizeStoryTitle } from './local-manifest-core';
 import {
   bookshelfName,
   displayStoryTitle,
@@ -29,6 +29,7 @@ export type SupabaseStoryRecord = {
   created_by?: string;
   story_type: 'book-reading' | 'personal';
   title: string | null;
+  note?: string | null;
   book_title?: string | null;
   author: string | null;
   prompt: string | null;
@@ -66,6 +67,7 @@ export function mapBookshelfRecord(row: SupabaseBookshelfRecord): BookshelfSumma
 
 export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
   const storedTitle = sanitizeStoryTitle(row.title);
+  const note = sanitizeStoryNote(row.note);
   const bookTitle = normalizeStoryFallbackTitle(row.book_title);
   const prompt = normalizeStoryFallbackTitle(row.prompt);
   const fallbackTitle = row.story_type === 'personal' ? prompt ?? PERSONAL_STORY_FALLBACK_TITLE : bookTitle;
@@ -75,7 +77,9 @@ export function mapStoryRecord(row: SupabaseStoryRecord): StorySummary {
     id: row.id,
     readerId: row.created_by ?? '',
     ...(storedTitle ? { customTitle: storedTitle } : {}),
+    ...(note ? { note } : {}),
     titleEditable: !!row.created_by,
+    noteEditable: !!row.created_by,
     type: row.story_type,
     title,
     ...(row.story_type === 'book-reading' && bookTitle ? { bookTitle } : {}),

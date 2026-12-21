@@ -291,13 +291,14 @@ try {
   const storyReadRequest = readRequests.find((request) => request.table === 'story_bookshelves');
   const profileReadRequest = readRequests.find((request) => request.table === 'profiles');
   assert.match(storyReadRequest.columns, /book_title/, 'cloud Book title is selected for display fallback');
-  assert.doesNotMatch(storyReadRequest.columns, /\bnote\b/, 'hosted Story reads never select a note column');
+  assert.match(storyReadRequest.columns, /\bnote\b/, 'hosted Story reads select synced note column');
   assert.deepEqual(storyReadRequest.filters, [['bookshelf_id', 'shelf-a'], ['removed_at', null]],
     'hosted Story listings exclude soft-removed Bookshelf links');
   assert.deepEqual(profileReadRequest.filters, [['user_id', ['reader-a']]],
     'hosted attribution loads only profiles for visible Story creators');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
-  assert.equal(cloudStories[0].note, undefined, 'hosted mapping ignores any note-like response field');
+  assert.equal(cloudStories[0].note, 'Synthetic private hosted Story note', 'hosted mapping preserves sanitized note');
+  assert.equal(cloudStories[0].noteEditable, false, 'missing created_by keeps note non-editable');
   assert.equal(cloudStories[0].readerName, 'Sample Reader');
   assert.equal(cloudStories[0].readerAvatarKey, 'bird');
   assert.equal(readRequests.some((request) => /media_provider/.test(request.columns)), false,
@@ -425,8 +426,7 @@ try {
   assert.ok(firstPaths.every(path => path.startsWith('test-shelf-b/')),
     'media paths use the primary Bookshelf reservation');
   assert.equal(publishArguments.story_title, 'x'.repeat(60));
-  assert.equal(publishArguments.story_note, null, 'publication must ignore any supplied local note');
-  assert.equal(JSON.stringify(publishArguments).includes(upload.note), false, 'the Supabase publication payload never contains local note text');
+  assert.equal(publishArguments.story_note, 'Synthetic private local Story note', 'publication forwards sanitized listener note');
   assert.deepEqual(publishArguments.target_media_paths, firstPaths);
   assert.deepEqual(publishArguments.target_bookshelf_ids, ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
     'the repository sends all three picked Bookshelf ids to the new RPC');

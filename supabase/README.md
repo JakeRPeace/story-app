@@ -123,7 +123,9 @@ and `supabase/functions/story-cleanup/handler.test.ts`). Key operational constra
   are issued on Player open/refresh for 300 seconds and are never persisted. The
   service-role key is used only by Edge Functions and never shipped to the app.
   Upload/playback URLs and signed tokens are never persisted. Log IDs only.
-  Notes stay local-only on device (migration 0010 dropped `stories.note`).
+  Notes are synced on hosted Stories as of migration 0027 (`stories.note`,
+  owner-only `UPDATE (note)`), and stay out of Mux metadata/passthrough, logs,
+  and local recovery backups.
 - **Client failure events (migration 0026):** Hosted/TestFlight clients POST
   ids-only failure breadcrumbs through `report_client_failure` (rate-limited).
   Rows live in `client_failure_events` (service-role read only; 14-day purge via
@@ -570,8 +572,8 @@ never treat static inspection as a live database result.
   3600-second direct-upload timeout. Put IDs only in Mux passthrough/metadata;
   never put names, titles, notes, URLs, or tokens there.
 - **Logs and notes:** log IDs only. Never log URLs, tokens, emails, titles, or
-  notes. Listener notes stay local-only on device (migration 0010 dropped
-  `stories.note`) and out of logs and backup/export artifacts.
+  notes. Listener notes sync to hosted Stories (migration 0027) and stay out of
+  Mux metadata/passthrough, logs, and local recovery backups.
 - **Default providers:** local auth and local StoryRepository remain the
   local defaults. The internal preview explicitly opts into remote Auth/Stories;
   production cannot opt in. Cloud errors must not silently fall back to fixtures.

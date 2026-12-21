@@ -24,7 +24,14 @@ export const STORY_MEDIA_TOO_LONG_MESSAGE = 'This Story is too long to add right
  */
 export type StoryMediaSource = number | { kind: 'camera'; relativePaths: readonly string[] };
 
-/** Hosted previews upload the bundled sample, or camera segments when the flag is on; notes stay local. */
+/** Honest upload progress stages emitted during hosted publication. */
+export type StoryUploadProgress =
+  | { stage: 'preparing' }
+  | { stage: 'uploading'; segmentIndex: number; segmentCount: number; fraction: number }
+  | { stage: 'processing'; segmentCount: number }
+  | { stage: 'finalizing' };
+
+/** Hosted uploads accept the bundled sample, or camera segments when the flag is on. */
 export interface StoryMediaUpload {
   submissionId: string;
   bookshelfId: string;
@@ -33,9 +40,10 @@ export interface StoryMediaUpload {
   reservedBookshelfId?: string;
   readerId: string;
   title?: string;
-  /** Book Reading / Personal choice from the draft; cover URLs and notes never leave the device. */
+  /** Book Reading / Personal choice from the draft; cover URLs never leave the device. */
   storySelection?: DraftStorySelection;
-  note: null;
+  /** Optional sanitized listener note synced to Supabase (never sent to Mux metadata or logs). */
+  note?: string | null;
   mediaSource: StoryMediaSource;
   fileCount: number;
   readFile(index: number): Promise<ArrayBuffer>;
@@ -44,7 +52,9 @@ export interface StoryMediaUpload {
    * reading it into memory. Resolves only on a 2xx response; throws otherwise. Absent for the
    * bundled sample and on web, which upload the bytes from `readFile`.
    */
-  uploadFile?(index: number, url: string): Promise<void>;
+  uploadFile?(index: number, url: string, onProgress?: (fraction: number) => void): Promise<void>;
+  /** Optional progress sink for Review UI feedback. */
+  onProgress?: (progress: StoryUploadProgress) => void;
 }
 
 /** The Story id and only the Bookshelves that have an active link after publish. */

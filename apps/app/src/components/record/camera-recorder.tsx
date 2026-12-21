@@ -638,36 +638,64 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
               </CountdownPop>
             </View>
           )}
+          {captureActive && (
+            <>
+              <View style={styles.hudPill}>
+                <BreathingHalo
+                  active={!paused}
+                  color={paused ? Palette.chestnut : Palette.recordBerry}
+                  size={12}
+                />
+                <ThemedText testID="recording-indicator" accessibilityLiveRegion="polite" style={styles.hudIndicator}>
+                  {paused ? '● Paused' : '● Recording'}
+                </ThemedText>
+                <ThemedText testID="record-elapsed" style={styles.hudElapsed}>
+                  {formatTime(elapsedSeconds)}
+                </ThemedText>
+                <ThemedText style={styles.hudRemaining}>
+                  {formatTime(remainingSeconds)} left
+                </ThemedText>
+              </View>
+              {(!!timeWarning || lastSegment) && (
+                <View style={styles.hudNoticePill}>
+                  {!!timeWarning && <ThemedText style={styles.hudWarning}>{timeWarning}</ThemedText>}
+                  {lastSegment && (
+                    <ThemedText style={styles.hudNoticeText}>{toggleRecordingAsyncAvailable
+                      ? 'You can keep recording, but you can’t switch cameras again for this Story.'
+                      : 'You can keep recording, but you can’t pause or switch cameras again for this Story.'}</ThemedText>
+                  )}
+                </View>
+              )}
+            </>
+          )}
         </View>
         {captureActive && (
-          <View style={styles.timer}>
-            <View style={styles.indicatorRow}>
-              <BreathingHalo
-                active={!paused}
-                color={paused ? Palette.chestnut : Palette.recordBerry}
-                size={14}
+          <>
+            <View style={styles.controlsBar}>
+              <PlayerButton
+                label={paused ? 'Resume' : 'Pause'}
+                testID={paused ? 'resume-recording' : 'pause-recording'}
+                variant="onMediaSecondary"
+                disabled={(!recording && !paused) || (lastSegment && !toggleRecordingAsyncAvailable)}
+                onPress={() => void pauseOrResume()}
               />
-              <ThemedText testID="recording-indicator" accessibilityLiveRegion="polite" style={styles.indicator}>
-                {paused ? '● Paused' : '● Recording'}
-              </ThemedText>
+              <PlayerButton
+                label="Stop"
+                testID="stop-recording"
+                variant="onMediaPrimary"
+                disabled={(!recording && !paused) || saving}
+                onPress={() => void finish()}
+              />
+              <PlayerButton
+                label="Switch camera"
+                testID="switch-camera"
+                variant="tertiary"
+                disabled={lastSegment || saving || countdown !== null || (!recording && !paused)}
+                onPress={() => void switchCamera()}
+              />
             </View>
-            <ThemedText testID="record-elapsed" style={styles.elapsed}>{formatTime(elapsedSeconds)}</ThemedText>
-            <ThemedText>{formatTime(remainingSeconds)} remaining</ThemedText>
-            {!!timeWarning && <ThemedText style={styles.warning}>{timeWarning}</ThemedText>}
-            {lastSegment && (
-              <ThemedText>{toggleRecordingAsyncAvailable
-                ? 'You can keep recording, but you can’t switch cameras again for this Story.'
-                : 'You can keep recording, but you can’t pause or switch cameras again for this Story.'}</ThemedText>
-            )}
-            <ThemedText>Keep the app open while you record.</ThemedText>
-          </View>
-        )}
-        {captureActive && (
-          <View style={styles.controls}>
-            <PlayerButton label={paused ? 'Resume' : 'Pause'} testID={paused ? 'resume-recording' : 'pause-recording'} disabled={(!recording && !paused) || (lastSegment && !toggleRecordingAsyncAvailable)} onPress={() => void pauseOrResume()} />
-            <PlayerButton label="Switch camera" testID="switch-camera" disabled={lastSegment || saving || countdown !== null || (!recording && !paused)} onPress={() => void switchCamera()} />
-            <PlayerButton label="Stop" testID="stop-recording" variant="onMediaPrimary" disabled={(!recording && !paused) || saving} onPress={() => void finish()} />
-          </View>
+            <ThemedText type="small" style={styles.recordCaption}>Keep the app open while you record.</ThemedText>
+          </>
         )}
       </PermissionGate>
       {saving && <ThemedText>Saving your Story…</ThemedText>}
@@ -720,7 +748,7 @@ const styles = StyleSheet.create({
   },
   preview: {
     width: '100%',
-    height: 340,
+    height: 360,
     overflow: 'hidden',
     borderRadius: Radii.viewfinder,
     borderWidth: 6,
@@ -732,26 +760,85 @@ const styles = StyleSheet.create({
   loading: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: Palette.parchment },
   countdownOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(43, 38, 32, 0.52)' },
   countdownText: { color: Palette.card, fontSize: 72, lineHeight: 88 },
-  timer: {
+  hudPill: {
+    position: 'absolute',
+    top: SpacingScale.md,
+    left: SpacingScale.md,
+    flexDirection: 'row',
     alignItems: 'center',
-    gap: SpacingScale.xs,
-    padding: SpacingScale.md + 2,
+    gap: SpacingScale.sm,
+    paddingHorizontal: SpacingScale.md,
+    paddingVertical: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.playerPanel,
+    borderWidth: 1,
+    borderColor: 'rgba(249, 245, 236, 0.18)',
+  },
+  hudIndicator: {
+    color: Palette.playerInk,
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 13,
+    lineHeight: 16,
+  },
+  hudElapsed: {
+    color: Palette.playerInk,
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 13,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  hudRemaining: {
+    color: Palette.playerMuted,
+    fontFamily: FontFamily.body,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  hudNoticePill: {
+    position: 'absolute',
+    bottom: SpacingScale.md,
+    left: SpacingScale.md,
+    right: SpacingScale.md,
+    paddingHorizontal: SpacingScale.md,
+    paddingVertical: SpacingScale.xs + 2,
+    borderRadius: Radii.lg,
+    backgroundColor: Palette.playerPanel,
+    alignItems: 'center',
+    gap: 2,
+  },
+  hudWarning: {
+    color: Palette.card,
+    fontFamily: FontFamily.bodySemiBold,
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  hudNoticeText: {
+    color: Palette.playerMuted,
+    fontFamily: FontFamily.body,
+    fontSize: 12,
+    lineHeight: 16,
+    textAlign: 'center',
+  },
+  controlsBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: SpacingScale.sm,
+    paddingVertical: SpacingScale.sm,
+    paddingHorizontal: SpacingScale.md,
     backgroundColor: Palette.vellum,
     borderWidth: 1,
     borderColor: Palette.bevelEdge,
     borderRadius: Radii.xl,
     ...Shadows?.card,
   },
-  indicatorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SpacingScale.sm,
+  recordCaption: {
+    color: Palette.muted,
+    fontFamily: FontFamily.body,
+    textAlign: 'center',
   },
-  indicator: { color: Palette.recordBerry, fontFamily: FontFamily.bodySemiBold, fontSize: 16 },
-  elapsed: { fontFamily: FontFamily.bodySemiBold, fontSize: 26, color: Palette.inkStrong },
-  warning: { color: Palette.errorInk, fontFamily: FontFamily.bodySemiBold },
-  controls: { flexDirection: 'row', flexWrap: 'wrap', gap: SpacingScale.sm, justifyContent: 'center' },
-  recordCaption: { color: Palette.muted, fontFamily: FontFamily.body },
   storageNote: { color: Palette.errorInk },
   error: { color: Palette.errorInk },
 });

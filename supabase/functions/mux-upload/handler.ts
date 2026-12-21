@@ -87,7 +87,7 @@ export function createMuxUploadHandler(
     try {
       if (!body || typeof body !== 'object' || Array.isArray(body) ||
         !uuid.test(String(body.bookshelfId ?? '')) || !uuid.test(String(body.storyId ?? '')) ||
-        Object.keys(body).some((key) => !['bookshelfId', 'storyId', 'bookshelfIds', 'storyTitle', 'storyType', 'bookTitle', 'author', 'prompt', 'segmentCount', 'segmentIndex'].includes(key))) {
+        Object.keys(body).some((key) => !['bookshelfId', 'storyId', 'bookshelfIds', 'storyTitle', 'storyNote', 'storyType', 'bookTitle', 'author', 'prompt', 'segmentCount', 'segmentIndex'].includes(key))) {
         return reply(400, { error: 'Upload identifiers required' });
       }
       const bookshelfId = body.bookshelfId as string;
@@ -104,17 +104,19 @@ export function createMuxUploadHandler(
       if (storyTitle === undefined || (storyTitle !== null && storyTitle.length > 60)) {
         return reply(400, { error: 'Upload identifiers required' });
       }
-      // Optional Book/Personal selection (migration 0019). Strings or null only; the
-      // database normalizes and enforces the final limits. Cover URLs and notes are
-      // not accepted keys, so they can never reach this function.
+      // Optional Book/Personal selection (migration 0019) and synced listener note
+      // (migration 0027). Cover URLs and unknown `note` keys are rejected; storyNote
+      // is never sent to Mux metadata/passthrough or logged.
       const selectionText = (value: unknown): string | null | undefined =>
         value == null ? null : typeof value === 'string' && value.length <= 1000 ? value : undefined;
+      const storyNote = body.storyNote == null ? null :
+        typeof body.storyNote === 'string' && body.storyNote.length <= 1000 ? body.storyNote.trim() || null : undefined;
       const storyType = body.storyType == null ? null :
         body.storyType === 'book-reading' || body.storyType === 'personal' ? body.storyType : undefined;
       const bookTitle = selectionText(body.bookTitle);
       const author = selectionText(body.author);
       const prompt = selectionText(body.prompt);
-      if (storyType === undefined || bookTitle === undefined || author === undefined || prompt === undefined) {
+      if (storyNote === undefined || storyType === undefined || bookTitle === undefined || author === undefined || prompt === undefined) {
         return reply(400, { error: 'Upload identifiers required' });
       }
       // Optional multi-segment fields (migration 0020): both or neither. Without them the
@@ -153,6 +155,7 @@ export function createMuxUploadHandler(
             target_prompt: prompt,
           } : {}),
           ...(segmentCount === undefined ? {} : { target_segment_count: segmentCount }),
+          ...(storyNote ? { target_story_note: storyNote } : {}),
         }),
       });
       if (!prepareResponse.ok) return reply(403, { error: 'Upload unavailable' });

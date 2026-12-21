@@ -1,4 +1,4 @@
-import { canEditStoryTitle } from './story-title-permissions';
+import { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions';
 import type { StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer, DeletedStorySummary } from '@/data/story-repository';
 import { isFamilyAvatarKey } from '@/domain/family-setup';
 import { getSupabaseClient } from '@/data/supabase-client';
@@ -8,14 +8,14 @@ import {
   type SupabaseStoryLinkRecord,
   type SupabaseStoryRecord,
 } from '@/data/supabase-story-mappers';
-import { sanitizeStoryTitle } from './local-manifest-core';
+import { sanitizeStoryNote, sanitizeStoryTitle } from './local-manifest-core';
 import { assertHostedMediaSource } from './hosted-preview';
 import { reportClientFailure, safeOperationError, withFailurePhase } from './client-failure-reporting';
 import { muxUploader } from './mux-upload';
 import { MUX_PUBLICATION_TIMEOUT_CAMERA_MS, MUX_PUBLICATION_TIMEOUT_SAMPLE_MS, STORY_MEDIA_BUCKET, STORY_MEDIA_MAX_BYTES, STORY_MEDIA_MAX_SEGMENTS, STORY_MEDIA_URL_TTL_SECONDS, storyMediaPath, type StoryMediaUpload, type StoryPublishResult } from './story-media';
 import { READER_FALLBACK_NAME } from './story-summary';
 
-const STORY_COLUMNS = 'id, created_by, story_type, title, book_title, author, prompt, created_at, media_paths';
+const STORY_COLUMNS = 'id, created_by, story_type, title, note, book_title, author, prompt, created_at, media_paths';
 const BOOKSHELF_COLUMNS = 'id, child_name, owner_id, child:children!children_bookshelf_id_fkey(id, name, avatar_key, photo_path)';
 const STORY_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -143,21 +143,48 @@ async function uploadWithMux(
   // One Mux asset per segment, uploaded one after another in play order. A single file keeps the
   // original request shape; several send segmentCount/segmentIndex (migration 0020).
   const segmented = upload.fileCount > 1;
+  const sanitizedNote = sanitizeStoryNote(upload.note);
   for (let index = 0; index < upload.fileCount; index++) {
+    upload.onProgress?.({
+      stage: 'uploading',
+      segmentIndex: index,
+      segmentCount: upload.fileCount,
+      fraction: index / upload.fileCount,
+    });
     const directUpload = await muxUploader.createUpload({
       bookshelfId: reservationBookshelfId,
       bookshelfIds,
       storyId,
       storyTitle: sanitizeStoryTitle(upload.title),
+      ...(sanitizedNote ? { storyNote: sanitizedNote } : {}),
       ...muxSelectionArguments(upload.storySelection),
       ...(segmented ? { segmentCount: upload.fileCount, segmentIndex: index } : {}),
     });
     // A retry gets alreadyUploaded for every segment Mux already has (after a processing timeout or a
     // failure on a later segment), so only the missing segments are sent again.
-    if (directUpload.alreadyUploaded) continue;
+    if (directUpload.alreadyUploaded) {
+      upload.onProgress?.({
+        stage: 'uploading',
+        segmentIndex: index,
+        segmentCount: upload.fileCount,
+        fraction: (index + 1) / upload.fileCount,
+      });
+      continue;
+    }
     if (upload.uploadFile) {
       // Native camera file: streamed from disk, never held in memory, no 50 MiB cap.
-      await upload.uploadFile(index, directUpload.url);
+      if (upload.onProgress) {
+        await upload.uploadFile(index, directUpload.url, (segmentFraction) => {
+          upload.onProgress?.({
+            stage: 'uploading',
+            segmentIndex: index,
+            segmentCount: upload.fileCount,
+            fraction: (index + segmentFraction) / upload.fileCount,
+          });
+        });
+      } else {
+        await upload.uploadFile(index, directUpload.url);
+      }
     } else {
       const bytes = await upload.readFile(index);
       if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
@@ -168,7 +195,14 @@ async function uploadWithMux(
       });
       if (!response.ok) throw Object.assign(new Error('Upload request failed'), { status: response.status, phase: 'uploadMedia' });
     }
+    upload.onProgress?.({
+      stage: 'uploading',
+      segmentIndex: index,
+      segmentCount: upload.fileCount,
+      fraction: (index + 1) / upload.fileCount,
+    });
   }
+  upload.onProgress?.({ stage: 'processing', segmentCount: upload.fileCount });
   return waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
 }
 
@@ -365,6 +399,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       const bookshelfIds = [...new Set(upload.bookshelfIds ?? [upload.bookshelfId])];
       const reservationBookshelfId = upload.reservedBookshelfId ?? upload.bookshelfId;
       if (!bookshelfIds.length || !bookshelfIds.includes(reservationBookshelfId)) throw new Error();
+      upload.onProgress?.({ stage: 'preparing' });
       const client = await getSupabaseClient();
       const { data: authData, error: authError } = await client.auth.getUser();
       if (authError || authData.user?.id !== upload.readerId) throw new Error();
@@ -376,12 +411,13 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       if (typeof storyId !== 'string') throw new Error();
 
       const finalize = async (paths: string[]): Promise<StoryPublishResult> => {
+        upload.onProgress?.({ stage: 'finalizing' });
         const { data: linkedBookshelfIds, error } = await client.rpc('publish_story_upload_to_bookshelves', {
           target_upload_id: storyId,
           target_media_paths: paths,
           target_bookshelf_ids: bookshelfIds,
           story_title: sanitizeStoryTitle(upload.title) ?? null,
-          story_note: null,
+          story_note: sanitizeStoryNote(upload.note) ?? null,
           ...selectionRpcArguments(upload.storySelection),
         });
         if (error || !Array.isArray(linkedBookshelfIds) || linkedBookshelfIds.some((id: unknown) =>
@@ -397,6 +433,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         : await client.from('stories').select('id').eq('id', storyId).maybeSingle();
       if (existing.error) throw withFailurePhase('lookupUpload', existing.error, existing.status);
       if ((existing.data as { media_provider?: string } | null)?.media_provider === 'mux') {
+        upload.onProgress?.({ stage: 'processing', segmentCount: upload.fileCount });
         return await waitForMuxPublication(client, storyId, bookshelfIds, muxPublicationTimeoutMs(upload));
       }
       // A lost finalization response retries the locked RPC to get the active
@@ -414,6 +451,12 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
 
       const paths: string[] = [];
       for (let index = 0; index < upload.fileCount; index++) {
+        upload.onProgress?.({
+          stage: 'uploading',
+          segmentIndex: index,
+          segmentCount: upload.fileCount,
+          fraction: index / upload.fileCount,
+        });
         const bytes = await upload.readFile(index);
         if (!bytes.byteLength || bytes.byteLength > STORY_MEDIA_MAX_BYTES) throw new Error();
         const path = storyMediaPath(reservationBookshelfId, storyId, index);
@@ -428,6 +471,12 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
           if (lookupError || !uploaded) throw new Error();
         }
         paths.push(path);
+        upload.onProgress?.({
+          stage: 'uploading',
+          segmentIndex: index,
+          segmentCount: upload.fileCount,
+          fraction: (index + 1) / upload.fileCount,
+        });
       }
       return await finalize(paths);
     } catch (error) {
@@ -444,6 +493,17 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
       .select('id')
       .maybeSingle();
     if (error || !data) throw new Error('Could not save this Story title');
+  },
+
+  async updateStoryNote(story: StoryTitleTarget, note: string | undefined, viewer: StoryViewer): Promise<void> {
+    if (!canEditStoryDetails(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its note.');
+    const client = await getSupabaseClient();
+    const { data, error } = await client.from('stories').update({ note: sanitizeStoryNote(note) ?? null })
+      .eq('id', story.id)
+      .eq('created_by', viewer.id)
+      .select('id')
+      .maybeSingle();
+    if (error || !data) throw new Error('We couldn’t save this note. Try again.');
   },
 
   async deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string, creator = false): Promise<void> {
