@@ -118,6 +118,12 @@ export const DEFAULT_STUBS = {
     SpacingScale: themeNumber,
     Tactile: themeStyle,
   },
+  '@/data/client-failure-reporting': {
+    installGlobalClientFailureReporting() {},
+    reportClientFailure() {},
+    safeOperationError: (message, phase) => Object.assign(new Error(message), { phase }),
+    withFailurePhase: (_phase, error) => error,
+  },
   '@/lib/haptics': { hapticLightImpact() {}, hapticSuccess() {} },
   '@/lib/safe-area-content': { addSafeAreaInset: (value) => value },
 };
@@ -270,6 +276,9 @@ export function createTsTestLoader(options = {}) {
     }
 
     if (request.endsWith('.css')) return {};
+    if (useDefaultStubs && !explicitlyReal && /\.(?:mp4|png|jpe?g|webp|gif|svg|ttf|otf)$/i.test(request)) {
+      return 1;
+    }
 
     if (resolvedPath && TS_EXTENSIONS.has(extname(resolvedPath))) {
       return compileTsFile(resolvedPath, activeStubs, fallbackLoad);
