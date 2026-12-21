@@ -59,6 +59,7 @@ async function build(_name, { stories, auth = 'supabase', camera }) {
     defaultStubs: false,
     stubs: {
       'expo-constants': { __esModule: true, default: { expoConfig: { extra: {} } } },
+      'react-native': { Platform: { OS: 'ios' } },
       'expo-asset': mediaHost,
       'expo-file-system': mediaHost,
       '@/fixtures/sample-media': { sampleClipByKey: { 'sample-recording': 101 } },
@@ -247,7 +248,7 @@ try {
   ], 'segments upload in order under id-only paths');
   const publish = events.find(([name]) => name === 'publish_story_upload_to_bookshelves')[1];
   assert.deepEqual(publish.target_media_paths, storagePaths);
-  assert.equal(publish.story_note, null);
+  assert.equal(publish.story_note, 'Synthetic note');
   assert.equal('story_type' in publish, false, 'a draft without a selection keeps the older RPC argument shape');
   assert.deepEqual(result, { storyId, linkedBookshelfIds: [shelf] });
   assert.deepEqual(globalThis.testIo.filter(([kind]) => kind === 'read').map(([, uri]) => uri), segmentPaths.map(uriOf),
@@ -528,7 +529,7 @@ try {
     assert.equal(log.puts, 1, 'the sample uploads with fetch');
     assert.deepEqual(globalThis.testUploads, []);
 
-    // Selection fields reach mux-upload; cover URLs and notes never do.
+    // Selection fields and sanitized notes reach mux-upload; cover URLs never do.
     setFiles(segmentPaths);
     log = muxHarness();
     await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, {
@@ -536,10 +537,11 @@ try {
     }, log);
     assert.deepEqual(log.createUpload[0], {
       bookshelfId: shelf, bookshelfIds: [shelf], storyId, storyTitle: 'Synthetic title',
+      storyNote: 'Synthetic note',
       storyType: 'book-reading', bookTitle: 'Synthetic Book', author: 'Sample Author', prompt: null,
     });
     assert.equal(JSON.stringify(log.createUpload).includes('covers.example.com'), false, 'cover URLs stay on the device');
-    assert.equal(JSON.stringify(log.createUpload).includes('Synthetic note'), false, 'notes stay on the device');
+    assert.equal(log.createUpload[0].storyNote, 'Synthetic note', 'sanitized listener note is forwarded for synced playback');
     setFiles(segmentPaths);
     log = muxHarness();
     await submitStreaming({ kind: 'file', relativePath: segmentPaths[0] }, { storySelection: { type: 'personal', prompt: 'A synthetic prompt' } }, log);
@@ -669,7 +671,7 @@ try {
     globalThis.fetch = originalFetch;
   }
 
-  // The Book / Personal selection travels to the RPC; cover URLs and notes never do.
+  // The Book / Personal selection and sanitized notes travel to the RPC; cover URLs never do.
   setFiles(segmentPaths);
   ({ events } = await run({ kind: 'segments', relativePaths: segmentPaths }, {
     storySelection: { type: 'book-reading', book: { title: 'Synthetic Book', author: 'Sample Author', source: 'curated', bookId: 'book-a', coverUrl: 'https://covers.example.com/a.png' } },
@@ -678,7 +680,7 @@ try {
   assert.deepEqual([sent.story_type, sent.story_book_title, sent.story_author, sent.story_prompt],
     ['book-reading', 'Synthetic Book', 'Sample Author', null]);
   assert.equal(JSON.stringify(sent).includes('covers.example.com'), false, 'cover URLs stay on the device');
-  assert.equal(JSON.stringify(sent).includes('Synthetic note'), false, 'notes stay on the device');
+  assert.equal(sent.story_note, 'Synthetic note', 'sanitized listener note travels to the publish RPC');
   setFiles(segmentPaths);
   ({ events } = await run({ kind: 'segments', relativePaths: segmentPaths }, {
     storySelection: { type: 'personal', prompt: 'A synthetic prompt' },

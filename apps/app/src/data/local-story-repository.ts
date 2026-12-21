@@ -825,7 +825,7 @@ export async function updateStoryTitle(story: StoryTitleTarget, title: string | 
 }
 
 /** The active recorder owns the local note; other viewers remain read-only. */
-export async function updateStoryNote(story: StoryDetailsTarget, note: string, viewer: StoryViewer): Promise<void> {
+export async function updateStoryNote(story: StoryDetailsTarget, note: string | undefined, viewer: StoryViewer): Promise<void> {
   if (!canEditStoryDetails(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its note.');
   await mutate(async () => {
     const record = stories.find((item) => item.id === story.id && item.state === 'finished');
@@ -1009,10 +1009,26 @@ export function createSnapshot(records: LocalStoryRecord[], hydrated: boolean): 
     updateStoryNote,
     listBookshelves(viewer) {
       if (viewer?.role !== 'reader' && viewer?.role !== 'parent') return [];
-      return fixtureStoryRepository.listBookshelves(viewer).map((bookshelf) => ({
-        ...bookshelf,
-        storyCount: repository.listStories(bookshelf.id, viewer).length,
-      }));
+      return fixtureStoryRepository.listBookshelves(viewer).map((bookshelf) => {
+        const visibleStories = repository.listStories(bookshelf.id, viewer);
+        if (bookshelf.viewerRole !== 'parent') {
+          return { ...bookshelf, storyCount: visibleStories.length };
+        }
+        const activeIds = new Set(
+          readerRelationships
+            .filter((relationship) => relationship.bookshelfId === bookshelf.id && relationship.status === 'active')
+            .map((relationship) => relationship.personId),
+        );
+        const ownerId = bookshelves.find((shelf) => shelf.id === bookshelf.id)?.ownerId;
+        if (ownerId && visibleStories.some((story) => story.readerId === ownerId)) {
+          activeIds.add(ownerId);
+        }
+        return {
+          ...bookshelf,
+          storyCount: visibleStories.length,
+          readerCount: activeIds.size,
+        };
+      });
     },
     getBookshelf(bookshelfId, viewer) {
       return fixtureStoryRepository.getBookshelf(bookshelfId, viewer);

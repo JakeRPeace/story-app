@@ -8,6 +8,7 @@ import { useStoryDate } from '@/hooks/use-story-date';
 type StoryDateProps = {
   isoDate: string;
   type?: ThemedTextProps['type'];
+  tone?: 'light' | 'dark';
 };
 
 /**
@@ -16,7 +17,7 @@ type StoryDateProps = {
  * style (the UTC date), so the line keeps its height and nothing shifts, and
  * a wrong date is never shown.
  */
-export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
+export function StoryDate({ isoDate, type = 'default', tone = 'light' }: StoryDateProps) {
   const date = useStoryDate(isoDate);
 
   if (date === undefined) {
@@ -24,7 +25,7 @@ export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
       <ThemedText
         type={type}
         themeColor="textSecondary"
-        style={[type === 'small' && styles.small, styles.placeholder]}
+        style={[type === 'small' && styles.small, tone === 'dark' && styles.dark, styles.placeholder]}
         aria-hidden
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants">
@@ -37,7 +38,7 @@ export function StoryDate({ isoDate, type = 'default' }: StoryDateProps) {
     <ThemedText
       type={type}
       themeColor="textSecondary"
-      style={type === 'small' && styles.small}
+      style={[type === 'small' && styles.small, tone === 'dark' && styles.dark]}
       maxFontSizeMultiplier={type === 'small' ? 1.3 : undefined}>
       {date}
     </ThemedText>
@@ -49,6 +50,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: Palette.muted,
+  },
+  dark: {
+    color: Palette.playerMuted,
   },
   placeholder: {
     opacity: 0,

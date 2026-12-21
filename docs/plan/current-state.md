@@ -1,24 +1,32 @@
 # Current state
 
-**Snapshot:** 2026-12-21, `origin/master` at `193c462` (with hosted Supabase
-`rpnvfmdaceodbcvysdra` reconciled on 2026-12-20/21). Real-data, A-08, and
-device-test gates remain open.
+**Snapshot:** 2026-12-21, `origin/master` (with hosted Supabase
+`rpnvfmdaceodbcvysdra` reconciled on 2026-12-20/21 through migration `0027`).
+Real-data, A-08, and device-test gates remain open.
 
-> **Hosted Supabase verified (2026-12-20/21):** Migrations `0001`–`0026` are
+> **Hosted Supabase verified (2026-12-20/21):** Migrations `0001`–`0027` are
 > applied and reconciled (`db push --remote --dry-run` reports up to date). All
-> 8 Edge Functions are deployed and active (`mux-upload` v24, `mux-upload-status`
-> v8, `mux-webhook` v8, `mux-playback-token` v8, `story-cleanup` v15,
-> `reader-invitations` v14, `reader-invitation-preview` v5, `story-prompts` v1).
-> All 8 Mux secrets (`MUX_UPLOAD_ENABLED=on`, `MUX_TEST_MODE=off`, token,
-> signing key, webhook secret, origin) and `READER_INVITATION_RECIPIENT_HMAC_KEY`
-> are set; `pg_cron` runs `story-cleanup-sweep`,
-> `purge-closed-reader-invitations`, and `purge-client-failure-events`. Email
-> invites (Resend keys/allowlist) and Prompt Spark (Gemini keys) remain
-> disabled. End-to-end iPhone TestFlight verification is still pending.
+> 8 Edge Functions are deployed and active (`mux-upload` redeployed with
+> `0027_story_notes.sql`, `mux-upload-status` v8, `mux-webhook` v8,
+> `mux-playback-token` v8, `story-cleanup` v15, `reader-invitations` v14,
+> `reader-invitation-preview` v5, `story-prompts` v1). All 8 Mux secrets
+> (`MUX_UPLOAD_ENABLED=on`, `MUX_TEST_MODE=off`, token, signing key, webhook
+> secret, origin) and `READER_INVITATION_RECIPIENT_HMAC_KEY` are set; `pg_cron`
+> runs `story-cleanup-sweep`, `purge-closed-reader-invitations`, and
+> `purge-client-failure-events`. Email invites (Resend keys/allowlist) and
+> Prompt Spark (Gemini keys) remain disabled. End-to-end iPhone TestFlight
+> verification is still pending.
 
 Parent Settings (migrations `0021_parent_settings.sql` through
 `0023_link_invitation_recipient_limits.sql`) adds child editing, private
-`child-photos` storage, and child-scoped share links. A replaced photo is
+`child-photos` storage, and child-scoped share links. Migration
+`0027_story_notes.sql` restores synced listener notes (`stories.note`,
+`UPDATE`-only for `authenticated`, sanitized ≤280 chars across Storage and Mux).
+Recent app updates add the compact Record HUD, live upload progress bar,
+1-tap **Story Time** kid listening mode (with a 2-second hold-to-exit lock and
+hidden adult controls during playback), local ID-only **New** Story badges,
+midnight-theatre Story Player styling, and Parent-as-Reader visibility on
+Bookshelf counts and the Readers screen. A replaced photo is
 unreadable, and share links use the same recipient rate limits as email.
 Email invitations stay on the Resend path and remain gated by
 `EXPO_PUBLIC_READERS=on`.

@@ -11,6 +11,7 @@ import { BookshelfHeader } from '@/components/bookshelf/bookshelf-header';
 import { EmptyBookshelf } from '@/components/bookshelf/empty-bookshelf';
 import { RecoveredRecordingCard } from '@/components/bookshelf/recovered-recording-card';
 import { StoryCard } from '@/components/bookshelf/story-card';
+import { StoryTimeView } from '@/components/bookshelf/story-time-view';
 import { clearAutoplayRequest } from '@/components/player/autoplay-intent';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
@@ -31,6 +32,7 @@ import {
   useAppStories,
 } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
+import { EMPTY_SEEN_STORIES, getCachedSeenStoryIds, isStoryNewForViewer, loadSeenStoryIds } from '@/data/story-seen-state';
 import {
   dismissDraftReminder,
   DRAFT_EXPIRY_COPY,
@@ -45,7 +47,7 @@ import { addSafeAreaInset } from '@/lib/safe-area-content';
 const { Platform, Pressable, ScrollView, StyleSheet, View } = ReactNative;
 
 /** Show Stories and the Reader's active draft (A-06); draft failures log ids only. */
-export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string; readerId?: string }) {
+export function BookshelfScreen({ bookshelfId, readerId, onStoryTimeChange }: { bookshelfId: string; readerId?: string; onStoryTimeChange?: (active: boolean) => void }) {
   const insets = useSafeAreaInsets();
   const { repository: storyRepository, hydrated, getActiveDraft, listRecoveredRecordings, olderRecordingsBytes, loadError, retryLoad, recoveryNotice, dismissRecoveryNotice, recoveryPending, needsCheck, pendingStoryRemovalRepair, repairProtection, restoreOlderStories, startFreshKeepingFiles, pendingTake, pendingTakeNeedsCheck, pendingTakeWriteFailed, recoverPendingTake, dismissPendingTakeCheck, retryPendingTake, discardPendingTake } = useAppStories();
   const [showRecovery, setShowRecovery] = useState(false);
@@ -56,13 +58,26 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
   const [error, setError] = useState(false);
   const [noticeNow, setNoticeNow] = useState(() => Date.now());
   const [reminderDismissal, setReminderDismissal] = useState<{ draftId: string; dismissed: boolean } | null>(null);
+  const [storyTime, setStoryTime] = useState(false);
+  const [seenStories, setSeenStories] = useState<Readonly<Record<string, true>>>(EMPTY_SEEN_STORIES);
   const { session, provider: authProvider, status: authStatus, authLoadError, refresh } = useAuth();
   const viewer = resolveStoryViewer(session, bookshelfId);
+  const viewerId = viewer?.id;
   const reader = viewer ? session?.identity : undefined;
   const bookshelf = viewer ? storyRepository.getBookshelf(bookshelfId, viewer) : undefined;
   const capabilities = resolveBookshelfCapabilities(bookshelf, viewer);
   const allStories = bookshelf && viewer ? storyRepository.listStories(bookshelf.id, viewer) : [];
   const stories = readerId && capabilities.canViewAllStories ? allStories.filter((story) => story.readerId === readerId) : allStories;
+  const canUseStoryTime = Boolean(bookshelf && viewer && capabilities.canViewAllStories && !readerId && stories.length > 0);
+  const storyTimeActive = storyTime && canUseStoryTime;
+  const showReadersAction = capabilities.canManageReaders && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS);
+  const showRecordAction = Boolean(reader && capabilities.canRecordStory && stories.length > 0);
+  const newStoryIds: Record<string, true> = {};
+  if (capabilities.canViewAllStories && viewerId) {
+    for (const story of stories) {
+      if (isStoryNewForViewer(story, viewerId, seenStories)) newStoryIds[story.id] = true;
+    }
+  }
   const savedLocation = Platform.OS === 'web' ? 'in this browser' : 'on this phone';
   const restoreFailed = `We couldn’t bring back your older Stories yet. They’re still saved ${savedLocation}.`;
 
@@ -108,12 +123,27 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
     ? draftExpiryDays(draft, noticeNow)
     : undefined;
 
+  useEffect(() => {
+    onStoryTimeChange?.(storyTimeActive);
+    return () => onStoryTimeChange?.(false);
+  }, [onStoryTimeChange, storyTimeActive]);
+
   // Back on the Bookshelf, a pending "Play Next Story" request no longer applies.
   useFocusEffect(
     useCallback(() => {
       clearAutoplayRequest();
       setNoticeNow(Date.now());
-    }, []),
+      if (!viewerId) {
+        setSeenStories(EMPTY_SEEN_STORIES);
+        return;
+      }
+      let active = true;
+      setSeenStories(getCachedSeenStoryIds(viewerId));
+      void loadSeenStoryIds(viewerId).then((ids) => {
+        if (active) setSeenStories(ids);
+      }).catch(() => {});
+      return () => { active = false; };
+    }, [viewerId]),
   );
 
   async function handleDiscardDraft() {
@@ -211,6 +241,35 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
       await assignRecoveredRecordingReader(id, readerId);
     } catch (error) { reportClientFailure({ source: 'library.local', phase: 'recoverRecording', error }); setError(true); }
     finally { finishing.current = false; setBusy(false); }
+  }
+
+  if (storyTimeActive && bookshelf) {
+    return (
+      <ThemedView style={[styles.screen, styles.storyTimeScreen]}>
+        <SafeAreaView style={styles.screenTransparent} edges={['left', 'right']}>
+          <ScrollView
+            style={styles.scroll}
+            contentContainerStyle={[
+              styles.scrollContent,
+              styles.storyTimeScrollContent,
+              {
+                paddingTop: addSafeAreaInset(SpacingScale.xl, insets.top),
+                paddingBottom: addSafeAreaInset(SpacingScale.xxl, insets.bottom),
+              },
+            ]}>
+            <View style={[styles.content, styles.storyTimeContent]}>
+              <StoryTimeView
+                bookshelfId={bookshelf.id}
+                childName={bookshelf.childName}
+                stories={stories}
+                newStoryIds={newStoryIds}
+                onExit={() => setStoryTime(false)}
+              />
+            </View>
+          </ScrollView>
+        </SafeAreaView>
+      </ThemedView>
+    );
   }
 
   return (
@@ -318,6 +377,30 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
               </View>
             ) : bookshelf && viewer ? (
               <>
+                {canUseStoryTime && (
+                  <View style={styles.modeSwitch} accessibilityRole="tablist">
+                    <Pressable
+                      testID="bookshelf-mode-adult"
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: !storyTimeActive }}
+                      onPress={() => setStoryTime(false)}
+                      style={[styles.modeOption, !storyTimeActive && styles.modeOptionSelected]}>
+                      <ThemedText type="smallBold" style={[styles.modeOptionText, !storyTimeActive && styles.modeOptionTextSelected]}>
+                        Adult View
+                      </ThemedText>
+                    </Pressable>
+                    <Pressable
+                      testID="bookshelf-mode-story-time"
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: storyTimeActive }}
+                      onPress={() => setStoryTime(true)}
+                      style={[styles.modeOption, storyTimeActive && styles.modeOptionSelected]}>
+                      <ThemedText type="smallBold" style={[styles.modeOptionText, storyTimeActive && styles.modeOptionTextSelected]}>
+                        Story Time
+                      </ThemedText>
+                    </Pressable>
+                  </View>
+                )}
                 <BookshelfHeader
                   name={bookshelf.name}
                   tagline={
@@ -336,25 +419,39 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                       : undefined
                   }
                 />
-                {readerId && capabilities.canViewAllStories && <ThemedText type="subtitle" accessibilityRole="header">Stories from this Reader</ThemedText>}
-                {capabilities.canManageReaders && isReadersFeatureEnabled(process.env.EXPO_PUBLIC_READERS) && (
-                  <PlayerLinkButton
-                    href={{ pathname: '/bookshelf/[id]/readers', params: { id: bookshelf.id } }}
-                    label="Readers"
-                    accessibilityHint="View and manage Readers for this Bookshelf"
-                    testID="bookshelf-readers"
-                    variant="onMediaSecondary"
-                  />
+                {readerId && capabilities.canViewAllStories && (
+                  <ThemedText type="subtitle" accessibilityRole="header">
+                    {readerId === viewer.id ? 'Stories from you' : 'Stories from this Reader'}
+                  </ThemedText>
                 )}
-                {reader && capabilities.canRecordStory && stories.length > 0 && (
-                  <PlayerLinkButton
-                    href={{ pathname: '/record', params: { bookshelfId: bookshelf.id } }}
-                    label="Record a Story"
-                    testID="record-story"
-                    variant="onMediaPrimary"
-                    pill
-                    disabled={!!pendingTake || pendingTakeWriteFailed}
-                  />
+                {(showReadersAction || showRecordAction) && (
+                  <View style={styles.actionBar}>
+                    {showReadersAction && (
+                      <View style={styles.actionSlot}>
+                        <PlayerLinkButton
+                          href={{ pathname: '/bookshelf/[id]/readers', params: { id: bookshelf.id } }}
+                          label="Readers"
+                          accessibilityHint="View and manage Readers for this Bookshelf"
+                          testID="bookshelf-readers"
+                          variant="onMediaSecondary"
+                          fullWidth
+                        />
+                      </View>
+                    )}
+                    {showRecordAction && (
+                      <View style={styles.actionSlot}>
+                        <PlayerLinkButton
+                          href={{ pathname: '/record', params: { bookshelfId: bookshelf.id } }}
+                          label="Record a Story"
+                          testID="record-story"
+                          variant="onMediaPrimary"
+                          pill
+                          fullWidth
+                          disabled={!!pendingTake || pendingTakeWriteFailed}
+                        />
+                      </View>
+                    )}
+                  </View>
                 )}
                 {error && <ThemedText>Something went wrong. Please try again.</ThemedText>}
                 {readerPendingTake && !pendingTakeWriteFailed && (
@@ -477,6 +574,7 @@ export function BookshelfScreen({ bookshelfId, readerId }: { bookshelfId: string
                           story={story}
                           bookshelfId={bookshelf.id}
                           showReaderAttribution={capabilities.canViewAllStories}
+                          isNew={Boolean(newStoryIds[story.id])}
                         />
                       </StoryReveal>
                     ))}
@@ -501,6 +599,12 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: Palette.parchment,
   },
+  screenTransparent: {
+    flex: 1,
+  },
+  storyTimeScreen: {
+    backgroundColor: Palette.playerChrome,
+  },
   scroll: {
     flex: 1,
   },
@@ -509,10 +613,52 @@ const styles = StyleSheet.create({
     paddingHorizontal: SpacingScale.gutter,
     paddingVertical: SpacingScale.xl,
   },
+  storyTimeScrollContent: {
+    flexGrow: 1,
+  },
   content: {
     width: '100%',
     maxWidth: BookshelfMaxWidth,
     gap: SpacingScale.xl,
+  },
+  storyTimeContent: {
+    flexGrow: 1,
+  },
+  modeSwitch: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    padding: 3,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.linenInset,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+  },
+  modeOption: {
+    minHeight: SpacingScale.touchTarget,
+    justifyContent: 'center',
+    paddingHorizontal: SpacingScale.md + 2,
+    borderRadius: Radii.pill,
+  },
+  modeOptionSelected: {
+    backgroundColor: Palette.card,
+  },
+  modeOptionText: {
+    color: Palette.muted,
+    fontSize: 13,
+    lineHeight: 17,
+  },
+  modeOptionTextSelected: {
+    color: Palette.leaf,
+  },
+  actionBar: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: SpacingScale.sm + 2,
+  },
+  actionSlot: {
+    flex: 1,
   },
   list: {
     gap: SpacingScale.cardGap,

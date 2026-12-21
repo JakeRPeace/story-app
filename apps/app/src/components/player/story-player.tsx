@@ -45,10 +45,10 @@ type Phase = 'ready' | 'playing' | 'ended';
  * the Play, Up Next, The End and error states overlay the player instead of
  * shifting the page.
  */
-export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; showNote?: boolean; isReloading?: boolean; onRetryLoad?: () => void }) {
+export function StoryPlayer({ story, nextStory, bookshelfId, storyTime = false, showNote = true, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; storyTime?: boolean; showNote?: boolean; isReloading?: boolean; onRetryLoad?: () => void }) {
   return (
     <View style={styles.content}>
-      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} isReloading={isReloading} onRetryLoad={onRetryLoad} />
+      <StoryPlayerStage key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelfId} storyTime={storyTime} isReloading={isReloading} onRetryLoad={onRetryLoad} />
       {story.recoveryIncomplete && (
         <ThemedText type="small" style={styles.recoveryNotice}>Part of this Story couldn’t be recovered.</ThemedText>
       )}
@@ -57,7 +57,7 @@ export function StoryPlayer({ story, nextStory, bookshelfId, showNote = true, is
   );
 }
 
-function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; isReloading?: boolean; onRetryLoad?: () => void }) {
+function StoryPlayerStage({ story, nextStory, bookshelfId, storyTime = false, isReloading = false, onRetryLoad }: { story: StorySummary; nextStory?: StorySummary; bookshelfId?: string; storyTime?: boolean; isReloading?: boolean; onRetryLoad?: () => void }) {
   const [phase, setPhase] = useState<Phase>('ready');
   const playSpring = usePressSpring({ scaleTo: 0.96, translateY: 1 });
   const { playbackSource: initialSource, playbackExpiresAt, refreshPlayback } = story;
@@ -357,7 +357,7 @@ function StoryPlayerStage({ story, nextStory, bookshelfId, isReloading = false, 
               <Text style={styles.overlayBody}>{`Read by ${nextStory.readerName}`}</Text>
               <PlayerButtonRow center>
                 <PlayerLinkButton
-                  href={{ pathname: '/story/[id]', params: { id: nextStory.id, bookshelfId } }}
+                  href={{ pathname: '/story/[id]', params: { id: nextStory.id, bookshelfId, ...(storyTime ? { storyTime: '1' } : {}) } }}
                   replace
                   onPress={() => {
                     hapticLightImpact();

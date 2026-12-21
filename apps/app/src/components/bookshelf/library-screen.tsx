@@ -18,10 +18,11 @@ import { BookplateCard, ShelfLedge } from '@/components/ui/bookplate-card';
 import { GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { BookshelfMaxWidth, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
+import { BookshelfMaxWidth, FontFamily, Palette, Radii, Shadows, SpacingScale } from '@/constants/theme';
 import { useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
 import { reportClientFailure } from '@/data/client-failure-reporting';
+import { countNewStoriesForViewer, EMPTY_SEEN_STORIES, getCachedSeenStoryIds, loadSeenStoryIds } from '@/data/story-seen-state';
 import type { BookshelfSummary, DeletedStorySummary } from '@/data/story-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -43,6 +44,7 @@ export function LibraryScreen() {
   const [deletedErrorState, setDeletedErrorState] = useState<{ viewerId: string; message: string }>({ viewerId: '', message: '' });
   const [deletedLoading, setDeletedLoading] = useState(false);
   const [deletedNow, setDeletedNow] = useState(() => Date.now());
+  const [seenStories, setSeenStories] = useState<Readonly<Record<string, true>>>(EMPTY_SEEN_STORIES);
   const deletedRequest = useRef(0);
   // Hosted SWR rebuilds `repository` after each remote snapshot; keep methods stable so
   // focus refresh does not re-fire and consume one-shot deleted-list failure mocks.
@@ -76,8 +78,16 @@ export function LibraryScreen() {
       deletedRequest.current += 1;
       return;
     }
+    let active = true;
+    setSeenStories(getCachedSeenStoryIds(viewer.id));
+    void loadSeenStoryIds(viewer.id).then((ids) => {
+      if (active) setSeenStories(ids);
+    }).catch(() => {});
     void refreshDeletedStories();
-    return () => { deletedRequest.current += 1; };
+    return () => {
+      active = false;
+      deletedRequest.current += 1;
+    };
   }, [hydrated, viewer, refreshDeletedStories]));
 
   const restoreDeletedStory = async (story: DeletedStorySummary) => {
@@ -103,6 +113,10 @@ export function LibraryScreen() {
     }
   };
   const rowTestIds = deletedStoryTestIds(deletedStories.map((story) => story.id));
+  const newCountForShelf = (bookshelf: BookshelfSummary, canManage: boolean) =>
+    canManage && viewer && typeof repository.listStories === 'function'
+      ? countNewStoriesForViewer(repository.listStories(bookshelf.id, viewer), viewer.id, seenStories)
+      : 0;
 
   return (
     <ThemedView style={styles.screen}>
@@ -211,7 +225,7 @@ export function LibraryScreen() {
                   <View style={styles.shelfList}>
                     {ownedBookshelves.map((bookshelf, index) => (
                       <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
-                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage />
+                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage newCount={newCountForShelf(bookshelf, true)} />
                       </StoryReveal>
                     ))}
                   </View>
@@ -223,7 +237,7 @@ export function LibraryScreen() {
                   <View style={styles.shelfList}>
                     {invitedBookshelves.map((bookshelf, index) => (
                       <StoryReveal key={bookshelf.id} delay={Math.min((ownedBookshelves.length + index) * 55, 275)} distance={10} duration={320}>
-                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage={false} />
+                        <LibraryBookshelfUnit bookshelf={bookshelf} canManage={false} newCount={0} />
                       </StoryReveal>
                     ))}
                   </View>
@@ -235,7 +249,7 @@ export function LibraryScreen() {
                   const canManage = resolveBookshelfCapabilities(bookshelf, viewer).canManage;
                   return (
                     <StoryReveal key={bookshelf.id} delay={Math.min(index * 55, 275)} distance={10} duration={320}>
-                      <LibraryBookshelfUnit bookshelf={bookshelf} canManage={canManage} />
+                      <LibraryBookshelfUnit bookshelf={bookshelf} canManage={canManage} newCount={newCountForShelf(bookshelf, canManage)} />
                     </StoryReveal>
                   );
                 })}
@@ -337,9 +351,11 @@ function LibraryAccountButton({
 function LibraryBookshelfUnit({
   bookshelf,
   canManage,
+  newCount = 0,
 }: {
   bookshelf: BookshelfSummary;
   canManage: boolean;
+  newCount?: number;
 }) {
   const spring = usePressSpring({ scaleTo: 0.985, translateY: 1.5 });
   const count = bookshelf.storyCount ?? 0;
@@ -349,7 +365,7 @@ function LibraryBookshelfUnit({
       ? `${bookshelfCount(count)} by you`
       : 'Ready for your first Story';
   const a11ySummary = canManage
-    ? `${bookshelf.name}, ${bookshelfCount(count)}, ${readerCount(bookshelf.readerCount)}`
+    ? `${bookshelf.name}, ${bookshelfCount(count)}, ${readerCount(bookshelf.readerCount)}${newCount > 0 ? `, ${newCount} new` : ''}`
     : `${bookshelf.name}, ${metaText}`;
 
   return (
@@ -371,7 +387,15 @@ function LibraryBookshelfUnit({
                   size={52}
                 />
                 <View style={styles.cardText}>
-                  <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
+                  <View style={styles.titleRow}>
+                    <ThemedText type="cardTitle" style={styles.bookshelfName}>{bookshelf.name}</ThemedText>
+                    {canManage && newCount > 0 ? (
+                      <View style={styles.newPill}>
+                        <View style={styles.newDot} />
+                        <ThemedText type="smallBold" style={styles.newPillText}>{`${newCount} New`}</ThemedText>
+                      </View>
+                    ) : null}
+                  </View>
                   <ThemedText type="small" themeColor="textSecondary">
                     {metaText}
                   </ThemedText>
@@ -456,7 +480,42 @@ const styles = StyleSheet.create({
   centered: { textAlign: 'center' },
   groupedSections: { gap: SpacingScale.xl + 4 },
   sectionBlock: { gap: SpacingScale.md },
-  sectionHeading: { color: Palette.leaf },
+  sectionHeading: {
+    color: Palette.muted,
+    fontFamily: FontFamily.bodyBold,
+    fontSize: 12,
+    lineHeight: 16,
+    letterSpacing: 0.9,
+    textTransform: 'uppercase',
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: SpacingScale.sm,
+  },
+  newPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: SpacingScale.sm,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.biscuitTint,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+  },
+  newDot: {
+    width: 6,
+    height: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.brass,
+  },
+  newPillText: {
+    color: Palette.chestnut,
+    fontSize: 11,
+    lineHeight: 14,
+  },
   shelfList: { gap: SpacingScale.xl },
   shelfUnit: { gap: 0 },
   shelfCard: {

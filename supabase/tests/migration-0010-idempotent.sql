@@ -49,11 +49,26 @@ BEGIN
     RAISE EXCEPTION 'Migration 0010 must remove every Story INSERT policy';
   END IF;
 
-  IF EXISTS (
-    SELECT 1 FROM information_schema.columns
-    WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
-  ) THEN
-    RAISE EXCEPTION 'Migration 0010 must remove public.stories.note';
+  -- Migration 0027 re-adds public.stories.note as synced UPDATE-only text.
+  IF pg_catalog.to_regprocedure('private.normalize_story_note(text)') IS NULL THEN
+    IF EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+    ) THEN
+      RAISE EXCEPTION 'Migration 0010 must remove public.stories.note';
+    END IF;
+  ELSE
+    IF NOT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = 'public' AND table_name = 'stories' AND column_name = 'note'
+    ) THEN
+      RAISE EXCEPTION 'Migration 0027 must restore public.stories.note';
+    END IF;
+    IF NOT pg_catalog.has_column_privilege('authenticated', 'public.stories', 'note', 'UPDATE')
+       OR pg_catalog.has_column_privilege('anon', 'public.stories', 'note', 'SELECT')
+       OR pg_catalog.has_column_privilege('anon', 'public.stories', 'note', 'UPDATE') THEN
+      RAISE EXCEPTION 'Migration 0027 must keep public.stories.note UPDATE-only for authenticated and denied to anon';
+    END IF;
   END IF;
 
   IF NOT EXISTS (

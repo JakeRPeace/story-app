@@ -294,10 +294,10 @@ export default function RecordScreen() {
               : 6;
         const stageLabel = uploadProgress?.stage === 'uploading'
           ? (uploadProgress.segmentCount > 1
-            ? `Uploading part ${uploadProgress.segmentIndex + 1} of ${uploadProgress.segmentCount} — ${uploadPct}%`
-            : `Uploading your Story — ${uploadPct}%`)
+            ? `Sending part ${uploadProgress.segmentIndex + 1} of ${uploadProgress.segmentCount} — ${uploadPct}%`
+            : `Sending your Story — ${uploadPct}%`)
           : uploadProgress?.stage === 'processing'
-            ? 'Processing your video… Almost on the Bookshelf.'
+            ? 'Getting your Story ready… Almost on the Bookshelf.'
             : uploadProgress?.stage === 'finalizing'
               ? 'Placing your Story on the Bookshelf…'
               : 'Preparing your Story…';

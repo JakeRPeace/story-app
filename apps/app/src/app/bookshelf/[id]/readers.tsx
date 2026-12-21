@@ -38,6 +38,7 @@ export default function ReadersRoute() {
   const [successMessage, setSuccessMessage] = useState<string>();
 
   const [childContext, setChildContext] = useState<{ bookshelfId: string; viewerId: string; name?: string }>();
+  const [ownerStoryCount, setOwnerStoryCount] = useState<{ bookshelfId: string; viewerId: string; count: number }>();
   const viewerId = viewer?.id;
   const viewerRole = viewer?.role;
   useEffect(() => {
@@ -49,6 +50,33 @@ export default function ReadersRoute() {
       .catch(() => undefined);
     return () => { cancelled = true; };
   }, [bookshelfId, viewerId, viewerRole, readersEnabled]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!readersEnabled || !viewerId || viewerRole !== 'parent' || !bookshelfId || typeof storyRepository.listStories !== 'function') return;
+    Promise.resolve(storyRepository.listStories(bookshelfId, { id: viewerId, role: viewerRole }))
+      .then((stories) => {
+        if (!cancelled && Array.isArray(stories)) {
+          setOwnerStoryCount({
+            bookshelfId,
+            viewerId,
+            count: stories.filter((story) => story.readerId === viewerId).length,
+          });
+        }
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [bookshelfId, viewerId, viewerRole, readersEnabled]);
+
+  const ownerReader = access === 'parent' && viewerId && session?.identity
+    ? {
+      id: viewerId,
+      displayName: session.identity.displayName?.trim() || 'You',
+      storyCount: ownerStoryCount?.bookshelfId === bookshelfId && ownerStoryCount.viewerId === viewerId
+        ? ownerStoryCount.count
+        : 0,
+    }
+    : undefined;
 
   useEffect(() => {
     if (!successMessage) return;
@@ -104,6 +132,11 @@ export default function ReadersRoute() {
         access={access}
         available={available}
         readers={readers}
+        ownerReader={ownerReader}
+        onViewOwnerStories={() => viewerId && router.push({
+          pathname: '/bookshelf/[id]',
+          params: { id: bookshelfId, readerId: viewerId },
+        })}
         loading={listLoading}
         error={error}
         canRetryListLoad={listLoadFailed}

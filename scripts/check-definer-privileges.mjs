@@ -11,7 +11,12 @@ export const ALLOWED_EXECUTE_ROLES = new Set(['authenticated', 'service_role']);
 
 // Explicit, documented allowlists for SECURITY DEFINER functions intentionally
 // callable by anon or PUBLIC (keyed by normalized signature "schema.name(types)").
-export const INTENTIONAL_ANON_GRANTS = new Map();
+export const INTENTIONAL_ANON_GRANTS = new Map([
+  [
+    'public.report_client_failure(text, text, text, integer, text, text, text, uuid)',
+    'Migration 0026: pre-auth and startup failure reporting inserts ids-only rows rate-limited to 60/hour per install_id; clients cannot select rows.',
+  ],
+]);
 export const INTENTIONAL_PUBLIC_GRANTS = new Map();
 
 const TYPE_ALIASES = new Map([

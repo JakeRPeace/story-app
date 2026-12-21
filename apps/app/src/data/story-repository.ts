@@ -115,6 +115,8 @@ export interface StoryRepository {
   getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): RepositoryResult<StorySummary | undefined>;
   /** The Reader who recorded a Story may set or clear its optional title. */
   updateStoryTitle(story: StoryTitleTarget, title: string | undefined, viewer: StoryViewer): Promise<void>;
+  /** The Reader who recorded a Story may set or clear its optional listener note. */
+  updateStoryNote(story: StoryDetailsTarget, note: string | undefined, viewer: StoryViewer): Promise<void>;
   /** Readers delete the whole Story; Parents unlink it from the current Bookshelf. */
   deleteStory(storyId: string, viewer: StoryViewer, bookshelfId?: string, creator?: boolean): Promise<void>;
   /** Restore a deleted Story as its Reader or restore its Bookshelf link as its Parent. */
@@ -145,7 +147,7 @@ export interface LocalStoryRepository extends StoryRepository {
   listBookshelves(viewer: StoryViewer): BookshelfSummary[];
   getStory(storyId: string, viewer: StoryViewer, bookshelfId?: string): StorySummary | undefined;
   /** Save or clear an optional note on a locally stored Story. */
-  updateStoryNote(story: StoryDetailsTarget, note: string, viewer: StoryViewer): Promise<void>;
+  updateStoryNote(story: StoryDetailsTarget, note: string | undefined, viewer: StoryViewer): Promise<void>;
   listStoryIds(): string[];
   getNextStory(bookshelfId: string, storyId: string, viewer: StoryViewer): StorySummary | undefined;
 }

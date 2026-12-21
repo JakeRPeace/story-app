@@ -1,6 +1,6 @@
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import { CameraView, type CameraType } from 'expo-camera';
 import { File, Paths } from 'expo-file-system';
 import * as ScreenOrientation from 'expo-screen-orientation';
@@ -9,7 +9,7 @@ import { confirmDiscard, confirmFinishStory } from '@/components/confirm';
 import { GardenArtwork } from '@/components/garden/garden-artwork';
 import { PlayerButton } from '@/components/player/player-buttons';
 import { ThemedText } from '@/components/themed-text';
-import { BreathingHalo, CountdownPop, GentleFloat, StoryReveal } from '@/components/ui/motion';
+import { BreathingHalo, CountdownPop, GentleFloat, MotionView, StoryReveal, usePressSpring } from '@/components/ui/motion';
 import { hapticLightImpact, hapticSuccess } from '@/lib/haptics';
 import { FontFamily, Palette, Radii, Shadows, SpacingScale, Tactile } from '@/constants/theme';
 import { createDraft, discardDraft, discardDraftReplacement, hydrateLocalStories, rememberPendingRecording, retryPendingTake, discardPendingTake, useLocalStories } from '@/data';
@@ -545,6 +545,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
   const remainingSeconds = Math.max(0, maxDuration - elapsedSeconds);
   const timeWarning = recording && recordingWarning(maxDuration, elapsedSeconds);
   const showSetup = !captureActive && !pendingTake;
+  const hudFlipDisabled = saving || countdown !== null || (captureActive ? (lastSegment || (!recording && !paused)) : (!cameraReady || needsCheck));
   const listenerName = listenerNameProp?.trim() || 'Your listener';
   const bookReading = storyType === 'book-reading';
   const instructions = bookReading
@@ -612,35 +613,49 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
           </View>
         )}
         {!!storageNote && <ThemedText style={styles.storageNote}>{storageNote}</ThemedText>}
-        <View style={styles.preview} pointerEvents="none">
-          <CameraView
-            key={facing}
-            ref={cameraRef}
-            mode="video"
-            facing={facing}
-            videoQuality="720p"
-            videoBitrate={RECORDING_VIDEO_BITRATE}
-            style={styles.camera}
-            accessibilityRole="image"
-            accessibilityLabel="Camera preview"
-            onCameraReady={markCameraReady}
-            onMountError={() => { if (mountedRef.current) setMessage('We could not open the camera. Please try again.'); }}
-          />
+        <View style={styles.preview}>
+          <View style={styles.cameraWrap} pointerEvents="none">
+            <CameraView
+              key={facing}
+              ref={cameraRef}
+              mode="video"
+              facing={facing}
+              videoQuality="720p"
+              videoBitrate={RECORDING_VIDEO_BITRATE}
+              style={styles.camera}
+              accessibilityRole="image"
+              accessibilityLabel="Camera preview"
+              onCameraReady={markCameraReady}
+              onMountError={() => { if (mountedRef.current) setMessage('We could not open the camera. Please try again.'); }}
+            />
+          </View>
           {!cameraReady && (
             <View style={styles.loading} pointerEvents="none">
               <ThemedText>Getting the camera ready…</ThemedText>
             </View>
           )}
           {countdown !== null && (
-            <View style={styles.countdownOverlay} accessibilityLiveRegion="assertive">
+            <View style={styles.countdownOverlay} pointerEvents="none" accessibilityLiveRegion="assertive">
               <CountdownPop key={countdown}>
                 <ThemedText type="title" testID="recording-countdown" style={styles.countdownText}>{countdown}</ThemedText>
               </CountdownPop>
             </View>
           )}
+          <Pressable
+            testID="hud-flip-camera"
+            accessibilityRole="button"
+            accessibilityLabel="Switch camera"
+            accessibilityState={{ disabled: hudFlipDisabled }}
+            disabled={hudFlipDisabled}
+            onPress={() => void switchCamera()}
+            style={({ pressed }) => [styles.hudFlipButton, pressed && !hudFlipDisabled && styles.hudFlipPressed, hudFlipDisabled && styles.hudFlipDisabled]}>
+            <View style={styles.hudFlipIcon} pointerEvents="none">
+              <GardenArtwork variant="icon-camera-flip" color={Palette.playerInk} />
+            </View>
+          </Pressable>
           {captureActive && (
             <>
-              <View style={styles.hudPill}>
+              <View style={styles.hudPill} pointerEvents="none">
                 <BreathingHalo
                   active={!paused}
                   color={paused ? Palette.chestnut : Palette.recordBerry}
@@ -657,7 +672,7 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
                 </ThemedText>
               </View>
               {(!!timeWarning || lastSegment) && (
-                <View style={styles.hudNoticePill}>
+                <View style={styles.hudNoticePill} pointerEvents="none">
                   {!!timeWarning && <ThemedText style={styles.hudWarning}>{timeWarning}</ThemedText>}
                   {lastSegment && (
                     <ThemedText style={styles.hudNoticeText}>{toggleRecordingAsyncAvailable
@@ -676,20 +691,21 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
                 label={paused ? 'Resume' : 'Pause'}
                 testID={paused ? 'resume-recording' : 'pause-recording'}
                 variant="onMediaSecondary"
+                pill
                 disabled={(!recording && !paused) || (lastSegment && !toggleRecordingAsyncAvailable)}
                 onPress={() => void pauseOrResume()}
               />
-              <PlayerButton
+              <RecordStopShutter
                 label="Stop"
                 testID="stop-recording"
-                variant="onMediaPrimary"
                 disabled={(!recording && !paused) || saving}
                 onPress={() => void finish()}
               />
               <PlayerButton
                 label="Switch camera"
                 testID="switch-camera"
-                variant="tertiary"
+                variant="onMediaSecondary"
+                pill
                 disabled={lastSegment || saving || countdown !== null || (!recording && !paused)}
                 onPress={() => void switchCamera()}
               />
@@ -707,6 +723,36 @@ export const CameraRecorder = forwardRef<CameraRecorderHandle, CameraRecorderPro
     </View>
   );
 });
+
+function RecordStopShutter({
+  label,
+  testID,
+  disabled,
+  onPress,
+}: {
+  label: string;
+  testID: string;
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const spring = usePressSpring({ scaleTo: 0.92, translateY: 1.5, disabled });
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      onPressIn={spring.onPressIn}
+      onPressOut={spring.onPressOut}
+      style={styles.shutterTarget}>
+      <MotionView style={[styles.shutterFace, disabled && styles.shutterDisabled, spring.animatedStyle]}>
+        <View style={styles.shutterSquare} pointerEvents="none" />
+      </MotionView>
+    </Pressable>
+  );
+}
 
 function formatTime(totalSeconds: number) {
   const minutes = Math.floor(totalSeconds / 60);
@@ -749,6 +795,7 @@ const styles = StyleSheet.create({
   preview: {
     width: '100%',
     height: 360,
+    position: 'relative',
     overflow: 'hidden',
     borderRadius: Radii.viewfinder,
     borderWidth: 6,
@@ -756,7 +803,31 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.playerChrome,
     ...Shadows?.floating,
   },
+  cameraWrap: { flex: 1 },
   camera: { flex: 1 },
+  hudFlipButton: {
+    position: 'absolute',
+    top: SpacingScale.md,
+    right: SpacingScale.md,
+    width: SpacingScale.touchTarget,
+    height: SpacingScale.touchTarget,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: Palette.playerPanel,
+    borderWidth: 1,
+    borderColor: 'rgba(249, 245, 236, 0.22)',
+  },
+  hudFlipPressed: {
+    opacity: 0.85,
+  },
+  hudFlipDisabled: {
+    opacity: 0.45,
+  },
+  hudFlipIcon: {
+    width: 20,
+    height: 20,
+  },
   loading: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: Palette.parchment },
   countdownOverlay: { ...StyleSheet.absoluteFill, justifyContent: 'center', alignItems: 'center', backgroundColor: 'rgba(43, 38, 32, 0.52)' },
   countdownText: { color: Palette.card, fontSize: 72, lineHeight: 88 },
@@ -824,15 +895,44 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'space-between',
     gap: SpacingScale.sm,
-    paddingVertical: SpacingScale.sm,
-    paddingHorizontal: SpacingScale.md,
-    backgroundColor: Palette.vellum,
+    paddingVertical: SpacingScale.sm + 2,
+    paddingHorizontal: SpacingScale.md + 2,
+    backgroundColor: Palette.card,
     borderWidth: 1,
-    borderColor: Palette.bevelEdge,
-    borderRadius: Radii.xl,
+    borderColor: Palette.hairline,
+    borderBottomWidth: 1.5,
+    borderBottomColor: Palette.bevelEdge,
+    borderRadius: Radii.pill,
     ...Shadows?.card,
+  },
+  shutterTarget: {
+    width: 62,
+    height: 62,
+    borderRadius: Radii.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  shutterFace: {
+    width: 58,
+    height: 58,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.recordBerry,
+    borderWidth: 3,
+    borderColor: Palette.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Shadows?.button,
+  },
+  shutterDisabled: {
+    opacity: 0.48,
+  },
+  shutterSquare: {
+    width: 18,
+    height: 18,
+    borderRadius: 4,
+    backgroundColor: Palette.card,
   },
   recordCaption: {
     color: Palette.muted,

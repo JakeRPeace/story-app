@@ -29,12 +29,13 @@ export function coverInitial(title: string): string {
  * Miniature clothbound hardcover book frame (72x96) with a subtle left spine crease
  * and grounded book shadow (docs/design/design-blueprint.md).
  */
-export function StoryCover({ story }: { story: StorySummary }) {
+export function StoryCover({ story, size = 'compact' }: { story: StorySummary; size?: 'compact' | 'large' }) {
   const initial = story.type === 'book-reading' ? coverInitial(story.title) : '';
+  const large = size === 'large';
 
   return (
-    <View style={styles.bookShadowWrap}>
-      <View style={styles.bookFrame}>
+    <View style={[styles.bookShadowWrap, large && styles.bookShadowWrapLarge]}>
+      <View style={[styles.bookFrame, large && styles.bookFrameLarge]}>
         {story.coverUrl ? (
           <Image
             source={{ uri: story.coverUrl }}
@@ -55,7 +56,7 @@ export function StoryCover({ story }: { story: StorySummary }) {
               style={styles.fallbackArt}
             />
             {story.type === 'book-reading' && initial ? (
-              <ThemedText style={styles.fallbackInitial}>{initial}</ThemedText>
+              <ThemedText style={[styles.fallbackInitial, large && styles.fallbackInitialLarge]}>{initial}</ThemedText>
             ) : null}
           </View>
         )}
@@ -129,11 +130,14 @@ export function StoryCard({
   story,
   bookshelfId,
   showReaderAttribution = true,
+  isNew = false,
 }: {
   story: StorySummary;
   bookshelfId: string;
   /** Parents keep “Read by …”; Readers omit it because they are the signed-in Recorder. */
   showReaderAttribution?: boolean;
+  /** Subtle brass dot shown when another Reader added a Story the viewer has not opened yet. */
+  isNew?: boolean;
 }) {
   const date = useStoryDate(story.createdAt);
   const recoveryNotice = story.recoveryIncomplete ? 'Part of this Story couldn’t be recovered.' : undefined;
@@ -147,6 +151,7 @@ export function StoryCard({
           story.title,
           showReaderAttribution ? `read by ${story.readerName}` : undefined,
           date,
+          isNew ? 'new' : undefined,
           recoveryNotice,
         ]
           .filter(Boolean)
@@ -157,9 +162,17 @@ export function StoryCard({
         <MotionView style={[styles.container, spring.animatedStyle]}>
           <StoryCover story={story} />
           <View style={styles.details}>
-            <ThemedText type="cardTitle" style={styles.title}>
-              {story.title}
-            </ThemedText>
+            <View style={styles.titleRow}>
+              <ThemedText type="cardTitle" style={styles.title}>
+                {story.title}
+              </ThemedText>
+              {isNew ? (
+                <View style={styles.newPill}>
+                  <View style={styles.newDot} />
+                  <ThemedText type="smallBold" style={styles.newPillText}>New</ThemedText>
+                </View>
+              ) : null}
+            </View>
             {story.type === 'book-reading' && story.bookTitle && story.customTitle && story.customTitle !== story.bookTitle ? (
               <ThemedText type="small" themeColor="textSecondary" style={styles.bookSubtitle}>
                 {story.bookTitle}
@@ -230,6 +243,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(47, 41, 34, 0.16)',
   },
+  bookShadowWrapLarge: {
+    width: 104,
+    height: 138,
+  },
+  bookFrameLarge: {
+    width: 104,
+    height: 138,
+  },
   coverImage: {
     width: '100%',
     height: '100%',
@@ -256,6 +277,11 @@ const styles = StyleSheet.create({
     color: Palette.vellum,
     fontFamily: FontFamily.displaySemiBold,
     marginBottom: 8,
+  },
+  fallbackInitialLarge: {
+    fontSize: 42,
+    lineHeight: 48,
+    marginBottom: 12,
   },
   spineGroove: {
     position: 'absolute',
@@ -290,9 +316,37 @@ const styles = StyleSheet.create({
   recoveryNotice: {
     color: Palette.errorInk,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: SpacingScale.sm,
+  },
   title: {
     color: Palette.leaf,
     flexShrink: 1,
+  },
+  newPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: SpacingScale.sm,
+    paddingVertical: 2,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.biscuitTint,
+    borderWidth: 1,
+    borderColor: Palette.bevelEdge,
+  },
+  newDot: {
+    width: 6,
+    height: 6,
+    borderRadius: Radii.pill,
+    backgroundColor: Palette.brass,
+  },
+  newPillText: {
+    color: Palette.chestnut,
+    fontSize: 11,
+    lineHeight: 14,
   },
   bookSubtitle: {
     fontFamily: FontFamily.bodyItalic,

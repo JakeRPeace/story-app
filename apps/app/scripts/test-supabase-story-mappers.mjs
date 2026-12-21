@@ -91,6 +91,7 @@ try {
     readerId: 'reader-a',
     customTitle: 'The Reader Title',
     titleEditable: true,
+    noteEditable: true,
     type: 'book-reading',
     title: 'The Reader Title',
     bookTitle: 'The Test Book',
@@ -298,7 +299,8 @@ try {
     'hosted attribution loads only profiles for visible Story creators');
   assert.equal(cloudStories[0].title, 'A Cloud Book');
   assert.equal(cloudStories[0].note, 'Synthetic private hosted Story note', 'hosted mapping preserves sanitized note');
-  assert.equal(cloudStories[0].noteEditable, false, 'missing created_by keeps note non-editable');
+  assert.equal(cloudStories[0].noteEditable, true, 'hosted story with created_by keeps note editable');
+  assert.equal(mapStoryRecord({ ...cloudBook, created_by: null }).noteEditable, false, 'missing created_by keeps note non-editable');
   assert.equal(cloudStories[0].readerName, 'Sample Reader');
   assert.equal(cloudStories[0].readerAvatarKey, 'bird');
   assert.equal(readRequests.some((request) => /media_provider/.test(request.columns)), false,
@@ -589,6 +591,7 @@ try {
   assert.deepEqual(muxCalls.find(([type]) => type === 'upload')[1], {
     bookshelfId: 'test-shelf-b', bookshelfIds: ['test-shelf-b', 'test-shelf-c', 'test-shelf-d'],
     storyId: muxStory.id, storyTitle: 'Synthetic title',
+    storyNote: 'Synthetic private local Story note',
   });
   assert.equal(muxCalls.filter(([type]) => type === 'put').length, 1);
   assert.equal(muxCalls.filter((call) => call[0] === 'function' && call[1] === 'mux-upload-status').length, 1);

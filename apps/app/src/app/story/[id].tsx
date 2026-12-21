@@ -18,6 +18,7 @@ import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
 import { STORY_NOTE_MAX_LENGTH, STORY_TITLE_MAX_LENGTH, useAppStories } from '@/data';
 import { reportClientFailure } from '@/data/client-failure-reporting';
+import { markStorySeen } from '@/data/story-seen-state';
 import { canDeleteStory, canEditStoryDetails, canEditStoryTitle, canUnlinkStoryFromBookshelf, displayStoryTitle, type StorySummary } from '@/data/story-repository';
 import { fixtureStoryRepository } from '@/data/story-repository';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
@@ -103,7 +104,8 @@ export async function generateStaticParams(): Promise<Record<string, string>[]> 
  */
 export default function StoryPlayerScreen() {
   const insets = useSafeAreaInsets();
-  const { id, bookshelfId: requestedBookshelfId } = useLocalSearchParams<{ id: string; bookshelfId?: string }>();
+  const { id, bookshelfId: requestedBookshelfId, storyTime } = useLocalSearchParams<{ id: string; bookshelfId?: string; storyTime?: string }>();
+  const isStoryTime = storyTime === '1';
   const { repository, hydrated, loadError, retryLoad, hosted } = useAppStories(id);
   const [removedStory, setRemovedStory] = useState<StorySummary | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
@@ -126,6 +128,19 @@ export default function StoryPlayerScreen() {
     story && bookshelf && viewer
       ? repository.getNextStory(bookshelf.id, story.id, viewer)
       : undefined;
+  const currentViewerId = viewer?.id;
+  const storyRecordId = story?.id;
+  const storyCreatorId = story?.readerId;
+  useEffect(() => {
+    if (!currentViewerId || !storyRecordId || !storyCreatorId || storyCreatorId === currentViewerId) return;
+    void markStorySeen(currentViewerId, storyRecordId).catch(() => {});
+  }, [currentViewerId, storyRecordId, storyCreatorId]);
+
+  const showTitleEditor = !isStoryTime && Boolean(viewer && story?.titleEditable && canEditStoryTitle(story, viewer));
+  const showNoteEditor = !isStoryTime && Boolean(viewer && story?.noteEditable && canEditStoryDetails(story, viewer));
+  const showNoteReadonly = !isStoryTime && Boolean(viewer && story?.noteEditable && !canEditStoryDetails(story, viewer));
+  const showRemoveAction = !isStoryTime && Boolean(viewer && bookshelf && story && (canDeleteStory(story, viewer) || canUnlinkStoryFromBookshelf(story, viewer, hosted)));
+  const showOwnerControls = showTitleEditor || showNoteEditor || showNoteReadonly || showRemoveAction;
 
   const retryStoryLoad = async () => {
     if (storyRetryBusy) return;
@@ -218,15 +233,15 @@ export default function StoryPlayerScreen() {
               <ThemedText>Opening your Story…</ThemedText>
             ) : story ? (
               <View style={styles.storyLayout}>
-                  <View style={styles.player}>
-                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} showNote={false} isReloading={storyRetryBusy} onRetryLoad={() => void retryStoryLoad()} />
+                <View style={styles.player}>
+                  <StoryPlayer key={story.id} story={story} nextStory={nextStory} bookshelfId={bookshelf?.id} storyTime={isStoryTime} showNote={false} isReloading={storyRetryBusy} onRetryLoad={() => void retryStoryLoad()} />
                 </View>
-                <View style={[styles.meta, styles.details]}>
-                  <ThemedText type="subtitle" accessibilityRole="header">
+                <View style={styles.theatreDetails}>
+                  <ThemedText type="subtitle" accessibilityRole="header" style={styles.theatreTitle}>
                     {story.title}
                   </ThemedText>
                   {story.type === 'book-reading' && story.bookTitle && story.customTitle && story.customTitle !== story.bookTitle ? (
-                    <ThemedText type="small" themeColor="textSecondary" style={styles.bookSubtitle}>
+                    <ThemedText type="small" style={styles.theatreBookSubtitle}>
                       {story.bookTitle}
                     </ThemedText>
                   ) : null}
@@ -237,38 +252,36 @@ export default function StoryPlayerScreen() {
                       imageUrl={story.readerImageUrl}
                       avatarKey={story.readerAvatarKey}
                     />
-                    <ThemedText style={styles.readBy}>{`Read by ${story.readerName}`}</ThemedText>
+                    <ThemedText style={styles.theatreReadBy}>{`Read by ${story.readerName}`}</ThemedText>
                   </View>
-                  <StoryDate isoDate={story.createdAt} />
+                  <StoryDate isoDate={story.createdAt} tone="dark" />
                   <StoryNote story={story} />
-                  {viewer && story.titleEditable && canEditStoryTitle(story, viewer) && (
-                    <StoryTitleEditor
-                      key={`${story.id}:${story.customTitle ?? ''}`}
-                      currentTitle={story.customTitle ?? ''}
-                      onSave={async (title) => {
-                        await repository.updateStoryTitle(story, title || undefined, viewer);
-                      }}
-                    />
-                  )}
-                  {/* Hosted Stories have no device note cache; only manifest-backed local summaries expose this editor. */}
-                  {viewer && story.noteEditable && (
-                    canEditStoryDetails(story, viewer) ? (
-                      <StoryNoteEditor
-                        key={story.id}
-                        currentNote={story.note ?? ''}
-                        onSave={async (note) => {
-                          await repository.updateStoryNote(story, note, viewer);
-                        }}
-                      />
-                    ) : (
-                      <ThemedText testID="story-note-readonly-notice" type="small" themeColor="textSecondary">
-                        Only the Reader who recorded this Story can change its note.
-                      </ThemedText>
-                    )
-                  )}
-                  {viewer && bookshelf && (
-                    (canDeleteStory(story, viewer) || canUnlinkStoryFromBookshelf(story, viewer, hostedDeletion))
-                      ? (
+                  {showOwnerControls && (
+                    <View style={styles.meta}>
+                      {showTitleEditor && viewer && (
+                        <StoryTitleEditor
+                          key={`${story.id}:${story.customTitle ?? ''}`}
+                          currentTitle={story.customTitle ?? ''}
+                          onSave={async (title) => {
+                            await repository.updateStoryTitle(story, title || undefined, viewer);
+                          }}
+                        />
+                      )}
+                      {showNoteEditor && viewer && (
+                        <StoryNoteEditor
+                          key={story.id}
+                          currentNote={story.note ?? ''}
+                          onSave={async (note) => {
+                            await repository.updateStoryNote(story, note, viewer);
+                          }}
+                        />
+                      )}
+                      {showNoteReadonly && (
+                        <ThemedText testID="story-note-readonly-notice" type="small" themeColor="textSecondary">
+                          Only the Reader who recorded this Story can change its note.
+                        </ThemedText>
+                      )}
+                      {showRemoveAction && viewer && bookshelf && (
                         <>
                           <PlayerButton
                             label={removeBusy ? isStoryCreator ? 'Deleting…' : 'Removing…' : isStoryCreator ? 'Delete Story' : 'Remove from this Bookshelf'}
@@ -304,8 +317,8 @@ export default function StoryPlayerScreen() {
                             ? 'We couldn’t delete this Story. Try again.'
                             : 'We couldn’t remove this Story. Try again.'}</ThemedText>}
                         </>
-                      )
-                      : null
+                      )}
+                    </View>
                   )}
                 </View>
               </View>
@@ -461,6 +474,25 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     flexBasis: PLAYER_BASIS,
   },
+  theatreDetails: {
+    flexGrow: 2,
+    flexShrink: 1,
+    flexBasis: DETAILS_BASIS,
+    gap: SpacingScale.md,
+  },
+  theatreTitle: {
+    color: Palette.playerInk,
+    fontSize: 26,
+    lineHeight: 32,
+  },
+  theatreBookSubtitle: {
+    fontFamily: FontFamily.bodyItalic,
+    color: Palette.playerMuted,
+  },
+  theatreReadBy: {
+    fontFamily: FontFamily.body,
+    color: Palette.playerMuted,
+  },
   meta: {
     gap: SpacingScale.md,
     padding: SpacingScale.lg,
@@ -469,11 +501,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: Palette.bevelEdge,
     ...Shadows?.card,
-  },
-  details: {
-    flexGrow: 2,
-    flexShrink: 1,
-    flexBasis: DETAILS_BASIS,
   },
   deleteConfirmation: {
     gap: SpacingScale.sm,
@@ -487,14 +514,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: SpacingScale.sm,
-  },
-  readBy: {
-    fontFamily: FontFamily.body,
-    color: Palette.muted,
-  },
-  bookSubtitle: {
-    fontFamily: FontFamily.bodyItalic,
-    color: Palette.muted,
   },
   titleEditor: {
     gap: SpacingScale.sm,

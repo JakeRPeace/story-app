@@ -162,6 +162,7 @@ try {
     canDeleteStory,
     canUnlinkStoryFromBookshelf: (story, viewer, hosted) => Boolean(hosted && viewer?.role === 'parent' && story && !canDeleteStory(story, viewer)),
     displayStoryTitle: (title, fallback) => title?.trim() || fallback?.trim() || 'Untitled Story',
+    markStorySeen: async () => ({}),
     confirmDiscard: async () => true, confirmLeaveRecording: async () => true, confirmRecordAgain: async () => true,
     confirmDismissPendingCheck: async () => true, confirmKeepRecovered: async () => true, confirmStartFresh: async () => true,
     hapticSuccess: () => {}, hapticLightImpact: () => {},
@@ -210,7 +211,7 @@ try {
     '@/components/record/bookshelf-picker', '@/components/record/bookshelf-picker-state',
     '@/components/record/camera-recorder', '@/components/record/story-selection',
     '@/components/themed-text', '@/components/themed-view',
-    '@/constants/theme', '@/data', '@/data/story-repository',
+    '@/constants/theme', '@/data', '@/data/story-repository', '@/data/story-seen-state',
     '@/lib/haptics', '@/lib/safe-area-content',
   ];
   const uiLoader = createTsTestLoader({

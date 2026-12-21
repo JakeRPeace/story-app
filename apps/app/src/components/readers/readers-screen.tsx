@@ -27,6 +27,7 @@ export function ReadersScreen({
   childName,
   available,
   readers,
+  ownerReader,
   loading,
   error,
   canRetryListLoad,
@@ -39,11 +40,13 @@ export function ReadersScreen({
   onInviteAgain,
   onRemove,
   onViewStories,
+  onViewOwnerStories,
 }: {
   access: ReadersAccess;
   childName?: string;
   available: boolean;
   readers: ReaderInvitation[];
+  ownerReader?: { id: string; displayName: string; storyCount: number };
   loading: boolean;
   error?: string;
   canRetryListLoad: boolean;
@@ -56,6 +59,7 @@ export function ReadersScreen({
   onInviteAgain: (invitation: ReaderInvitation) => void;
   onRemove: (invitation: ReaderInvitation) => void;
   onViewStories: (invitation: ReaderInvitation) => void;
+  onViewOwnerStories?: () => void;
 }) {
   const [removalTarget, setRemovalTarget] = useState<ReaderInvitation | null>(null);
   const [cancelTarget, setCancelTarget] = useState<ReaderInvitation | null>(null);
@@ -127,6 +131,32 @@ export function ReadersScreen({
 
           <View style={ui.section}>
             <ReaderSectionHeading>Active Readers</ReaderSectionHeading>
+            {ownerReader && !canRetryListLoad && (
+              <ReaderCard>
+                <View style={ui.section}>
+                  <View style={ui.statusRow}>
+                    <ThemedText type="default" style={[ui.readerName, { flexShrink: 1 }]}>
+                      {ownerReader.displayName === 'You' ? 'You' : `${ownerReader.displayName} (You)`}
+                    </ThemedText>
+                    <View style={ui.statusPill}>
+                      <ThemedText style={ui.statusPillText}>Parent</ThemedText>
+                    </View>
+                  </View>
+                </View>
+                <ThemedText themeColor="textSecondary">
+                  {ownerReader.storyCount} {ownerReader.storyCount === 1 ? 'Story' : 'Stories'}
+                </ThemedText>
+                {onViewOwnerStories && (
+                  <ReaderActionButton
+                    label="View Stories"
+                    variant="outline"
+                    onPress={onViewOwnerStories}
+                    accessibilityHint="View Stories you added to this Bookshelf"
+                    testID="view-owner-stories"
+                  />
+                )}
+              </ReaderCard>
+            )}
             {active.length ? active.map((reader) => (
               <ReaderCard key={reader.id}>
                 {error && isReaderActionErrorForCard(reader.id, actionErrorCardId, canRetryListLoad) && (

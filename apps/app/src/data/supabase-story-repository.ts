@@ -1,5 +1,5 @@
 import { canEditStoryDetails, canEditStoryTitle } from './story-title-permissions';
-import type { StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer, DeletedStorySummary } from '@/data/story-repository';
+import type { StoryDetailsTarget, StoryRepository, StorySummary, StoryTitleTarget, BookshelfSummary, StoryViewer, DeletedStorySummary } from '@/data/story-repository';
 import { isFamilyAvatarKey } from '@/domain/family-setup';
 import { getSupabaseClient } from '@/data/supabase-client';
 import {
@@ -297,8 +297,8 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     const client = await getSupabaseClient();
     const [shelvesResult, linksResult, membersResult] = await Promise.all([
       client.from('bookshelves').select(BOOKSHELF_COLUMNS).order('created_at', { ascending: true }).order('id', { ascending: true }),
-      // Only need story id for RLS-visible count; drop unused created_by payload.
-      client.from('story_bookshelves').select('bookshelf_id, stories(id)').is('removed_at', null),
+      // Count visible Stories and include owning Parents who have recorded a Story in readerCount.
+      client.from('story_bookshelves').select('bookshelf_id, stories(id, created_by)').is('removed_at', null),
       client.from('bookshelf_members').select('bookshelf_id, user_id, role, status'),
     ]);
     if (shelvesResult.error) throw withFailurePhase('bookshelves', shelvesResult.error, shelvesResult.status);
@@ -306,22 +306,44 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (membersResult.error) throw withFailurePhase('bookshelf_members', membersResult.error, membersResult.status);
 
     const storyCounts = new Map<string, number>();
+    const storyCreatorsByShelf = new Map<string, Set<string>>();
     for (const link of linksResult.data ?? []) {
       const storyValue = link.stories;
       const story = Array.isArray(storyValue) ? storyValue[0] : storyValue;
       if (!story) continue; // Hosted RLS applies each Bookshelf's contextual role.
       storyCounts.set(link.bookshelf_id, (storyCounts.get(link.bookshelf_id) ?? 0) + 1);
+      if (typeof story.created_by === 'string' && story.created_by) {
+        let creators = storyCreatorsByShelf.get(link.bookshelf_id);
+        if (!creators) {
+          creators = new Set<string>();
+          storyCreatorsByShelf.set(link.bookshelf_id, creators);
+        }
+        creators.add(story.created_by);
+      }
     }
-    const readerCounts = new Map<string, number>();
+    const activeReaderIdsByShelf = new Map<string, Set<string>>();
     for (const member of membersResult.data ?? []) {
       if (member.role === 'reader' && member.status === 'active') {
-        readerCounts.set(member.bookshelf_id, (readerCounts.get(member.bookshelf_id) ?? 0) + 1);
+        let ids = activeReaderIdsByShelf.get(member.bookshelf_id);
+        if (!ids) {
+          ids = new Set<string>();
+          activeReaderIdsByShelf.set(member.bookshelf_id, ids);
+        }
+        ids.add(member.user_id);
       }
     }
 
     return (shelvesResult.data ?? []).map((row) => {
       const viewerRole = row.owner_id === viewer.id ? 'parent'
         : membersResult.data?.find((member) => member.bookshelf_id === row.id && member.user_id === viewer.id && member.status === 'active')?.role;
+      let readerCount: number | undefined;
+      if (viewerRole === 'parent') {
+        const readerIds = new Set(activeReaderIdsByShelf.get(row.id) ?? []);
+        if (row.owner_id && storyCreatorsByShelf.get(row.id)?.has(row.owner_id)) {
+          readerIds.add(row.owner_id);
+        }
+        readerCount = readerIds.size;
+      }
       return {
         ...mapBookshelfRecord(row),
         recordable: row.owner_id === viewer.id || !!membersResult.data?.some((member) =>
@@ -329,7 +351,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
         viewerRole,
         storyCount: storyCounts.get(row.id) ?? 0,
         // Reader counts are per-shelf Parent affordances, not a collapsed global role.
-        ...(viewerRole === 'parent' ? { readerCount: readerCounts.get(row.id) ?? 0 } : {}),
+        ...(readerCount !== undefined ? { readerCount } : {}),
       };
     });
   },
@@ -495,7 +517,7 @@ export const supabaseStoryRepository: StoryRepository & { publishStory(upload: S
     if (error || !data) throw new Error('Could not save this Story title');
   },
 
-  async updateStoryNote(story: StoryTitleTarget, note: string | undefined, viewer: StoryViewer): Promise<void> {
+  async updateStoryNote(story: StoryDetailsTarget, note: string | undefined, viewer: StoryViewer): Promise<void> {
     if (!canEditStoryDetails(story, viewer)) throw new Error('Only the Reader who recorded this Story can change its note.');
     const client = await getSupabaseClient();
     const { data, error } = await client.from('stories').update({ note: sanitizeStoryNote(note) ?? null })

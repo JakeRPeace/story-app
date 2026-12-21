@@ -148,7 +148,7 @@ try {
   assert.deepEqual(received.bookshelfIds, [draft.bookshelfId], 'the original Bookshelf stays selected by default');
   assert.equal(received.readerId, draft.readerId);
   assert.equal(received.title, draft.title);
-  assert.equal(received.note, null, 'hosted submission must never forward the local note');
+  assert.equal(received.note, 'Synthetic note', 'hosted submission forwards the sanitized listener note');
   assert.deepEqual(draft, original, 'submission must not edit the recovery manifest');
   assert.deepEqual(reservationAttempts.at(-1), [draft.id, draft.readerId, draft.bookshelfId],
     'the primary Bookshelf is persisted before publication starts');
@@ -189,7 +189,7 @@ try {
   events.length = 0;
   const options = { title: 'Synthetic edited title', note: 'Synthetic local-only edited note' };
   await submitStory(draft, options, dependencies);
-  assert.equal(received.note, null, 'an edited note also stays local');
+  assert.equal(received.note, 'Synthetic local-only edited note', 'an edited note is forwarded for hosted sync');
   assert.equal(options.note, 'Synthetic local-only edited note');
   assert.deepEqual(draft, original);
 
