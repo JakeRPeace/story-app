@@ -34,6 +34,8 @@ export function ReadersScreen({
   successMessage,
   onBack,
   onInvite,
+  onShareLink,
+  sharingLink = false,
   onRetry,
   onCancel,
   onResend,
@@ -53,6 +55,8 @@ export function ReadersScreen({
   successMessage?: string;
   onBack: () => void;
   onInvite: () => void;
+  onShareLink?: () => void;
+  sharingLink?: boolean;
   onRetry: () => void;
   onCancel: (invitation: ReaderInvitation) => void;
   onResend: (invitation: ReaderInvitation) => void;
@@ -112,6 +116,9 @@ export function ReadersScreen({
           <ReaderActionButton label="Try Again" variant="outline" onPress={onRetry} disabled={loading} />
         </View>
       )}
+      {error && !canRetryListLoad && !actionErrorCardId && (
+        <ReaderNotice tone="error">{error}</ReaderNotice>
+      )}
       {successMessage && <ReaderNotice>{successMessage}</ReaderNotice>}
 
       {loading && readers.length === 0 ? (
@@ -120,14 +127,30 @@ export function ReadersScreen({
         </ReaderCard>
       ) : (
         <>
-          <ReaderActionButton
-            label="Invite a Reader"
-            variant="primary"
-            onPress={onInvite}
-            disabled={!available}
-            accessibilityHint="Invite someone by email to add Stories to this Bookshelf"
-            testID="readers-invite"
-          />
+          <View style={ui.actionRow}>
+            <ReaderActionButton
+              label="Invite a Reader"
+              variant="primary"
+              onPress={onInvite}
+              disabled={!available}
+              accessibilityHint="Invite someone by email to add Stories to this Bookshelf"
+              testID="readers-invite"
+            />
+            {onShareLink && (
+              <ReaderActionButton
+                label={sharingLink ? 'Creating link…' : 'Share invite link'}
+                variant="outline"
+                onPress={() => {
+                  setActionErrorCardId(undefined);
+                  onShareLink();
+                }}
+                disabled={!available || sharingLink}
+                busy={sharingLink}
+                accessibilityHint="Create a one-time invite link for this Bookshelf"
+                testID="readers-share-link"
+              />
+            )}
+          </View>
 
           <View style={ui.section}>
             <ReaderSectionHeading>Active Readers</ReaderSectionHeading>
@@ -224,12 +247,14 @@ export function ReadersScreen({
                         onPress={() => setCancelTarget(invitation)}
                         testID={`readers-row-pending-action-${rowTestId(invitation)}`}
                       />
-                      <ReaderActionButton
-                        label="Resend invitation"
-                        variant="outline"
-                        onPress={() => runReaderAction(invitation, onResend)}
-                        testID={`readers-row-pending-resend-${rowTestId(invitation)}`}
-                      />
+                      {Boolean(invitation.email) && (
+                        <ReaderActionButton
+                          label="Resend invitation"
+                          variant="outline"
+                          onPress={() => runReaderAction(invitation, onResend)}
+                          testID={`readers-row-pending-resend-${rowTestId(invitation)}`}
+                        />
+                      )}
                     </>
                   )}
                   {(invitation.status === 'expired' || invitation.status === 'declined' || invitation.status === 'removed') && (
@@ -245,7 +270,9 @@ export function ReadersScreen({
                 {cancelTarget?.id === invitation.id && (
                   <View style={ui.section}>
                     <ReaderNotice tone="error">
-                      Cancel the invitation for {invitation.displayName || invitation.email}? They won’t be able to use this link.
+                      {invitation.displayName || invitation.email
+                        ? `Cancel the invitation for ${invitation.displayName || invitation.email}? They won’t be able to use this link.`
+                        : 'Cancel this invite link? No one will be able to use it.'}
                     </ReaderNotice>
                     <View style={ui.actionRow}>
                       <ReaderActionButton testID="readers-row-pending-keep" label="Back" variant="outline" onPress={() => setCancelTarget(null)} />
@@ -289,18 +316,18 @@ function ReaderStatus({ reader }: { reader: ReaderInvitation }) {
         <View style={ui.readerIdentityRow}>
           <View style={ui.readerTile} accessible={false} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
             <ThemedText style={ui.readerTileLetter}>
-              {((reader.displayName || reader.email).trim()[0] || 'R').toUpperCase()}
+              {((reader.displayName || reader.email).trim()[0] || (reader.email ? 'R' : 'L')).toUpperCase()}
             </ThemedText>
           </View>
           <ThemedText type="default" style={[ui.readerName, reader.status === 'removed' && ui.removedReaderName, { flexShrink: 1 }]}>
-            {reader.displayName || reader.email}
+            {reader.displayName || reader.email || 'Invite link'}
           </ThemedText>
         </View>
         <View style={pillStyle}>
           <ThemedText style={pillTextStyle}>{statusLabel}</ThemedText>
         </View>
       </View>
-      <ThemedText style={ui.readerEmail}>{reader.email}</ThemedText>
+      <ThemedText style={ui.readerEmail}>{reader.email || 'One-time share link'}</ThemedText>
     </View>
   );
 }

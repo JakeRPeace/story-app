@@ -32,7 +32,7 @@ export function createReaderInvitationPreviewHandler(env: PreviewEnv, fetcher: t
       const tokenHash = await hashToken(token);
       const { data, error } = await service.rpc('preview_reader_invitation', { target_token_hash: tokenHash });
       const row = Array.isArray(data) ? data[0] : undefined;
-      if (error || !row || row.delivery_mode !== 'link') return reply(200, { valid: false });
+      if (error || !row || (row.delivery_mode !== 'link' && row.delivery_mode !== 'email')) return reply(200, { valid: false });
       return reply(200, { valid: true });
     } catch {
       return reply(200, { valid: false });

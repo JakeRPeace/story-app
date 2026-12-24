@@ -87,6 +87,7 @@ export default function AuthCallbackScreen() {
   const status = exchangeStatus;
   const previousWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
   const latestWebCaptureSequenceRef = useRef(webInvitationCapture.sequence);
+  const previousNativeTokenRef = useRef(Platform.OS !== 'web' ? incomingInvitationToken : undefined);
 
   useEffect(() => {
     if (status !== 'readers-unavailable' || invitationEpochRef.current !== getPendingInvitationEpoch()) return;
@@ -96,6 +97,7 @@ export default function AuthCallbackScreen() {
   useEffect(() => subscribePendingInvitationEpoch(() => {
     if (switchingAccountRef.current) return;
     invitationTokenRef.current = undefined;
+    previousNativeTokenRef.current = undefined;
     clearCapturedWebInvitationToken(latestWebCaptureSequenceRef.current);
     setInvitationToken(undefined);
     setAcceptedBookshelfId(undefined);
@@ -123,6 +125,19 @@ export default function AuthCallbackScreen() {
     setSignInError('');
     setDeclineConfirmation(false);
   }, [webInvitationCapture.sequence]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !incomingInvitationToken || incomingInvitationToken === previousNativeTokenRef.current) return;
+    previousNativeTokenRef.current = incomingInvitationToken;
+    invitationEpochRef.current = getPendingInvitationEpoch();
+    tokenCaptureDoneRef.current = false;
+    pendingInvitationSavedRef.current = false;
+    authCallbackHandledRef.current = false;
+    authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;
+    clearBookshelfRedirectTimer();
+    setSignInError('');
+    setDeclineConfirmation(false);
+  }, [incomingInvitationToken]);
 
   useEffect(() => {
     if (incomingInvitationToken) authCallbackRemountState.nonInvitationStatusAfterCodeClear = undefined;

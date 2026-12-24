@@ -1,9 +1,7 @@
-import { requireOptionalNativeModule } from 'expo';
 import { useEffect, useMemo, useState } from 'react';
-import { Platform, ScrollView, Share, StyleSheet, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { withNativeDialog } from '@/data/native-dialog-state';
 import { reportClientFailure } from '@/data/client-failure-reporting';
 import { useAuth } from '@/auth/auth-provider';
 import { resolveStoryViewer } from '@/auth/story-viewer';
@@ -18,7 +16,6 @@ import { ThemedText } from '@/components/themed-text';
 import { BookplateCard } from '@/components/ui/bookplate-card';
 import { NoticeBanner } from '@/components/ui/notice-banner';
 import { PaperWash } from '@/components/ui/paper-wash';
-import { APP_NAME } from '@/constants/brand';
 import { BookshelfMaxWidth, FontFamily, Palette, SpacingScale, Tactile } from '@/constants/theme';
 import { familyRepository, useAppStories } from '@/data';
 import { resolveBookshelfCapabilities } from '@/data/bookshelf-capabilities';
@@ -26,11 +23,8 @@ import { clearChildPhoto, uploadChildPhoto } from '@/data/child-photo-storage';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import type { FamilyAvatarKey } from '@/domain/family-setup';
 import { isValidFamilyName, normalizeFamilyName } from '@/domain/family-setup';
-import { presentInviteLink } from '@/lib/present-invite-link';
 import { addSafeAreaInset } from '@/lib/safe-area-content';
-
-type InviteShareModule = { share(message: string): Promise<'shared' | 'dismissed'> };
-const inviteShare = requireOptionalNativeModule<InviteShareModule>('InviteShare');
+import { shareBookshelfInviteLink } from '@/lib/share-bookshelf-invite-link';
 
 /** Edit one child, their photo, invite links, and Readers. */
 export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
@@ -131,48 +125,13 @@ export function ChildSettingsScreen({ bookshelfId }: { bookshelfId: string }) {
     if (!canEdit || !shelf || busy) return;
     setBusy(true);
     setError('');
+    setMessage('');
     try {
-      const created = await readerInvitationRepository.createLink(shelf.id);
-      const text = `You’re invited to add Stories in ${APP_NAME}.`;
-      const webShare = Platform.OS === 'web' && typeof navigator !== 'undefined' && typeof navigator.share === 'function'
-        ? (payload: { title: string; text: string; url: string }) => navigator.share(payload).then(() => undefined)
-        : undefined;
-      const webCopy = Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.clipboard?.writeText
-        ? (value: string) => navigator.clipboard.writeText(value)
-        : undefined;
-      let outcome: 'shared' | 'copied' | 'dismissed' = 'dismissed';
-      try {
-        outcome = await withNativeDialog(() => presentInviteLink(created.inviteUrl, text, {
-          platform: Platform.OS,
-          ...(webShare ? { webShare } : {}),
-          ...(webCopy ? { webCopy } : {}),
-          nativeShare: async (message) => {
-            if (Platform.OS === 'android' && inviteShare) {
-              const shared = await inviteShare.share(message);
-              return shared === 'shared'
-                ? { action: Share.sharedAction, activityType: 'chosen' }
-                : { action: Share.dismissedAction };
-            }
-            return Share.share({ message });
-          },
-          sharedAction: Share.sharedAction,
-        }));
-      } catch (error) {
-        if (!(error instanceof Error && error.name === 'AbortError')) reportClientFailure({ source: 'invite', phase: 'shareLink', error });
-        outcome = 'dismissed';
-      }
-      if (outcome === 'dismissed') {
-        try {
-          await readerInvitationRepository.cancel(created.invitationId);
-          setMessage('Invite link was not shared.');
-        } catch {
-          setError('The share was dismissed. Revoke the invite link if it is still listed.');
-        }
-      }
+      const result = await shareBookshelfInviteLink(shelf.id);
       const rows = await readerInvitationRepository.listForBookshelf(shelf.id);
       setReaders(rows);
-      if (outcome === 'copied') setMessage('Invite link copied.');
-      if (outcome === 'shared') setMessage('Invite link ready.');
+      if (result.error) setError(result.error);
+      else if (result.message) setMessage(result.message);
     } catch (cause) {
       if (cause instanceof Error && cause.name === 'AbortError') return;
       setError(cause instanceof Error ? cause.message : 'The invite link could not be created. No access changed.');

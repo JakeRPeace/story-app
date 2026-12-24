@@ -8,12 +8,15 @@ import { onRequest } from '../../../web/links/functions/auth/callback';
 test('Email return separates sign-in from invitation preview', async ({ page }) => {
   const html = readFileSync(resolve(__dirname, '../../../web/links/auth/callback/index.html'), 'utf8');
   let previews = 0;
+  let previewStatus = 200;
+  let previewPayload = { valid: true, childName: 'Synthetic Private Child' };
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/api/app-store') return res.end('{}');
     if (url.pathname === '/api/invite-preview') {
       previews++;
-      return res.end(JSON.stringify({ valid: true, childName: 'Synthetic Private Child' }));
+      res.writeHead(previewStatus, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify(previewPayload));
     }
     if (!/^\/auth\/callback\/?$/.test(url.pathname)) return res.writeHead(404).end();
     const response = await onRequest({
@@ -41,6 +44,12 @@ test('Email return separates sign-in from invitation preview', async ({ page }) 
     await expect.poll(() => previews).toBe(1);
     await expect(page.getByRole('button', { name: 'Open in Storytime' })).toBeVisible();
     await expect(page.locator('body')).not.toContainText('Synthetic Private Child');
+    previewStatus = 503;
+    previewPayload = { valid: false, unavailable: true };
+    await page.goto(base + '#token=' + 'b'.repeat(64));
+    await expect.poll(() => previews).toBe(2);
+    await expect(page.getByRole('button', { name: 'Open in Storytime' })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('no longer available');
     await page.goto(base);
     await expect(page.locator('#open-app')).toBeHidden();
   } finally {

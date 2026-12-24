@@ -417,6 +417,8 @@ const {
     'Invite consumes its prefill on mount and again on unmount');
   const invitationHelperSource = await readFile(new URL('../src/auth/pending-invitation.ts', import.meta.url), 'utf8');
   assert.match(invitationHelperSource, /options:\s*\{\s*emailRedirectTo:\s*callback,\s*shouldCreateUser:\s*true/s, 'uses the plain callback URL as emailRedirectTo');
+  assert.match(callbackSource, /Platform\.OS === 'web' \|\| !incomingInvitationToken \|\| incomingInvitationToken === previousNativeTokenRef\.current[\s\S]*?tokenCaptureDoneRef\.current = false;/,
+    'resets capture state when a new native invitation link arrives while mounted');
   assert.equal((callbackSource.match(/body:\s*\{\s*action:\s*'(?:accept|decline)',\s*token:\s*invitationToken/g) ?? []).length, 2, 'sends the token in accept and decline request bodies');
 
   console.log('Pending invitation helper passed.');

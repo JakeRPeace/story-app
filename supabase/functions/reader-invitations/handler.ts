@@ -106,24 +106,46 @@ function resendRateLimitCopy(
   return `${prefix} ${invitationLinkStatusCopy(invitation)}`;
 }
 
+export function parseAllowedOrigins(value?: string): string[] {
+  if (value === undefined || !value.trim()) return ['https://story.peaces.lol'];
+  const origins = new Set<string>();
+  for (const rawEntry of value.split(',')) {
+    const entry = rawEntry.trim();
+    if (!entry || entry.includes('*')) continue;
+    try {
+      const parsed = new URL(entry);
+      const isAllowedScheme = parsed.protocol === 'https:' ||
+        (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'));
+      if (isAllowedScheme && parsed.pathname === '/' && !parsed.search && !parsed.hash &&
+        !parsed.username && !parsed.password) {
+        origins.add(parsed.origin);
+      }
+    } catch {
+      // Skip malformed origins; an all-invalid allowlist fails closed.
+    }
+  }
+  return [...origins];
+}
+
 /** Authenticated invitation API. Email, token, and service credentials stay server-side. */
 export function createReaderInvitationsHandler(
   env: ReaderInvitationEnv,
   fetcher: typeof fetch = fetch,
 ) {
   return async (request: Request): Promise<Response> => {
-    const allowedOrigin = env.READER_INVITATION_ALLOWED_ORIGIN || 'https://story.peaces.lol';
+    const allowedOrigins = parseAllowedOrigins(env.READER_INVITATION_ALLOWED_ORIGIN);
     const origin = request.headers.get('origin');
+    const matchedOrigin = origin && allowedOrigins.includes(origin) ? origin : null;
     const headers = {
       'Content-Type': 'application/json',
       'Cache-Control': 'no-store',
       'Vary': 'Origin',
-      ...(origin === allowedOrigin ? { 'Access-Control-Allow-Origin': allowedOrigin } : {}),
+      ...(matchedOrigin ? { 'Access-Control-Allow-Origin': matchedOrigin } : {}),
       'Access-Control-Allow-Headers': 'authorization, apikey, content-type, x-client-info',
       'Access-Control-Allow-Methods': 'POST, OPTIONS',
     };
     const reply = (status: number, body: object) => new Response(JSON.stringify(body), { status, headers });
-    if (origin && origin !== allowedOrigin) return reply(403, { error: 'Invitation unavailable' });
+    if (origin && !matchedOrigin) return reply(403, { error: 'Invitation unavailable' });
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     if (request.method !== 'POST') return reply(405, { error: 'Invitation unavailable' });
 
@@ -565,12 +587,6 @@ export function createReaderInvitationsHandler(
           }
           const displayName = typeof body.displayName === 'string' ? body.displayName.trim() : '';
           if (displayName.length > 80) return reply(400, { error: 'Invitation details are incomplete' });
-          if (parseRecipientAllowlist(env.READER_INVITATION_RECIPIENT_ALLOWLIST).length === 0) {
-            return reply(403, {
-              code: 'RECIPIENT_NOT_ALLOWED',
-              error: 'Invitations can’t be created until recipients are allowed. No invitation was created.',
-            });
-          }
           if (!env.READER_INVITATION_REDIRECT_URL) {
             return reply(501, { error: 'Reader invitation links are not configured yet. No invitation was created.' });
           }
@@ -763,8 +779,11 @@ function createInvitationLink(env: ReaderInvitationEnv, invitationToken: string)
   let callback: URL;
   try {
     callback = new URL(redirect);
-    const configuredOrigin = new URL(env.READER_INVITATION_ALLOWED_ORIGIN || 'https://story.peaces.lol').origin;
-    if (callback.pathname !== '/auth/callback' || callback.protocol !== 'https:' || callback.origin !== configuredOrigin) throw new Error();
+    const allowedOrigins = parseAllowedOrigins(env.READER_INVITATION_ALLOWED_ORIGIN);
+    if (allowedOrigins.length === 0) throw new Error();
+    const originAllowed = allowedOrigins.includes(callback.origin) || callback.origin === 'https://story.peaces.lol';
+    if (callback.pathname !== '/auth/callback' || callback.protocol !== 'https:' ||
+      callback.username || callback.password || callback.port || !originAllowed) throw new Error();
   } catch {
     throw new Error('Invitation redirect is not configured');
   }

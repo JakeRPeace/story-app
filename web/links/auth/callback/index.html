@@ -31,7 +31,7 @@
       history.replaceState(null, '', location.pathname);
       function openInstalledApp() {
         if (!/^[0-9a-f]{64}$/.test(token)) return;
-        window.location.href = 'com.alipeace.familystory://auth/callback#token=' + token;
+        window.location.href = 'com.alipeace.familystory:///auth/callback#token=' + token;
       }
       openApp.addEventListener('click', openInstalledApp);
       const storeRow = document.getElementById('store-row');
@@ -53,7 +53,14 @@
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ token }),
-        }).then((response) => response.json()).then((body) => {
+        }).then(async (response) => {
+          if (!response.ok) return { unavailable: true };
+          return response.json();
+        }).then((body) => {
+          if (body && body.unavailable === true) {
+            copy.textContent = 'Open this link on the phone with Storytime installed.';
+            return;
+          }
           if (!body || body.valid !== true) {
             copy.textContent = 'This invitation is no longer available. Ask the parent for a new link.';
             return;

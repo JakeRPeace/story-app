@@ -199,15 +199,16 @@ unreadable and apply the email invitation recipient caps to share links.
 Active Readers and the owning Parent can read only the current photo.
 Replacing, removing, or deleting a child queues `child_photo_deletions` for the
 `story-cleanup` sweep, which pages through every object under that child.
-Link invitations do not send email. An empty
-`READER_INVITATION_RECIPIENT_ALLOWLIST` blocks share-link creation the same way
-it blocks email. A share link still has no recipient address, so a configured
-allowlist does not name who may accept it; any other confirmed account can
-accept a live link. Each child shares one recipient HMAC, so the same
-recipient hourly cap (2) and daily cap (3) apply. Email invitations keep the
-Resend path below. `EXPO_PUBLIC_READERS=on` gates Reader management in the
-app. Expo Go local demo auth can open the screens; photo upload and link
-acceptance need the hosted preview.
+Link invitations do not send email and do not require
+`READER_INVITATION_RECIPIENT_ALLOWLIST` or Resend credentials; they still
+enforce auth, Parent ownership, `READER_INVITATION_ALLOWED_PROJECT_REFS`,
+`READER_INVITATION_REDIRECT_URL`, `READER_INVITATION_RECIPIENT_HMAC_KEY`, and
+all SQL rate limits. A share link has no recipient address, so any other
+confirmed account can accept a live link. Each child shares one recipient HMAC,
+so the same recipient hourly cap (2) and daily cap (3) apply. Email invitations
+keep the Resend path and recipient allowlist below. `EXPO_PUBLIC_READERS=on`
+gates Reader management in the app. Expo Go local demo auth can open the
+screens; photo upload and link acceptance need the hosted preview.
 
 Child photos are resized on the device, and EXIF/GPS is stripped there before
 upload (`preparedChildPhotoBytes`). That stays client-side on purpose: the
@@ -229,7 +230,9 @@ Configure these names as Edge Function settings/secrets only:
 - `READER_INVITATION_EMAIL_FROM` (verified sender; its display name must never
   contain a child or Bookshelf name, because the email goes out before acceptance)
 - `READER_INVITATION_REDIRECT_URL=https://story.peaces.lol/auth/callback`
-- `READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol`
+- `READER_INVITATION_ALLOWED_ORIGIN=https://story.peaces.lol` (accepts
+  comma-separated exact origins, e.g.
+  `https://story.peaces.lol,https://family-story-app.pages.dev`)
 - `READER_INVITATION_RECIPIENT_ALLOWLIST` (comma-separated exact addresses and
   `*@domain` patterns; domain matching is exact and case-insensitive)
 - `READER_INVITATION_ALLOWED_PROJECT_REFS` (comma-separated project refs)
@@ -244,9 +247,10 @@ Keep `READER_INVITATION_RECIPIENT_HMAC_KEY` secret and stable. The function
 normalizes recipient addresses and computes a keyed HMAC before calling SQL;
 the send-event ledger stores this pseudonymous HMAC rather than an address.
 
-The recipient allowlist is checked before an invitation row is created and
+The recipient allowlist is checked before an email invitation row is created and
 again on resend against the email stored on that invitation. An unset or empty
-allowlist blocks every recipient, including share-link creation. A blocked recipient returns `403
+allowlist blocks every email recipient (share-link creation does not send email
+and is not gated by it). A blocked recipient returns `403
 RECIPIENT_NOT_ALLOWED`; logs must not contain PII. For the hosted preview, use
 `*@resend.dev` plus named team test inboxes (configured privately); Resend
 rejects `example.com` addresses. For local accept-flow testing, use the local

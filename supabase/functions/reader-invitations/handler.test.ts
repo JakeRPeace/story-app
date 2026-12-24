@@ -2,6 +2,7 @@ import {
   DEFAULT_STAGED_SENDS_PER_BATCH,
   createReaderInvitationsHandler,
   isRecipientAllowed,
+  parseAllowedOrigins,
   parseRecipientAllowlist,
 } from './handler.ts';
 import { computeRecipientKeyHmac, isValidRecipientHmacKey, normalizeRecipientKey } from './recipient-key.ts';
@@ -94,7 +95,7 @@ type InvocationResult = FakeApi & {
   status: number;
   responseBody: string;
   logs: string[];
-  invocationResults: Array<{ status: number; responseBody: string }>;
+  invocationResults: Array<{ status: number; responseBody: string; responseHeaders: Headers }>;
 };
 
 // Global fetch and console are shared by Deno tests, so serialize their temporary replacements.
@@ -365,12 +366,15 @@ async function runHandler(
     authorization?: string;
     origin?: string;
     emailConfigured?: boolean;
+    resendConfigured?: boolean;
+    allowedOrigin?: string | null;
+    redirectUrl?: string | null;
     recipientAllowlist?: string | null;
     recipientHmacKey?: string | null;
     allowedProjectRefs?: string | null;
     supabaseUrl?: string;
   } = {},
-): Promise<InvocationResult> {
+): Promise<InvocationResult & { responseHeaders: Headers }> {
   return await serializeTest(async () => {
     const targetSupabaseUrl = configuration.supabaseUrl ?? supabaseUrl;
     const fake = makeFakeApi(options, targetSupabaseUrl);
@@ -402,7 +406,15 @@ async function runHandler(
         READER_INVITATION_EMAIL_FROM: _emailFrom,
         ...environmentWithoutEmail
       } = baseEnvironment;
-      const configuredEnvironment = configuration.emailConfigured === false ? environmentWithoutEmail : baseEnvironment;
+      let configuredEnvironment: ReaderInvitationEnv = configuration.emailConfigured === false ? environmentWithoutEmail : baseEnvironment;
+      if (configuration.resendConfigured === false) {
+        const {
+          READER_INVITATION_RESEND_API_KEY: _rk,
+          READER_INVITATION_EMAIL_FROM: _ef,
+          ...withoutResend
+        } = configuredEnvironment;
+        configuredEnvironment = withoutResend;
+      }
       const {
         READER_INVITATION_RECIPIENT_ALLOWLIST: _defaultAllowlist,
         ...environmentWithoutAllowlist
@@ -415,6 +427,18 @@ async function runHandler(
             ? {}
             : { READER_INVITATION_RECIPIENT_ALLOWLIST: configuration.recipientAllowlist }),
         };
+      if (configuration.allowedOrigin !== undefined) {
+        const { READER_INVITATION_ALLOWED_ORIGIN: _ao, ...withoutAllowedOrigin } = env;
+        env = configuration.allowedOrigin === null
+          ? withoutAllowedOrigin
+          : { ...withoutAllowedOrigin, READER_INVITATION_ALLOWED_ORIGIN: configuration.allowedOrigin };
+      }
+      if (configuration.redirectUrl !== undefined) {
+        const { READER_INVITATION_REDIRECT_URL: _ru, ...withoutRedirectUrl } = env;
+        env = configuration.redirectUrl === null
+          ? withoutRedirectUrl
+          : { ...withoutRedirectUrl, READER_INVITATION_REDIRECT_URL: configuration.redirectUrl };
+      }
       if (configuration.allowedProjectRefs !== undefined) {
         const { READER_INVITATION_ALLOWED_PROJECT_REFS: _allowedProjectRefs, ...withoutAllowedProjectRefs } = env;
         env = configuration.allowedProjectRefs === null
@@ -432,17 +456,17 @@ async function runHandler(
       if (configuration.authorization !== undefined) headers.set('authorization', configuration.authorization);
       if (configuration.origin !== undefined) headers.set('origin', configuration.origin);
       const handler = createReaderInvitationsHandler(env, fake.fetcher);
-      const invocationResults: Array<{ status: number; responseBody: string }> = [];
+      const invocationResults: Array<{ status: number; responseBody: string; responseHeaders: Headers }> = [];
       for (let index = 0; index < (options.handlerRepeatCount ?? 1); index += 1) {
         const request = new Request('https://edge.example.test/reader-invitations', {
           method: 'POST', headers, body: JSON.stringify(body),
         });
         const response = await handler(request);
-        invocationResults.push({ status: response.status, responseBody: await response.text() });
+        invocationResults.push({ status: response.status, responseBody: await response.text(), responseHeaders: response.headers });
       }
       const finalResult = invocationResults[invocationResults.length - 1];
       assert(finalResult, 'Expected at least one handler invocation');
-      const { status, responseBody } = finalResult;
+      const { status, responseBody, responseHeaders } = finalResult;
 
       assertEquals(fake.globalFetchCalls, [], 'The injected fetcher must handle every outbound request');
       assertEquals(fake.unexpectedUrls, [], 'Only the fake Supabase and Resend endpoints are allowed');
@@ -455,7 +479,7 @@ async function runHandler(
       assert(!responseBody.includes(inviteeEmail), 'Response bodies must not contain the invitee email');
       assert(!responseBody.includes(displayName), 'Response bodies must not contain the display name');
 
-      return { ...fake, status, responseBody, logs, invocationResults };
+      return { ...fake, status, responseBody, responseHeaders, logs, invocationResults };
     } finally {
       globalThis.fetch = originalFetch;
       for (const method of methods) {
@@ -1579,18 +1603,84 @@ Deno.test('Reader invitation rejects a disallowed request origin before authenti
   assertEquals(result.calls, []);
 });
 
-Deno.test('Share link creation is blocked when the recipient allowlist is empty', async () => {
+Deno.test('Reader invitation allowed origins support comma-separated exact origins and fail closed on wildcards', async () => {
+  assertEquals(parseAllowedOrigins(undefined), ['https://story.peaces.lol']);
+  assertEquals(parseAllowedOrigins(''), ['https://story.peaces.lol']);
+  assertEquals(
+    parseAllowedOrigins('https://story.peaces.lol, https://family-story-app.pages.dev/ , https://*.example.test, *, http://example.com'),
+    ['https://story.peaces.lol', 'https://family-story-app.pages.dev'],
+  );
+  assertEquals(parseAllowedOrigins('*'), []);
+  assertEquals(parseAllowedOrigins('http://localhost:8081, http://127.0.0.1:8081'), ['http://localhost:8081', 'http://127.0.0.1:8081']);
+
+  const allowedOrigin = 'https://story.peaces.lol,https://family-story-app.pages.dev';
+  for (const origin of ['https://story.peaces.lol', 'https://family-story-app.pages.dev']) {
+    const ok = await runHandler({ action: 'cancel', invitationId },
+      { action: 'cancel' }, { authorization: 'Bearer synthetic-user-jwt', allowedOrigin, origin });
+    assertEquals(ok.status, 200);
+    assertEquals(ok.responseHeaders.get('access-control-allow-origin'), origin);
+  }
+  const denied = await runHandler({ action: 'cancel', invitationId },
+    { action: 'cancel' }, { authorization: 'Bearer synthetic-user-jwt', allowedOrigin, origin: 'https://unlisted.example.test' });
+  assertEquals(denied.status, 403);
+  assertEquals(denied.responseHeaders.get('access-control-allow-origin'), null);
+
+  const wildcard = await runHandler({ action: 'cancel', invitationId },
+    { action: 'cancel' }, { authorization: 'Bearer synthetic-user-jwt', allowedOrigin: '*', origin: 'https://story.peaces.lol' });
+  assertEquals(wildcard.status, 403);
+});
+
+Deno.test('Reader invitation allows story.peaces.lol redirect when allowed origin is the hosted web app and rejects unlisted redirects', async () => {
+  const linkResult = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      allowedOrigin: 'https://family-story-app.pages.dev',
+      redirectUrl: 'https://story.peaces.lol/auth/callback',
+      recipientAllowlist: null,
+      resendConfigured: false,
+    });
+  assertEquals(linkResult.status, 200);
+  assert(String(parsedBody(linkResult).inviteUrl).startsWith('https://story.peaces.lol/auth/callback#token='));
+
+  const sendResult = await runHandler({ action: 'send', email: inviteeEmail, bookshelfIds: [bookshelfId] },
+    { action: 'send' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      allowedOrigin: 'https://family-story-app.pages.dev',
+      redirectUrl: 'https://story.peaces.lol/auth/callback',
+    });
+  assertEquals(sendResult.status, 200);
+  assertEquals(sendResult.resendCalls.length, 1);
+
+  const badRedirect = await runHandler({ action: 'create_link', bookshelfId },
+    { action: 'create_link' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      allowedOrigin: 'https://family-story-app.pages.dev',
+      redirectUrl: 'https://evil.example/auth/callback',
+    });
+  assertEquals(badRedirect.status, 502);
+  assertEquals(badRedirect.rpcCalls, []);
+});
+
+Deno.test('Share link creation works without an email recipient allowlist or Resend credentials', async () => {
   const unset = await runHandler({ action: 'create_link', bookshelfId },
-    { action: 'create_link' }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: null });
-  assertEquals(unset.status, 403);
-  assertEquals(JSON.parse(unset.responseBody).code, 'RECIPIENT_NOT_ALLOWED');
-  assertEquals(unset.rpcCalls, []);
+    { action: 'create_link' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      recipientAllowlist: null,
+      resendConfigured: false,
+    });
+  assertEquals(unset.status, 200);
+  assert(String(parsedBody(unset).inviteUrl).includes('#token='));
+  assertEquals(unset.resendCalls, []);
 
   const empty = await runHandler({ action: 'create_link', bookshelfId },
-    { action: 'create_link' }, { authorization: 'Bearer synthetic-user-jwt', recipientAllowlist: '' });
-  assertEquals(empty.status, 403);
-  assertEquals(JSON.parse(empty.responseBody).code, 'RECIPIENT_NOT_ALLOWED');
-  assertEquals(empty.rpcCalls, []);
+    { action: 'create_link' }, {
+      authorization: 'Bearer synthetic-user-jwt',
+      recipientAllowlist: '',
+      resendConfigured: false,
+    });
+  assertEquals(empty.status, 200);
+  assert(String(parsedBody(empty).inviteUrl).includes('#token='));
+  assertEquals(empty.resendCalls, []);
 });
 
 Deno.test('Share link creation uses one recipient key per child and maps the recipient rate limit', async () => {

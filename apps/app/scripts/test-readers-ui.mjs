@@ -107,9 +107,10 @@ const {
       },
     });
     const row = (id, status) => ({ id, status, email: `${id}@example.com`, displayName: id, storyCount: 0 });
-    const data = [row('reader:r4', 'active'), row('reader-b', 'active'), row('inv-p1', 'pending'), row('invite-b', 'pending'), row('invite-old', 'expired'), row('invite-declined', 'declined'), row('invite-removed', 'removed'), row('reader:a', 'active'), row('reader?a', 'active')];
+    const linkRow = { id: 'inv-link', status: 'pending', email: '', storyCount: 0 };
+    const data = [row('reader:r4', 'active'), row('reader-b', 'active'), row('inv-p1', 'pending'), row('invite-b', 'pending'), linkRow, row('invite-old', 'expired'), row('invite-declined', 'declined'), row('invite-removed', 'removed'), row('reader:a', 'active'), row('reader?a', 'active')];
     const calls = [];
-    const props = { access: 'parent', available: true, readers: data, loading: false, canRetryListLoad: false, onBack() {}, onInvite() {}, onRetry() {}, onCancel(row) { calls.push(['cancel', row]); }, onResend(row) { calls.push(['resend', row]); }, onInviteAgain(row) { calls.push(['again', row]); }, onRemove(row) { calls.push(['remove', row]); }, onViewStories() {} };
+    const props = { access: 'parent', available: true, readers: data, loading: false, canRetryListLoad: false, onBack() {}, onInvite() {}, onShareLink() { calls.push(['shareLink']); }, onRetry() {}, onCancel(row) { calls.push(['cancel', row]); }, onResend(row) { calls.push(['resend', row]); }, onInviteAgain(row) { calls.push(['again', row]); }, onRemove(row) { calls.push(['remove', row]); }, onViewStories() {} };
     const resolve = (node) => {
       if (Array.isArray(node)) return node.map(resolve);
       if (!node || typeof node !== 'object') return node;
@@ -121,24 +122,32 @@ const {
     const walk = (node, acc = []) => { if (Array.isArray(node)) node.forEach((child) => walk(child, acc)); else if (node && typeof node === 'object') { acc.push(node); walk(node.props?.children, acc); } return acc; };
     const all = () => walk(rendered);
     render();
-    const expected = ['readers-row-active-action-reader-r4', 'readers-row-active-action-reader-b', 'readers-row-pending-action-inv-p1', 'readers-row-pending-action-invite-b', 'readers-row-expired-action-invite-old'];
+    const expected = ['readers-row-active-action-reader-r4', 'readers-row-active-action-reader-b', 'readers-row-pending-action-inv-p1', 'readers-row-pending-action-invite-b', 'readers-row-pending-action-inv-link', 'readers-row-expired-action-invite-old'];
     let nodes = all();
     for (const id of expected) assert.ok(nodes.some((n) => n.props?.testID === id && n.props?.accessibilityRole === 'button' && typeof n.props?.onPress === 'function'), `${id} is on a pressable button`);
+    assert.ok(nodes.some((n) => n.props?.children === 'Invite link'), 'link invite renders fallback title');
+    assert.ok(nodes.some((n) => n.props?.children === 'One-time share link'), 'link invite renders fallback subtitle');
+    assert.ok(!nodes.some((n) => n.props?.testID === 'readers-row-pending-resend-inv-link'), 'link invite does not render Resend button');
+    assert.ok(nodes.some((n) => n.props?.testID === 'readers-share-link' && n.props?.accessibilityRole === 'button'), 'renders Share invite link button');
     const ids = nodes.map((n) => n.props?.testID).filter(Boolean);
     assert.equal(new Set(ids).size, ids.length, 'all rendered testIDs are unique');
     assert.ok(!ids.some((id) => /^readers-row-(active|pending|expired)-action$/.test(id)), 'action row container has no status action testID');
     const invoke = (id) => { const target = all().find((n) => n.props?.testID === id); assert.ok(target && typeof target.props.onPress === 'function', `${id} is pressable`); target.props.onPress(); render(); };
+    invoke('readers-share-link');
     invoke(expected[0]);
     for (const id of ['readers-row-active-keep', 'readers-row-active-confirm-remove']) assert.ok(all().some((n) => n.props?.testID === id && n.props?.accessibilityRole === 'button' && typeof n.props?.onPress === 'function'), `${id} renders on a pressable`);
     invoke('readers-row-active-confirm-remove');
     invoke(expected[2]);
     for (const id of ['readers-row-pending-keep', 'readers-row-pending-confirm-cancel']) assert.ok(all().some((n) => n.props?.testID === id && n.props?.accessibilityRole === 'button' && typeof n.props?.onPress === 'function'), `${id} renders on a pressable`);
     invoke('readers-row-pending-confirm-cancel');
+    invoke('readers-row-pending-action-inv-link');
+    assert.ok(all().some((n) => n.props?.children === 'Cancel this invite link? No one will be able to use it.'), 'link invite cancel confirmation uses link copy');
+    invoke('readers-row-pending-keep');
     invoke('readers-row-pending-resend-invite-b');
-    invoke(expected[4]);
+    invoke(expected[5]);
     invoke('readers-row-declined-action-invite-declined');
     invoke('readers-row-removed-action-invite-removed');
-    assert.deepEqual(calls, [['remove', data[0]], ['cancel', data[2]], ['resend', data[3]], ['again', data[4]], ['again', data[5]], ['again', data[6]]]);
+    assert.deepEqual(calls, [['shareLink'], ['remove', data[0]], ['cancel', data[2]], ['resend', data[3]], ['again', data[5]], ['again', data[6]], ['again', data[7]]]);
     assert.equal(ids.filter((id) => /^readers-row-active-action-reader-a-/.test(id)).length, 2);
     assert.ok(ids.includes('view-reader-stories-reader-r4'));
     assert.ok(ids.includes('readers-row-pending-resend-inv-p1'));
@@ -184,6 +193,7 @@ const {
             if (failNextListCall) { failNextListCall = false; throw new Error('synthetic list failure'); }
             return [{ id: 'reader-a', email: 'reader@example.com', status: 'active' }];
           } } },
+          '@/lib/share-bookshelf-invite-link': { shareBookshelfInviteLink: async () => ({ outcome: 'shared', message: 'Invite link ready.' }) },
         },
       });
       const findNode = (node, type) => {

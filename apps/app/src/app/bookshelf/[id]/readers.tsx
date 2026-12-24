@@ -12,6 +12,7 @@ import type { ReadersAccess } from '@/components/readers/readers-ui';
 import { storyRepository } from '@/data';
 import { readerInvitationRepository, type ReaderInvitation } from '@/data/reader-invitation-repository';
 import { useAsyncLoad } from '@/hooks/use-async-load';
+import { shareBookshelfInviteLink } from '@/lib/share-bookshelf-invite-link';
 
 export default function ReadersRoute() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -29,6 +30,7 @@ export default function ReadersRoute() {
   });
   const readers = readersLoad.data ?? [];
   const [actionBusy, setActionBusy] = useState(false);
+  const [sharingLink, setSharingLink] = useState(false);
   const [actionErrorState, setActionErrorState] = useState<{ bookshelfId: string; message: string }>();
   const actionError = actionErrorState?.bookshelfId === bookshelfId ? actionErrorState.message : undefined;
   const listLoadFailed = Boolean(bookshelfId) && !actionError && readersLoad.failed;
@@ -104,6 +106,29 @@ export default function ReadersRoute() {
     }
   }
 
+  async function handleShareLink() {
+    if (!available || access !== 'parent' || !bookshelfId || sharingLink) return;
+    setSharingLink(true);
+    setActionErrorState(undefined);
+    setSuccessMessage(undefined);
+    try {
+      const result = await shareBookshelfInviteLink(bookshelfId);
+      await readersLoad.reload();
+      if (result.error) setActionErrorState({ bookshelfId, message: result.error });
+      else if (result.message) setSuccessMessage(result.message);
+    } catch (cause) {
+      if (cause instanceof Error && cause.name === 'AbortError') return;
+      setActionErrorState({
+        bookshelfId,
+        message: cause instanceof Error
+          ? cause.message
+          : 'The invite link could not be created. No access changed.',
+      });
+    } finally {
+      setSharingLink(false);
+    }
+  }
+
   const goBackToBookshelf = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace({ pathname: '/bookshelf/[id]', params: { id: bookshelfId } });
@@ -143,6 +168,8 @@ export default function ReadersRoute() {
         successMessage={successMessage}
         onBack={goBackToBookshelf}
         onInvite={() => router.push({ pathname: '/bookshelf/[id]/readers/invite', params: { id: bookshelfId } })}
+        onShareLink={() => void handleShareLink()}
+        sharingLink={sharingLink}
         onRetry={() => { setActionErrorState(undefined); void readersLoad.reload(); }}
         onCancel={(invitation) => void runAction(() => readerInvitationRepository.cancel(invitation.id))}
         onResend={(invitation) => void runAction(() => readerInvitationRepository.resend(invitation.id), 'Invitation sent again.')}

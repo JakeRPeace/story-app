@@ -38,17 +38,17 @@ Deno.test('A live link token returns only validity without requesting a photo si
   assertEquals(body, { valid: true });
 });
 
-Deno.test('An email invitation and a bad token preview nothing about the child', async () => {
+Deno.test('A valid email invitation returns only validity and a bad token returns false', async () => {
   const fetcher: typeof fetch = async () => Response.json([{
     delivery_mode: 'email',
     inviter_display_name: 'Synthetic Parent',
-    child_name: null,
+    child_name: 'Synthetic Child',
   }]);
   const emailResponse = await createReaderInvitationPreviewHandler(env, fetcher)(new Request('https://edge.example.test/preview', {
     method: 'POST',
     body: JSON.stringify({ token }),
   }));
-  assertEquals(await emailResponse.json(), { valid: false });
+  assertEquals(await emailResponse.json(), { valid: true });
   const invalid = await createReaderInvitationPreviewHandler(env, fetcher)(new Request('https://edge.example.test/preview', {
     method: 'POST',
     body: JSON.stringify({ token: 'nope' }),

@@ -197,6 +197,36 @@ for (const [suffix, hash, allowed] of [
   else assert.equal(button.click, undefined);
 }
 
+const { onRequestPost: invitePreviewPost } = loadTsModule(
+  new URL('../../../web/links/functions/api/invite-preview.ts', import.meta.url),
+);
+const unconfiguredPreview = await invitePreviewPost({
+  request: new Request('https://story.example.test/api/invite-preview', {
+    method: 'POST',
+    body: JSON.stringify({ token: 'a'.repeat(64) }),
+  }),
+  env: {},
+});
+assert.equal(unconfiguredPreview.status, 503);
+assert.deepEqual(await unconfiguredPreview.json(), { valid: false, unavailable: true });
+
+const malformedPreview = await invitePreviewPost({
+  request: new Request('https://story.example.test/api/invite-preview', {
+    method: 'POST',
+    body: JSON.stringify({ token: 'short' }),
+  }),
+  env: { READER_INVITATION_PREVIEW_URL: 'https://preview.example.test' },
+});
+assert.equal(malformedPreview.status, 200);
+assert.deepEqual(await malformedPreview.json(), { valid: false });
+
+const callbackLandingHtml = await readFile(
+  new URL('../../../web/links/auth/callback/index.html', import.meta.url),
+  'utf8',
+);
+assert.match(callbackLandingHtml, /com\.alipeace\.familystory:\/\/\/auth\/callback#token=/);
+assert.match(callbackLandingHtml, /unavailable\s*===\s*true/);
+
 // Reproducible guard check: raw '/auth/callback' comparisons (as in 508e74a^ _layout.tsx)
 // must fail ESLint outside src/auth/auth-redirect.ts, while auth-redirect.ts stays exempt.
 const authRedirectSource = await readFile(new URL('../src/auth/auth-redirect.ts', import.meta.url), 'utf8');
