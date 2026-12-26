@@ -288,13 +288,13 @@ function storage(disk) {
   });
 }
 
-function boot(disk) {
+function boot(disk, { schedule = setTimeout } = {}) {
   const logs = [];
   const fixtureRelationships = [{ personId: 'reader-release', bookshelfId: 'bookshelf-test', status: 'active' }, { personId: 'person-aunt-sarah', bookshelfId: 'bookshelf-bitsy', status: 'active' }];
   const fixtureBookshelves = [{ id: 'bookshelf-test', ownerId: 'person-parent' }, { id: 'bookshelf-bitsy', ownerId: 'person-parent' }];
   const context = createContext({
     __DEV__: true,
-    setTimeout,
+    setTimeout: schedule,
     Date: class extends Date {
       constructor(...args) { super(...(args.length ? args : [Date.now() + disk.clockOffsetMs])); }
       static now() { return Date.now() + disk.clockOffsetMs; }
