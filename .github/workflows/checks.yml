@@ -76,8 +76,11 @@ jobs:
       - name: Shared TypeScript test harness ratchet
         run: pnpm run check:test-harness
 
-      - name: Storage, recovery, permissions, and function tests
-        run: pnpm run test:sweep
+      - name: E2E row mapping matches tagged tests
+        run: pnpm run check:row-mapping
+
+      - name: Agent docs and config invariants
+        run: pnpm run check:agent-docs
 
       - name: Web export
         run: pnpm exec expo export --platform web --output-dir /tmp/story-web-export
@@ -85,11 +88,9 @@ jobs:
       - name: Development login absent from release bundle
         run: pnpm run check:dev-login
 
-      - name: E2E row mapping matches tagged tests
-        run: pnpm run check:row-mapping
-
-      - name: Agent docs and config invariants
-        run: pnpm run check:agent-docs
+      # Keep the exhaustive crash replays after the faster validation gates.
+      - name: Storage, recovery, permissions, and function tests
+        run: pnpm run test:sweep
 
   prototype:
     name: Browser prototype check
